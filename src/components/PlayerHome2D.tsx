@@ -738,7 +738,9 @@ export const PlayerHome2D: React.FC<PlayerHome2DProps> = ({
   const [showAllRoomsUnveiled, setShowAllRoomsUnveiled] = useState<boolean>(false);
   const [houseViewMode, setHouseViewMode] = useState<HouseViewMode>('NO_ROOF');
   const [activeRoom, setActiveRoom] = useState<RoomId>('bedroom_minor');
-  const [statusToast, setStatusToast] = useState<string>('Tap any 3D item (Gen, Solar, Fan, AC, TV, Storage Box) to control it');
+  const [statusToast, setStatusToast] = useState<string>('');
+  const [showToastChip, setShowToastChip] = useState<boolean>(false);
+  const firstToastMountRef = useRef<boolean>(true);
   const [drawerTab, setDrawerTab] = useState<'NONE' | 'UPGRADE' | 'FURNITURE' | 'WARDROBE' | 'POWER' | 'PAINT'>('NONE');
   const [showStorageModal, setShowStorageModal] = useState<boolean>(false);
   const [selectedStorageBoxIdx, setSelectedStorageBoxIdx] = useState<number>(0);
@@ -748,12 +750,12 @@ export const PlayerHome2D: React.FC<PlayerHome2DProps> = ({
   const [activeDevicePrompt, setActiveDevicePrompt] = useState<DevicePromptKind | null>(null);
   const [showTopStatsDropdown, setShowTopStatsDropdown] = useState<boolean>(false);
   const [showHouseTools, setShowHouseTools] = useState<boolean>(false);
+  const [showActionsDrawer, setShowActionsDrawer] = useState<boolean>(false);
   const [dismissedDanfoBanner, setDismissedDanfoBanner] = useState<boolean>(false);
   const [roomFilterMode, setRoomFilterMode] = useState<'ALL' | RoomId>('ALL');
   const [tappedContext, setTappedContext] = useState<
     'BED' | 'KITCHEN' | 'BATH' | 'DESK' | 'LOUNGE' | null
   >(null);
-  const [showAllRoomActions, setShowAllRoomActions] = useState<boolean>(false);
   const [homeNoodleQty, setHomeNoodleQty] = useState<number>(1);
   const [unlockedTierIndex, setUnlockedTierIndex] = useState<number>(homeTierIndex);
   const [furnitureIds, setFurnitureIds] = useState<string[]>(ownedFurniture);
@@ -4549,6 +4551,28 @@ export const PlayerHome2D: React.FC<PlayerHome2DProps> = ({
     setStatusToast('🏠 Centered whole house view');
   };
 
+  useEffect(() => {
+    if (firstToastMountRef.current) {
+      firstToastMountRef.current = false;
+      return;
+    }
+    if (!statusToast) {
+      setShowToastChip(false);
+      return;
+    }
+    setShowToastChip(true);
+    const timer = window.setTimeout(() => setShowToastChip(false), 4200);
+    return () => window.clearTimeout(timer);
+  }, [statusToast]);
+
+  const formatCompactNaira = (amount: number): string => {
+    const abs = Math.abs(amount);
+    if (abs >= 1_000_000_000) return `₦${(amount / 1_000_000_000).toFixed(1).replace(/\.0$/, '')}B`;
+    if (abs >= 1_000_000) return `₦${(amount / 1_000_000).toFixed(1).replace(/\.0$/, '')}M`;
+    if (abs >= 100_000) return `₦${Math.round(amount / 1_000)}k`;
+    return `₦${amount.toLocaleString()}`;
+  };
+
   const activeTier = HOME_UPGRADE_TIERS[unlockedTierIndex] || HOME_UPGRADE_TIERS[0];
   const rentDue = Math.max(0, gameState.rentDue ?? 0);
   const nextRentDay = gameState.nextRentDueDay || ((gameState.dayNumber || 1) + 30);
@@ -4572,76 +4596,46 @@ export const PlayerHome2D: React.FC<PlayerHome2DProps> = ({
         </div>
       )}
 
-      {/* CENTERED FLOATING TOP HUD */}
-      <header className="absolute top-3 pt-safe inset-x-3 z-40 pointer-events-none max-w-6xl mx-auto">
+      {/* CLEAN FLOATING TOP HUD */}
+      <header className="absolute top-2.5 pt-safe inset-x-2.5 sm:inset-x-3 z-40 pointer-events-none max-w-6xl mx-auto">
         <div className="relative">
-          <div className="grid grid-cols-[1fr_auto_1fr] items-center gap-1.5 sm:gap-2 min-w-0">
-            {/* Left: Time & Date Pill */}
+          {/* Unified Single-Row Top Bar (never overflows or clips on mobile) */}
+          <div className="pointer-events-auto w-full rounded-2xl bg-[#141B3D]/94 backdrop-blur-md border border-white/15 shadow-xl px-2 sm:px-3 py-1.5 flex items-center justify-between gap-1.5 min-w-0">
+            {/* Left: Time & Date */}
             <div
-              className="pointer-events-auto justify-self-start min-h-[38px] sm:min-h-[40px] px-2.5 sm:px-3 rounded-full bg-[#1B244C]/92 border border-white/15 shadow-lg flex items-center gap-1 sm:gap-1.5 text-[11px] sm:text-xs font-semibold text-white tabular-nums whitespace-nowrap min-w-0 max-w-full truncate"
+              className="flex items-center gap-1.5 text-[11px] sm:text-xs font-semibold text-white tabular-nums whitespace-nowrap min-w-0"
               title={`${formatGameDate(gameState.dayNumber || 1, 'full')} · ${gameState.shiftClockDisplay || '08:00 AM'}`}
             >
               <span aria-hidden="true" className="shrink-0">{gameState.isNightTrip ? '🌙' : '☀️'}</span>
               <span className="shrink-0">{gameState.shiftClockDisplay || '08:00 AM'}</span>
-              <span className="text-sky-300/60 shrink-0" aria-hidden="true">•</span>
-              <span className="text-sky-100/90 truncate">
-                <span className="sm:hidden">{formatGameDate(gameState.dayNumber || 1, 'mini')}</span>
-                <span className="hidden sm:inline">{formatGameDate(gameState.dayNumber || 1, 'short')}</span>
+              <span className="hidden sm:inline text-sky-300/60 shrink-0" aria-hidden="true">•</span>
+              <span className="hidden sm:inline text-sky-100/85 truncate">
+                {formatGameDate(gameState.dayNumber || 1, 'short')}
               </span>
             </div>
 
-            {/* Center: Compact Expandable Dropdown Pill (Energy, Bank Balance & Daily Status) */}
-            <button
-              type="button"
-              onClick={() => {
-                setShowTopStatsDropdown((v) => !v);
-                setDrawerTab('NONE');
-              }}
-              className="pointer-events-auto justify-self-center shrink-0 min-h-[38px] sm:min-h-[40px] px-3 sm:px-3.5 rounded-full bg-[#1B244C]/92 hover:bg-[#232F63] border border-white/15 shadow-lg flex items-center gap-1 sm:gap-1.5 text-[11px] sm:text-xs font-semibold text-white tabular-nums whitespace-nowrap cursor-pointer transition-colors"
-              aria-expanded={showTopStatsDropdown}
-              title="Energy, Bank & Daily Status"
-            >
-              <Zap className="w-3.5 h-3.5 text-amber-400 shrink-0" />
-              <span>{Math.round(energy)}/{maxEnergy}</span>
-              <ChevronDown
-                className={`w-3.5 h-3.5 text-sky-300 transition-transform duration-150 shrink-0 ${
-                  showTopStatsDropdown ? 'rotate-180' : ''
-                }`}
-              />
-            </button>
-
-            {/* Right: Prominent Bag + Data Meter + Cash Pill */}
-            <div className="pointer-events-auto justify-self-end flex items-center gap-1.5 sm:gap-2 shrink-0">
-              {onOpenBag && (
-                <button
-                  type="button"
-                  onClick={() => {
-                    setShowTopStatsDropdown(false);
-                    setDrawerTab('NONE');
-                    onOpenBag();
-                  }}
-                  title={
-                    laptopBroken
-                      ? 'Open Bag — Broken Laptop needs Ikeja Computer Village repair!'
-                      : laptopInBag
-                        ? 'Open Bag — Laptop packed inside'
-                        : 'Open Player Bag & Gear'
-                  }
-                  className={`min-h-[38px] sm:min-h-[40px] px-2.5 sm:px-3 rounded-full border shadow-lg flex items-center gap-1 text-[10px] sm:text-xs font-bold whitespace-nowrap cursor-pointer transition active:scale-95 ${
-                    laptopBroken
-                      ? 'bg-rose-950/95 border-rose-400 text-rose-100 animate-pulse'
-                      : laptopInBag
-                        ? 'bg-amber-500 border-amber-200 text-stone-950'
-                        : 'bg-emerald-500/95 hover:bg-emerald-400 border-emerald-200/70 text-stone-950'
+            {/* Right: Energy, Data, Bag & Compact Cash */}
+            <div className="flex items-center gap-1 sm:gap-1.5 shrink-0">
+              <button
+                type="button"
+                onClick={() => {
+                  setShowTopStatsDropdown((v) => !v);
+                  setShowHouseTools(false);
+                  setDrawerTab('NONE');
+                }}
+                className="min-h-[34px] px-2 sm:px-2.5 rounded-xl bg-white/6 hover:bg-white/12 text-[11px] sm:text-xs font-semibold text-white tabular-nums whitespace-nowrap flex items-center gap-1 cursor-pointer transition-colors"
+                aria-expanded={showTopStatsDropdown}
+                title="Energy, Bank & Daily Status"
+              >
+                <Zap className="w-3.5 h-3.5 text-amber-400 shrink-0" />
+                <span className="sm:hidden">{Math.round(energy)}</span>
+                <span className="hidden sm:inline">{Math.round(energy)}/{maxEnergy}</span>
+                <ChevronDown
+                  className={`w-3 h-3 text-sky-300 transition-transform duration-150 shrink-0 ${
+                    showTopStatsDropdown ? 'rotate-180' : ''
                   }`}
-                >
-                  <Backpack className="w-3.5 h-3.5 shrink-0" />
-                  <span>Bag</span>
-                  <span className="px-1.5 py-0.5 rounded-full bg-black/20 text-[9.5px] font-mono tabular-nums">
-                    {bagItemCount}
-                  </span>
-                </button>
-              )}
+                />
+              </button>
 
               {(() => {
                 const homeWifiLive = isHomeBroadbandActive(
@@ -4659,12 +4653,12 @@ export const PlayerHome2D: React.FC<PlayerHome2DProps> = ({
                         ? `${homeBroadband?.provider === 'MOONLINK' ? 'Moonlink' : 'Fiber2'} Home Wi-Fi (${homeBroadband?.remainingGb.toFixed(1)} GB left)`
                         : `${MOBILE_CARRIERS[mobileCarrierId].name} Mobile Data (${formatMbCompact(mobileDataMb)}) — Tap to Top Up`
                     }
-                    className={`min-h-[38px] sm:min-h-[40px] px-2.5 rounded-full border shadow-lg flex items-center gap-1 text-[10px] sm:text-xs font-mono font-bold tabular-nums whitespace-nowrap cursor-pointer transition ${
+                    className={`min-h-[34px] px-2 sm:px-2.5 rounded-xl text-[11px] font-mono font-bold tabular-nums whitespace-nowrap flex items-center gap-1 cursor-pointer transition-colors ${
                       homeWifiLive
-                        ? 'bg-emerald-950/90 border-emerald-400/50 text-emerald-200 hover:bg-emerald-900'
+                        ? 'bg-emerald-500/15 text-emerald-300 hover:bg-emerald-500/25'
                         : netOut
-                          ? 'bg-rose-950/92 border-rose-400 text-rose-200 animate-pulse'
-                          : 'bg-[#1B244C]/92 border-white/15 text-sky-200 hover:bg-[#232F63]'
+                          ? 'bg-rose-500/20 text-rose-200 animate-pulse'
+                          : 'bg-white/6 text-sky-200 hover:bg-white/12'
                     }`}
                   >
                     {homeWifiLive ? (
@@ -4684,23 +4678,55 @@ export const PlayerHome2D: React.FC<PlayerHome2DProps> = ({
                 );
               })()}
 
-              <div className="min-h-[38px] sm:min-h-[40px] pl-2.5 sm:pl-3 pr-1 py-1 rounded-full bg-[#1B244C]/92 border border-white/15 shadow-lg flex items-center gap-1.5 sm:gap-2 shrink-0">
-                <span className="text-[11px] sm:text-xs font-mono font-bold text-emerald-300 tabular-nums whitespace-nowrap">
-                  ₦{walletNaira.toLocaleString()}
-                </span>
+              {onOpenBag && (
                 <button
                   type="button"
                   onClick={() => {
-                    setShowTopStatsDropdown((v) => !v);
+                    setShowTopStatsDropdown(false);
+                    setShowHouseTools(false);
                     setDrawerTab('NONE');
+                    onOpenBag();
                   }}
-                  className="w-7 h-7 rounded-full bg-emerald-400 hover:bg-emerald-300 text-stone-950 flex items-center justify-center cursor-pointer active:scale-95 transition-transform shrink-0"
-                  title="View Wallet, Bank & Energy Stats"
-                  aria-label="View Wallet, Bank & Energy Stats"
+                  title={
+                    laptopBroken
+                      ? 'Open Bag — Broken Laptop needs Ikeja Computer Village repair!'
+                      : laptopInBag
+                        ? 'Open Bag — Laptop packed inside'
+                        : 'Open Player Bag Compartments'
+                  }
+                  className={`min-h-[34px] px-2 sm:px-2.5 rounded-xl text-[11px] font-bold whitespace-nowrap flex items-center gap-1 cursor-pointer transition active:scale-95 ${
+                    laptopBroken
+                      ? 'bg-rose-500/90 text-white animate-pulse'
+                      : laptopInBag
+                        ? 'bg-amber-400 text-stone-950'
+                        : 'bg-amber-400/90 hover:bg-amber-300 text-stone-950'
+                  }`}
                 >
-                  <Plus className="w-3.5 h-3.5 sm:w-4 sm:h-4 stroke-[2.75]" />
+                  <Backpack className="w-3.5 h-3.5 shrink-0" />
+                  <span className="hidden sm:inline">Bag</span>
+                  <span className="px-1 rounded bg-black/15 text-[10px] font-mono tabular-nums">
+                    {bagItemCount}
+                  </span>
                 </button>
-              </div>
+              )}
+
+              <button
+                type="button"
+                onClick={() => {
+                  setShowTopStatsDropdown((v) => !v);
+                  setShowHouseTools(false);
+                  setDrawerTab('NONE');
+                }}
+                className="min-h-[34px] pl-2 pr-1.5 rounded-xl bg-emerald-500/12 hover:bg-emerald-500/20 border border-emerald-400/25 flex items-center gap-1 cursor-pointer active:scale-95 transition-all shrink-0"
+                title={`Wallet: ₦${walletNaira.toLocaleString()} · Tap for Bank & Stats`}
+                aria-label="Wallet, Bank & Energy Stats"
+              >
+                <span className="text-[11px] sm:text-xs font-mono font-bold text-emerald-300 tabular-nums whitespace-nowrap">
+                  <span className="sm:hidden">{formatCompactNaira(walletNaira)}</span>
+                  <span className="hidden sm:inline">₦{walletNaira.toLocaleString()}</span>
+                </span>
+                <Plus className="w-3 h-3 text-emerald-300 shrink-0" />
+              </button>
             </div>
           </div>
 
@@ -4744,11 +4770,19 @@ export const PlayerHome2D: React.FC<PlayerHome2DProps> = ({
 
               <div className="h-px bg-white/10" />
 
-              <div className="w-full flex items-center justify-between text-xs py-1.5 px-2.5 rounded-xl bg-[#1E2958] border border-white/10">
-                <span className="text-sky-200 font-medium">Bank Balance</span>
-                <span className="font-mono font-bold text-sky-300 tabular-nums">
-                  ₦{bankBalanceNaira.toLocaleString()}
-                </span>
+              <div className="rounded-xl bg-[#1E2958] border border-white/10 p-2.5 space-y-1 text-xs">
+                <div className="w-full flex items-center justify-between">
+                  <span className="text-sky-200/80">Cash Wallet</span>
+                  <span className="font-mono font-bold text-emerald-300 tabular-nums">
+                    ₦{walletNaira.toLocaleString()}
+                  </span>
+                </div>
+                <div className="w-full flex items-center justify-between">
+                  <span className="text-sky-200/80">Bank Balance</span>
+                  <span className="font-mono font-bold text-sky-300 tabular-nums">
+                    ₦{bankBalanceNaira.toLocaleString()}
+                  </span>
+                </div>
               </div>
 
               <div className="rounded-xl bg-[#111836] border border-white/10 p-2.5 space-y-1 text-[11px]">
@@ -4794,7 +4828,7 @@ export const PlayerHome2D: React.FC<PlayerHome2DProps> = ({
             </div>
           )}
 
-          {/* Sub-Header Status Strip: Power Badge + House Tools Drawer Toggle */}
+          {/* Slim Sub-Header Strip: Power Status + House Tools */}
           <div className="mt-1.5 flex items-center justify-between gap-2">
             <button
               type="button"
@@ -4804,21 +4838,21 @@ export const PlayerHome2D: React.FC<PlayerHome2DProps> = ({
                 setShowHouseTools(false);
                 setDrawerTab((t) => (t === 'POWER' ? 'NONE' : 'POWER'));
               }}
-              className={`pointer-events-auto min-h-[30px] px-2.5 rounded-full border text-[11px] font-semibold flex items-center gap-1 shadow-md whitespace-nowrap cursor-pointer transition-colors ${
+              className={`pointer-events-auto min-h-[28px] px-2.5 rounded-xl border text-[11px] font-semibold flex items-center gap-1 shadow-md whitespace-nowrap cursor-pointer transition-colors ${
                 drawerTab === 'POWER'
                   ? 'bg-emerald-400 text-stone-950 border-emerald-300'
                   : isSolarPowered
-                  ? 'bg-emerald-950/92 hover:bg-emerald-900 border-emerald-400/50 text-emerald-200'
+                  ? 'bg-emerald-950/90 hover:bg-emerald-900 border-emerald-400/40 text-emerald-200'
                   : isPowerOnline
-                  ? 'bg-[#1B244C]/92 hover:bg-[#243063] border-amber-400/40 text-amber-200'
-                  : 'bg-rose-950/92 hover:bg-rose-900 border-rose-400/50 text-rose-200'
+                  ? 'bg-[#141B3D]/90 hover:bg-[#243063] border-amber-400/35 text-amber-200'
+                  : 'bg-rose-950/90 hover:bg-rose-900 border-rose-400/40 text-rose-200'
               }`}
               title="Light Power Band & Solar Status"
             >
               {isSolarPowered ? (
-                <Sun className="w-3.5 h-3.5 shrink-0" />
+                <Sun className="w-3 h-3 shrink-0" />
               ) : (
-                <Zap className="w-3.5 h-3.5 shrink-0" />
+                <Zap className="w-3 h-3 shrink-0" />
               )}
               <span>
                 {isSolarPowered
@@ -4839,14 +4873,14 @@ export const PlayerHome2D: React.FC<PlayerHome2DProps> = ({
                 setDrawerTab('NONE');
                 setShowHouseTools((v) => !v);
               }}
-              className={`pointer-events-auto min-h-[30px] px-3 rounded-full border text-[11px] font-semibold flex items-center gap-1.5 shadow-md whitespace-nowrap cursor-pointer transition-colors ${
+              className={`pointer-events-auto min-h-[28px] px-2.5 rounded-xl border text-[11px] font-semibold flex items-center gap-1.5 shadow-md whitespace-nowrap cursor-pointer transition-colors ${
                 showHouseTools || isArrangeMode || drawerTab === 'FURNITURE' || drawerTab === 'UPGRADE' || drawerTab === 'PAINT'
                   ? 'bg-amber-400 text-stone-950 border-amber-200'
-                  : 'bg-[#1B244C]/92 hover:bg-[#243063] border-white/15 text-sky-100'
+                  : 'bg-[#141B3D]/90 hover:bg-[#243063] border-white/15 text-sky-100'
               }`}
               title="House Tools: Arrange, Storage, Furniture, Paint & Upgrade"
             >
-              <SlidersHorizontal className="w-3.5 h-3.5 shrink-0" />
+              <SlidersHorizontal className="w-3 h-3 shrink-0" />
               <span>House Tools</span>
               <ChevronDown
                 className={`w-3 h-3 transition-transform duration-150 ${showHouseTools ? 'rotate-180' : ''}`}
@@ -6488,7 +6522,7 @@ export const PlayerHome2D: React.FC<PlayerHome2DProps> = ({
       )}
 
       {/* MINIMAL CANVAS VIEWPORT CONTROLS (Max 3 controls: Roof Toggle, Fit/Reset, Zoom -/+) */}
-      <div className="absolute right-3 top-28 z-30 pointer-events-auto flex flex-col items-end gap-1.5">
+      <div className="absolute right-2.5 sm:right-3 top-[6.25rem] z-30 pointer-events-auto flex flex-col items-end gap-1.5">
         <button
           type="button"
           onClick={() => {
@@ -6646,70 +6680,24 @@ export const PlayerHome2D: React.FC<PlayerHome2DProps> = ({
         </div>
       )}
 
-      {/* CLEAN BOTTOM OVERLAY: ROOM TABS + SINGLE EXIT CTA + CONTEXTUAL ACTIONS + NAV */}
-      <div className="absolute bottom-3 pb-safe inset-x-3 z-40 pointer-events-none flex flex-col items-center gap-2 max-w-5xl mx-auto">
-        {/* Room Tabs + Single Exit House Action */}
-        <div className="pointer-events-auto w-full flex items-center justify-between gap-2">
-          {visibleRooms.length > 0 ? (
-            <div className="flex-1 min-w-0 flex items-center gap-1 overflow-x-auto no-scrollbar bg-[#161E42]/92 backdrop-blur-md border border-white/15 rounded-full p-1 shadow-lg">
-              {visibleRooms.length > 1 && (
-                <button
-                  type="button"
-                  onClick={() => {
-                    setRoomFilterMode('ALL');
-                    setTappedContext(null);
-                    resetIsoCamera();
-                  }}
-                  className={`min-h-[30px] px-2.5 rounded-full text-[11px] font-semibold whitespace-nowrap shrink-0 cursor-pointer transition-colors ${
-                    roomFilterMode === 'ALL'
-                      ? 'bg-amber-400 text-stone-950 shadow-sm'
-                      : 'text-sky-200 hover:text-white hover:bg-white/10'
-                  }`}
-                  title="Show all unlocked rooms"
-                >
-                  All Rooms
-                </button>
-              )}
-              {visibleRooms.map((r) => {
-                const isActive =
-                  visibleRooms.length === 1 ? activeRoom === r.id : roomFilterMode === r.id;
-                return (
-                  <button
-                    key={r.id}
-                    type="button"
-                    onClick={() => jumpToRoom(r.id, true)}
-                    className={`min-h-[30px] px-3 rounded-full text-[11px] font-semibold transition-colors whitespace-nowrap shrink-0 cursor-pointer ${
-                      isActive
-                        ? 'bg-amber-400 text-stone-950 shadow-sm'
-                        : 'text-sky-100/85 hover:text-white hover:bg-white/10'
-                    }`}
-                    title={`Zoom & center on ${r.name}`}
-                  >
-                    {r.shortName}
-                  </button>
-                );
-              })}
-            </div>
-          ) : (
-            <div />
-          )}
+      {/* SLIM BOTTOM DOCK: FLOATING TOAST + EXPANDABLE ACTIONS SHEET + ROOM/EXIT + QUICK STRIP + NAV */}
+      <div className="absolute bottom-2 pb-safe inset-x-2.5 sm:inset-x-3 z-40 pointer-events-none flex flex-col items-center gap-1.5 max-w-5xl mx-auto">
+        {/* Auto-fading Toast Whisper (only appears briefly when triggered) */}
+        {showToastChip && statusToast && (
+          <div className="pointer-events-auto max-w-md rounded-xl bg-[#111836]/95 backdrop-blur-md border border-sky-400/35 px-3 py-1.5 shadow-xl flex items-center gap-2 text-[11px] text-sky-100">
+            <span className="truncate flex-1">{statusToast}</span>
+            <button
+              type="button"
+              onClick={() => setShowToastChip(false)}
+              className="text-sky-300/70 hover:text-white shrink-0 cursor-pointer"
+              aria-label="Dismiss notice"
+            >
+              <X className="w-3.5 h-3.5" />
+            </button>
+          </div>
+        )}
 
-          <button
-            type="button"
-            onClick={() => {
-              soundEngine.playDoorOpenClose();
-              if (onExitDoor) onExitDoor();
-              else onGoToDrive();
-            }}
-            className="min-h-[38px] px-3.5 rounded-full bg-emerald-500 hover:bg-emerald-400 border border-emerald-200/70 text-stone-950 font-['Bungee'] text-[10.5px] flex items-center gap-1.5 shadow-xl whitespace-nowrap shrink-0 cursor-pointer active:scale-[0.98] transition-transform"
-            title="Walk out your front door onto your compound lawn"
-          >
-            <DoorOpen className="w-3.5 h-3.5 shrink-0" />
-            <span>Exit House</span>
-          </button>
-        </div>
-
-        {/* Centered Status Prompt & Contextual Room / Item Actions */}
+        {/* Contextual Actions Sheet + Quick Action Strip */}
         {(() => {
           const effectiveRoomScope =
             tappedContext !== null
@@ -6726,371 +6714,646 @@ export const PlayerHome2D: React.FC<PlayerHome2DProps> = ({
               ? 'FOYER'
               : 'BED';
 
-          const showSleepBtn =
-            showAllRoomActions ||
-            effectiveRoomScope === 'ALL' ||
-            effectiveRoomScope === 'BED';
-          const showChillBtn =
-            showAllRoomActions ||
-            effectiveRoomScope === 'ALL' ||
-            effectiveRoomScope === 'BED' ||
-            effectiveRoomScope === 'LOUNGE';
-          const showCookBtn =
-            showAllRoomActions ||
-            effectiveRoomScope === 'ALL' ||
-            effectiveRoomScope === 'KITCHEN' ||
-            effectiveRoomScope === 'BED';
-          const showNoodlesBtn =
-            noodleQty > 0 &&
-            (showAllRoomActions ||
-              effectiveRoomScope === 'ALL' ||
-              effectiveRoomScope === 'KITCHEN' ||
-              effectiveRoomScope === 'BED');
-          const showKettleBtn =
-            hasMicrowave &&
-            (showAllRoomActions || effectiveRoomScope === 'KITCHEN');
-          const showWaterBtn =
-            hasWaterDispenser &&
-            (showAllRoomActions || effectiveRoomScope === 'KITCHEN' || effectiveRoomScope === 'BATH');
-          const showWashBtn =
-            hasWashingMachine &&
-            (showAllRoomActions || effectiveRoomScope === 'BATH' || effectiveRoomScope === 'ALL');
-          const showConsoleBtn =
-            hasGamingConsole &&
-            (showAllRoomActions || effectiveRoomScope === 'LOUNGE');
-          const showAudioBtn =
-            hasSoundSystem &&
-            (showAllRoomActions || effectiveRoomScope === 'LOUNGE');
-          const showTvBtn =
-            canWatchTv &&
-            (showAllRoomActions || effectiveRoomScope === 'LOUNGE');
-          const showDeskPcBtn =
-            hasDesktopPc &&
-            (showAllRoomActions || effectiveRoomScope === 'DESK' || effectiveRoomScope === 'BED');
-          const showLaptopBtn =
-            (wireStatus === 'ACCEPTED' || laptopOwned) &&
-            Boolean(onOpenLaptop) &&
-            (showAllRoomActions ||
-              effectiveRoomScope === 'ALL' ||
-              effectiveRoomScope === 'DESK' ||
-              effectiveRoomScope === 'BED');
-          const showFoyerStorageBtn = effectiveRoomScope === 'FOYER' && !showAllRoomActions;
+          const cookCount = Math.max(1, Math.min(Math.max(1, noodleQty), homeNoodleQty));
 
-          const hasExtraHidden =
-            !showAllRoomActions &&
-            ((hasMicrowave && !showKettleBtn) ||
-              (hasWaterDispenser && !showWaterBtn) ||
-              (hasGamingConsole && !showConsoleBtn) ||
-              (hasSoundSystem && !showAudioBtn) ||
-              (canWatchTv && !showTvBtn) ||
-              (hasDesktopPc && !showDeskPcBtn));
+          // Build ordered quick-strip actions prioritized for current room/tapped item
+          const quickButtons: React.ReactNode[] = [];
+          const pushSleep = () =>
+            quickButtons.push(
+              <button
+                key="q-sleep"
+                type="button"
+                onClick={triggerSleepAction}
+                className={`h-8 px-2.5 rounded-xl text-[11px] font-semibold flex items-center gap-1.5 whitespace-nowrap shrink-0 cursor-pointer transition-colors ${
+                  showSleepPicker
+                    ? 'bg-indigo-500 text-white ring-1 ring-indigo-300'
+                    : 'bg-indigo-600/85 hover:bg-indigo-500 text-white'
+                }`}
+              >
+                <Bed className="w-3.5 h-3.5 shrink-0" />
+                <span>{sleepActionLabel}</span>
+              </button>
+            );
+          const pushChill = () =>
+            quickButtons.push(
+              <button
+                key="q-chill"
+                type="button"
+                onClick={triggerChillFunAction}
+                className="h-8 px-2.5 rounded-xl bg-violet-600/85 hover:bg-violet-500 text-white text-[11px] font-semibold flex items-center gap-1.5 whitespace-nowrap shrink-0 cursor-pointer transition-colors"
+                title="Play Afrobeat & Whot Cards (+25 Fun · +12 Social)"
+              >
+                <Sparkles className="w-3.5 h-3.5 shrink-0" />
+                <span>Chill</span>
+              </button>
+            );
+          const pushKitchen = () =>
+            quickButtons.push(
+              <button
+                key="q-kitchen"
+                type="button"
+                onClick={() => openKitchenModal('STOVE')}
+                className="h-8 px-2.5 rounded-xl bg-emerald-600/85 hover:bg-emerald-500 text-white text-[11px] font-semibold flex items-center gap-1.5 whitespace-nowrap shrink-0 cursor-pointer transition-colors"
+              >
+                <Utensils className="w-3.5 h-3.5 shrink-0" />
+                <span>Kitchen</span>
+              </button>
+            );
+
+          if (effectiveRoomScope === 'KITCHEN') {
+            pushKitchen();
+            if (noodleQty > 0) {
+              quickButtons.push(
+                <button
+                  key="q-noodles"
+                  type="button"
+                  onClick={() => triggerCookNoodles(cookCount)}
+                  className="h-8 px-2.5 rounded-xl bg-amber-400 hover:bg-amber-300 text-stone-950 text-[11px] font-bold whitespace-nowrap shrink-0 cursor-pointer tabular-nums"
+                >
+                  🍜 {cookCount}pc (+{cookCount * 15}⚡)
+                </button>
+              );
+            }
+            if (hasMicrowave) {
+              quickButtons.push(
+                <button
+                  key="q-kettle"
+                  type="button"
+                  onClick={triggerQuickHeatAction}
+                  className="h-8 px-2.5 rounded-xl bg-white/10 hover:bg-white/20 text-amber-200 text-[11px] font-semibold whitespace-nowrap shrink-0 cursor-pointer"
+                >
+                  ☕ Kettle
+                </button>
+              );
+            }
+            if (hasWaterDispenser) {
+              quickButtons.push(
+                <button
+                  key="q-water"
+                  type="button"
+                  onClick={triggerDispenserAction}
+                  className="h-8 px-2.5 rounded-xl bg-white/10 hover:bg-white/20 text-cyan-200 text-[11px] font-semibold whitespace-nowrap shrink-0 cursor-pointer"
+                >
+                  🧊 Water
+                </button>
+              );
+            }
+          } else if (effectiveRoomScope === 'BATH') {
+            if (hasWashingMachine) {
+              quickButtons.push(
+                <button
+                  key="q-wash"
+                  type="button"
+                  onClick={triggerWashingMachineAction}
+                  className="h-8 px-2.5 rounded-xl bg-teal-600/90 hover:bg-teal-500 text-white text-[11px] font-semibold whitespace-nowrap shrink-0 cursor-pointer"
+                >
+                  🫧 Wash
+                </button>
+              );
+            }
+            if (hasWaterDispenser) {
+              quickButtons.push(
+                <button
+                  key="q-water"
+                  type="button"
+                  onClick={triggerDispenserAction}
+                  className="h-8 px-2.5 rounded-xl bg-white/10 hover:bg-white/20 text-cyan-200 text-[11px] font-semibold whitespace-nowrap shrink-0 cursor-pointer"
+                >
+                  🧊 Water
+                </button>
+              );
+            }
+            pushSleep();
+            pushChill();
+          } else if (effectiveRoomScope === 'LOUNGE') {
+            if (canWatchTv) {
+              quickButtons.push(
+                <button
+                  key="q-tv"
+                  type="button"
+                  onClick={triggerTvAction}
+                  className="h-8 px-2.5 rounded-xl bg-sky-600/90 hover:bg-sky-500 text-white text-[11px] font-semibold flex items-center gap-1 whitespace-nowrap shrink-0 cursor-pointer"
+                >
+                  <Tv className="w-3.5 h-3.5 shrink-0" />
+                  <span>{unlockedTierIndex >= 2 ? 'Pool & TV' : 'Watch TV'}</span>
+                </button>
+              );
+            }
+            if (hasGamingConsole) {
+              quickButtons.push(
+                <button
+                  key="q-console"
+                  type="button"
+                  onClick={triggerGamingConsoleAction}
+                  className="h-8 px-2.5 rounded-xl bg-white/10 hover:bg-white/20 text-indigo-200 text-[11px] font-semibold whitespace-nowrap shrink-0 cursor-pointer"
+                >
+                  🎮 Console
+                </button>
+              );
+            }
+            if (hasSoundSystem) {
+              quickButtons.push(
+                <button
+                  key="q-audio"
+                  type="button"
+                  onClick={triggerSoundSystemAction}
+                  className="h-8 px-2.5 rounded-xl bg-white/10 hover:bg-white/20 text-fuchsia-200 text-[11px] font-semibold whitespace-nowrap shrink-0 cursor-pointer"
+                >
+                  🔊 Audio
+                </button>
+              );
+            }
+            pushChill();
+          } else if (effectiveRoomScope === 'FOYER') {
+            quickButtons.push(
+              <button
+                key="q-storage"
+                type="button"
+                onClick={() => {
+                  setSelectedStorageBoxIdx(0);
+                  setShowStorageModal(true);
+                }}
+                className="h-8 px-2.5 rounded-xl bg-amber-400 hover:bg-amber-300 text-stone-950 text-[11px] font-bold flex items-center gap-1.5 whitespace-nowrap shrink-0 cursor-pointer"
+              >
+                <Box className="w-3.5 h-3.5 shrink-0" />
+                <span>Storage</span>
+              </button>
+            );
+            pushSleep();
+            pushKitchen();
+          } else if (effectiveRoomScope === 'DESK') {
+            if (hasDesktopPc) {
+              quickButtons.push(
+                <button
+                  key="q-deskpc"
+                  type="button"
+                  onClick={triggerDesktopPcAction}
+                  className="h-8 px-2.5 rounded-xl bg-slate-700 hover:bg-slate-600 text-white text-[11px] font-semibold whitespace-nowrap shrink-0 cursor-pointer"
+                >
+                  🖥️ Desk PC
+                </button>
+              );
+            }
+            if ((wireStatus === 'ACCEPTED' || laptopOwned) && onOpenLaptop) {
+              quickButtons.push(
+                <button
+                  key="q-laptop"
+                  type="button"
+                  onClick={() => {
+                    if (laptopOwned && laptopInBag) {
+                      setStatusToast('🎒 Laptop is packed in your Bag — unpack it or visit Computer Village.');
+                      onOpenBag?.();
+                      return;
+                    }
+                    onOpenLaptop();
+                  }}
+                  className="h-8 px-2.5 rounded-xl bg-purple-600 hover:bg-purple-500 text-white text-[11px] font-semibold flex items-center gap-1 whitespace-nowrap shrink-0 cursor-pointer"
+                >
+                  <Laptop className="w-3.5 h-3.5 shrink-0" />
+                  <span>{laptopOwned ? (laptopInBag ? 'Laptop (Bag)' : laptopBroken ? 'Broken' : 'Laptop') : 'Get Laptop'}</span>
+                </button>
+              );
+            }
+            pushSleep();
+          } else {
+            pushSleep();
+            pushChill();
+            pushKitchen();
+            if ((wireStatus === 'ACCEPTED' || laptopOwned) && onOpenLaptop) {
+              quickButtons.push(
+                <button
+                  key="q-laptop"
+                  type="button"
+                  onClick={() => {
+                    if (laptopOwned && laptopInBag) {
+                      setStatusToast('🎒 Laptop is packed in your Bag — tap Unpack inside Actions or Bag.');
+                      onOpenBag?.();
+                      return;
+                    }
+                    if (!isPowerOnline) {
+                      setStatusToast('🌑 Power Off! Turn on Generator, Solar, or wait for NEPA light.');
+                    }
+                    onOpenLaptop();
+                  }}
+                  className={`h-8 px-2.5 rounded-xl text-[11px] font-semibold flex items-center gap-1 whitespace-nowrap shrink-0 cursor-pointer ${
+                    laptopBroken
+                      ? 'bg-rose-600 text-white'
+                      : laptopInBag
+                        ? 'bg-amber-400/20 border border-amber-400/40 text-amber-200'
+                        : 'bg-white/10 hover:bg-white/20 text-purple-200'
+                  }`}
+                >
+                  <Laptop className="w-3.5 h-3.5 shrink-0" />
+                  <span>{laptopOwned ? (laptopInBag ? 'Laptop (Bag)' : 'Laptop') : 'Get Laptop'}</span>
+                </button>
+              );
+            }
+          }
 
           return (
-            <div className="pointer-events-auto w-full bg-[#161E42]/92 backdrop-blur-md border border-white/15 rounded-2xl px-3 py-2 shadow-xl flex flex-col items-center justify-center gap-1.5 text-center">
-              <div className="w-full flex items-center justify-between gap-2 min-w-0">
-                <p className="text-[11px] font-medium text-sky-100/90 truncate flex-1 text-left">
-                  {statusToast}
-                </p>
-                {tappedContext && (
-                  <button
-                    type="button"
-                    onClick={() => setTappedContext(null)}
-                    className="px-2 py-0.5 rounded-full bg-white/10 hover:bg-white/20 text-[10px] font-semibold text-sky-200 shrink-0 cursor-pointer"
-                  >
-                    Show Room
-                  </button>
-                )}
-              </div>
-              <div className="flex flex-wrap items-center justify-center gap-1.5 max-w-full">
-                {showSleepBtn && (
-                  <button
-                    type="button"
-                    onClick={triggerSleepAction}
-                    className={`min-h-[36px] px-3 rounded-xl text-white text-xs font-bold flex items-center gap-1.5 whitespace-nowrap active:scale-[0.98] transition-transform cursor-pointer ${
-                      showSleepPicker
-                        ? 'bg-indigo-500 ring-2 ring-indigo-300'
-                        : 'bg-indigo-600 hover:bg-indigo-500'
-                    }`}
-                  >
-                    <Bed className="w-4 h-4 shrink-0" />
-                    <span>{sleepActionLabel}</span>
-                  </button>
-                )}
-
-                {showNoodlesBtn && (() => {
-                  const cookCount = Math.max(1, Math.min(noodleQty, homeNoodleQty));
-                  return (
-                    <div className="flex items-center gap-1 bg-amber-950/70 border border-amber-400/50 rounded-xl p-1">
-                      <button
-                        type="button"
-                        onClick={() => setHomeNoodleQty(Math.max(1, cookCount - 1))}
-                        className="w-6 h-6 rounded-lg bg-[#1B244C] text-white text-xs font-bold cursor-pointer"
-                      >
-                        -
-                      </button>
-                      <button
-                        type="button"
-                        onClick={() => triggerCookNoodles(cookCount)}
-                        className="min-h-[28px] px-2 rounded-lg bg-amber-400 hover:bg-amber-300 text-stone-950 text-[11px] font-black whitespace-nowrap cursor-pointer tabular-nums"
-                        title={`Cook ${cookCount} piece(s) from your ${noodleQty} pcs stock (+15 Energy/pc)`}
-                      >
-                        🍜 {cookCount}/{noodleQty}pc (+{cookCount * 15}⚡)
-                      </button>
-                      <button
-                        type="button"
-                        onClick={() => setHomeNoodleQty(Math.min(noodleQty, cookCount + 1))}
-                        className="w-6 h-6 rounded-lg bg-[#1B244C] text-white text-xs font-bold cursor-pointer"
-                      >
-                        +
-                      </button>
-                    </div>
-                  );
-                })()}
-
-                {showChillBtn && (
-                  <button
-                    type="button"
-                    onClick={triggerChillFunAction}
-                    className="min-h-[36px] px-2.5 rounded-xl bg-violet-600 hover:bg-violet-500 text-white text-xs font-bold flex items-center gap-1.5 whitespace-nowrap active:scale-[0.98] transition-transform cursor-pointer"
-                    title="Play Afrobeat & Whot Cards (+25 Fun · +12 Social)"
-                  >
-                    <Sparkles className="w-4 h-4 shrink-0" />
-                    <span>Chill (+25 Fun)</span>
-                  </button>
-                )}
-
-                {showCookBtn && (
-                  <button
-                    type="button"
-                    onClick={() => openKitchenModal('STOVE')}
-                    className="min-h-[36px] px-2.5 rounded-xl bg-emerald-600 hover:bg-emerald-500 text-white text-xs font-bold flex items-center gap-1.5 whitespace-nowrap active:scale-[0.98] transition-transform cursor-pointer"
-                  >
-                    <Utensils className="w-4 h-4 shrink-0" />
-                    <span>Kitchen &amp; Stove</span>
-                  </button>
-                )}
-
-                {showKettleBtn && (
-                  <button
-                    type="button"
-                    onClick={triggerQuickHeatAction}
-                    className="min-h-[36px] px-2.5 rounded-xl bg-amber-600 hover:bg-amber-500 text-white text-xs font-bold flex items-center gap-1 whitespace-nowrap active:scale-[0.98] transition-transform cursor-pointer"
-                  >
-                    <span>☕ Kettle</span>
-                  </button>
-                )}
-
-                {showWaterBtn && (
-                  <button
-                    type="button"
-                    onClick={triggerDispenserAction}
-                    className="min-h-[36px] px-2.5 rounded-xl bg-cyan-600 hover:bg-cyan-500 text-white text-xs font-bold flex items-center gap-1 whitespace-nowrap active:scale-[0.98] transition-transform cursor-pointer"
-                  >
-                    <span>🧊 Water</span>
-                  </button>
-                )}
-
-                {showWashBtn && (
-                  <button
-                    type="button"
-                    onClick={triggerWashingMachineAction}
-                    className="min-h-[36px] px-2.5 rounded-xl bg-teal-600 hover:bg-teal-500 text-white text-xs font-bold flex items-center gap-1 whitespace-nowrap active:scale-[0.98] transition-transform cursor-pointer"
-                  >
-                    <span>🫧 Wash</span>
-                  </button>
-                )}
-
-                {showConsoleBtn && (
-                  <button
-                    type="button"
-                    onClick={triggerGamingConsoleAction}
-                    className="min-h-[36px] px-2.5 rounded-xl bg-indigo-500 hover:bg-indigo-400 text-white text-xs font-bold flex items-center gap-1 whitespace-nowrap active:scale-[0.98] transition-transform cursor-pointer"
-                  >
-                    <span>🎮 Console</span>
-                  </button>
-                )}
-
-                {showAudioBtn && (
-                  <button
-                    type="button"
-                    onClick={triggerSoundSystemAction}
-                    className="min-h-[36px] px-2.5 rounded-xl bg-fuchsia-600 hover:bg-fuchsia-500 text-white text-xs font-bold flex items-center gap-1 whitespace-nowrap active:scale-[0.98] transition-transform cursor-pointer"
-                  >
-                    <span>🔊 Audio</span>
-                  </button>
-                )}
-
-                {showDeskPcBtn && (
-                  <button
-                    type="button"
-                    onClick={triggerDesktopPcAction}
-                    className="min-h-[36px] px-2.5 rounded-xl bg-slate-700 hover:bg-slate-600 text-white text-xs font-bold flex items-center gap-1 whitespace-nowrap active:scale-[0.98] transition-transform cursor-pointer"
-                  >
-                    <span>🖥️ Desk PC</span>
-                  </button>
-                )}
-
-                {showTvBtn && (
-                  <button
-                    type="button"
-                    onClick={triggerTvAction}
-                    className="min-h-[36px] px-2.5 rounded-xl bg-sky-600 hover:bg-sky-500 text-white text-xs font-bold flex items-center gap-1.5 whitespace-nowrap active:scale-[0.98] transition-transform cursor-pointer"
-                  >
-                    <Tv className="w-4 h-4 shrink-0" />
-                    <span>{unlockedTierIndex >= 2 ? 'Pool & TV' : 'Watch TV'}</span>
-                  </button>
-                )}
-
-                {showFoyerStorageBtn && (
-                  <button
-                    type="button"
-                    onClick={() => {
-                      setSelectedStorageBoxIdx(0);
-                      setShowStorageModal(true);
-                    }}
-                    className="min-h-[36px] px-3 rounded-xl bg-amber-500 hover:bg-amber-400 text-stone-950 text-xs font-bold flex items-center gap-1.5 whitespace-nowrap cursor-pointer"
-                  >
-                    <Box className="w-4 h-4 shrink-0" />
-                    <span>Open Storage</span>
-                  </button>
-                )}
-
-                {showLaptopBtn && onOpenLaptop && (
-                  <div className="flex items-center gap-1">
+            <>
+              {/* Expandable Full Home Actions Bottom Sheet */}
+              {showActionsDrawer && (
+                <div className="pointer-events-auto w-full bg-[#141B3D]/97 backdrop-blur-md border border-white/15 rounded-2xl p-3 shadow-2xl space-y-2.5 max-h-[42dvh] overflow-y-auto">
+                  <div className="flex items-center justify-between gap-2 border-b border-white/10 pb-1.5">
+                    <span className="text-[11px] font-['Bungee'] text-amber-300 tracking-wide">
+                      HOME &amp; ROOM ACTIONS
+                    </span>
                     <button
                       type="button"
-                      onClick={() => {
-                        if (laptopOwned && laptopInBag) {
-                          setStatusToast('🎒 Laptop is packed in your Bag — click Unpack or visit Computer Village in Ikeja!');
-                          onOpenBag?.();
-                          return;
-                        }
-                        if (!isPowerOnline) {
-                          setStatusToast('🌑 Power Off! Turn on Generator, install Solar, or wait for NEPA light to boot your Laptop.');
-                        }
-                        onOpenLaptop();
-                      }}
-                      className={`min-h-[36px] px-2.5 rounded-xl text-xs font-bold flex items-center gap-1.5 whitespace-nowrap active:scale-[0.98] transition-transform cursor-pointer ${
-                        laptopBroken
-                          ? 'bg-rose-700 hover:bg-rose-600 text-white border border-rose-300'
-                          : laptopInBag
-                            ? 'bg-amber-600 hover:bg-amber-500 text-stone-950'
-                            : !isPowerOnline
-                              ? 'bg-slate-800 text-slate-300 border border-rose-500/50'
-                              : laptopOwned
-                                ? 'bg-purple-600 hover:bg-purple-500 text-white shadow-lg'
-                                : 'bg-purple-950 hover:bg-purple-900 text-purple-200 border border-purple-400/50'
-                      }`}
+                      onClick={() => setShowActionsDrawer(false)}
+                      className="px-2 py-0.5 rounded-lg bg-white/10 hover:bg-white/20 text-[11px] font-semibold text-sky-100 cursor-pointer"
                     >
-                      <Laptop className="w-4 h-4 shrink-0" />
-                      <span>
-                        {laptopOwned
-                          ? laptopInBag
-                            ? 'Laptop (In Bag)'
-                            : laptopBroken
-                              ? 'Laptop Broken!'
-                              : isPowerOnline
-                                ? 'Laptop OS'
-                                : 'Laptop (No Power)'
-                          : 'Get Laptop'}
-                      </span>
+                      Close
                     </button>
-                    {laptopOwned && onToggleLaptopInBag && (
+                  </div>
+
+                  {/* Section: Care & Entertainment */}
+                  <div className="space-y-1">
+                    <div className="text-[10px] font-semibold uppercase tracking-wider text-sky-300/60">
+                      Rest &amp; Recreation
+                    </div>
+                    <div className="flex flex-wrap gap-1.5">
                       <button
                         type="button"
                         onClick={() => {
-                          onToggleLaptopInBag();
-                          setStatusToast(
-                            laptopInBag
-                              ? '💻 Laptop unpacked onto your desk.'
-                              : '🎒 Laptop packed into your Bag — head to Computer Village Ikeja for repair!'
-                          );
+                          setShowActionsDrawer(false);
+                          triggerSleepAction();
                         }}
-                        className="min-h-[36px] px-2.5 rounded-xl bg-[#1B244C] hover:bg-[#25336B] border border-white/15 text-amber-300 text-[11px] font-bold whitespace-nowrap cursor-pointer"
-                        title={laptopInBag ? 'Place Laptop back on Home Desk' : 'Pack Laptop into your Bag'}
+                        className="min-h-[36px] px-3 rounded-xl bg-indigo-600 hover:bg-indigo-500 text-white text-xs font-semibold flex items-center gap-1.5 cursor-pointer"
                       >
-                        {laptopInBag ? 'Unpack' : 'Pack Bag'}
+                        <Bed className="w-3.5 h-3.5 shrink-0" />
+                        <span>{sleepActionLabel}</span>
+                      </button>
+
+                      <button
+                        type="button"
+                        onClick={triggerChillFunAction}
+                        className="min-h-[36px] px-3 rounded-xl bg-violet-600 hover:bg-violet-500 text-white text-xs font-semibold flex items-center gap-1.5 cursor-pointer"
+                      >
+                        <Sparkles className="w-3.5 h-3.5 shrink-0" />
+                        <span>Chill (+25 Fun)</span>
+                      </button>
+
+                      {hasWashingMachine && (
+                        <button
+                          type="button"
+                          onClick={triggerWashingMachineAction}
+                          className="min-h-[36px] px-3 rounded-xl bg-teal-600 hover:bg-teal-500 text-white text-xs font-semibold cursor-pointer"
+                        >
+                          🫧 Wash
+                        </button>
+                      )}
+
+                      {canWatchTv && (
+                        <button
+                          type="button"
+                          onClick={triggerTvAction}
+                          className="min-h-[36px] px-3 rounded-xl bg-sky-600 hover:bg-sky-500 text-white text-xs font-semibold flex items-center gap-1.5 cursor-pointer"
+                        >
+                          <Tv className="w-3.5 h-3.5 shrink-0" />
+                          <span>{unlockedTierIndex >= 2 ? 'Pool & TV' : 'Watch TV'}</span>
+                        </button>
+                      )}
+
+                      {hasGamingConsole && (
+                        <button
+                          type="button"
+                          onClick={triggerGamingConsoleAction}
+                          className="min-h-[36px] px-3 rounded-xl bg-indigo-500 hover:bg-indigo-400 text-white text-xs font-semibold cursor-pointer"
+                        >
+                          🎮 Console
+                        </button>
+                      )}
+
+                      {hasSoundSystem && (
+                        <button
+                          type="button"
+                          onClick={triggerSoundSystemAction}
+                          className="min-h-[36px] px-3 rounded-xl bg-fuchsia-600 hover:bg-fuchsia-500 text-white text-xs font-semibold cursor-pointer"
+                        >
+                          🔊 Audio
+                        </button>
+                      )}
+                    </div>
+                  </div>
+
+                  {/* Section: Kitchen & Storage */}
+                  <div className="space-y-1">
+                    <div className="text-[10px] font-semibold uppercase tracking-wider text-sky-300/60">
+                      Kitchen &amp; Storage
+                    </div>
+                    <div className="flex flex-wrap items-center gap-1.5">
+                      <button
+                        type="button"
+                        onClick={() => {
+                          setShowActionsDrawer(false);
+                          openKitchenModal('STOVE');
+                        }}
+                        className="min-h-[36px] px-3 rounded-xl bg-emerald-600 hover:bg-emerald-500 text-white text-xs font-semibold flex items-center gap-1.5 cursor-pointer"
+                      >
+                        <Utensils className="w-3.5 h-3.5 shrink-0" />
+                        <span>Kitchen &amp; Stove</span>
+                      </button>
+
+                      {noodleQty > 0 && (
+                        <div className="flex items-center gap-1 bg-amber-950/70 border border-amber-400/50 rounded-xl p-1">
+                          <button
+                            type="button"
+                            onClick={() => setHomeNoodleQty(Math.max(1, cookCount - 1))}
+                            className="w-6 h-6 rounded-lg bg-[#1B244C] text-white text-xs font-bold cursor-pointer"
+                          >
+                            -
+                          </button>
+                          <button
+                            type="button"
+                            onClick={() => triggerCookNoodles(cookCount)}
+                            className="min-h-[28px] px-2 rounded-lg bg-amber-400 hover:bg-amber-300 text-stone-950 text-[11px] font-black whitespace-nowrap cursor-pointer tabular-nums"
+                          >
+                            🍜 {cookCount}/{noodleQty}pc (+{cookCount * 15}⚡)
+                          </button>
+                          <button
+                            type="button"
+                            onClick={() => setHomeNoodleQty(Math.min(noodleQty, cookCount + 1))}
+                            className="w-6 h-6 rounded-lg bg-[#1B244C] text-white text-xs font-bold cursor-pointer"
+                          >
+                            +
+                          </button>
+                        </div>
+                      )}
+
+                      {hasMicrowave && (
+                        <button
+                          type="button"
+                          onClick={triggerQuickHeatAction}
+                          className="min-h-[36px] px-3 rounded-xl bg-amber-600 hover:bg-amber-500 text-white text-xs font-semibold cursor-pointer"
+                        >
+                          ☕ Kettle
+                        </button>
+                      )}
+
+                      {hasWaterDispenser && (
+                        <button
+                          type="button"
+                          onClick={triggerDispenserAction}
+                          className="min-h-[36px] px-3 rounded-xl bg-cyan-600 hover:bg-cyan-500 text-white text-xs font-semibold cursor-pointer"
+                        >
+                          🧊 Water
+                        </button>
+                      )}
+
+                      <button
+                        type="button"
+                        onClick={() => {
+                          setShowActionsDrawer(false);
+                          setSelectedStorageBoxIdx(0);
+                          setShowStorageModal(true);
+                        }}
+                        className="min-h-[36px] px-3 rounded-xl bg-[#1D2857] hover:bg-[#25336B] border border-amber-400/35 text-amber-200 text-xs font-semibold flex items-center gap-1.5 cursor-pointer"
+                      >
+                        <Box className="w-3.5 h-3.5 shrink-0" />
+                        <span>Storage ({getTotalHomeStorageUsed(homeStorageBoxes)}/{getTotalHomeStorageCapacity(homeStorageBoxes)})</span>
+                      </button>
+                    </div>
+                  </div>
+
+                  {/* Section: Tech & Devices */}
+                  <div className="space-y-1">
+                    <div className="text-[10px] font-semibold uppercase tracking-wider text-sky-300/60">
+                      Tech &amp; Devices
+                    </div>
+                    <div className="flex flex-wrap items-center gap-1.5">
+                      {hasDesktopPc && (
+                        <button
+                          type="button"
+                          onClick={() => {
+                            setShowActionsDrawer(false);
+                            triggerDesktopPcAction();
+                          }}
+                          className="min-h-[36px] px-3 rounded-xl bg-slate-700 hover:bg-slate-600 text-white text-xs font-semibold cursor-pointer"
+                        >
+                          🖥️ Desk PC
+                        </button>
+                      )}
+
+                      {(wireStatus === 'ACCEPTED' || laptopOwned) && onOpenLaptop && (
+                        <div className="flex items-center gap-1">
+                          <button
+                            type="button"
+                            onClick={() => {
+                              setShowActionsDrawer(false);
+                              if (laptopOwned && laptopInBag) {
+                                setStatusToast('🎒 Laptop is packed in your Bag — click Unpack or visit Computer Village in Ikeja!');
+                                onOpenBag?.();
+                                return;
+                              }
+                              if (!isPowerOnline) {
+                                setStatusToast('🌑 Power Off! Turn on Generator, install Solar, or wait for NEPA light to boot your Laptop.');
+                              }
+                              onOpenLaptop();
+                            }}
+                            className={`min-h-[36px] px-3 rounded-xl text-xs font-semibold flex items-center gap-1.5 whitespace-nowrap cursor-pointer ${
+                              laptopBroken
+                                ? 'bg-rose-700 hover:bg-rose-600 text-white border border-rose-300'
+                                : laptopInBag
+                                  ? 'bg-amber-500 hover:bg-amber-400 text-stone-950'
+                                  : !isPowerOnline
+                                    ? 'bg-slate-800 text-slate-300 border border-rose-500/50'
+                                    : laptopOwned
+                                      ? 'bg-purple-600 hover:bg-purple-500 text-white'
+                                      : 'bg-purple-950 hover:bg-purple-900 text-purple-200 border border-purple-400/50'
+                            }`}
+                          >
+                            <Laptop className="w-3.5 h-3.5 shrink-0" />
+                            <span>
+                              {laptopOwned
+                                ? laptopInBag
+                                  ? 'Laptop (In Bag)'
+                                  : laptopBroken
+                                    ? 'Laptop Broken!'
+                                    : isPowerOnline
+                                      ? 'Laptop OS'
+                                      : 'Laptop (No Power)'
+                                : 'Get Laptop'}
+                            </span>
+                          </button>
+                          {laptopOwned && onToggleLaptopInBag && (
+                            <button
+                              type="button"
+                              onClick={() => {
+                                onToggleLaptopInBag();
+                                setStatusToast(
+                                  laptopInBag
+                                    ? '💻 Laptop unpacked onto your desk.'
+                                    : '🎒 Laptop packed into your Bag — head to Computer Village Ikeja for repair!'
+                                );
+                              }}
+                              className="min-h-[36px] px-2.5 rounded-xl bg-[#1B244C] hover:bg-[#25336B] border border-white/15 text-amber-300 text-xs font-semibold whitespace-nowrap cursor-pointer"
+                            >
+                              {laptopInBag ? 'Unpack' : 'Pack Bag'}
+                            </button>
+                          )}
+                        </div>
+                      )}
+
+                      <button
+                        type="button"
+                        onClick={() => {
+                          if (phoneLeftAtHome) {
+                            onPickUpPhoneFromTable?.();
+                            setStatusToast(`📱 Picked up your phone (${phoneBattery}%).`);
+                          } else {
+                            const chosenTable =
+                              furnitureIds.includes('desk_chair_set') && !unplacedHomeItems.includes('desk_chair_set')
+                                ? 'desk_chair_set'
+                                : furnitureIds.includes('dining_table_set') && !unplacedHomeItems.includes('dining_table_set')
+                                  ? 'dining_table_set'
+                                  : furnitureIds.includes('nightstand_lamp') && !unplacedHomeItems.includes('nightstand_lamp')
+                                    ? 'nightstand_lamp'
+                                    : 'starter_side_table';
+                            onDropPhoneOnTable?.(chosenTable);
+                            setStatusToast(
+                              phoneIssues.chargingPort
+                                ? '🔌⚠️ Phone on table — Charging Port broken!'
+                                : isPowerOnline
+                                  ? '📱⚡ Phone dropped on table & charging!'
+                                  : '📱 Phone dropped on table (awaiting power).'
+                            );
+                          }
+                        }}
+                        className={`min-h-[36px] px-3 rounded-xl text-xs font-semibold flex items-center gap-1.5 whitespace-nowrap cursor-pointer ${
+                          phoneLeftAtHome
+                            ? 'bg-emerald-500 hover:bg-emerald-400 text-stone-950'
+                            : 'bg-[#1D2857] hover:bg-[#25336B] border border-sky-400/40 text-sky-200'
+                        }`}
+                      >
+                        <Smartphone className="w-3.5 h-3.5 shrink-0" />
+                        <span>{phoneLeftAtHome ? `Pick Up Phone (${phoneBattery}%)` : 'Drop Phone on Table'}</span>
+                      </button>
+
+                      {tabletOwned && onOpenTablet && (
+                        <button
+                          type="button"
+                          onClick={() => {
+                            setShowActionsDrawer(false);
+                            onOpenTablet();
+                          }}
+                          className="min-h-[36px] px-3 rounded-xl bg-sky-600 hover:bg-sky-500 text-white text-xs font-semibold flex items-center gap-1.5 whitespace-nowrap cursor-pointer"
+                        >
+                          <span>📲 EyePed Tablet</span>
+                        </button>
+                      )}
+                    </div>
+                  </div>
+                </div>
+              )}
+
+              {/* Room Tabs + Exit House (single clean row) */}
+              <div className="pointer-events-auto w-full flex items-center justify-between gap-1.5">
+                {visibleRooms.length > 0 ? (
+                  <div className="flex-1 min-w-0 flex items-center gap-1 overflow-x-auto no-scrollbar bg-[#141B3D]/92 backdrop-blur-md border border-white/12 rounded-xl p-1 shadow-lg">
+                    {visibleRooms.length > 1 && (
+                      <button
+                        type="button"
+                        onClick={() => {
+                          setRoomFilterMode('ALL');
+                          setTappedContext(null);
+                          resetIsoCamera();
+                        }}
+                        className={`min-h-[28px] px-2.5 rounded-lg text-[11px] font-semibold whitespace-nowrap shrink-0 cursor-pointer transition-colors ${
+                          roomFilterMode === 'ALL'
+                            ? 'bg-amber-400 text-stone-950 shadow-sm'
+                            : 'text-sky-200 hover:text-white hover:bg-white/10'
+                        }`}
+                      >
+                        All
                       </button>
                     )}
+                    {visibleRooms.map((r) => {
+                      const isActive =
+                        visibleRooms.length === 1 ? activeRoom === r.id : roomFilterMode === r.id;
+                      return (
+                        <button
+                          key={r.id}
+                          type="button"
+                          onClick={() => jumpToRoom(r.id, true)}
+                          className={`min-h-[28px] px-2.5 rounded-lg text-[11px] font-semibold transition-colors whitespace-nowrap shrink-0 cursor-pointer ${
+                            isActive
+                              ? 'bg-amber-400 text-stone-950 shadow-sm'
+                              : 'text-sky-100/85 hover:text-white hover:bg-white/10'
+                          }`}
+                          title={`Zoom & center on ${r.name}`}
+                        >
+                          {r.shortName}
+                        </button>
+                      );
+                    })}
                   </div>
+                ) : (
+                  <div />
                 )}
 
                 <button
                   type="button"
                   onClick={() => {
-                    if (phoneLeftAtHome) {
-                      onPickUpPhoneFromTable?.();
-                      setStatusToast(`📱 Picked up your phone (${phoneBattery}%).`);
-                    } else {
-                      const chosenTable =
-                        furnitureIds.includes('desk_chair_set') && !unplacedHomeItems.includes('desk_chair_set')
-                          ? 'desk_chair_set'
-                          : furnitureIds.includes('dining_table_set') && !unplacedHomeItems.includes('dining_table_set')
-                            ? 'dining_table_set'
-                            : furnitureIds.includes('nightstand_lamp') && !unplacedHomeItems.includes('nightstand_lamp')
-                              ? 'nightstand_lamp'
-                              : 'starter_side_table';
-                      onDropPhoneOnTable?.(chosenTable);
-                      setStatusToast(
-                        phoneIssues.chargingPort
-                          ? '🔌⚠️ Phone on table — Charging Port broken!'
-                          : isPowerOnline
-                            ? '📱⚡ Phone dropped on table & charging!'
-                            : '📱 Phone dropped on table (awaiting power).'
-                      );
-                    }
+                    soundEngine.playDoorOpenClose();
+                    if (onExitDoor) onExitDoor();
+                    else onGoToDrive();
                   }}
-                  className={`min-h-[36px] px-2.5 rounded-xl text-xs font-bold flex items-center gap-1.5 whitespace-nowrap active:scale-[0.98] transition-transform cursor-pointer ${
-                    phoneLeftAtHome
-                      ? 'bg-emerald-500 hover:bg-emerald-400 text-stone-950'
-                      : 'bg-[#1D2857] hover:bg-[#25336B] border border-sky-400/40 text-sky-200'
-                  }`}
+                  className="min-h-[36px] px-3 rounded-xl bg-emerald-500 hover:bg-emerald-400 border border-emerald-200/60 text-stone-950 font-['Bungee'] text-[10px] flex items-center gap-1 shadow-lg whitespace-nowrap shrink-0 cursor-pointer active:scale-[0.98] transition-transform"
+                  title="Walk out your front door onto your compound lawn"
                 >
-                  <Smartphone className="w-3.5 h-3.5 shrink-0" />
-                  <span>
-                    {phoneLeftAtHome
-                      ? `Pick Up Phone (${phoneBattery}%)`
-                      : 'Drop Phone on Table'}
-                  </span>
+                  <DoorOpen className="w-3.5 h-3.5 shrink-0" />
+                  <span>Exit</span>
                 </button>
-
-                {tabletOwned && onOpenTablet && (
-                  <button
-                    type="button"
-                    onClick={onOpenTablet}
-                    className="min-h-[36px] px-2.5 rounded-xl bg-sky-600 hover:bg-sky-500 text-white text-xs font-bold flex items-center gap-1.5 whitespace-nowrap cursor-pointer"
-                  >
-                    <span>📲 EyePed Tablet</span>
-                  </button>
-                )}
-
-                {(hasExtraHidden || showAllRoomActions) && (
-                  <button
-                    type="button"
-                    onClick={() => setShowAllRoomActions((v) => !v)}
-                    className="min-h-[36px] px-2.5 rounded-xl bg-white/10 hover:bg-white/20 text-sky-100 text-[11px] font-semibold whitespace-nowrap cursor-pointer"
-                  >
-                    {showAllRoomActions ? 'Less' : '+ More'}
-                  </button>
-                )}
               </div>
-            </div>
+
+              {/* Single-Row Slim Quick Action Bar */}
+              <div className="pointer-events-auto w-full bg-[#141B3D]/92 backdrop-blur-md border border-white/12 rounded-2xl p-1 shadow-xl flex items-center gap-1.5">
+                <div className="flex-1 min-w-0 flex items-center gap-1 overflow-x-auto no-scrollbar">
+                  {quickButtons}
+                </div>
+                <button
+                  type="button"
+                  onClick={() => {
+                    setShowTopStatsDropdown(false);
+                    setShowHouseTools(false);
+                    setShowActionsDrawer((v) => !v);
+                  }}
+                  className={`h-8 px-2.5 rounded-xl border text-[11px] font-bold flex items-center gap-1 whitespace-nowrap shrink-0 cursor-pointer transition-colors ${
+                    showActionsDrawer
+                      ? 'bg-amber-400 text-stone-950 border-amber-200'
+                      : 'bg-white/8 hover:bg-white/15 border-white/15 text-amber-300'
+                  }`}
+                  aria-expanded={showActionsDrawer}
+                  title="All room & device actions"
+                >
+                  <span>Actions</span>
+                  <ChevronDown
+                    className={`w-3.5 h-3.5 transition-transform duration-150 ${
+                      showActionsDrawer ? '' : 'rotate-180'
+                    }`}
+                  />
+                </button>
+              </div>
+            </>
           );
         })()}
 
-        {/* Sleek Floating Bottom Navigation Bar (5 equal columns so zero edge clipping on mobile) */}
+        {/* Sleek Floating Bottom Navigation Bar */}
         <nav
           aria-label="Home Navigation"
-          className="pointer-events-auto w-full bg-[#141B3D]/96 border border-white/15 rounded-2xl p-1.5 shadow-2xl grid grid-cols-5 gap-1"
+          className="pointer-events-auto w-full bg-[#141B3D]/96 border border-white/15 rounded-2xl p-1 shadow-2xl grid grid-cols-5 gap-1"
         >
           <button
             type="button"
             onClick={() => {
               setShowSleepPicker(false);
               setShowTopStatsDropdown(false);
+              setShowActionsDrawer(false);
               setDrawerTab((t) => (t === 'WARDROBE' ? 'NONE' : 'WARDROBE'));
             }}
-            className={`min-h-[46px] sm:min-h-[44px] px-1 sm:px-3 py-1 rounded-xl flex flex-col sm:flex-row items-center justify-center gap-0.5 sm:gap-1.5 text-[10px] sm:text-xs font-semibold leading-tight cursor-pointer transition-colors whitespace-nowrap min-w-0 ${
+            className={`min-h-[44px] px-1 sm:px-3 py-1 rounded-xl flex flex-col sm:flex-row items-center justify-center gap-0.5 sm:gap-1.5 text-[10px] sm:text-xs font-semibold leading-tight cursor-pointer transition-colors whitespace-nowrap min-w-0 ${
               drawerTab === 'WARDROBE'
                 ? 'bg-emerald-400 text-stone-950'
                 : 'text-sky-100/85 hover:text-white hover:bg-white/8'
@@ -7106,9 +7369,10 @@ export const PlayerHome2D: React.FC<PlayerHome2DProps> = ({
               setDrawerTab('NONE');
               setShowSleepPicker(false);
               setShowTopStatsDropdown(false);
+              setShowActionsDrawer(false);
               resetIsoCamera();
             }}
-            className={`min-h-[46px] sm:min-h-[44px] px-1 sm:px-3 py-1 rounded-xl flex flex-col sm:flex-row items-center justify-center gap-0.5 sm:gap-1.5 text-[10px] sm:text-xs font-semibold leading-tight cursor-pointer transition-colors whitespace-nowrap min-w-0 ${
+            className={`min-h-[44px] px-1 sm:px-3 py-1 rounded-xl flex flex-col sm:flex-row items-center justify-center gap-0.5 sm:gap-1.5 text-[10px] sm:text-xs font-semibold leading-tight cursor-pointer transition-colors whitespace-nowrap min-w-0 ${
               drawerTab === 'NONE'
                 ? 'bg-amber-400/18 text-amber-300 border border-amber-400/40'
                 : 'text-sky-100/85 hover:text-white hover:bg-white/8'
@@ -7121,7 +7385,7 @@ export const PlayerHome2D: React.FC<PlayerHome2DProps> = ({
           <button
             type="button"
             onClick={onGoToDrive}
-            className="min-h-[46px] sm:min-h-[44px] px-1 sm:px-3 py-1 rounded-xl flex flex-col sm:flex-row items-center justify-center gap-0.5 sm:gap-1.5 text-[10px] sm:text-xs font-semibold leading-tight text-sky-100/85 hover:text-white hover:bg-white/8 cursor-pointer transition-colors whitespace-nowrap min-w-0"
+            className="min-h-[44px] px-1 sm:px-3 py-1 rounded-xl flex flex-col sm:flex-row items-center justify-center gap-0.5 sm:gap-1.5 text-[10px] sm:text-xs font-semibold leading-tight text-sky-100/85 hover:text-white hover:bg-white/8 cursor-pointer transition-colors whitespace-nowrap min-w-0"
           >
             <Car className="w-4 h-4 shrink-0" />
             <span className="truncate">{compactDriveLabel.toLowerCase().includes('bus') ? 'Bus' : 'Work'}</span>
@@ -7131,13 +7395,14 @@ export const PlayerHome2D: React.FC<PlayerHome2DProps> = ({
             type="button"
             onClick={() => {
               setShowTopStatsDropdown(false);
+              setShowActionsDrawer(false);
               if (onOpenMap) {
                 onOpenMap();
               } else {
                 setStatusToast('Head to Drive to view Lagos City Map');
               }
             }}
-            className="min-h-[46px] sm:min-h-[44px] px-1 sm:px-3 py-1 rounded-xl flex flex-col sm:flex-row items-center justify-center gap-0.5 sm:gap-1.5 text-[10px] sm:text-xs font-semibold leading-tight text-sky-100/85 hover:text-white hover:bg-white/8 cursor-pointer transition-colors whitespace-nowrap min-w-0"
+            className="min-h-[44px] px-1 sm:px-3 py-1 rounded-xl flex flex-col sm:flex-row items-center justify-center gap-0.5 sm:gap-1.5 text-[10px] sm:text-xs font-semibold leading-tight text-sky-100/85 hover:text-white hover:bg-white/8 cursor-pointer transition-colors whitespace-nowrap min-w-0"
           >
             <MapPin className="w-4 h-4 shrink-0" />
             <span className="truncate">Map</span>
@@ -7147,9 +7412,10 @@ export const PlayerHome2D: React.FC<PlayerHome2DProps> = ({
             type="button"
             onClick={() => {
               setShowTopStatsDropdown(false);
+              setShowActionsDrawer(false);
               onOpenPhone();
             }}
-            className={`min-h-[46px] sm:min-h-[44px] px-1 sm:px-3 py-1 rounded-xl border flex flex-col sm:flex-row items-center justify-center gap-0.5 sm:gap-1.5 text-[10px] sm:text-xs font-semibold leading-tight cursor-pointer transition-colors whitespace-nowrap min-w-0 ${
+            className={`min-h-[44px] px-1 sm:px-3 py-1 rounded-xl border flex flex-col sm:flex-row items-center justify-center gap-0.5 sm:gap-1.5 text-[10px] sm:text-xs font-semibold leading-tight cursor-pointer transition-colors whitespace-nowrap min-w-0 ${
               phoneLeftAtHome
                 ? 'bg-amber-950/80 hover:bg-amber-900 border-amber-400/50 text-amber-200'
                 : 'bg-[#1F2A5C] hover:bg-[#2A3878] border-white/15 text-emerald-300'
