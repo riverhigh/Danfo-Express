@@ -20,6 +20,7 @@ import {
   StorageLocationTarget,
   VEHICLE_STORAGE_MAX_ITEMS,
 } from '../game/storageSystem';
+import { getFoodFreshnessInfo } from '../game/cookingData';
 import { Box, Lock, Package, Plus, ShieldCheck, Truck, X } from 'lucide-react';
 
 interface StorageSystemModalProps {
@@ -43,6 +44,7 @@ interface StorageSystemModalProps {
     itemId: string,
     qty: number
   ) => { ok: boolean; msg: string };
+  currentDay?: number;
 }
 
 export const StorageSystemModal: React.FC<StorageSystemModalProps> = ({
@@ -61,6 +63,7 @@ export const StorageSystemModal: React.FC<StorageSystemModalProps> = ({
   homeStorageBoxes,
   onBuyHomeStorageBox,
   onTransferItem,
+  currentDay = 1,
 }) => {
   const [selectedBoxIdx, setSelectedBoxIdx] = useState<number>(initialBoxIndex);
   const [rightTab, setRightTab] = useState<'BAG' | 'VEHICLE'>('BAG');
@@ -313,8 +316,16 @@ export const StorageSystemModal: React.FC<StorageSystemModalProps> = ({
                         <span className="text-xl shrink-0">{item.icon}</span>
                         <div className="min-w-0">
                           <div className="text-xs font-bold text-white truncate">{item.name}</div>
-                          <div className="text-[10px] text-stone-400 truncate">
-                            {item.category === 'CONTRABAND' ? '⚠️ Contraband' : item.category}
+                          <div className="text-[10px] text-stone-400 truncate flex items-center gap-1.5">
+                            <span>{item.category === 'CONTRABAND' ? '⚠️ Contraband' : item.category}</span>
+                            {(() => {
+                              const f = getFoodFreshnessInfo(item, currentDay);
+                              return f.isCooked ? (
+                                <span className={f.daysLeft <= 1 ? 'text-amber-300 font-mono' : 'text-emerald-300 font-mono'}>
+                                  · {f.label}
+                                </span>
+                              ) : null;
+                            })()}
                           </div>
                         </div>
                       </div>
@@ -426,8 +437,16 @@ export const StorageSystemModal: React.FC<StorageSystemModalProps> = ({
                           <span className="text-xl shrink-0">{item.icon}</span>
                           <div className="min-w-0">
                             <div className="text-xs font-bold text-white truncate">{item.name}</div>
-                            <div className="text-[10px] text-stone-400 truncate">
-                              {item.category === 'CONTRABAND' ? '⚠️ Contraband' : item.category}
+                            <div className="text-[10px] text-stone-400 truncate flex items-center gap-1.5">
+                              <span>{item.category === 'CONTRABAND' ? '⚠️ Contraband' : item.category}</span>
+                              {(() => {
+                                const f = getFoodFreshnessInfo(item, currentDay);
+                                return f.isCooked ? (
+                                  <span className={f.daysLeft <= 1 ? 'text-amber-300 font-mono' : 'text-emerald-300 font-mono'}>
+                                    · {f.label}
+                                  </span>
+                                ) : null;
+                              })()}
                             </div>
                           </div>
                         </div>
@@ -536,8 +555,16 @@ export const StorageSystemModal: React.FC<StorageSystemModalProps> = ({
                         <span className="text-xl shrink-0">{item.icon}</span>
                         <div className="min-w-0">
                           <div className="text-xs font-bold text-white truncate">{item.name}</div>
-                          <div className="text-[10px] text-stone-400 truncate">
-                            {item.category === 'CONTRABAND' ? '🕶️ Concealed Contraband' : item.category}
+                          <div className="text-[10px] text-stone-400 truncate flex items-center gap-1.5">
+                            <span>{item.category === 'CONTRABAND' ? '🕶️ Concealed Contraband' : item.category}</span>
+                            {(() => {
+                              const f = getFoodFreshnessInfo(item, currentDay);
+                              return f.isCooked ? (
+                                <span className={f.daysLeft <= 1 ? 'text-amber-300 font-mono' : 'text-emerald-300 font-mono'}>
+                                  · {f.label}
+                                </span>
+                              ) : null;
+                            })()}
                           </div>
                         </div>
                       </div>

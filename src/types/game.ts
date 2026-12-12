@@ -569,6 +569,12 @@ export interface InventoryItem {
   icon: string;
   description: string;
   effect?: string;
+  isCookedFood?: boolean;
+  cookedDay?: number;
+  spoilDay?: number;
+  hungerGain?: number;
+  energyGain?: number;
+  funGain?: number;
 }
 
 export interface JerrycanSlot {
@@ -1224,6 +1230,12 @@ export interface StoredItemRecord {
   effect?: string;
   drugId?: DrugItemId;
   isKush?: boolean;
+  isCookedFood?: boolean;
+  cookedDay?: number;
+  spoilDay?: number;
+  hungerGain?: number;
+  energyGain?: number;
+  funGain?: number;
 }
 
 export interface HomeStorageBox {

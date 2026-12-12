@@ -87,6 +87,8 @@ import {
   StorageLocationTarget,
 } from '../game/storageSystem';
 import { StorageSystemModal } from './StorageSystemModal';
+import { HomeKitchenModal, KitchenCookDestination } from './HomeKitchenModal';
+import { getCupboardCapacity, getFridgeCapacity } from '../game/cookingData';
 import { buildStylizedHuman, isSharedHumanResource } from '../game/three/ProceduralHuman';
 import { soundEngine } from '../audio/soundEngine';
 import { formatGameDate } from '../hooks/useGameSave';
@@ -194,11 +196,24 @@ interface PlayerHome2DProps {
     itemId: string,
     qty: number
   ) => { ok: boolean; msg: string };
+  fridgeItems?: StoredItemRecord[];
+  cupboardItems?: StoredItemRecord[];
+  onCookAtStove?: (
+    recipeId: string,
+    destination: KitchenCookDestination
+  ) => { ok: boolean; msg: string };
+  onEatStoredFood?: (
+    source: 'FRIDGE' | 'CUPBOARD',
+    itemId: string
+  ) => { ok: boolean; msg: string };
+  onEatBagFood?: (itemId: string) => { ok: boolean; msg: string };
 }
 
 type HomeInteractAction =
   | 'SLEEP'
   | 'EAT'
+  | 'FRIDGE'
+  | 'CUPBOARD'
   | 'QUICK_EAT'
   | 'TV'
   | 'EXIT_DOOR'
@@ -652,6 +667,11 @@ export const PlayerHome2D: React.FC<PlayerHome2DProps> = ({
   kushGrams = 0,
   onBuyHomeStorageBox,
   onTransferStorageItem,
+  fridgeItems = [],
+  cupboardItems = [],
+  onCookAtStove,
+  onEatStoredFood,
+  onEatBagFood,
 }) => {
   const walletNaira = gameState.walletNaira || 0;
   const bankBalanceNaira = gameState.bankBalanceNaira ?? 0;
@@ -681,6 +701,8 @@ export const PlayerHome2D: React.FC<PlayerHome2DProps> = ({
   const [drawerTab, setDrawerTab] = useState<'NONE' | 'UPGRADE' | 'FURNITURE' | 'WARDROBE' | 'POWER'>('NONE');
   const [showStorageModal, setShowStorageModal] = useState<boolean>(false);
   const [selectedStorageBoxIdx, setSelectedStorageBoxIdx] = useState<number>(0);
+  const [showKitchenModal, setShowKitchenModal] = useState<boolean>(false);
+  const [kitchenInitialTab, setKitchenInitialTab] = useState<'STOVE' | 'FRIDGE' | 'CUPBOARD'>('STOVE');
   const [showSleepPicker, setShowSleepPicker] = useState<boolean>(false);
   const [activeDevicePrompt, setActiveDevicePrompt] = useState<DevicePromptKind | null>(null);
   const [showTopStatsDropdown, setShowTopStatsDropdown] = useState<boolean>(false);
@@ -2461,6 +2483,59 @@ export const PlayerHome2D: React.FC<PlayerHome2DProps> = ({
       tagInteractive(mwGroup, 'EAT');
       roomGroups.kitchen_dining_area.add(mwGroup);
       registerMovable(mwGroup, 'kitchen_microwave_stand', 'Kitchen Microwave Stand', 'kitchen_dining_area');
+
+      // Full Kitchen 4-Burner Gas Stove & Counter (North Wall)
+      const stoveCounterGroup = new THREE.Group();
+      stoveCounterGroup.position.set(-7.5, 0.04, -8.75);
+      const counterCab = new THREE.Mesh(new THREE.BoxGeometry(1.75, 0.88, 0.78), flatMat('#334155'));
+      counterCab.position.y = 0.44;
+      counterCab.castShadow = true;
+      const stoveTop = new THREE.Mesh(new THREE.BoxGeometry(1.78, 0.06, 0.82), flatMat('#cbd5e1', 0.3, 0.5));
+      stoveTop.position.y = 0.91;
+      const burner1 = new THREE.Mesh(new THREE.CylinderGeometry(0.16, 0.18, 0.04, 12), flatMat('#09090b'));
+      burner1.position.set(-0.35, 0.96, -0.1);
+      const burner2 = new THREE.Mesh(new THREE.CylinderGeometry(0.16, 0.18, 0.04, 12), flatMat('#09090b'));
+      burner2.position.set(0.35, 0.96, -0.1);
+      const stewPot = new THREE.Mesh(new THREE.CylinderGeometry(0.2, 0.18, 0.24, 12), flatMat('#94a3b8', 0.25, 0.7));
+      stewPot.position.set(-0.35, 1.09, -0.1);
+      const potLid = new THREE.Mesh(new THREE.CylinderGeometry(0.21, 0.21, 0.04, 12), flatMat('#e2e8f0', 0.2, 0.75));
+      potLid.position.set(-0.35, 1.22, -0.1);
+      stoveCounterGroup.add(counterCab, stoveTop, burner1, burner2, stewPot, potLid);
+      tagInteractive(stoveCounterGroup, 'EAT');
+      roomGroups.kitchen_dining_area.add(stoveCounterGroup);
+      registerMovable(stoveCounterGroup, 'kitchen_gas_stove', 'Gas Stove & Cooking Counter', 'kitchen_dining_area');
+
+      // Full Double-Door Kitchen Fridge
+      const fullFridgeGroup = new THREE.Group();
+      fullFridgeGroup.position.set(-5.3, 0.04, -8.75);
+      const fridgeBody = new THREE.Mesh(new THREE.BoxGeometry(0.95, 1.95, 0.82), flatMat('#e2e8f0', 0.25, 0.35));
+      fridgeBody.position.y = 0.975;
+      fridgeBody.castShadow = true;
+      const fridgeSeam = new THREE.Mesh(new THREE.BoxGeometry(0.96, 0.04, 0.84), flatMat('#475569'));
+      fridgeSeam.position.y = 1.32;
+      const fridgeHandleTop = new THREE.Mesh(new THREE.BoxGeometry(0.05, 0.42, 0.06), flatMat('#334155'));
+      fridgeHandleTop.position.set(-0.34, 1.58, 0.43);
+      const fridgeHandleBot = new THREE.Mesh(new THREE.BoxGeometry(0.05, 0.56, 0.06), flatMat('#334155'));
+      fridgeHandleBot.position.set(-0.34, 0.84, 0.43);
+      fullFridgeGroup.add(fridgeBody, fridgeSeam, fridgeHandleTop, fridgeHandleBot);
+      tagInteractive(fullFridgeGroup, 'FRIDGE');
+      roomGroups.kitchen_dining_area.add(fullFridgeGroup);
+      registerMovable(fullFridgeGroup, 'kitchen_full_fridge', 'Double-Door Kitchen Fridge', 'kitchen_dining_area');
+
+      // Kitchen Wooden Pantry Cupboard
+      const kitchenCupboardGroup = new THREE.Group();
+      kitchenCupboardGroup.position.set(-3.4, 0.04, -8.75);
+      const cupBody = new THREE.Mesh(new THREE.BoxGeometry(1.25, 1.85, 0.72), flatMat('#78350f'));
+      cupBody.position.y = 0.925;
+      cupBody.castShadow = true;
+      const cupDivider = new THREE.Mesh(new THREE.BoxGeometry(0.04, 1.75, 0.74), flatMat('#451a03'));
+      cupDivider.position.y = 0.925;
+      const cupShelfBar = new THREE.Mesh(new THREE.BoxGeometry(1.26, 0.05, 0.74), flatMat('#451a03'));
+      cupShelfBar.position.y = 0.98;
+      kitchenCupboardGroup.add(cupBody, cupDivider, cupShelfBar);
+      tagInteractive(kitchenCupboardGroup, 'CUPBOARD');
+      roomGroups.kitchen_dining_area.add(kitchenCupboardGroup);
+      registerMovable(kitchenCupboardGroup, 'kitchen_pantry_cupboard', 'Kitchen Pantry Cupboard', 'kitchen_dining_area');
     }
 
     // 12. ROOM 4: BEDROOM MAJOR STUDIO (Double bed with purple bedding, PC work desk, circular ring light)
@@ -2772,6 +2847,23 @@ export const PlayerHome2D: React.FC<PlayerHome2DProps> = ({
       roomGroups.bedroom_minor.add(cookGroup);
       fMap.mini_fridge_cooker = cookGroup;
 
+      // Starter Single-Room Pantry Cupboard & Camp Stove (Always available in Tier 0+ so player can cook & store food)
+      const starterPantryGroup = new THREE.Group();
+      starterPantryGroup.position.set(-4.5, 0.04, 7.35);
+      const pantryCabinet = new THREE.Mesh(new THREE.BoxGeometry(0.72, 1.08, 1.1), flatMat('#78350f'));
+      pantryCabinet.position.y = 0.54;
+      pantryCabinet.castShadow = true;
+      const starterStove = new THREE.Mesh(new THREE.BoxGeometry(0.5, 0.08, 0.52), flatMat('#1e293b'));
+      starterStove.position.set(0, 1.12, -0.22);
+      const starterPot = new THREE.Mesh(new THREE.CylinderGeometry(0.17, 0.15, 0.2, 10), flatMat('#cbd5e1', 0.3, 0.6));
+      starterPot.position.set(0, 1.26, -0.22);
+      const starterCooler = new THREE.Mesh(new THREE.BoxGeometry(0.46, 0.34, 0.4), flatMat('#38bdf8'));
+      starterCooler.position.set(0, 1.25, 0.3);
+      starterPantryGroup.add(pantryCabinet, starterStove, starterPot, starterCooler);
+      tagInteractive(starterPantryGroup, 'EAT');
+      roomGroups.bedroom_minor.add(starterPantryGroup);
+      registerMovable(starterPantryGroup, 'starter_stove_cupboard', 'Starter Stove & Cupboard', 'bedroom_minor');
+
       // (I) 32" LED TV & STAND (Purchasable ₦18,000)
       const roomTvGroup = new THREE.Group();
       roomTvGroup.position.set(-4.55, 0.04, 5.9);
@@ -2824,7 +2916,7 @@ export const PlayerHome2D: React.FC<PlayerHome2DProps> = ({
       freezerLed.position.set(0.29, 0.18, 0.36);
       freezerGroup.add(freezerBody, freezerLid, freezerHandle, freezerLed);
       freezerGroup.visible = ownedInit.has('chest_freezer');
-      tagInteractive(freezerGroup, 'EAT');
+      tagInteractive(freezerGroup, 'FRIDGE');
       roomGroups.bedroom_minor.add(freezerGroup);
       fMap.chest_freezer = freezerGroup;
 
@@ -3601,8 +3693,6 @@ export const PlayerHome2D: React.FC<PlayerHome2DProps> = ({
     hasWaterDispenser;
   const canCookHere = unlockedTierIndex >= 2 || hasMiniCooker || hasMicrowave;
   const canWatchTv = unlockedTierIndex >= 2 || hasRoomTv;
-  const baseMealCost = unlockedTierIndex >= 2 ? 1200 : 800;
-  const effectiveMealCost = hasChestFreezer ? Math.max(400, baseMealCost - 300) : baseMealCost;
 
   const visibleRooms = showAllRoomsUnveiled
     ? APARTMENT_ROOMS
@@ -3703,27 +3793,20 @@ export const PlayerHome2D: React.FC<PlayerHome2DProps> = ({
     setStatusToast(`${currentRoomDef.shortName} · Choose sleep duration`);
   };
 
-  const triggerEatAction = () => {
-    if (!canCookHere) {
-      setDrawerTab('FURNITURE');
-      setShowSleepPicker(false);
-      setStatusToast('Buy the Camp Gas Cooker or Microwave in Furniture to prepare meals at home');
-      return;
-    }
-    const cost = effectiveMealCost;
-    if (walletNaira < cost) {
-      setStatusToast(`Need ₦${cost.toLocaleString()} cash to prepare a hot meal`);
-      return;
-    }
-    jumpToRoom(unlockedTierIndex >= 2 ? 'kitchen_dining_area' : 'bedroom_minor');
-    const bonusEnergy = hasDiningTable ? 42 : 35;
-    const bonusHunger = hasDiningTable ? 35 : 28;
-    onUpdateWalletAndCred(-cost, 0, Math.min(100, energy + bonusEnergy));
-    onUpdateNeeds?.({ hunger: Math.min(100, hunger + bonusHunger) });
-    onAdvanceTime?.(30, false, false);
-    soundEngine.playCoin();
+  const openKitchenModal = (tab: 'STOVE' | 'FRIDGE' | 'CUPBOARD' = 'STOVE') => {
+    setActiveDevicePrompt(null);
+    setDrawerTab('NONE');
+    setShowHouseTools(false);
+    setShowSleepPicker(false);
+    setShowTopStatsDropdown(false);
+    setKitchenInitialTab(tab);
+    setShowKitchenModal(true);
     setStatusToast(
-      `Ate hot Jollof (+${bonusEnergy} Energy, +${bonusHunger} Hunger, -₦${cost.toLocaleString()})`
+      tab === 'FRIDGE'
+        ? '❄️ Opened Home Fridge — store or eat chilled meals (3d fresh)'
+        : tab === 'CUPBOARD'
+        ? '🗄️ Opened Kitchen Cupboard — store groceries & snacks'
+        : '🍳 Opened Home Stove & Kitchen — cook Lagos dishes with ingredients'
     );
   };
 
@@ -3915,7 +3998,15 @@ export const PlayerHome2D: React.FC<PlayerHome2DProps> = ({
     } else if (action === 'EAT') {
       setActiveDevicePrompt(null);
       setTappedContext('KITCHEN');
-      triggerEatAction();
+      openKitchenModal('STOVE');
+    } else if (action === 'FRIDGE') {
+      setActiveDevicePrompt(null);
+      setTappedContext('KITCHEN');
+      openKitchenModal('FRIDGE');
+    } else if (action === 'CUPBOARD') {
+      setActiveDevicePrompt(null);
+      setTappedContext('KITCHEN');
+      openKitchenModal('CUPBOARD');
     } else if (action === 'QUICK_EAT') {
       setActiveDevicePrompt(null);
       setTappedContext('KITCHEN');
@@ -6003,10 +6094,10 @@ export const PlayerHome2D: React.FC<PlayerHome2DProps> = ({
             effectiveRoomScope === 'BED' ||
             effectiveRoomScope === 'LOUNGE';
           const showCookBtn =
-            canCookHere &&
-            (showAllRoomActions ||
-              effectiveRoomScope === 'ALL' ||
-              effectiveRoomScope === 'KITCHEN');
+            showAllRoomActions ||
+            effectiveRoomScope === 'ALL' ||
+            effectiveRoomScope === 'KITCHEN' ||
+            effectiveRoomScope === 'BED';
           const showNoodlesBtn =
             noodleQty > 0 &&
             (showAllRoomActions ||
@@ -6129,15 +6220,11 @@ export const PlayerHome2D: React.FC<PlayerHome2DProps> = ({
                 {showCookBtn && (
                   <button
                     type="button"
-                    onClick={triggerEatAction}
+                    onClick={() => openKitchenModal('STOVE')}
                     className="min-h-[36px] px-2.5 rounded-xl bg-emerald-600 hover:bg-emerald-500 text-white text-xs font-bold flex items-center gap-1.5 whitespace-nowrap active:scale-[0.98] transition-transform cursor-pointer"
                   >
                     <Utensils className="w-4 h-4 shrink-0" />
-                    <span>
-                      {unlockedTierIndex >= 2
-                        ? `Eat (₦${effectiveMealCost.toLocaleString()})`
-                        : `Cook (₦${effectiveMealCost.toLocaleString()})`}
-                    </span>
+                    <span>Kitchen &amp; Stove</span>
                   </button>
                 )}
 
@@ -6416,6 +6503,47 @@ export const PlayerHome2D: React.FC<PlayerHome2DProps> = ({
             ? onTransferStorageItem(from, to, itemId, qty)
             : { ok: false, msg: 'Storage transfer unavailable here.' }
         }
+        currentDay={gameState.dayNumber || 1}
+      />
+      <HomeKitchenModal
+        isOpen={showKitchenModal}
+        initialTab={kitchenInitialTab}
+        onClose={() => setShowKitchenModal(false)}
+        currentDay={gameState.dayNumber || 1}
+        bagInventory={gameState.inventory || []}
+        fridgeItems={fridgeItems}
+        cupboardItems={cupboardItems}
+        fridgeCapacity={getFridgeCapacity(furnitureIds, unlockedTierIndex)}
+        cupboardCapacity={getCupboardCapacity(unlockedTierIndex)}
+        hasUpgradedKitchen={canCookHere}
+        onCookAtStove={(recipeId, destination) => {
+          const res = onCookAtStove
+            ? onCookAtStove(recipeId, destination)
+            : { ok: false, msg: 'Stove cooking unavailable here.' };
+          setStatusToast(res.msg);
+          return res;
+        }}
+        onEatStoredFood={(source, itemId) => {
+          const res = onEatStoredFood
+            ? onEatStoredFood(source, itemId)
+            : { ok: false, msg: 'Kitchen meal action unavailable here.' };
+          setStatusToast(res.msg);
+          return res;
+        }}
+        onEatBagFood={(itemId) => {
+          const res = onEatBagFood
+            ? onEatBagFood(itemId)
+            : { ok: false, msg: 'Bag food action unavailable here.' };
+          setStatusToast(res.msg);
+          return res;
+        }}
+        onTransferStorageItem={(from, to, itemId, qty) => {
+          const res = onTransferStorageItem
+            ? onTransferStorageItem(from, to, itemId, qty)
+            : { ok: false, msg: 'Storage transfer unavailable here.' };
+          setStatusToast(res.msg);
+          return res;
+        }}
       />
       <PhonePlugMiniGame
         isOpen={showPhonePlugMiniGame}

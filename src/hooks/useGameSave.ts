@@ -247,6 +247,8 @@ export interface SaveData {
   installedHiddenStorageVehicles?: Record<string, boolean>;
   vehicleStorageItems?: Record<string, StoredItemRecord[]>;
   homeStorageBoxes?: HomeStorageBox[];
+  fridgeItems?: StoredItemRecord[];
+  cupboardItems?: StoredItemRecord[];
   laptopHealth?: number;
   laptopBroken?: boolean;
   laptopInBag?: boolean;
@@ -528,6 +530,8 @@ export const DEFAULT_SAVE: SaveData = {
   installedHiddenStorageVehicles: {},
   vehicleStorageItems: {},
   homeStorageBoxes: [],
+  fridgeItems: [],
+  cupboardItems: [],
   laptopHealth: 100,
   laptopBroken: false,
   laptopInBag: false,
@@ -1009,6 +1013,12 @@ function normalizeSave(raw: any): SaveData {
       ? parsed.homeStorageBoxes
           .filter((b: any) => b && typeof b.id === 'string' && Array.isArray(b.items))
           .slice(0, 12)
+      : [],
+    fridgeItems: Array.isArray(parsed.fridgeItems)
+      ? parsed.fridgeItems.filter((i: any) => i && typeof i.id === 'string' && typeof i.quantity === 'number' && i.quantity > 0)
+      : [],
+    cupboardItems: Array.isArray(parsed.cupboardItems)
+      ? parsed.cupboardItems.filter((i: any) => i && typeof i.id === 'string' && typeof i.quantity === 'number' && i.quantity > 0)
       : [],
     bagInventory: Array.isArray(parsed.bagInventory)
       ? parsed.bagInventory.filter((i: any) => i && typeof i.id === 'string' && typeof i.quantity === 'number')

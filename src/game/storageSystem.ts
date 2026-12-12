@@ -58,6 +58,12 @@ export function inventoryItemToStored(item: InventoryItem): StoredItemRecord {
     quantity: Math.max(0, Math.round(item.quantity)),
     description: item.description,
     effect: item.effect,
+    ...(item.isCookedFood ? { isCookedFood: true } : {}),
+    ...(typeof item.cookedDay === 'number' ? { cookedDay: item.cookedDay } : {}),
+    ...(typeof item.spoilDay === 'number' ? { spoilDay: item.spoilDay } : {}),
+    ...(typeof item.hungerGain === 'number' ? { hungerGain: item.hungerGain } : {}),
+    ...(typeof item.energyGain === 'number' ? { energyGain: item.energyGain } : {}),
+    ...(typeof item.funGain === 'number' ? { funGain: item.funGain } : {}),
   };
 }
 
@@ -220,7 +226,9 @@ export function depositIntoHomeBoxes(
 export type StorageLocationTarget =
   | { kind: 'BAG' }
   | { kind: 'VEHICLE'; busId: string }
-  | { kind: 'HOME_BOX'; boxId: string };
+  | { kind: 'HOME_BOX'; boxId: string }
+  | { kind: 'FRIDGE' }
+  | { kind: 'CUPBOARD' };
 
 export interface StorageTransferState {
   inventory: InventoryItem[];
@@ -230,6 +238,10 @@ export interface StorageTransferState {
   vehicleStorageItems: Record<string, StoredItemRecord[]>;
   homeStorageBoxes: HomeStorageBox[];
   installedHiddenStorageVehicles: Record<string, boolean>;
+  fridgeItems?: StoredItemRecord[];
+  cupboardItems?: StoredItemRecord[];
+  fridgeCapacity?: number;
+  cupboardCapacity?: number;
 }
 
 export interface StorageTransferResult {
@@ -240,6 +252,10 @@ export interface StorageTransferResult {
   repairKitsCount: number;
 }
 
+export function getStoredListUsed(items: StoredItemRecord[] = []): number {
+  return (items || []).reduce((s, item) => s + Math.max(0, Math.round(item?.quantity || 0)), 0);
+}
+
 export function executeStorageTransfer(
   state: StorageTransferState,
   from: StorageLocationTarget,
@@ -248,6 +264,11 @@ export function executeStorageTransfer(
   requestedQty: number
 ): StorageTransferResult {
   const cleanReq = Math.max(1, Math.round(requestedQty));
+  const fridgeItems = state.fridgeItems || [];
+  const cupboardItems = state.cupboardItems || [];
+  const fridgeCap = Math.max(1, state.fridgeCapacity ?? 15);
+  const cupboardCap = Math.max(1, state.cupboardCapacity ?? 25);
+
   const fail = (msg: string): StorageTransferResult => ({
     ok: false,
     movedQty: 0,
@@ -260,6 +281,8 @@ export function executeStorageTransfer(
   if (
     from.kind === to.kind &&
     (from.kind === 'BAG' ||
+      from.kind === 'FRIDGE' ||
+      from.kind === 'CUPBOARD' ||
       (from.kind === 'VEHICLE' && to.kind === 'VEHICLE' && from.busId === to.busId) ||
       (from.kind === 'HOME_BOX' && to.kind === 'HOME_BOX' && from.boxId === to.boxId))
   ) {
@@ -290,6 +313,24 @@ export function executeStorageTransfer(
     if (destFree <= 0) {
       return fail(`${targetBox.label} is full (${boxUsed}/${HOME_BOX_MAX_ITEMS} items)!`);
     }
+  } else if (to.kind === 'FRIDGE') {
+    if (itemId === KUSH_STORAGE_ITEM_ID || itemId.startsWith(DRUG_STORAGE_PREFIX)) {
+      return fail('Keep contraband out of your Fridge! Use Home 3D Boxes or Vehicle Storage.');
+    }
+    const fridgeUsed = getStoredListUsed(fridgeItems);
+    destFree = Math.max(0, fridgeCap - fridgeUsed);
+    if (destFree <= 0) {
+      return fail(`Home Fridge is full (${fridgeUsed}/${fridgeCap} items)!`);
+    }
+  } else if (to.kind === 'CUPBOARD') {
+    if (itemId === KUSH_STORAGE_ITEM_ID || itemId.startsWith(DRUG_STORAGE_PREFIX)) {
+      return fail('Keep contraband out of your Kitchen Cupboard! Use Home 3D Boxes or Vehicle Storage.');
+    }
+    const cupboardUsed = getStoredListUsed(cupboardItems);
+    destFree = Math.max(0, cupboardCap - cupboardUsed);
+    if (destFree <= 0) {
+      return fail(`Kitchen Cupboard is full (${cupboardUsed}/${cupboardCap} items)!`);
+    }
   }
 
   // 2. Find and remove from source
@@ -299,6 +340,8 @@ export function executeStorageTransfer(
   let nextVehicleHidden = { ...state.vehicleHiddenStorage };
   let nextVehicleItems = { ...state.vehicleStorageItems };
   let nextBoxes = state.homeStorageBoxes.map((b) => ({ ...b, items: [...(b.items || [])] }));
+  let nextFridge = fridgeItems.map((x) => ({ ...x }));
+  let nextCupboard = cupboardItems.map((x) => ({ ...x }));
 
   let movedItem: StoredItemRecord | null = null;
 
@@ -358,6 +401,16 @@ export function executeStorageTransfer(
     if (!res.removed || res.takenQty <= 0) return fail('Item not found in box.');
     nextBoxes[srcIdx] = { ...nextBoxes[srcIdx], items: res.next };
     movedItem = res.removed;
+  } else if (from.kind === 'FRIDGE') {
+    const res = removeStoredItemFromList(nextFridge, itemId, Math.min(cleanReq, destFree));
+    if (!res.removed || res.takenQty <= 0) return fail('Item not found in Fridge.');
+    nextFridge = res.next;
+    movedItem = res.removed;
+  } else if (from.kind === 'CUPBOARD') {
+    const res = removeStoredItemFromList(nextCupboard, itemId, Math.min(cleanReq, destFree));
+    if (!res.removed || res.takenQty <= 0) return fail('Item not found in Cupboard.');
+    nextCupboard = res.next;
+    movedItem = res.removed;
   }
 
   if (!movedItem || movedItem.quantity <= 0) {
@@ -395,6 +448,12 @@ export function executeStorageTransfer(
           icon: movedItem.icon,
           description: movedItem.description || 'Stored gear',
           effect: movedItem.effect,
+          ...(movedItem.isCookedFood ? { isCookedFood: true } : {}),
+          ...(typeof movedItem.cookedDay === 'number' ? { cookedDay: movedItem.cookedDay } : {}),
+          ...(typeof movedItem.spoilDay === 'number' ? { spoilDay: movedItem.spoilDay } : {}),
+          ...(typeof movedItem.hungerGain === 'number' ? { hungerGain: movedItem.hungerGain } : {}),
+          ...(typeof movedItem.energyGain === 'number' ? { energyGain: movedItem.energyGain } : {}),
+          ...(typeof movedItem.funGain === 'number' ? { funGain: movedItem.funGain } : {}),
         });
       }
     }
@@ -412,6 +471,16 @@ export function executeStorageTransfer(
     nextBoxes = nextBoxes.map((b) =>
       b.id === to.boxId ? { ...b, items: addStoredItemToList(b.items, movedItem!, movedQty) } : b
     );
+  } else if (to.kind === 'FRIDGE') {
+    if (movedItem.isKush || movedItem.drugId || movedItem.category === 'CONTRABAND') {
+      return fail('Contraband cannot be placed in the Fridge.');
+    }
+    nextFridge = addStoredItemToList(nextFridge, movedItem, movedQty);
+  } else if (to.kind === 'CUPBOARD') {
+    if (movedItem.isKush || movedItem.drugId || movedItem.category === 'CONTRABAND') {
+      return fail('Contraband cannot be placed in the Kitchen Cupboard.');
+    }
+    nextCupboard = addStoredItemToList(nextCupboard, movedItem, movedQty);
   }
 
   const repairKitsCount =
@@ -429,6 +498,10 @@ export function executeStorageTransfer(
       vehicleStorageItems: nextVehicleItems,
       homeStorageBoxes: nextBoxes,
       installedHiddenStorageVehicles: state.installedHiddenStorageVehicles,
+      fridgeItems: nextFridge,
+      cupboardItems: nextCupboard,
+      fridgeCapacity: fridgeCap,
+      cupboardCapacity: cupboardCap,
     },
     repairKitsCount,
   };

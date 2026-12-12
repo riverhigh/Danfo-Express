@@ -85,6 +85,8 @@ import {
   getSolarTierFromPackageId,
   getDistrictNepaBand,
 } from '../game/config';
+import { BAG_MAX_ITEMS, getBagTotalItems } from '../game/storageSystem';
+import { stampCookedFoodFields } from '../game/cookingData';
 import { soundEngine } from '../audio/soundEngine';
 import { useDanfoStore } from '../game/store/useDanfoStore';
 import { useMultiplayerStore } from '../game/multiplayer/socketClient';
@@ -525,6 +527,7 @@ interface PhoneModalProps {
   ramazonMonthlyDealsUsed?: number;
   wireColeMonthlyDealsUsed?: number;
   onEnterOffice2D?: (officeId: string) => void;
+  onOrderChowdeckFood?: (food: (typeof CHOWDECK_MENU)[number]) => boolean;
 }
 
 export type PhoneApp =
@@ -851,6 +854,7 @@ export const PhoneModal: React.FC<PhoneModalProps> = ({
   onSellBulkToAhmeda,
   ahmedaTotalBulkSoldNaira = 0,
   onEnterOffice2D,
+  onOrderChowdeckFood,
 }) => {
   const [careerShiftNotice, setCareerShiftNotice] = useState<{ ok: boolean; msg: string } | null>(null);
   const [outDriveRegFeedback, setOutDriveRegFeedback] = useState<string | null>(null);
@@ -1366,36 +1370,58 @@ export const PhoneModal: React.FC<PhoneModalProps> = ({
     ]);
   };
 
-  // Order Chowdeck Takeout
-  const handleOrderFood = (food: typeof CHOWDECK_MENU[0]) => {
+  // Order Chowdeck Takeout -> Delivers into Driver Bag (can eat later or store in Fridge/Cupboard; spoils in 3 days)
+  const handleOrderFood = (food: (typeof CHOWDECK_MENU)[number]) => {
+    if (onOrderChowdeckFood) {
+      onOrderChowdeckFood(food);
+      return;
+    }
     if (gameState.walletNaira < food.price) {
       addFeedMessage(`⚠️ Insufficient funds for ${food.name}!`);
       return;
     }
+    const bagUsed = getBagTotalItems(gameState.inventory, drugInventory, kushGrams);
+    if (bagUsed >= BAG_MAX_ITEMS) {
+      addFeedMessage(`🎒 DRIVER BAG FULL (${bagUsed}/${BAG_MAX_ITEMS}): Store items in Fridge, Cupboard, or Home Box first!`);
+      return;
+    }
+
+    const currentDay = Math.max(1, gameState.dayNumber || 1);
+    const stampedMeal = stampCookedFoodFields(
+      {
+        id: food.id,
+        name: food.name,
+        category: 'MEAL' as const,
+        quantity: 1,
+        icon: food.icon,
+        description: food.description,
+        effect: `+${food.hungerGain} Hunger · +${food.energyGain} Energy · Spoils in 3d`,
+        hungerGain: food.hungerGain,
+        energyGain: food.energyGain,
+        funGain: food.funGain,
+      },
+      currentDay
+    );
 
     const nextWallet = Math.max(0, gameState.walletNaira - food.price);
     soundEngine.playCoin();
     onUpdateBalances?.(
       nextWallet,
       gameState.bankBalanceNaira ?? 0,
-      `🛵 CHOWDECK DISPATCH: ${food.name} delivered to driver (-₦${food.price.toLocaleString()})! Hustle meter boosted.`
+      `🛵 CHOWDECK DELIVERED TO BAG: ${food.name} (-₦${food.price.toLocaleString()})! Store in Fridge or Cupboard (spoils after 3 days).`
     );
     setGameState((prev) => {
-      const newMeal: InventoryItem = {
-        id: `meal-${Date.now()}`,
-        name: food.name,
-        category: 'MEAL',
-        quantity: 1,
-        icon: food.icon,
-        description: food.description,
-        effect: `+${food.staminaGain} Driver Stamina`,
-      };
+      const existing = prev.inventory.find((i) => i.id === stampedMeal.id);
+      const nextInventory = existing
+        ? prev.inventory.map((i) =>
+            i.id === stampedMeal.id ? { ...i, quantity: i.quantity + 1 } : i
+          )
+        : [...prev.inventory, stampedMeal];
 
       return {
         ...prev,
         walletNaira: nextWallet,
-        inventory: [...prev.inventory, newMeal],
-        hustleMeter: Math.min(100, prev.hustleMeter + food.staminaGain),
+        inventory: nextInventory,
       };
     });
   };
@@ -3863,7 +3889,9 @@ export const PhoneModal: React.FC<PhoneModalProps> = ({
                 </button>
                 <div>
                   <h2 className="font-bold text-sm text-red-500 font-mono">Chowdeck Lagos</h2>
-                  <span className="text-[9px] text-stone-400">Deliver to driver in Danfo</span>
+                  <span className="text-[9px] text-stone-400">
+                    Delivers to Bag · Store in Fridge/Cupboard (3d fresh)
+                  </span>
                 </div>
               </div>
 
@@ -3873,20 +3901,23 @@ export const PhoneModal: React.FC<PhoneModalProps> = ({
                     key={food.id}
                     className="p-3 bg-stone-900 border border-stone-800 rounded-2xl flex items-center justify-between gap-3 shadow-md"
                   >
-                    <div className="flex items-center gap-2.5">
+                    <div className="flex items-center gap-2.5 min-w-0">
                       <span className="text-3xl shrink-0">{food.icon}</span>
-                      <div>
+                      <div className="min-w-0">
                         <div className="font-bold text-xs text-white">{food.name}</div>
                         <div className="text-[10px] text-stone-400">{food.restaurant}</div>
-                        <div className="text-[10px] font-mono text-emerald-400 font-bold mt-0.5">
-                          ₦{food.price.toLocaleString()} • +{food.staminaGain} Stamina
+                        <div className="text-[10px] font-mono text-emerald-400 font-bold mt-0.5 tabular-nums">
+                          ₦{food.price.toLocaleString()} • +{food.hungerGain} Hunger · +{food.energyGain} Energy
+                        </div>
+                        <div className="text-[9px] font-mono text-amber-300/85 mt-0.5">
+                          Delivered to Bag · Spoils after 3 days
                         </div>
                       </div>
                     </div>
 
                     <button
                       onClick={() => handleOrderFood(food)}
-                      className="px-3 py-1.5 bg-red-600 hover:bg-red-500 text-white font-black text-xs rounded-xl shadow shrink-0 font-mono"
+                      className="min-h-[40px] px-3 py-1.5 bg-red-600 hover:bg-red-500 text-white font-black text-xs rounded-xl shadow shrink-0 font-mono cursor-pointer"
                     >
                       ORDER
                     </button>

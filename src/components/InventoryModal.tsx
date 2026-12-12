@@ -13,6 +13,7 @@ import { DEALERSHIP_VEHICLE_MAP, getVehicleTankCapacityLiters, litersToGallons }
 import {
   BAG_MAX_ITEMS,
   getBagTotalItems,
+  getStoredListUsed,
   getTotalHomeStorageCapacity,
   getTotalHomeStorageUsed,
   getVehicleStorageList,
@@ -21,6 +22,7 @@ import {
   StorageLocationTarget,
   VEHICLE_STORAGE_MAX_ITEMS,
 } from '../game/storageSystem';
+import { getFoodFreshnessInfo } from '../game/cookingData';
 import { soundEngine } from '../audio/soundEngine';
 import { useDanfoStore } from '../game/store/useDanfoStore';
 import { Box, Laptop, Lock, MapPin, Package, ShieldCheck, Wrench, X } from 'lucide-react';
@@ -53,6 +55,12 @@ interface InventoryModalProps {
   laptopInBag?: boolean;
   onToggleLaptopInBag?: () => { ok: boolean; msg: string };
   onPinComputerVillage?: () => void;
+  fridgeItems?: StoredItemRecord[];
+  cupboardItems?: StoredItemRecord[];
+  fridgeCapacity?: number;
+  cupboardCapacity?: number;
+  currentDay?: number;
+  atHome?: boolean;
 }
 
 export const InventoryModal: React.FC<InventoryModalProps> = ({
@@ -78,12 +86,21 @@ export const InventoryModal: React.FC<InventoryModalProps> = ({
   laptopInBag = false,
   onToggleLaptopInBag,
   onPinComputerVillage,
+  fridgeItems = [],
+  cupboardItems = [],
+  fridgeCapacity = 15,
+  cupboardCapacity = 25,
+  currentDay,
+  atHome = false,
 }) => {
   const [selectedPieces, setSelectedPieces] = React.useState<Record<string, number>>({});
   const isPlayerOnFoot = useDanfoStore((s) => s.isPlayerOnFoot);
 
   if (!isOpen) return null;
 
+  const effectiveDay = Math.max(1, currentDay ?? gameState.dayNumber ?? 1);
+  const fridgeUsed = getStoredListUsed(fridgeItems);
+  const cupboardUsed = getStoredListUsed(cupboardItems);
   const bagUsed = getBagTotalItems(gameState.inventory, drugInventory, kushGrams);
   const vehList = getVehicleStorageList(
     gameState.bus.id,
@@ -115,12 +132,38 @@ export const InventoryModal: React.FC<InventoryModalProps> = ({
   // Use / Consume item
   const handleUseItem = (item: InventoryItem, requestedPieces = 1) => {
     if (item.category === 'MEAL' || item.category === 'GROCERY') {
+      const freshness = getFoodFreshnessInfo(item, effectiveDay);
+      if (freshness.isCooked && freshness.expired) {
+        const cleaned = gameState.inventory.filter((i) => i.id !== item.id);
+        setGameState((prev) => ({
+          ...prev,
+          inventory: prev.inventory.filter((i) => i.id !== item.id),
+        }));
+        onUpdateSave?.({ bagInventory: cleaned });
+        addFeedMessage(`🗑️ SPOILED FOOD: ${item.name} expired after 3 days and was discarded.`);
+        return;
+      }
       soundEngine.playCoin();
       const pieces = Math.max(1, Math.min(item.quantity, requestedPieces));
       const isIndomie = item.id === 'item-indomie' || item.name.toLowerCase().includes('indomie');
-      const hungerGain = isIndomie ? pieces * 12 : pieces * (item.category === 'MEAL' ? 40 : 25);
-      const energyGain = isIndomie ? pieces * 15 : pieces * (item.category === 'MEAL' ? 20 : 10);
-      const funGain = isIndomie ? pieces * 5 : 0;
+      const hungerGain =
+        typeof item.hungerGain === 'number'
+          ? item.hungerGain * pieces
+          : isIndomie
+          ? pieces * 12
+          : pieces * (item.category === 'MEAL' ? 40 : 25);
+      const energyGain =
+        typeof item.energyGain === 'number'
+          ? item.energyGain * pieces
+          : isIndomie
+          ? pieces * 15
+          : pieces * (item.category === 'MEAL' ? 20 : 10);
+      const funGain =
+        typeof item.funGain === 'number'
+          ? item.funGain * pieces
+          : isIndomie
+          ? pieces * 5
+          : 0;
       const nextNeeds = {
         ...gameState.needs,
         hunger: Math.min(100, (gameState.needs?.hunger ?? 50) + hungerGain),
@@ -237,7 +280,7 @@ export const InventoryModal: React.FC<InventoryModalProps> = ({
                 DRIVER BAG &amp; STORAGE
               </h3>
               <div className="text-[10px] font-mono text-stone-400">
-                Bag {bagUsed}/{BAG_MAX_ITEMS} · Vehicle {hasVehicleHiddenStorage ? `${vehUsed}/${VEHICLE_STORAGE_MAX_ITEMS}` : 'Locked'} · Home {homeUsed}/{homeCap}
+                Bag {bagUsed}/{BAG_MAX_ITEMS} · Fridge {fridgeUsed}/{fridgeCapacity} · Cupboard {cupboardUsed}/{cupboardCapacity} · Home {homeUsed}/{homeCap}
               </div>
             </div>
           </div>
@@ -609,6 +652,7 @@ export const InventoryModal: React.FC<InventoryModalProps> = ({
             gameState.inventory.map((item) => {
               const isEdible = item.category === 'MEAL' || item.category === 'GROCERY';
               const isIndomie = item.id === 'item-indomie' || item.name.toLowerCase().includes('indomie');
+              const freshness = getFoodFreshnessInfo(item, effectiveDay);
               const eatCount = getEatCount(item);
               const neededForFullEnergy = Math.max(
                 1,
@@ -624,9 +668,22 @@ export const InventoryModal: React.FC<InventoryModalProps> = ({
                     <div className="flex items-center gap-3 min-w-0">
                       <span className="text-3xl shrink-0">{item.icon}</span>
                       <div className="min-w-0">
-                        <div className="font-bold text-xs text-white flex items-center gap-1.5">
+                        <div className="font-bold text-xs text-white flex items-center gap-1.5 flex-wrap">
                           <span className="truncate">{item.name}</span>
                           <span className="text-[10px] text-amber-400 font-mono shrink-0">x{item.quantity} pcs</span>
+                          {freshness.isCooked && (
+                            <span
+                              className={`px-1.5 py-0.5 rounded text-[9px] font-mono font-bold shrink-0 ${
+                                freshness.expired
+                                  ? 'bg-rose-500/20 text-rose-300 border border-rose-500/40'
+                                  : freshness.daysLeft <= 1
+                                  ? 'bg-amber-500/20 text-amber-300 border border-amber-400/40'
+                                  : 'bg-emerald-500/15 text-emerald-300 border border-emerald-400/30'
+                              }`}
+                            >
+                              {freshness.label}
+                            </span>
+                          )}
                         </div>
                         <div className="text-[10px] text-stone-400">{item.description}</div>
                         {item.effect && (
@@ -661,7 +718,9 @@ export const InventoryModal: React.FC<InventoryModalProps> = ({
                         className="px-3 py-1.5 bg-amber-400 hover:bg-amber-300 text-stone-950 font-black text-xs rounded-xl shadow shrink-0 font-mono cursor-pointer whitespace-nowrap"
                       >
                         {isEdible
-                          ? isIndomie
+                          ? freshness.isCooked && freshness.expired
+                            ? 'TOSS'
+                            : isIndomie
                             ? `EAT ${eatCount} (+${eatCount * 15}⚡)`
                             : item.quantity > 1
                             ? `EAT ${eatCount}`
@@ -674,6 +733,44 @@ export const InventoryModal: React.FC<InventoryModalProps> = ({
                       </button>
                     </div>
                   </div>
+
+                  {isEdible && atHome && onTransferStorageItem && (
+                    <div className="flex items-center justify-between gap-2 pt-1 border-t border-stone-800/70 text-[10px] font-mono">
+                      <span className="text-stone-400">Store at Home:</span>
+                      <div className="flex items-center gap-1.5 shrink-0">
+                        <button
+                          type="button"
+                          onClick={() => {
+                            const res = onTransferStorageItem(
+                              { kind: 'BAG' },
+                              { kind: 'FRIDGE' },
+                              item.id,
+                              1
+                            );
+                            addFeedMessage(res.msg);
+                          }}
+                          className="px-2 py-1 rounded-lg bg-sky-500/20 hover:bg-sky-500/35 border border-sky-400/35 text-sky-200 font-bold cursor-pointer"
+                        >
+                          → Fridge ×1
+                        </button>
+                        <button
+                          type="button"
+                          onClick={() => {
+                            const res = onTransferStorageItem(
+                              { kind: 'BAG' },
+                              { kind: 'CUPBOARD' },
+                              item.id,
+                              1
+                            );
+                            addFeedMessage(res.msg);
+                          }}
+                          className="px-2 py-1 rounded-lg bg-emerald-500/20 hover:bg-emerald-500/35 border border-emerald-400/35 text-emerald-200 font-bold cursor-pointer"
+                        >
+                          → Cupboard ×1
+                        </button>
+                      </div>
+                    </div>
+                  )}
 
                   {isEdible && item.quantity > 1 && (
                     <div className="flex items-center justify-between gap-2 pt-1.5 border-t border-stone-800/80 text-[10px] font-mono">

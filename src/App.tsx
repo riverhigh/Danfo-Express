@@ -131,16 +131,29 @@ import {
   VEHICLE_HIDDEN_STORAGE_PRICE_NAIRA,
   VEHICLE_STORAGE_MAX_ITEMS,
   StorageLocationTarget,
+  addStoredItemToList,
   buildDrugStoredItem,
   buildKushStoredItem,
   depositIntoHomeBoxes,
   executeStorageTransfer,
   getBagTotalItems,
+  getStoredListUsed,
   getTotalHomeStorageFree,
   getVehicleStorageFree,
 } from './game/storageSystem';
 import {
+  consumeIngredientsAcrossStorage,
+  getCupboardCapacity,
+  getFoodFreshnessInfo,
+  getFridgeCapacity,
+  purgeSpoiledCookedFood,
+  stampCookedFoodFields,
+  STOVE_RECIPES,
+} from './game/cookingData';
+import type { KitchenCookDestination } from './components/HomeKitchenModal';
+import {
   BUS_PRESETS,
+  CHOWDECK_MENU,
   TRIP_CONFIGS,
   UPGRADE_CATALOG,
   MISSIONS_CATALOG,
@@ -2014,6 +2027,51 @@ export default function App() {
     saveData.playerName,
     saveData.phoneNumber7Digit,
     saveData.homeTierIndex,
+    updateSave,
+    addFeedMessage,
+  ]);
+
+  // Cooked Food 3-Day Spoilage Purge across Bag, Fridge, Cupboard, Vehicle, and Home Storage Boxes
+  useEffect(() => {
+    if (activeSlotId === null) return;
+    const currentDay = Math.max(1, saveData.dayNumber || 1);
+    const bagInv = Array.isArray(saveData.bagInventory)
+      ? saveData.bagInventory
+      : gameStateRef.current.inventory || [];
+    const purge = purgeSpoiledCookedFood(
+      {
+        bagInventory: bagInv,
+        fridgeItems: saveData.fridgeItems || [],
+        cupboardItems: saveData.cupboardItems || [],
+        vehicleStorageItems: saveData.vehicleStorageItems || {},
+        homeStorageBoxes: saveData.homeStorageBoxes || [],
+      },
+      currentDay
+    );
+    if (!purge.changed) return;
+
+    updateSave({
+      bagInventory: purge.nextBagInventory,
+      fridgeItems: purge.nextFridgeItems,
+      cupboardItems: purge.nextCupboardItems,
+      vehicleStorageItems: purge.nextVehicleStorageItems,
+      homeStorageBoxes: purge.nextHomeStorageBoxes,
+    });
+    setGameState((prev) => ({
+      ...prev,
+      inventory: purge.nextBagInventory,
+    }));
+    const preview = purge.spoiledNames.slice(0, 3).join(', ');
+    const more = purge.spoiledNames.length > 3 ? ` +${purge.spoiledNames.length - 3} more` : '';
+    addFeedMessage(`🗑️ FOOD SPOILED (3 DAYS): Discarded ${preview}${more}.`);
+  }, [
+    activeSlotId,
+    saveData.dayNumber,
+    saveData.bagInventory,
+    saveData.fridgeItems,
+    saveData.cupboardItems,
+    saveData.vehicleStorageItems,
+    saveData.homeStorageBoxes,
     updateSave,
     addFeedMessage,
   ]);
@@ -7600,6 +7658,11 @@ export default function App() {
       itemId: string,
       qty: number
     ): { ok: boolean; msg: string } => {
+      const fridgeCapacity = getFridgeCapacity(
+        saveData.ownedFurniture || [],
+        saveData.homeTierIndex ?? 0
+      );
+      const cupboardCapacity = getCupboardCapacity(saveData.homeTierIndex ?? 0);
       const res = executeStorageTransfer(
         {
           inventory: gameStateRef.current.inventory || [],
@@ -7609,6 +7672,10 @@ export default function App() {
           vehicleStorageItems: saveData.vehicleStorageItems || {},
           homeStorageBoxes: saveData.homeStorageBoxes || [],
           installedHiddenStorageVehicles: saveData.installedHiddenStorageVehicles || {},
+          fridgeItems: saveData.fridgeItems || [],
+          cupboardItems: saveData.cupboardItems || [],
+          fridgeCapacity,
+          cupboardCapacity,
         },
         from,
         to,
@@ -7627,6 +7694,8 @@ export default function App() {
         vehicleHiddenStorage: res.nextState.vehicleHiddenStorage,
         vehicleStorageItems: res.nextState.vehicleStorageItems,
         homeStorageBoxes: res.nextState.homeStorageBoxes,
+        fridgeItems: res.nextState.fridgeItems,
+        cupboardItems: res.nextState.cupboardItems,
       });
       setGameState((prev) => ({
         ...prev,
@@ -7637,15 +7706,388 @@ export default function App() {
       return { ok: true, msg: res.msg };
     },
     [
+      saveData.ownedFurniture,
+      saveData.homeTierIndex,
       saveData.drugInventory,
       saveData.kushGrams,
       saveData.vehicleHiddenStorage,
       saveData.vehicleStorageItems,
       saveData.homeStorageBoxes,
       saveData.installedHiddenStorageVehicles,
+      saveData.fridgeItems,
+      saveData.cupboardItems,
       updateSave,
       addFeedMessage,
     ]
+  );
+
+  const handleOrderChowdeckFood = useCallback(
+    (food: (typeof CHOWDECK_MENU)[number]): boolean => {
+      const currentWallet = saveData.walletNaira;
+      if (currentWallet < food.price) {
+        addFeedMessage(`⚠️ Insufficient funds for ${food.name}!`);
+        return false;
+      }
+      const currentInv = gameStateRef.current.inventory || [];
+      const bagUsed = getBagTotalItems(
+        currentInv,
+        saveData.drugInventory || {},
+        saveData.kushGrams ?? 0
+      );
+      if (bagUsed >= BAG_MAX_ITEMS) {
+        addFeedMessage(
+          `🎒 DRIVER BAG FULL (${bagUsed}/${BAG_MAX_ITEMS}): Store items in Fridge, Cupboard, or Home Box before ordering Chowdeck!`
+        );
+        return false;
+      }
+      const currentDay = Math.max(1, saveData.dayNumber || gameStateRef.current.dayNumber || 1);
+      const stampedMeal = stampCookedFoodFields(
+        {
+          id: food.id,
+          name: food.name,
+          category: 'MEAL' as const,
+          quantity: 1,
+          icon: food.icon,
+          description: food.description,
+          effect: `+${food.hungerGain} Hunger · +${food.energyGain} Energy · Spoils in 3d`,
+          hungerGain: food.hungerGain,
+          energyGain: food.energyGain,
+          funGain: food.funGain,
+        },
+        currentDay
+      );
+      const existing = currentInv.find((i) => i.id === stampedMeal.id);
+      const nextInventory = existing
+        ? currentInv.map((i) =>
+            i.id === stampedMeal.id ? { ...i, quantity: i.quantity + 1 } : i
+          )
+        : [...currentInv, stampedMeal];
+      const nextWallet = Math.max(0, currentWallet - food.price);
+
+      updateSave({
+        walletNaira: nextWallet,
+        bagInventory: nextInventory,
+        financeLogs: [
+          {
+            id: `fin-chow-${Date.now()}`,
+            title: `Chowdeck: ${food.name}`,
+            amount: food.price,
+            kind: 'DEBIT' as const,
+            category: 'SHOP' as const,
+            time: gameStateRef.current.shiftClockDisplay || '12:00 PM',
+            dayNumber: currentDay,
+          },
+          ...(saveData.financeLogs || []).slice(0, 79),
+        ],
+      });
+      setGameState((prev) => ({
+        ...prev,
+        walletNaira: nextWallet,
+        inventory: nextInventory,
+      }));
+      soundEngine.playCoin();
+      addFeedMessage(
+        `🛵 CHOWDECK DELIVERED TO BAG: ${food.name} (-₦${food.price.toLocaleString()}). Eat from Bag or store in Fridge/Cupboard (spoils after 3 days)!`
+      );
+      return true;
+    },
+    [
+      saveData.walletNaira,
+      saveData.drugInventory,
+      saveData.kushGrams,
+      saveData.dayNumber,
+      saveData.financeLogs,
+      updateSave,
+      addFeedMessage,
+    ]
+  );
+
+  const handleCookAtStove = useCallback(
+    (
+      recipeId: string,
+      destination: KitchenCookDestination
+    ): { ok: boolean; msg: string } => {
+      const recipe = STOVE_RECIPES.find((r) => r.id === recipeId);
+      if (!recipe) return { ok: false, msg: 'Recipe not found.' };
+
+      const currentDay = Math.max(1, saveData.dayNumber || gameStateRef.current.dayNumber || 1);
+      const curBag = gameStateRef.current.inventory || [];
+      const curFridge = saveData.fridgeItems || [];
+      const curCupboard = saveData.cupboardItems || [];
+      const fridgeCap = getFridgeCapacity(
+        saveData.ownedFurniture || [],
+        saveData.homeTierIndex ?? 0
+      );
+      const cupboardCap = getCupboardCapacity(saveData.homeTierIndex ?? 0);
+
+      // Dry-validate destination capacity before consuming ingredients
+      if (destination === 'FRIDGE') {
+        const free = Math.max(0, fridgeCap - getStoredListUsed(curFridge));
+        if (free < recipe.portions) {
+          return {
+            ok: false,
+            msg: `Fridge needs ${recipe.portions} free slots (only ${free} free).`,
+          };
+        }
+      } else if (destination === 'CUPBOARD') {
+        const free = Math.max(0, cupboardCap - getStoredListUsed(curCupboard));
+        if (free < recipe.portions) {
+          return {
+            ok: false,
+            msg: `Cupboard needs ${recipe.portions} free slots (only ${free} free).`,
+          };
+        }
+      } else if (destination === 'BAG') {
+        const bagUsed = getBagTotalItems(
+          curBag,
+          saveData.drugInventory || {},
+          saveData.kushGrams ?? 0
+        );
+        const free = Math.max(0, BAG_MAX_ITEMS - bagUsed);
+        if (free < recipe.portions) {
+          return {
+            ok: false,
+            msg: `Bag needs ${recipe.portions} free slots (${bagUsed}/${BAG_MAX_ITEMS} used).`,
+          };
+        }
+      }
+
+      const consumed = consumeIngredientsAcrossStorage(
+        {
+          bagInventory: curBag,
+          fridgeItems: curFridge,
+          cupboardItems: curCupboard,
+        },
+        recipe.ingredients
+      );
+      if (!consumed.ok) {
+        const msg = `Missing ingredients: ${consumed.missingNames.join(', ')}`;
+        addFeedMessage(`🍳 ${msg}`);
+        return { ok: false, msg };
+      }
+
+      let nextBag = consumed.nextBagInventory;
+      let nextFridge = consumed.nextFridgeItems;
+      let nextCupboard = consumed.nextCupboardItems;
+      const stampedDish = stampCookedFoodFields(
+        {
+          id: recipe.cookedItemId,
+          name: recipe.name,
+          category: 'MEAL' as const,
+          quantity: recipe.portions,
+          icon: recipe.icon,
+          description: recipe.description,
+          effect: `+${recipe.hungerGain} Hunger · +${recipe.energyGain} Energy · Spoils in 3d`,
+          hungerGain: recipe.hungerGain,
+          energyGain: recipe.energyGain,
+          funGain: recipe.funGain,
+        },
+        currentDay
+      );
+
+      let nextNeeds = gameStateRef.current.needs;
+      let resultMsg = '';
+
+      if (destination === 'EAT_NOW') {
+        nextNeeds = {
+          ...nextNeeds,
+          hunger: Math.min(100, (nextNeeds?.hunger ?? 50) + recipe.hungerGain),
+          energy: Math.min(100, (nextNeeds?.energy ?? 50) + recipe.energyGain),
+          fun: Math.min(100, (nextNeeds?.fun ?? 50) + recipe.funGain),
+        };
+        const leftovers = Math.max(0, recipe.portions - 1);
+        let storedNote = '';
+        if (leftovers > 0) {
+          const fridgeFree = Math.max(0, fridgeCap - getStoredListUsed(nextFridge));
+          const cupboardFree = Math.max(0, cupboardCap - getStoredListUsed(nextCupboard));
+          const bagFree = Math.max(
+            0,
+            BAG_MAX_ITEMS -
+              getBagTotalItems(nextBag, saveData.drugInventory || {}, saveData.kushGrams ?? 0)
+          );
+          if (fridgeFree >= leftovers) {
+            nextFridge = addStoredItemToList(nextFridge, stampedDish, leftovers);
+            storedNote = ` (${leftovers} extra stored in Fridge)`;
+          } else if (cupboardFree >= leftovers) {
+            nextCupboard = addStoredItemToList(nextCupboard, stampedDish, leftovers);
+            storedNote = ` (${leftovers} extra stored in Cupboard)`;
+          } else if (bagFree >= leftovers) {
+            const ex = nextBag.find((i) => i.id === stampedDish.id);
+            nextBag = ex
+              ? nextBag.map((i) =>
+                  i.id === stampedDish.id ? { ...i, quantity: i.quantity + leftovers } : i
+                )
+              : [...nextBag, { ...stampedDish, quantity: leftovers }];
+            storedNote = ` (${leftovers} extra placed in Bag)`;
+          } else {
+            storedNote = ' (no space for extra portions)';
+          }
+        }
+        resultMsg = `🍳 Cooked & ate ${recipe.name}! +${recipe.hungerGain} Hunger · +${recipe.energyGain} Energy${storedNote}`;
+      } else if (destination === 'FRIDGE') {
+        nextFridge = addStoredItemToList(nextFridge, stampedDish, recipe.portions);
+        resultMsg = `❄️ Cooked ${recipe.portions}× ${recipe.name} into Fridge (spoils in 3 days).`;
+      } else if (destination === 'CUPBOARD') {
+        nextCupboard = addStoredItemToList(nextCupboard, stampedDish, recipe.portions);
+        resultMsg = `🗄️ Cooked ${recipe.portions}× ${recipe.name} into Cupboard (spoils in 3 days).`;
+      } else {
+        const ex = nextBag.find((i) => i.id === stampedDish.id);
+        nextBag = ex
+          ? nextBag.map((i) =>
+              i.id === stampedDish.id ? { ...i, quantity: i.quantity + recipe.portions } : i
+            )
+          : [...nextBag, { ...stampedDish, quantity: recipe.portions }];
+        resultMsg = `🎒 Cooked ${recipe.portions}× ${recipe.name} into Bag (spoils in 3 days).`;
+      }
+
+      updateSave({
+        bagInventory: nextBag,
+        fridgeItems: nextFridge,
+        cupboardItems: nextCupboard,
+        ...(destination === 'EAT_NOW' ? { needs: nextNeeds } : {}),
+      });
+      setGameState((prev) => ({
+        ...prev,
+        inventory: nextBag,
+        ...(destination === 'EAT_NOW' ? { needs: nextNeeds } : {}),
+      }));
+      handleAdvanceWorldTime(recipe.cookMinutes, false, false);
+      soundEngine.playCoin();
+      addFeedMessage(resultMsg);
+      return { ok: true, msg: resultMsg };
+    },
+    [
+      saveData.dayNumber,
+      saveData.fridgeItems,
+      saveData.cupboardItems,
+      saveData.ownedFurniture,
+      saveData.homeTierIndex,
+      saveData.drugInventory,
+      saveData.kushGrams,
+      updateSave,
+      handleAdvanceWorldTime,
+      addFeedMessage,
+    ]
+  );
+
+  const handleEatStoredKitchenFood = useCallback(
+    (source: 'FRIDGE' | 'CUPBOARD', itemId: string): { ok: boolean; msg: string } => {
+      const currentDay = Math.max(1, saveData.dayNumber || gameStateRef.current.dayNumber || 1);
+      const list = source === 'FRIDGE' ? saveData.fridgeItems || [] : saveData.cupboardItems || [];
+      const item = list.find((i) => i.id === itemId && i.quantity > 0);
+      if (!item) return { ok: false, msg: 'Item not found.' };
+
+      const freshness = getFoodFreshnessInfo(item, currentDay);
+      if (freshness.isCooked && freshness.expired) {
+        const cleaned = list.filter((i) => i.id !== itemId);
+        updateSave(source === 'FRIDGE' ? { fridgeItems: cleaned } : { cupboardItems: cleaned });
+        const msg = `🗑️ ${item.name} spoiled after 3 days and was discarded.`;
+        addFeedMessage(msg);
+        return { ok: false, msg };
+      }
+
+      const isIndomie = item.id === 'item-indomie' || item.name.toLowerCase().includes('indomie');
+      const chillBonus = source === 'FRIDGE' ? 4 : 0;
+      const hungerGain =
+        typeof item.hungerGain === 'number'
+          ? item.hungerGain
+          : isIndomie
+          ? 12
+          : item.category === 'MEAL'
+          ? 42
+          : 22;
+      const energyGain =
+        (typeof item.energyGain === 'number'
+          ? item.energyGain
+          : isIndomie
+          ? 15
+          : item.category === 'MEAL'
+          ? 22
+          : 10) + chillBonus;
+      const funGain =
+        typeof item.funGain === 'number' ? item.funGain : isIndomie ? 5 : 10;
+
+      const nextList = list
+        .map((i) => (i.id === itemId ? { ...i, quantity: i.quantity - 1 } : i))
+        .filter((i) => i.quantity > 0);
+      const nextNeeds = {
+        ...gameStateRef.current.needs,
+        hunger: Math.min(100, (gameStateRef.current.needs?.hunger ?? 50) + hungerGain),
+        energy: Math.min(100, (gameStateRef.current.needs?.energy ?? 50) + energyGain),
+        fun: Math.min(100, (gameStateRef.current.needs?.fun ?? 50) + funGain),
+      };
+
+      updateSave({
+        ...(source === 'FRIDGE' ? { fridgeItems: nextList } : { cupboardItems: nextList }),
+        needs: nextNeeds,
+      });
+      setGameState((prev) => ({
+        ...prev,
+        needs: nextNeeds,
+      }));
+      soundEngine.playCoin();
+      const msg = `${item.icon} Ate ${item.name} from ${source === 'FRIDGE' ? 'Fridge' : 'Cupboard'}: +${hungerGain} Hunger · +${energyGain} Energy`;
+      addFeedMessage(msg);
+      return { ok: true, msg };
+    },
+    [saveData.dayNumber, saveData.fridgeItems, saveData.cupboardItems, updateSave, addFeedMessage]
+  );
+
+  const handleEatBagFood = useCallback(
+    (itemId: string): { ok: boolean; msg: string } => {
+      const currentDay = Math.max(1, saveData.dayNumber || gameStateRef.current.dayNumber || 1);
+      const curBag = gameStateRef.current.inventory || [];
+      const item = curBag.find((i) => i.id === itemId && i.quantity > 0);
+      if (!item) return { ok: false, msg: 'Item not found in Bag.' };
+
+      const freshness = getFoodFreshnessInfo(item, currentDay);
+      if (freshness.isCooked && freshness.expired) {
+        const cleaned = curBag.filter((i) => i.id !== itemId);
+        updateSave({ bagInventory: cleaned });
+        setGameState((prev) => ({ ...prev, inventory: cleaned }));
+        const msg = `🗑️ ${item.name} spoiled after 3 days and was discarded.`;
+        addFeedMessage(msg);
+        return { ok: false, msg };
+      }
+
+      const isIndomie = item.id === 'item-indomie' || item.name.toLowerCase().includes('indomie');
+      const hungerGain =
+        typeof item.hungerGain === 'number'
+          ? item.hungerGain
+          : isIndomie
+          ? 12
+          : item.category === 'MEAL'
+          ? 42
+          : 22;
+      const energyGain =
+        typeof item.energyGain === 'number'
+          ? item.energyGain
+          : isIndomie
+          ? 15
+          : item.category === 'MEAL'
+          ? 22
+          : 10;
+      const funGain =
+        typeof item.funGain === 'number' ? item.funGain : isIndomie ? 5 : 10;
+
+      const nextBag = curBag
+        .map((i) => (i.id === itemId ? { ...i, quantity: i.quantity - 1 } : i))
+        .filter((i) => i.quantity > 0);
+      const nextNeeds = {
+        ...gameStateRef.current.needs,
+        hunger: Math.min(100, (gameStateRef.current.needs?.hunger ?? 50) + hungerGain),
+        energy: Math.min(100, (gameStateRef.current.needs?.energy ?? 50) + energyGain),
+        fun: Math.min(100, (gameStateRef.current.needs?.fun ?? 50) + funGain),
+      };
+
+      updateSave({ bagInventory: nextBag, needs: nextNeeds });
+      setGameState((prev) => ({ ...prev, inventory: nextBag, needs: nextNeeds }));
+      soundEngine.playCoin();
+      const msg = `${item.icon} Ate ${item.name}: +${hungerGain} Hunger · +${energyGain} Energy`;
+      addFeedMessage(msg);
+      return { ok: true, msg };
+    },
+    [saveData.dayNumber, updateSave, addFeedMessage]
   );
 
   const handleRootPhone = useCallback(
@@ -13080,6 +13522,7 @@ export default function App() {
       setPhoneInitialApp(undefined);
       setRequestedOffice2DId(officeId);
     },
+    onOrderChowdeckFood: handleOrderChowdeckFood,
   };
 
   const homeEcosystemProps = {
@@ -13101,6 +13544,11 @@ export default function App() {
     kushGrams: saveData.kushGrams ?? 0,
     onBuyHomeStorageBox: handleBuyHomeStorageBox,
     onTransferStorageItem: handleTransferStorageItem,
+    fridgeItems: saveData.fridgeItems || [],
+    cupboardItems: saveData.cupboardItems || [],
+    onCookAtStove: handleCookAtStove,
+    onEatStoredFood: handleEatStoredKitchenFood,
+    onEatBagFood: handleEatBagFood,
     laptopBroken: Boolean(saveData.laptopBroken),
     laptopHealth: saveData.laptopHealth ?? 100,
     laptopInBag: Boolean(saveData.laptopInBag),
@@ -13701,6 +14149,58 @@ export default function App() {
                 {...laptopEcosystemProps}
               />
             </Suspense>
+          </ErrorBoundary>
+        )}
+        {isInventoryOpen && (
+          <ErrorBoundary title="Bag Inventory Hiccup" onRecover={() => setIsInventoryOpen(false)}>
+          <Suspense fallback={null}>
+            <InventoryModal
+              isOpen={isInventoryOpen}
+              onClose={() => setIsInventoryOpen(false)}
+              gameState={gameState}
+              setGameState={setGameState}
+              onUpdateSave={updateSave}
+              addFeedMessage={addFeedMessage}
+              onPourJerrycan={handlePourJerrycanFromInventory}
+              hiddenStorage={(saveData.vehicleHiddenStorage || {})[saveData.selectedBusId || gameState.bus.id] || {}}
+              hasVehicleHiddenStorage={Boolean(
+                (saveData.installedHiddenStorageVehicles || {})[saveData.selectedBusId || gameState.bus.id]
+              )}
+              vehicleHiddenStorage={saveData.vehicleHiddenStorage || {}}
+              vehicleStorageItems={saveData.vehicleStorageItems || {}}
+              homeStorageBoxes={saveData.homeStorageBoxes || []}
+              drugInventory={saveData.drugInventory || {}}
+              kushGrams={saveData.kushGrams ?? 0}
+              onTransferStorageItem={handleTransferStorageItem}
+              fridgeItems={saveData.fridgeItems || []}
+              cupboardItems={saveData.cupboardItems || []}
+              fridgeCapacity={getFridgeCapacity(saveData.ownedFurniture || [], saveData.homeTierIndex ?? 0)}
+              cupboardCapacity={getCupboardCapacity(saveData.homeTierIndex ?? 0)}
+              currentDay={saveData.dayNumber || gameState.dayNumber || 1}
+              atHome={true}
+              laptopOwned={Boolean(saveData.laptopOwned)}
+              laptopBroken={Boolean(saveData.laptopBroken)}
+              laptopHealth={saveData.laptopHealth ?? 100}
+              laptopInBag={Boolean(saveData.laptopInBag)}
+              onToggleLaptopInBag={handleToggleLaptopInBag}
+              onPinComputerVillage={() => {
+                setIsInventoryOpen(false);
+                setIsHome2DOpen(false);
+                if (gameState.screen !== 'SHIFT_ACTIVE') {
+                  handleStartShift(false);
+                }
+                useDanfoStore.getState().setActiveGpsTarget({
+                  id: 'computer-village-repair-pin',
+                  name: 'Computer Village (Laptop Repair)',
+                  district: 'Ikeja • Mainland',
+                  category: 'SHOP',
+                  x: 45,
+                  z: 1235,
+                });
+                addFeedMessage('📍 GPS pinned to Computer Village (Ikeja, 1235m) for Laptop repair!');
+              }}
+            />
+          </Suspense>
           </ErrorBoundary>
         )}
         {pendingEfccRaid && (
@@ -15900,6 +16400,12 @@ export default function App() {
             drugInventory={saveData.drugInventory || {}}
             kushGrams={saveData.kushGrams ?? 0}
             onTransferStorageItem={handleTransferStorageItem}
+            fridgeItems={saveData.fridgeItems || []}
+            cupboardItems={saveData.cupboardItems || []}
+            fridgeCapacity={getFridgeCapacity(saveData.ownedFurniture || [], saveData.homeTierIndex ?? 0)}
+            cupboardCapacity={getCupboardCapacity(saveData.homeTierIndex ?? 0)}
+            currentDay={saveData.dayNumber || gameState.dayNumber || 1}
+            atHome={isHome2DOpen || gameState.screen !== 'SHIFT_ACTIVE'}
             laptopOwned={Boolean(saveData.laptopOwned)}
             laptopBroken={Boolean(saveData.laptopBroken)}
             laptopHealth={saveData.laptopHealth ?? 100}

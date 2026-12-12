@@ -80,6 +80,12 @@ import {
   getVehicleStorageUsed,
 } from '../game/storageSystem';
 import {
+  getFoodFreshnessInfo,
+  isShelfStableDrinkOrPackaged,
+  stampCookedFoodFields,
+  STOVE_INGREDIENTS,
+} from '../game/cookingData';
+import {
   checkNdleaCorridorZone,
   WIRE_NPC_INFO,
   MuiloxVipTableSpec,
@@ -3409,14 +3415,42 @@ export const ThreeDrivingSimulator: React.FC<ThreeDrivingSimulatorProps> = ({
       const snap = gameStateRef.current;
       const item = snap.inventory.find((i) => i.id === itemId && i.quantity > 0);
       if (!item) return;
+      const currentDay = Math.max(1, snap.dayNumber || 1);
+      const freshness = getFoodFreshnessInfo(item, currentDay);
+      if (freshness.isCooked && freshness.expired) {
+        const cleanedInv = snap.inventory.filter((i) => i.id !== itemId);
+        gameStateRef.current = { ...snap, inventory: cleanedInv };
+        onUpdateSave?.({ bagInventory: cleanedInv });
+        setGameState((prev) => ({
+          ...prev,
+          inventory: prev.inventory.filter((i) => i.id !== itemId),
+        }));
+        addFeedMessage(`🗑️ SPOILED FOOD: ${item.name} expired after 3 days and was tossed out.`);
+        return;
+      }
       const pieces = Math.max(1, Math.min(item.quantity, Math.floor(requestedPieces || 1)));
       soundEngine.playCoin();
       const n = snap.needs;
       const isIndomie = item.id === 'item-indomie' || item.name.toLowerCase().includes('indomie');
       const isDrink = item.name.toLowerCase().includes('water') || item.name.toLowerCase().includes('drink');
-      const hungerGain = isIndomie ? 12 * pieces : (isDrink ? 12 : 35) * pieces;
-      const energyGain = isIndomie ? 15 * pieces : (isDrink ? 24 : 18) * pieces;
-      const funGain = isIndomie ? 5 * pieces : 10 * pieces;
+      const hungerGain =
+        typeof item.hungerGain === 'number'
+          ? item.hungerGain * pieces
+          : isIndomie
+          ? 12 * pieces
+          : (isDrink ? 12 : 35) * pieces;
+      const energyGain =
+        typeof item.energyGain === 'number'
+          ? item.energyGain * pieces
+          : isIndomie
+          ? 15 * pieces
+          : (isDrink ? 24 : 18) * pieces;
+      const funGain =
+        typeof item.funGain === 'number'
+          ? item.funGain * pieces
+          : isIndomie
+          ? 5 * pieces
+          : 10 * pieces;
       const hygieneGain = isIndomie ? 0 : (isDrink ? 12 : 4) * pieces;
 
       const nextNeeds = {
@@ -5331,18 +5365,45 @@ export const ThreeDrivingSimulator: React.FC<ThreeDrivingSimulatorProps> = ({
 
     const bagQtyToAdd = shouldEatNow ? Math.max(0, unitsAdded - 1) : unitsAdded;
     const isIndomieTarget = targetInvId === 'item-indomie';
-    const invItemName = isIndomieTarget ? 'Indomie Noodles' : item.name;
-    const invItemIcon = isIndomieTarget ? '🍜' : item.icon;
+    const canonicalIng = STOVE_INGREDIENTS[targetInvId];
+    const currentDay = Math.max(1, snap.dayNumber || 1);
+    const isCookedMealItem =
+      item.category === 'MEAL' && !isShelfStableDrinkOrPackaged(targetInvId, item.name);
+
+    const invItemName = isIndomieTarget
+      ? 'Indomie Noodles'
+      : canonicalIng
+      ? canonicalIng.name
+      : item.name;
+    const invItemIcon = isIndomieTarget ? '🍜' : canonicalIng ? canonicalIng.icon : item.icon;
     const invItemDesc = isIndomieTarget
       ? 'Pick how many pieces to eat or cook anytime. 1 piece gives +15 Energy & +12 Hunger.'
       : item.description;
     const invItemEffect = isIndomieTarget
       ? '+15 Energy · +12 Hunger per pc'
       : item.category === 'MEAL'
-      ? '+42 Hunger · +22 Energy'
+      ? `+${hungerGain} Hunger · +${energyGain} Energy${isCookedMealItem ? ' · Spoils in 3d' : ''}`
       : item.category === 'GROCERY'
-      ? '+35 Hunger (Eat or Store)'
+      ? canonicalIng
+        ? 'Stove cooking ingredient (Store in Cupboard/Fridge)'
+        : '+35 Hunger (Eat or Store)'
       : 'Vehicle part';
+
+    const baseTemplate = {
+      id: targetInvId,
+      name: invItemName,
+      category: item.category,
+      icon: invItemIcon,
+      description: invItemDesc,
+      effect: invItemEffect,
+      ...(item.category === 'MEAL' || item.category === 'GROCERY'
+        ? { hungerGain, energyGain, funGain }
+        : {}),
+    };
+    const finalTemplate = isCookedMealItem
+      ? stampCookedFoodFields(baseTemplate, currentDay)
+      : baseTemplate;
+    const storedItemId = finalTemplate.id;
 
     const curBagUsed = getBagTotalItems(
       snap.inventory,
@@ -5365,13 +5426,8 @@ export const ThreeDrivingSimulator: React.FC<ThreeDrivingSimulatorProps> = ({
       updatedHomeBoxes = depositIntoHomeBoxes(
         updatedHomeBoxes,
         {
-          id: targetInvId,
-          name: invItemName,
-          icon: invItemIcon,
-          category: item.category,
+          ...finalTemplate,
           quantity: overflowToHomeQty,
-          description: invItemDesc,
-          effect: invItemEffect,
         },
         overflowToHomeQty
       ).updatedBoxes;
@@ -5380,20 +5436,15 @@ export const ThreeDrivingSimulator: React.FC<ThreeDrivingSimulatorProps> = ({
 
     const applyInventoryAdd = (inv: typeof snap.inventory) => {
       if (putInBagQty <= 0) return inv;
-      const existing = inv.find((i) => i.id === targetInvId);
+      const existing = inv.find((i) => i.id === storedItemId);
       if (existing) {
-        return inv.map((i) => (i.id === targetInvId ? { ...i, quantity: i.quantity + putInBagQty } : i));
+        return inv.map((i) => (i.id === storedItemId ? { ...i, quantity: i.quantity + putInBagQty } : i));
       }
       return [
         ...inv,
         {
-          id: targetInvId,
-          name: invItemName,
-          category: item.category,
+          ...finalTemplate,
           quantity: putInBagQty,
-          icon: invItemIcon,
-          description: invItemDesc,
-          effect: invItemEffect,
         },
       ];
     };
