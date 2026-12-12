@@ -294,6 +294,7 @@ import {
   COMPANY_BANK_ACCOUNT_FEE_NAIRA,
   LAPTOP_REPAIR_MIN_FEE_NAIRA,
   LAPTOP_REPAIR_MAX_FEE_NAIRA,
+  computeLaptopRepairFeeNaira,
   CBC_STORE_CATALOG,
   OFFICE_SPACES_FOR_RENT,
   OFFICE_NPC_CANDIDATES,
@@ -10215,19 +10216,19 @@ export default function App() {
         return { ok: false, msg: 'You do not own a laptop yet.' };
       }
       const broken = Boolean(saveData.laptopBroken) || (saveData.laptopHealth ?? 100) <= 0;
-      const curHealth = saveData.laptopHealth ?? 100;
+      const curHealth = Number.isFinite(saveData.laptopHealth) ? (saveData.laptopHealth as number) : 100;
       if (!broken && curHealth >= 100) {
         return { ok: false, msg: 'Your Laptop is already running cleanly at 100% health!' };
       }
-      const repairFee = broken
-        ? Math.min(LAPTOP_REPAIR_MAX_FEE_NAIRA, Math.max(LAPTOP_REPAIR_MIN_FEE_NAIRA, 35_000))
-        : Math.max(LAPTOP_REPAIR_MIN_FEE_NAIRA, Math.round((100 - curHealth) * 320));
-      const avail = payFrom === 'BANK' ? bankBalanceNaira : walletNaira;
+      const repairFee = computeLaptopRepairFeeNaira(broken, curHealth);
+      const safeWallet = Number.isFinite(walletNaira) ? walletNaira : 0;
+      const safeBank = Number.isFinite(bankBalanceNaira) ? bankBalanceNaira : 0;
+      const avail = payFrom === 'BANK' ? safeBank : safeWallet;
       if (avail < repairFee) {
         return { ok: false, msg: `Need ₦${repairFee.toLocaleString()} in ${payFrom === 'BANK' ? 'Bank' : 'Wallet'} to repair laptop.` };
       }
-      const nextWallet = payFrom === 'WALLET' ? walletNaira - repairFee : walletNaira;
-      const nextBank = payFrom === 'BANK' ? bankBalanceNaira - repairFee : bankBalanceNaira;
+      const nextWallet = payFrom === 'WALLET' ? safeWallet - repairFee : safeWallet;
+      const nextBank = payFrom === 'BANK' ? safeBank - repairFee : safeBank;
       const currentDay = saveData.dayNumber || gameState.dayNumber || 1;
       const logEntry: FinanceLogEntry = {
         id: `fin-laptop-fix-${Date.now()}`,

@@ -35,9 +35,22 @@ export const UnilagCampusModal: React.FC<UnilagCampusModalProps> = ({
   const activeDeg = UNILAG_DEGREES.find((d) => d.id === unilagEnrollment.activeDegreeId) || null;
   const activeProgress = activeDeg ? unilagEnrollment.progressByDegree[activeDeg.id] ?? 0 : 0;
 
+  const safeWallet = Number.isFinite(walletNaira) ? walletNaira : 0;
+  const safeBank = Number.isFinite(bankBalanceNaira) ? bankBalanceNaira : 0;
+
   return (
-    <div className="fixed inset-0 z-[120] bg-black/80 backdrop-blur-sm flex items-center justify-center p-3">
-      <div className="w-full max-w-2xl max-h-[90vh] flex flex-col rounded-2xl bg-slate-950 border border-emerald-500/30 shadow-2xl overflow-hidden text-white">
+    <div
+      onPointerDown={(e) => e.stopPropagation()}
+      onPointerMove={(e) => e.stopPropagation()}
+      onClick={(e) => {
+        if (e.target === e.currentTarget) onClose();
+      }}
+      className="fixed inset-0 z-[120] bg-black/80 backdrop-blur-sm flex items-center justify-center p-3 pointer-events-auto"
+    >
+      <div
+        onClick={(e) => e.stopPropagation()}
+        className="w-full max-w-2xl max-h-[90vh] flex flex-col rounded-2xl bg-slate-950 border border-emerald-500/30 shadow-2xl overflow-hidden text-white"
+      >
         {/* Header */}
         <div className="px-5 py-4 bg-gradient-to-r from-emerald-950 via-slate-900 to-amber-950 border-b border-white/10 flex items-center justify-between">
           <div>
@@ -71,7 +84,7 @@ export const UnilagCampusModal: React.FC<UnilagCampusModalProps> = ({
                 payFrom === 'BANK' ? 'bg-indigo-500 text-white' : 'bg-slate-800 text-slate-300'
               }`}
             >
-              9jaBank (₦{bankBalanceNaira.toLocaleString()})
+              9jaBank (₦{safeBank.toLocaleString()})
             </button>
             <button
               type="button"
@@ -80,7 +93,7 @@ export const UnilagCampusModal: React.FC<UnilagCampusModalProps> = ({
                 payFrom === 'WALLET' ? 'bg-emerald-500 text-slate-950' : 'bg-slate-800 text-slate-300'
               }`}
             >
-              Cash (₦{walletNaira.toLocaleString()})
+              Cash (₦{safeWallet.toLocaleString()})
             </button>
           </div>
           <div className="text-amber-300 font-bold flex items-center gap-1">

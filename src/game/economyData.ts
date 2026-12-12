@@ -776,6 +776,21 @@ export const COMPANY_BANK_ACCOUNT_FEE_NAIRA = 75_000;
 export const LAPTOP_REPAIR_MIN_FEE_NAIRA = 18_000;
 export const LAPTOP_REPAIR_MAX_FEE_NAIRA = 55_000;
 
+export function computeLaptopRepairFeeNaira(laptopBroken: boolean, laptopHealth: number): number {
+  const safeHealth = Number.isFinite(laptopHealth) ? Math.max(0, Math.min(100, laptopHealth)) : 100;
+  const missingHealth = Math.max(0, 100 - safeHealth);
+  if (laptopBroken || safeHealth <= 0) {
+    return Math.max(
+      LAPTOP_REPAIR_MIN_FEE_NAIRA,
+      Math.round(
+        LAPTOP_REPAIR_MIN_FEE_NAIRA +
+          (missingHealth / 100) * (LAPTOP_REPAIR_MAX_FEE_NAIRA - LAPTOP_REPAIR_MIN_FEE_NAIRA)
+      )
+    );
+  }
+  return Math.max(8_000, Math.round(missingHealth * 350));
+}
+
 export const CBC_STORE_CATALOG: CbcStoreProductSpec[] = [
   // Phones & Gadgets store inventory
   {

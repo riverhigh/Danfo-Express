@@ -70,11 +70,12 @@ export class ErrorBoundary extends React.Component<ErrorBoundaryProps, ErrorBoun
   render() {
     if (this.state.hasError) {
       const containerClass = this.props.fullScreen
-        ? 'min-h-screen w-full bg-stone-950 text-stone-100 flex items-center justify-center p-6'
-        : 'fixed inset-0 z-[80] bg-stone-950/95 text-stone-100 flex items-center justify-center p-4';
+        ? 'min-h-screen w-full bg-stone-950 text-stone-100 flex items-center justify-center p-6 pointer-events-auto'
+        : 'fixed inset-0 z-[80] bg-stone-950/95 text-stone-100 flex items-center justify-center p-4 pointer-events-auto';
 
       return (
         <div
+          onPointerDown={(e) => e.stopPropagation()}
           className={containerClass}
           style={{ backgroundColor: '#09090b', color: '#f5f5f4' }}
         >

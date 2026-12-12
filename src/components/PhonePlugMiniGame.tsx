@@ -67,7 +67,7 @@ export const PhonePlugMiniGame: React.FC<PhonePlugMiniGameProps> = ({
   return (
     <div
       onPointerDown={(e) => e.stopPropagation()}
-      className="fixed inset-0 z-[140] bg-black/80 backdrop-blur-sm flex items-center justify-center p-4"
+      className="fixed inset-0 z-[140] bg-black/80 backdrop-blur-sm flex items-center justify-center p-4 pointer-events-auto"
     >
       <div className="w-full max-w-sm rounded-3xl bg-stone-950 border-2 border-emerald-400/50 shadow-2xl overflow-hidden text-white">
         <div className="px-4 py-3 bg-gradient-to-r from-emerald-950 via-stone-900 to-stone-900 border-b border-white/10 flex items-center justify-between">

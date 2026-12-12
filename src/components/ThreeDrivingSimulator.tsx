@@ -9832,6 +9832,7 @@ export const ThreeDrivingSimulator: React.FC<ThreeDrivingSimulatorProps> = ({
       <div
         ref={mountRef}
         onPointerDown={(e) => {
+          if (hideDrivingHudRef.current) return;
           soundEngine.unlockAudio();
           lookRef.current.isDragging = true;
           lookRef.current.startX = e.clientX;
@@ -9840,7 +9841,7 @@ export const ThreeDrivingSimulator: React.FC<ThreeDrivingSimulatorProps> = ({
           lookRef.current.startPitch = lookRef.current.pitch;
         }}
         onPointerMove={(e) => {
-          if (!lookRef.current.isDragging) return;
+          if (hideDrivingHudRef.current || !lookRef.current.isDragging) return;
           const dx = e.clientX - lookRef.current.startX;
           const dy = e.clientY - lookRef.current.startY;
 
@@ -9863,6 +9864,7 @@ export const ThreeDrivingSimulator: React.FC<ThreeDrivingSimulatorProps> = ({
         }}
         onPointerUp={(e) => {
           lookRef.current.isDragging = false;
+          if (hideDrivingHudRef.current) return;
           const moveDist = Math.hypot(e.clientX - lookRef.current.startX, e.clientY - lookRef.current.startY);
           const coop = useCoopMatchStore.getState();
           if (
@@ -14397,7 +14399,7 @@ export const ThreeDrivingSimulator: React.FC<ThreeDrivingSimulatorProps> = ({
             if (e.target === e.currentTarget) closeAllVenueModals();
           }}
           onPointerMove={(e) => e.stopPropagation()}
-          className="fixed inset-0 z-[92] bg-black/80 backdrop-blur-sm flex items-center justify-center p-4"
+          className="fixed inset-0 z-[92] bg-black/80 backdrop-blur-sm flex items-center justify-center p-4 pointer-events-auto"
         >
           <div className="w-full max-w-md bg-stone-950 border-2 border-sky-400/80 rounded-3xl shadow-[0_24px_70px_rgba(2,132,199,0.45)] overflow-hidden">
             <div className="px-5 py-3.5 bg-gradient-to-r from-sky-950 via-stone-950 to-blue-950 border-b border-sky-500/30 flex items-center justify-between gap-2">
@@ -14515,7 +14517,7 @@ export const ThreeDrivingSimulator: React.FC<ThreeDrivingSimulatorProps> = ({
               if (e.target === e.currentTarget) closeAllVenueModals();
             }}
             onPointerMove={(e) => e.stopPropagation()}
-            className="fixed inset-0 z-[94] bg-black/80 flex items-center justify-center p-4"
+            className="fixed inset-0 z-[94] bg-black/80 flex items-center justify-center p-4 pointer-events-auto"
           >
           <div className="w-full max-w-md bg-stone-950 border-2 border-sky-400/85 rounded-3xl shadow-[0_24px_70px_rgba(14,165,233,0.45)] overflow-hidden">
             <div className="px-5 py-3.5 bg-gradient-to-r from-sky-950 via-stone-950 to-cyan-950 border-b border-sky-500/30 flex items-center justify-between gap-2">
@@ -14615,7 +14617,7 @@ export const ThreeDrivingSimulator: React.FC<ThreeDrivingSimulatorProps> = ({
             if (e.target === e.currentTarget) closeAllVenueModals();
           }}
           onPointerMove={(e) => e.stopPropagation()}
-          className="fixed inset-0 z-[92] bg-black/80 flex items-center justify-center p-4"
+          className="fixed inset-0 z-[92] bg-black/80 flex items-center justify-center p-4 pointer-events-auto"
         >
           <div className="w-full max-w-lg bg-stone-950 border-2 border-amber-400/80 rounded-3xl shadow-[0_24px_70px_rgba(245,158,11,0.35)] overflow-hidden">
             <div className="px-5 py-3.5 bg-gradient-to-r from-amber-950 via-stone-950 to-emerald-950 border-b border-amber-500/30 flex items-center justify-between gap-2">
@@ -14998,22 +15000,24 @@ export const ThreeDrivingSimulator: React.FC<ThreeDrivingSimulatorProps> = ({
       />
 
       {/* 🎓 UNILAG AKOKA CAMPUS DEGREES & LEGIT CAREERS MODAL */}
-      <UnilagCampusModal
-        isOpen={isUnilagModalOpen}
-        onClose={closeAllVenueModals}
-        walletNaira={gameState.walletNaira}
-        bankBalanceNaira={gameState.bankBalanceNaira ?? 0}
-        unilagEnrollment={unilagEnrollment}
-        onEnrollUnilagDegree={
-          onEnrollUnilagDegree || (() => ({ ok: false, msg: 'Admissions closed.' }))
-        }
-        onStudyUnilagSession={
-          onStudyUnilagSession || (() => ({ ok: false, msg: 'Lecture hall closed.' }))
-        }
-        onWorkUnilagCareerShift={
-          onWorkUnilagCareerShift || (() => ({ ok: false, msg: 'Career desk closed.' }))
-        }
-      />
+      <ErrorBoundary fallbackTitle="UNILAG campus hiccup" onRecover={closeAllVenueModals}>
+        <UnilagCampusModal
+          isOpen={isUnilagModalOpen}
+          onClose={closeAllVenueModals}
+          walletNaira={gameState.walletNaira}
+          bankBalanceNaira={gameState.bankBalanceNaira ?? 0}
+          unilagEnrollment={unilagEnrollment}
+          onEnrollUnilagDegree={
+            onEnrollUnilagDegree || (() => ({ ok: false, msg: 'Admissions closed.' }))
+          }
+          onStudyUnilagSession={
+            onStudyUnilagSession || (() => ({ ok: false, msg: 'Lecture hall closed.' }))
+          }
+          onWorkUnilagCareerShift={
+            onWorkUnilagCareerShift || (() => ({ ok: false, msg: 'Career desk closed.' }))
+          }
+        />
+      </ErrorBoundary>
 
       {/* 🔧 COMPUTER VILLAGE IKEJA LAPTOP REPAIR DESK */}
       <ErrorBoundary fallbackTitle="Laptop repair desk hiccup" onRecover={closeAllVenueModals}>

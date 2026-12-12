@@ -2647,7 +2647,8 @@ export class ThreeDrivingEngine {
       p.z -= Math.cos(this.driverFacingYaw) * Math.min(3.0, exitDist * 0.5);
       p.x -= Math.sin(this.driverFacingYaw) * Math.min(3.0, exitDist * 0.5);
     }
-    p.y = this.getWalkSurfaceHeightAt(p.x, p.z);
+    const rawWalkY = this.getWalkSurfaceHeightAt(p.x, p.z);
+    p.y = Number.isFinite(rawWalkY) ? rawWalkY : 0;
     this.walkVelX = 0;
     this.walkVelZ = 0;
     if (this.driverCharacterGroup) {
