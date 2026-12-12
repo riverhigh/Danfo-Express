@@ -3226,6 +3226,8 @@ export const DEFAULT_MESSAGES = [
     timestamp: '07:15 AM',
     unread: true,
     isRead: false,
+    createdDay: 1,
+    expiresDay: 4,
   },
   {
     id: 'msg-landlord',
@@ -3238,6 +3240,8 @@ export const DEFAULT_MESSAGES = [
     isRead: false,
     actionRequired: 'PAY_RENT' as const,
     costNaira: 10000,
+    createdDay: 1,
+    expiresDay: 4,
   },
   {
     id: 'msg-nepa',
@@ -3250,6 +3254,8 @@ export const DEFAULT_MESSAGES = [
     isRead: false,
     actionRequired: 'PAY_NEPA' as const,
     costNaira: 4500,
+    createdDay: 1,
+    expiresDay: 4,
   },
   {
     id: 'msg-chairman',
@@ -3262,6 +3268,8 @@ export const DEFAULT_MESSAGES = [
     isRead: true,
     actionRequired: 'PAY_LEVY' as const,
     costNaira: 3500,
+    createdDay: 1,
+    expiresDay: 4,
   },
 ];
 

@@ -23,6 +23,7 @@ import {
   ChevronRight,
   SlidersHorizontal,
   Activity,
+  Trash2,
 } from 'lucide-react';
 import {
   HomePowerSummary,
@@ -93,6 +94,7 @@ interface LaptopOSModalProps {
     softwareId: LaptopSoftwareId,
     payFrom: 'WALLET' | 'BANK'
   ) => { ok: boolean; msg: string };
+  onUninstallLaptopSoftware?: (softwareId: LaptopSoftwareId) => { ok: boolean; msg: string };
   onScrubLaptopTrace?: (payFrom: 'WALLET' | 'BANK') => { ok: boolean; msg: string };
   laptopBtcBalance: number;
   walletNaira: number;
@@ -221,6 +223,7 @@ export const LaptopOSModal: React.FC<LaptopOSModalProps> = ({
   ownedLaptopSoftware = [],
   lastTraceScrubDay = 0,
   onBuyLaptopSoftware,
+  onUninstallLaptopSoftware,
   onScrubLaptopTrace,
   laptopBtcBalance,
   walletNaira,
@@ -1775,27 +1778,47 @@ export const LaptopOSModal: React.FC<LaptopOSModalProps> = ({
                               <div className="text-[11px] text-emerald-300 font-medium">{item.effectText}</div>
                             </div>
 
-                            <button
-                              type="button"
-                              disabled={isOwned || prereqMissing || !canAfford}
-                              onClick={() => handleInstallSoftware(item.id)}
-                              className={`w-full min-h-[42px] py-2 rounded-lg font-bold text-xs flex items-center justify-center gap-1.5 cursor-pointer transition ${
-                                isOwned
-                                  ? 'bg-emerald-500/15 text-emerald-300 border border-emerald-500/35 cursor-default'
-                                  : prereqMissing || !canAfford
+                            {isOwned ? (
+                              <div className="flex items-center gap-2">
+                                <div className="flex-1 min-h-[42px] py-2 px-3 rounded-lg bg-emerald-500/15 text-emerald-300 border border-emerald-500/35 font-bold text-xs flex items-center justify-center gap-1.5">
+                                  <ShieldCheck className="w-4 h-4 shrink-0" />
+                                  <span>Installed</span>
+                                </div>
+                                {onUninstallLaptopSoftware && (
+                                  <button
+                                    type="button"
+                                    onClick={() => {
+                                      const res = onUninstallLaptopSoftware(item.id);
+                                      setFeedback({ text: res.msg, kind: res.ok ? 'ok' : 'err' });
+                                      if (res.ok) soundEngine.playCoin();
+                                    }}
+                                    className="min-h-[42px] px-3 py-2 rounded-lg bg-rose-500/20 hover:bg-rose-500/35 border border-rose-400/45 text-rose-200 font-bold text-xs flex items-center justify-center gap-1 cursor-pointer transition"
+                                    title={`Uninstall ${item.name}`}
+                                  >
+                                    <Trash2 className="w-3.5 h-3.5 shrink-0" />
+                                    <span>Uninstall</span>
+                                  </button>
+                                )}
+                              </div>
+                            ) : (
+                              <button
+                                type="button"
+                                disabled={prereqMissing || !canAfford}
+                                onClick={() => handleInstallSoftware(item.id)}
+                                className={`w-full min-h-[42px] py-2 rounded-lg font-bold text-xs flex items-center justify-center gap-1.5 cursor-pointer transition ${
+                                  prereqMissing || !canAfford
                                     ? 'bg-slate-800 text-slate-500 cursor-not-allowed'
                                     : 'bg-sky-500 hover:bg-sky-400 text-slate-950'
-                              }`}
-                            >
-                              <ShieldCheck className="w-4 h-4 shrink-0" />
-                              <span>
-                                {isOwned
-                                  ? 'Installed'
-                                  : prereqMissing
+                                }`}
+                              >
+                                <ShieldCheck className="w-4 h-4 shrink-0" />
+                                <span>
+                                  {prereqMissing
                                     ? `Install ${item.prerequisite} First`
                                     : `Install · ₦${item.priceNaira.toLocaleString()}`}
-                              </span>
-                            </button>
+                                </span>
+                              </button>
+                            )}
                           </div>
                         );
                       })}

@@ -12,6 +12,7 @@ import {
   CheckCircle2,
   AlertTriangle,
   Globe,
+  RefreshCw,
 } from 'lucide-react';
 import {
   DATA_BURN_RATES_MB,
@@ -19,6 +20,19 @@ import {
   MOBILE_CARRIERS,
   MobileCarrierId,
 } from '../game/digitalEcosystem';
+import {
+  ALL_MARKET_ASSETS,
+  NAIJAVEST_CRYPTO,
+  NAIJAVEST_STOCKS,
+  createDefaultNaijaVestPortfolio,
+} from '../game/naijaVestAndUnderground';
+import {
+  CryptoSymbol,
+  InsiderStockTip,
+  MarketAssetId,
+  NaijaVestPortfolio,
+  StockSymbol,
+} from '../types/game';
 import { formatMbCompact } from './PhoneEcosystemApps';
 
 export interface TabletModalProps {
@@ -41,6 +55,12 @@ export interface TabletModalProps {
   onConnectHotspot: () => boolean;
   onOpenNaijaVest: () => void;
   onOpenTundaFeed: () => void;
+  naijaVest?: NaijaVestPortfolio;
+  bankBalanceNaira?: number;
+  efccFrozenNaira?: number;
+  insiderStockTips?: InsiderStockTip[];
+  onTradeNaijaVestAsset?: (assetId: MarketAssetId, side: 'BUY' | 'SELL', nairaOrFraction: number) => boolean;
+  onRefreshNaijaVestMarket?: () => void;
 }
 
 type TabletTab = 'OVERVIEW' | 'MARKETS' | 'TUNDA';
@@ -62,9 +82,17 @@ export const TabletModal: React.FC<TabletModalProps> = ({
   onConnectHotspot,
   onOpenNaijaVest,
   onOpenTundaFeed,
+  naijaVest,
+  bankBalanceNaira = 0,
+  efccFrozenNaira = 0,
+  insiderStockTips = [],
+  onTradeNaijaVestAsset,
+  onRefreshNaijaVestMarket,
 }) => {
   const [tab, setTab] = useState<TabletTab>('OVERVIEW');
   const [statusMsg, setStatusMsg] = useState<string | null>(null);
+  const [nt5Filter, setNt5Filter] = useState<'ALL' | 'STOCK' | 'CRYPTO'>('ALL');
+  const [nt5CustomNaira, setNt5CustomNaira] = useState<string>('25000');
 
   const homeWifiOnline =
     atHome &&
@@ -102,13 +130,30 @@ export const TabletModal: React.FC<TabletModalProps> = ({
   if (!isOpen) return null;
 
   const carrier = MOBILE_CARRIERS[mobileCarrierId] || MOBILE_CARRIERS.NTM;
+  const portfolio = naijaVest || createDefaultNaijaVestPortfolio();
+  const visibleAssets =
+    nt5Filter === 'STOCK'
+      ? NAIJAVEST_STOCKS
+      : nt5Filter === 'CRYPTO'
+        ? NAIJAVEST_CRYPTO
+        : ALL_MARKET_ASSETS;
+  const parsedCustomBuy = Math.max(1000, Math.round(Number(nt5CustomNaira) || 25000));
+
+  const portfolioValueNaira = ALL_MARKET_ASSETS.reduce((sum, asset) => {
+    const qty =
+      asset.kind === 'STOCK'
+        ? portfolio.stockHoldings[asset.id as StockSymbol] || 0
+        : portfolio.cryptoHoldings[asset.id as CryptoSymbol] || 0;
+    const price = portfolio.marketPricesNaira[asset.id] || asset.basePriceNaira;
+    return sum + qty * price;
+  }, 0);
 
   const handleTapConnectHotspot = () => {
     const ok = onConnectHotspot();
     if (ok) {
       setStatusMsg('Connected EyePed Pro Tablet to your Phone Personal Hotspot.');
     } else if (!atHome && phoneLeftAtHome) {
-      setStatusMsg('Your phone is sitting on the table at home — cannot start Hotspot outside.');
+      setStatusMsg('Your phone is charging on the table at home — cannot start Hotspot outside.');
     } else if (phoneBatteryPercent <= 0) {
       setStatusMsg('Phone battery is 0% — charge your phone on a table at home first.');
     } else {
@@ -158,7 +203,7 @@ export const TabletModal: React.FC<TabletModalProps> = ({
                 <span>·</span>
                 <span className="inline-flex items-center gap-1">
                   <Battery className="w-3 h-3 text-emerald-400" />
-                  Phone {phoneLeftAtHome ? 'At Home' : `${phoneBatteryPercent}%`}
+                  Phone {phoneLeftAtHome ? 'Charging at Home' : `${phoneBatteryPercent}%`}
                 </span>
               </div>
             </div>
@@ -179,7 +224,7 @@ export const TabletModal: React.FC<TabletModalProps> = ({
           {(
             [
               { id: 'OVERVIEW', label: 'Network & Hotspot', icon: <Radio className="w-3.5 h-3.5" /> },
-              { id: 'MARKETS', label: 'Markets Desk', icon: <TrendingUp className="w-3.5 h-3.5" /> },
+              { id: 'MARKETS', label: 'NT5 Terminal', icon: <TrendingUp className="w-3.5 h-3.5" /> },
               { id: 'TUNDA', label: 'Tunda Dispatch', icon: <Newspaper className="w-3.5 h-3.5" /> },
             ] as const
           ).map((t) => (
@@ -219,11 +264,11 @@ export const TabletModal: React.FC<TabletModalProps> = ({
                     </p>
                   ) : !atHome && phoneLeftAtHome ? (
                     <p className="text-rose-100/85">
-                      You left your phone on the table at home, so you cannot switch on Personal Hotspot while outside. Drive home to pick up your phone.
+                      Your phone is charging on the table at home, so you cannot switch on Personal Hotspot while outside. Drive home to pick up your phone.
                     </p>
                   ) : phoneBatteryPercent <= 0 ? (
                     <p className="text-rose-100/85">
-                      Your phone battery is at 0%. Drop your phone on a table at home with active power to charge it and restore Hotspot tethering.
+                      Your phone battery is at 0%. Charge your phone on a table at home with active power to restore Hotspot tethering.
                     </p>
                   ) : mobileDataMb <= 0 && !homeWifiOnline ? (
                     <p className="text-rose-100/85">
@@ -311,7 +356,7 @@ export const TabletModal: React.FC<TabletModalProps> = ({
                   <div>
                     Phone Location:{' '}
                     <strong className={phoneLeftAtHome ? 'text-amber-300' : 'text-emerald-300'}>
-                      {phoneLeftAtHome ? 'Left on Table at Home' : 'In Pocket'}
+                      {phoneLeftAtHome ? 'Charging on Table at Home' : 'In Pocket'}
                     </strong>
                   </div>
                   <div>
@@ -335,33 +380,225 @@ export const TabletModal: React.FC<TabletModalProps> = ({
           )}
 
           {tab === 'MARKETS' && (
-            <div className="rounded-2xl bg-slate-900 border border-white/10 p-4 space-y-3">
-              <div className="flex items-center justify-between">
-                <div className="text-xs font-black text-amber-300 flex items-center gap-1.5">
-                  <TrendingUp className="w-4 h-4" /> Lagos Markets &amp; NaijaVest Desk
+            <div className="space-y-3">
+              {/* NT5 Terminal Header */}
+              <div className="rounded-2xl bg-slate-900 border border-emerald-500/35 p-3.5 space-y-2.5">
+                <div className="flex items-center justify-between gap-2 flex-wrap">
+                  <div>
+                    <div className="text-xs font-black text-emerald-300 flex items-center gap-1.5">
+                      <TrendingUp className="w-4 h-4" /> NT5 Trading Terminal (EyePed Pro)
+                    </div>
+                    <div className="text-[11px] text-slate-400">
+                      Bank: <strong className="text-white">₦{Math.round(bankBalanceNaira).toLocaleString()}</strong> · Portfolio:{' '}
+                      <strong className="text-emerald-300">₦{Math.round(portfolioValueNaira).toLocaleString()}</strong>
+                    </div>
+                  </div>
+                  <div className="flex items-center gap-2">
+                    {hasInternet ? (
+                      <span className="inline-flex items-center gap-1 text-[10px] font-bold text-emerald-300">
+                        <CheckCircle2 className="w-3.5 h-3.5" /> Live Feed
+                      </span>
+                    ) : (
+                      <span className="inline-flex items-center gap-1 text-[10px] font-bold text-rose-300">
+                        <AlertTriangle className="w-3.5 h-3.5" /> Offline
+                      </span>
+                    )}
+                    {onRefreshNaijaVestMarket && (
+                      <button
+                        type="button"
+                        disabled={!hasInternet}
+                        onClick={() => {
+                          onRefreshNaijaVestMarket();
+                          setStatusMsg('NT5 Terminal market quotes refreshed.');
+                        }}
+                        className="px-2.5 py-1 rounded-lg bg-slate-800 hover:bg-slate-700 disabled:opacity-40 text-[10px] font-bold text-sky-300 flex items-center gap-1 cursor-pointer"
+                      >
+                        <RefreshCw className="w-3 h-3" /> Refresh
+                      </button>
+                    )}
+                  </div>
                 </div>
-                {hasInternet ? (
-                  <span className="inline-flex items-center gap-1 text-[10px] font-bold text-emerald-300">
-                    <CheckCircle2 className="w-3.5 h-3.5" /> Live Feed
-                  </span>
-                ) : (
-                  <span className="inline-flex items-center gap-1 text-[10px] font-bold text-rose-300">
-                    <AlertTriangle className="w-3.5 h-3.5" /> Offline
-                  </span>
+
+                {efccFrozenNaira > 0 && (
+                  <div className="px-3 py-2 rounded-xl bg-rose-950/70 border border-rose-500/45 text-[11px] text-rose-200 font-bold">
+                    ⚠️ LFCC Freeze Active: ₦{efccFrozenNaira.toLocaleString()} held pending audit.
+                  </div>
                 )}
+
+                <div className="flex items-center justify-between gap-2 flex-wrap pt-1">
+                  <div className="flex items-center gap-1">
+                    {(
+                      [
+                        { id: 'ALL', label: 'All NT5' },
+                        { id: 'STOCK', label: 'NGX Stocks' },
+                        { id: 'CRYPTO', label: 'Crypto' },
+                      ] as const
+                    ).map((f) => (
+                      <button
+                        key={f.id}
+                        type="button"
+                        onClick={() => setNt5Filter(f.id)}
+                        className={`px-2.5 py-1 rounded-lg text-[10.5px] font-bold cursor-pointer ${
+                          nt5Filter === f.id
+                            ? 'bg-emerald-400 text-slate-950'
+                            : 'bg-slate-800 text-slate-300 hover:bg-slate-700'
+                        }`}
+                      >
+                        {f.label}
+                      </button>
+                    ))}
+                  </div>
+                  <div className="flex items-center gap-1.5">
+                    <span className="text-[10px] text-slate-400">Custom Buy ₦</span>
+                    <input
+                      type="number"
+                      min={1000}
+                      step={5000}
+                      value={nt5CustomNaira}
+                      onChange={(e) => setNt5CustomNaira(e.target.value)}
+                      className="w-24 px-2 py-1 rounded-lg bg-slate-950 border border-white/15 text-[11px] font-mono text-white"
+                    />
+                  </div>
+                </div>
               </div>
-              <p className="text-xs text-slate-300 leading-relaxed">
-                Track Dangote, MTN Nigeria, BTC, and USDT live from your EyePed Pro screen while riding or resting at home.
-              </p>
+
+              {/* NT5 Live Assets Grid */}
+              <div className="space-y-2">
+                {visibleAssets.map((asset) => {
+                  const price = portfolio.marketPricesNaira[asset.id] || asset.basePriceNaira;
+                  const prev = portfolio.prevMarketPricesNaira[asset.id] || price;
+                  const pctChange = prev > 0 ? ((price - prev) / prev) * 100 : 0;
+                  const heldQty =
+                    asset.kind === 'STOCK'
+                      ? portfolio.stockHoldings[asset.id as StockSymbol] || 0
+                      : portfolio.cryptoHoldings[asset.id as CryptoSymbol] || 0;
+                  const avgCost =
+                    asset.kind === 'STOCK'
+                      ? portfolio.stockAvgCostNaira[asset.id as StockSymbol] || price
+                      : portfolio.cryptoAvgCostNaira[asset.id as CryptoSymbol] || price;
+                  const posVal = heldQty * price;
+                  const pnlPct = heldQty > 0 && avgCost > 0 ? ((price - avgCost) / avgCost) * 100 : 0;
+                  const activeTip = insiderStockTips.find((t) => t.assetId === asset.id);
+
+                  return (
+                    <div
+                      key={asset.id}
+                      className="rounded-2xl bg-slate-900 border border-white/10 p-3 space-y-2"
+                    >
+                      <div className="flex items-start justify-between gap-2">
+                        <div className="min-w-0">
+                          <div className="flex items-center gap-1.5 flex-wrap">
+                            <span className="text-base">{asset.icon}</span>
+                            <span className="text-xs font-black text-white">{asset.ticker}</span>
+                            <span className="text-[11px] text-slate-300 truncate">{asset.name}</span>
+                            <span className="px-1.5 py-0.5 rounded bg-slate-800 text-[9px] font-mono text-slate-300">
+                              {asset.kind}
+                            </span>
+                            {activeTip && (
+                              <span className="px-1.5 py-0.5 rounded bg-amber-400/20 text-amber-300 text-[9px] font-bold">
+                                Insider: {activeTip.predictedDirection === 'UP' ? '📈' : '📉'} {activeTip.summary}
+                              </span>
+                            )}
+                          </div>
+                          {heldQty > 0 && (
+                            <div className="text-[10.5px] text-slate-300 font-mono mt-0.5">
+                              Held: <strong className="text-white">{heldQty}</strong> (₦{Math.round(posVal).toLocaleString()} ·{' '}
+                              <span className={pnlPct >= 0 ? 'text-emerald-300' : 'text-rose-300'}>
+                                {pnlPct >= 0 ? '+' : ''}
+                                {pnlPct.toFixed(1)}% P/L
+                              </span>
+                              )
+                            </div>
+                          )}
+                        </div>
+                        <div className="text-right shrink-0">
+                          <div className="text-xs font-mono font-black text-white">
+                            ₦{Math.round(price).toLocaleString()}
+                          </div>
+                          <div
+                            className={`text-[10px] font-mono font-bold ${
+                              pctChange >= 0 ? 'text-emerald-400' : 'text-rose-400'
+                            }`}
+                          >
+                            {pctChange >= 0 ? '+' : ''}
+                            {pctChange.toFixed(2)}%
+                          </div>
+                        </div>
+                      </div>
+
+                      <div className="flex items-center gap-1.5 flex-wrap">
+                        {[5000, 25000, 100000, 500000].map((amt) => (
+                          <button
+                            key={amt}
+                            type="button"
+                            disabled={!hasInternet || !onTradeNaijaVestAsset || bankBalanceNaira < amt}
+                            onClick={() => {
+                              const ok = onTradeNaijaVestAsset?.(asset.id, 'BUY', amt);
+                              setStatusMsg(
+                                ok
+                                  ? `NT5 Order Filled: Bought ₦${amt.toLocaleString()} of ${asset.ticker}.`
+                                  : `Could not buy ${asset.ticker} (check Bank balance or data).`
+                              );
+                            }}
+                            className="px-2 py-1 rounded-lg bg-emerald-500/20 hover:bg-emerald-500/35 disabled:opacity-35 border border-emerald-400/40 text-emerald-200 text-[10px] font-mono font-bold cursor-pointer"
+                          >
+                            Buy ₦{amt >= 1000 ? `${amt / 1000}k` : amt}
+                          </button>
+                        ))}
+                        <button
+                          type="button"
+                          disabled={!hasInternet || !onTradeNaijaVestAsset || bankBalanceNaira < parsedCustomBuy}
+                          onClick={() => {
+                            const ok = onTradeNaijaVestAsset?.(asset.id, 'BUY', parsedCustomBuy);
+                            setStatusMsg(
+                              ok
+                                ? `NT5 Order Filled: Bought ₦${parsedCustomBuy.toLocaleString()} of ${asset.ticker}.`
+                                : `Could not buy ${asset.ticker} (check Bank balance or data).`
+                            );
+                          }}
+                          className="px-2 py-1 rounded-lg bg-sky-500/20 hover:bg-sky-500/35 disabled:opacity-35 border border-sky-400/40 text-sky-200 text-[10px] font-mono font-bold cursor-pointer"
+                        >
+                          Buy ₦{parsedCustomBuy.toLocaleString()}
+                        </button>
+                        {heldQty > 0 && (
+                          <>
+                            <button
+                              type="button"
+                              disabled={!hasInternet || !onTradeNaijaVestAsset}
+                              onClick={() => {
+                                const ok = onTradeNaijaVestAsset?.(asset.id, 'SELL', 0.5);
+                                if (ok) setStatusMsg(`NT5 Sell: Sold 50% of ${asset.ticker}.`);
+                              }}
+                              className="px-2 py-1 rounded-lg bg-amber-500/20 hover:bg-amber-500/35 disabled:opacity-35 border border-amber-400/40 text-amber-200 text-[10px] font-mono font-bold cursor-pointer"
+                            >
+                              Sell 50%
+                            </button>
+                            <button
+                              type="button"
+                              disabled={!hasInternet || !onTradeNaijaVestAsset}
+                              onClick={() => {
+                                const ok = onTradeNaijaVestAsset?.(asset.id, 'SELL', 1);
+                                if (ok) setStatusMsg(`NT5 Sell: Closed entire ${asset.ticker} position.`);
+                              }}
+                              className="px-2 py-1 rounded-lg bg-rose-500/20 hover:bg-rose-500/35 disabled:opacity-35 border border-rose-400/40 text-rose-200 text-[10px] font-mono font-bold cursor-pointer"
+                            >
+                              Sell All
+                            </button>
+                          </>
+                        )}
+                      </div>
+                    </div>
+                  );
+                })}
+              </div>
+
               <button
                 type="button"
                 disabled={!hasInternet || (!atHome && phoneLeftAtHome)}
                 onClick={onOpenNaijaVest}
-                className="px-4 py-2.5 rounded-xl bg-emerald-400 hover:bg-emerald-300 disabled:bg-slate-800 disabled:text-slate-500 text-slate-950 font-black text-xs cursor-pointer"
+                className="w-full py-2 rounded-xl bg-slate-800 hover:bg-slate-700 disabled:opacity-40 text-slate-200 font-bold text-[11px] cursor-pointer"
               >
-                {!atHome && phoneLeftAtHome
-                  ? 'Phone Left at Home — Pick Up to Trade'
-                  : 'Launch NaijaVest Trading Terminal'}
+                Open Full Phone 9jaVest App
               </button>
             </div>
           )}
@@ -381,7 +618,7 @@ export const TabletModal: React.FC<TabletModalProps> = ({
                 className="px-4 py-2.5 rounded-xl bg-sky-400 hover:bg-sky-300 disabled:bg-slate-800 disabled:text-slate-500 text-slate-950 font-black text-xs cursor-pointer"
               >
                 {!atHome && phoneLeftAtHome
-                  ? 'Phone Left at Home — Pick Up to Open Tunda'
+                  ? 'Phone Charging at Home — Pick Up to Open Tunda'
                   : 'Open Tunda Live Feed'}
               </button>
             </div>

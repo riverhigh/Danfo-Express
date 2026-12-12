@@ -58,7 +58,9 @@ import {
   IslandDealershipState,
   BusinessWeeklyAdCampaign,
   BusinessAdTargetType,
+  BusinessTaxYearRecord,
 } from '../types/game';
+import { PHONE_MESSAGE_EXPIRY_DAYS } from '../game/economyData';
 import {
   NAIJAVEST_STOCKS,
   NAIJAVEST_CRYPTO,
@@ -588,6 +590,21 @@ interface PhoneModalProps {
   portStoredVehicles?: PortStoredVehicle[];
   accidentRepairTasks?: AccidentRepairTask[];
   ownedAutoParts?: Record<string, number>;
+  uninstalledPhoneApps?: string[];
+  onUninstallPhoneApp?: (appId: DownloadableAppId) => { ok: boolean; msg: string };
+  onUninstallHomeApp?: (homeAppId: string) => { ok: boolean; msg: string };
+  onReinstallHomeApp?: (homeAppId: string) => { ok: boolean; msg: string };
+  onDepositCompanyBank?: (
+    companyId: string,
+    amountNaira: number,
+    fromAccount: 'BANK' | 'WALLET'
+  ) => { ok: boolean; msg: string };
+  businessTaxRecords?: Record<string, BusinessTaxYearRecord>;
+  onFileBusinessTax?: (
+    year: number,
+    payFrom: 'BANK' | 'COMPANY_BANK',
+    companyId?: string
+  ) => { ok: boolean; msg: string };
 }
 
 export type PhoneApp =
@@ -944,6 +961,13 @@ export const PhoneModal: React.FC<PhoneModalProps> = ({
   portStoredVehicles = [],
   accidentRepairTasks = [],
   ownedAutoParts = {},
+  uninstalledPhoneApps = [],
+  onUninstallPhoneApp,
+  onUninstallHomeApp,
+  onReinstallHomeApp,
+  onDepositCompanyBank,
+  businessTaxRecords = {},
+  onFileBusinessTax,
 }) => {
   const [careerShiftNotice, setCareerShiftNotice] = useState<{ ok: boolean; msg: string } | null>(null);
   const [outDriveRegFeedback, setOutDriveRegFeedback] = useState<string | null>(null);
@@ -999,15 +1023,18 @@ export const PhoneModal: React.FC<PhoneModalProps> = ({
     });
   };
 
+  const uninstalledHomeSet = useMemo(() => new Set<string>(uninstalledPhoneApps || []), [uninstalledPhoneApps]);
+
   const visibleHomeApps = useMemo(() => {
     return homeAppOrder.filter((id) => {
+      if (id !== 'APP_MARKET' && uninstalledHomeSet.has(id)) return false;
       if (id === 'RANKINGS') return Boolean(onOpenLeaderboard);
       if (id === 'DARKWEB') return crimeChoice === 'CRIMINAL' && darkwebUnlocked;
       const reqMarketId = HOME_APP_TO_MARKET_ID[id];
       if (reqMarketId && !downloadedSet.has(reqMarketId)) return false;
       return true;
     });
-  }, [homeAppOrder, onOpenLeaderboard, crimeChoice, darkwebUnlocked, downloadedSet]);
+  }, [homeAppOrder, uninstalledHomeSet, onOpenLeaderboard, crimeChoice, darkwebUnlocked, downloadedSet]);
 
   const homeAppPages = useMemo(() => {
     const pages: HomeAppId[][] = [];
@@ -1693,8 +1720,8 @@ export const PhoneModal: React.FC<PhoneModalProps> = ({
                   {phoneIssues.chargingPort
                     ? 'Your charging port is damaged! Replace it using a DIY Phone Repair Kit in your Bag or at Computer Village.'
                     : atHome
-                      ? 'Drop your phone on a table inside your house while power is on, or use a Power Bank.'
-                      : 'Phone dead! Head home and drop it on a table to charge, or use a Power Bank.'}
+                      ? 'Charge your phone on a table inside your house while power is on, or use a Power Bank.'
+                      : 'Phone dead! Head home and charge it on a table, or use a Power Bank.'}
                 </p>
               </div>
               <div className="w-full max-w-[270px] space-y-2 pt-1">
@@ -1722,7 +1749,7 @@ export const PhoneModal: React.FC<PhoneModalProps> = ({
                 )}
                 {!computedPowerSummary.effectivePowerOn && atHome && (
                   <p className="text-[10.5px] font-mono text-amber-300/90">
-                    Home NEPA is OFF — start Generator or Solar, then drop phone on your table!
+                    Home NEPA is OFF — start Generator or Solar, then charge phone on your table!
                   </p>
                 )}
               </div>
@@ -2383,15 +2410,38 @@ export const PhoneModal: React.FC<PhoneModalProps> = ({
                   </div>
                   {!isReorderingApps && badgeNode}
                   {isReorderingApps && (
-                    <span
-                      className={`absolute -top-1 right-1 px-1.5 py-0.5 rounded-full text-[8px] font-mono font-black border border-stone-950 shadow ${
-                        isSelectedForMove
-                          ? 'bg-amber-400 text-stone-950'
-                          : 'bg-stone-800 text-stone-200'
-                      }`}
-                    >
-                      {isSelectedForMove ? 'MOVE' : 'SWAP'}
-                    </span>
+                    <>
+                      {appId !== 'APP_MARKET' && onUninstallHomeApp && (
+                        <span
+                          role="button"
+                          tabIndex={0}
+                          onClick={(e) => {
+                            e.stopPropagation();
+                            onUninstallHomeApp(appId);
+                          }}
+                          onKeyDown={(e) => {
+                            if (e.key === 'Enter' || e.key === ' ') {
+                              e.preventDefault();
+                              e.stopPropagation();
+                              onUninstallHomeApp(appId);
+                            }
+                          }}
+                          title={`Uninstall ${label}`}
+                          className="absolute -top-1 left-1 w-5 h-5 rounded-full bg-rose-500 hover:bg-rose-400 text-white text-[10px] font-black border border-stone-950 shadow flex items-center justify-center cursor-pointer z-10"
+                        >
+                          ✕
+                        </span>
+                      )}
+                      <span
+                        className={`absolute -top-1 right-1 px-1.5 py-0.5 rounded-full text-[8px] font-mono font-black border border-stone-950 shadow ${
+                          isSelectedForMove
+                            ? 'bg-amber-400 text-stone-950'
+                            : 'bg-stone-800 text-stone-200'
+                        }`}
+                      >
+                        {isSelectedForMove ? 'MOVE' : 'SWAP'}
+                      </span>
+                    </>
                   )}
                   <span className={`text-[11px] truncate max-w-[74px] ${labelClass}`}>
                     {label}
@@ -2464,10 +2514,10 @@ export const PhoneModal: React.FC<PhoneModalProps> = ({
                           ? 'bg-amber-400 border-amber-300 text-stone-950'
                           : 'bg-white/10 hover:bg-white/15 border-white/15 text-stone-200'
                       }`}
-                      title="Reorder apps across screens"
+                      title="Reorder or uninstall apps across screens"
                     >
                       <ArrowLeftRight className="w-3 h-3" />
-                      <span>{isReorderingApps ? 'Done' : 'Reorder'}</span>
+                      <span>{isReorderingApps ? 'Done' : 'Edit Apps'}</span>
                     </button>
                   </div>
                 </div>
@@ -3332,7 +3382,16 @@ export const PhoneModal: React.FC<PhoneModalProps> = ({
                     <span className="text-2xl">{selectedMessage.avatar}</span>
                     <div>
                       <div className="font-bold text-sm text-white">{selectedMessage.sender}</div>
-                      <div className="text-[10px] text-stone-400 font-mono">{selectedMessage.timestamp}</div>
+                      <div className="text-[10px] text-stone-400 font-mono">
+                        {selectedMessage.timestamp} · Expires in{' '}
+                        {Math.max(
+                          1,
+                          (selectedMessage.expiresDay ??
+                            (selectedMessage.createdDay ?? gameState.dayNumber ?? 1) + PHONE_MESSAGE_EXPIRY_DAYS) -
+                            (gameState.dayNumber || 1)
+                        )}
+                        d
+                      </div>
                     </div>
                   </div>
 
@@ -3384,6 +3443,11 @@ export const PhoneModal: React.FC<PhoneModalProps> = ({
                 <div className="flex-1 overflow-y-auto divide-y divide-stone-900">
                   {gameState.messages.map((m) => {
                     const unread = isMsgUnread(m);
+                    const daysLeft = Math.max(
+                      1,
+                      (m.expiresDay ?? (m.createdDay ?? gameState.dayNumber ?? 1) + PHONE_MESSAGE_EXPIRY_DAYS) -
+                        (gameState.dayNumber || 1)
+                    );
                     return (
                       <button
                         key={m.id}
@@ -3392,11 +3456,13 @@ export const PhoneModal: React.FC<PhoneModalProps> = ({
                       >
                         <span className="text-2xl shrink-0">{m.avatar}</span>
                         <div className="flex-1 overflow-hidden">
-                          <div className="flex items-center justify-between">
+                          <div className="flex items-center justify-between gap-2">
                             <span className={`text-xs truncate ${unread ? 'font-black text-white' : 'font-semibold text-stone-300'}`}>
                               {m.sender}
                             </span>
-                            <span className="text-[10px] font-mono text-stone-500 shrink-0">{m.timestamp}</span>
+                            <span className="text-[10px] font-mono text-stone-500 shrink-0">
+                              {m.timestamp} · {daysLeft}d left
+                            </span>
                           </div>
                           <p className={`text-xs truncate mt-0.5 ${unread ? 'text-stone-200 font-medium' : 'text-stone-500'}`}>
                             {m.preview}
@@ -9168,6 +9234,7 @@ export const PhoneModal: React.FC<PhoneModalProps> = ({
                   {activeApp === 'APP_MARKET' && (
                     <AppMarketView
                       downloadedApps={downloadedPhoneApps || []}
+                      uninstalledHomeApps={uninstalledPhoneApps || []}
                       mobileDataMb={mobileDataMb}
                       mobileCarrierId={mobileCarrierId}
                       homeWifiActive={homeWifiActive}
@@ -9177,6 +9244,9 @@ export const PhoneModal: React.FC<PhoneModalProps> = ({
                           ? onDownloadPhoneApp(app)
                           : { ok: false, error: 'Download service unavailable.' }
                       }
+                      onUninstallApp={onUninstallPhoneApp}
+                      onUninstallHomeApp={onUninstallHomeApp}
+                      onReinstallHomeApp={onReinstallHomeApp}
                       onOpenInstalledApp={openFromMarket}
                       onGoToDataSettings={() => setActiveApp('DATA_SETTINGS')}
                     />
@@ -9562,6 +9632,9 @@ export const PhoneModal: React.FC<PhoneModalProps> = ({
                   onWithdrawCompanyBank={
                     onWithdrawCompanyBank || (() => ({ ok: false, msg: 'Service unavailable.' }))
                   }
+                  onDepositCompanyBank={onDepositCompanyBank}
+                  businessTaxRecords={businessTaxRecords}
+                  onFileBusinessTax={onFileBusinessTax}
                   onLeaseOfficeSpace={
                     onLeaseOfficeSpace || (() => ({ ok: false, msg: 'Service unavailable.' }))
                   }

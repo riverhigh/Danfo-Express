@@ -202,6 +202,11 @@ interface PlayerHome2DProps {
     itemId: string,
     qty: number
   ) => { ok: boolean; msg: string };
+  onDeleteStorageItem?: (
+    target: StorageLocationTarget,
+    itemId: string,
+    qty: number
+  ) => { ok: boolean; msg: string };
   fridgeItems?: StoredItemRecord[];
   cupboardItems?: StoredItemRecord[];
   onCookAtStove?: (
@@ -691,6 +696,7 @@ export const PlayerHome2D: React.FC<PlayerHome2DProps> = ({
   kushGrams = 0,
   onBuyHomeStorageBox,
   onTransferStorageItem,
+  onDeleteStorageItem,
   fridgeItems = [],
   cupboardItems = [],
   onCookAtStove,
@@ -4463,10 +4469,10 @@ export const PlayerHome2D: React.FC<PlayerHome2DProps> = ({
         onDropPhoneOnTable?.(chosenTable);
         setStatusToast(
           phoneIssues.chargingPort
-            ? '🔌⚠️ Phone dropped on table, but Charging Port is damaged!'
+            ? '🔌⚠️ Phone charging on table, but Charging Port is damaged!'
             : isPowerOnlineRef.current
-              ? '📱⚡ Phone dropped on table & charging! Pick it up before you leave home.'
-              : '📱 Phone placed on table (awaiting power to charge).'
+              ? '📱⚡ Phone charging on table! Pick it up before you leave home.'
+              : '📱 Phone charging on table (awaiting power).'
         );
       }
     } else if (action === 'EXIT_DOOR') {
@@ -5227,7 +5233,7 @@ export const PlayerHome2D: React.FC<PlayerHome2DProps> = ({
               <div className="text-xs font-bold text-white flex items-center gap-1.5 flex-wrap">
                 <span>📦 3D Home Storage Box ({homeStorageBoxes.length}/{MAX_HOME_STORAGE_BOXES})</span>
                 <span className="px-1.5 py-0.5 rounded bg-emerald-400/20 text-[9px] font-mono text-emerald-300">
-                  50 items/box
+                  {HOME_BOX_MAX_ITEMS} items/box
                 </span>
               </div>
               <div className="text-[11px] text-sky-200/75 leading-tight mt-0.5">
@@ -5553,13 +5559,13 @@ export const PlayerHome2D: React.FC<PlayerHome2DProps> = ({
                       phoneIssues.chargingPort
                         ? '🔌⚠️ Placed on table, but Charging Port is damaged!'
                         : isPowerOnline
-                          ? '📱⚡ Dropped phone on table to charge!'
-                          : '📱 Dropped phone on table (awaiting light/gen/solar).'
+                          ? '📱⚡ Charging phone on table!'
+                          : '📱 Phone placed to charge (awaiting light/gen/solar).'
                     );
                   }}
                   className="min-h-[32px] px-2 rounded-lg bg-emerald-500 hover:bg-emerald-400 text-stone-950 text-[10.5px] font-black cursor-pointer"
                 >
-                  🔌 Drop on Table
+                  🔌 Charge Phone
                 </button>
               )}
               <button
@@ -7216,8 +7222,8 @@ export const PlayerHome2D: React.FC<PlayerHome2DProps> = ({
                               phoneIssues.chargingPort
                                 ? '🔌⚠️ Phone on table — Charging Port broken!'
                                 : isPowerOnline
-                                  ? '📱⚡ Phone dropped on table & charging!'
-                                  : '📱 Phone dropped on table (awaiting power).'
+                                  ? '📱⚡ Phone charging on table!'
+                                  : '📱 Phone set to charge on table (awaiting power).'
                             );
                           }
                         }}
@@ -7228,7 +7234,7 @@ export const PlayerHome2D: React.FC<PlayerHome2DProps> = ({
                         }`}
                       >
                         <Smartphone className="w-3.5 h-3.5 shrink-0" />
-                        <span>{phoneLeftAtHome ? `Pick Up Phone (${phoneBattery}%)` : 'Drop Phone on Table'}</span>
+                        <span>{phoneLeftAtHome ? `Pick Up Phone (${phoneBattery}%)` : 'Charge Phone'}</span>
                       </button>
 
                       {tabletOwned && onOpenTablet && (
@@ -7466,6 +7472,7 @@ export const PlayerHome2D: React.FC<PlayerHome2DProps> = ({
             ? onTransferStorageItem(from, to, itemId, qty)
             : { ok: false, msg: 'Storage transfer unavailable here.' }
         }
+        onDeleteItem={onDeleteStorageItem}
         currentDay={gameState.dayNumber || 1}
       />
       <HomeKitchenModal

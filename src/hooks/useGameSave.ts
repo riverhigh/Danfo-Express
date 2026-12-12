@@ -58,6 +58,7 @@ import {
   IslandDealershipState,
   BusinessWeeklyAdCampaign,
   PhoneMessage,
+  BusinessTaxYearRecord,
 } from '../types/game';
 import { getRareBnbBillingMode } from '../game/economyData';
 import type { NpcPurchaseRecord } from '../game/dealershipData';
@@ -312,6 +313,8 @@ export interface SaveData {
   businessWeeklyAds?: BusinessWeeklyAdCampaign[];
   dynamicPhoneMessages?: PhoneMessage[];
   lastGlobalRolloverProcessedDay?: number;
+  uninstalledPhoneApps?: string[];
+  businessTaxRecords?: Record<string, BusinessTaxYearRecord>;
 }
 
 export const MONTHLY_BILL_CYCLE_DAYS = 30;
@@ -642,6 +645,8 @@ export const DEFAULT_SAVE: SaveData = {
   businessWeeklyAds: [],
   dynamicPhoneMessages: [],
   lastGlobalRolloverProcessedDay: 1,
+  uninstalledPhoneApps: [],
+  businessTaxRecords: {},
 };
 
 const SLOTS_KEY = 'danfo_express_slots_v2';
@@ -1261,12 +1266,30 @@ function normalizeSave(raw: any): SaveData {
       ? parsed.businessWeeklyAds.filter((a: any) => a && typeof a.id === 'string' && typeof a.businessId === 'string')
       : [],
     dynamicPhoneMessages: Array.isArray(parsed.dynamicPhoneMessages)
-      ? parsed.dynamicPhoneMessages.filter((m: any) => m && typeof m.id === 'string').slice(0, 30)
+      ? parsed.dynamicPhoneMessages
+          .filter((m: any) => m && typeof m.id === 'string')
+          .slice(0, 30)
+          .map((m: any) => {
+            const cDay = typeof m.createdDay === 'number' && Number.isFinite(m.createdDay)
+              ? Math.max(1, Math.round(m.createdDay))
+              : (typeof parsed.dayNumber === 'number' && Number.isFinite(parsed.dayNumber) ? Math.max(1, Math.round(parsed.dayNumber)) : 1);
+            const eDay = typeof m.expiresDay === 'number' && Number.isFinite(m.expiresDay)
+              ? Math.max(1, Math.round(m.expiresDay))
+              : cDay + 3;
+            return { ...m, createdDay: cDay, expiresDay: eDay };
+          })
       : [],
     lastGlobalRolloverProcessedDay:
       typeof parsed.lastGlobalRolloverProcessedDay === 'number' && Number.isFinite(parsed.lastGlobalRolloverProcessedDay)
         ? Math.max(1, Math.round(parsed.lastGlobalRolloverProcessedDay))
         : 1,
+    uninstalledPhoneApps: Array.isArray(parsed.uninstalledPhoneApps)
+      ? Array.from(new Set(parsed.uninstalledPhoneApps.filter((id: unknown): id is string => typeof id === 'string' && id.trim().length > 0)))
+      : [],
+    businessTaxRecords:
+      parsed.businessTaxRecords && typeof parsed.businessTaxRecords === 'object'
+        ? parsed.businessTaxRecords
+        : {},
     laptopBtcBalance:
       typeof parsed.laptopBtcBalance === 'number' && Number.isFinite(parsed.laptopBtcBalance)
         ? Math.max(0, Number(parsed.laptopBtcBalance.toFixed(6)))
@@ -1496,6 +1519,10 @@ function normalizeSave(raw: any): SaveData {
             ...c,
             washMonthKey: typeof c.washMonthKey === 'number' && Number.isFinite(c.washMonthKey) ? c.washMonthKey : 0,
             monthlyWashCount: typeof c.monthlyWashCount === 'number' && Number.isFinite(c.monthlyWashCount) ? Math.max(0, Math.round(c.monthlyWashCount)) : 0,
+            lastAutoProcessMonthKey:
+              typeof c.lastAutoProcessMonthKey === 'number' && Number.isFinite(c.lastAutoProcessMonthKey)
+                ? c.lastAutoProcessMonthKey
+                : 0,
           }))
       : [],
     leasedOffices: Array.isArray(parsed.leasedOffices)

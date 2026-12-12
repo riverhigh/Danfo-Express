@@ -11,9 +11,9 @@ import { DRUG_MAP } from './economyData';
 
 export const BAG_MAX_ITEMS = 30;
 export const VEHICLE_STORAGE_MAX_ITEMS = 10;
-export const HOME_BOX_MAX_ITEMS = 50;
+export const HOME_BOX_MAX_ITEMS = 100;
 export const MAX_HOME_STORAGE_BOXES = 6;
-export const HOME_STORAGE_BOX_PRICE_NAIRA = 20_000;
+export const HOME_STORAGE_BOX_PRICE_NAIRA = 500_000;
 export const VEHICLE_HIDDEN_STORAGE_PRICE_NAIRA = 35_000;
 
 export const KUSH_STORAGE_ITEM_ID = 'kush-grams';
@@ -541,6 +541,131 @@ export function executeStorageTransfer(
     ok: true,
     movedQty,
     msg: `Moved ${movedQty}× ${movedItem.name}.`,
+    nextState: {
+      inventory: nextInventory,
+      drugInventory: nextDrugs,
+      kushGrams: nextKush,
+      vehicleHiddenStorage: nextVehicleHidden,
+      vehicleStorageItems: nextVehicleItems,
+      homeStorageBoxes: nextBoxes,
+      installedHiddenStorageVehicles: state.installedHiddenStorageVehicles,
+      fridgeItems: nextFridge,
+      cupboardItems: nextCupboard,
+      fridgeCapacity: fridgeCap,
+      cupboardCapacity: cupboardCap,
+    },
+    repairKitsCount,
+  };
+}
+
+export function executeStorageDelete(
+  state: StorageTransferState,
+  target: StorageLocationTarget,
+  itemId: string,
+  requestedQty: number
+): StorageTransferResult {
+  const cleanReq = Math.max(1, Math.round(requestedQty));
+  const fridgeItems = state.fridgeItems || [];
+  const cupboardItems = state.cupboardItems || [];
+  const fridgeCap = Math.max(1, state.fridgeCapacity ?? 15);
+  const cupboardCap = Math.max(1, state.cupboardCapacity ?? 25);
+
+  const fail = (msg: string): StorageTransferResult => ({
+    ok: false,
+    movedQty: 0,
+    msg,
+    nextState: state,
+    repairKitsCount:
+      state.inventory.find((i) => i.id === REPAIR_KIT_ITEM_ID)?.quantity ?? 0,
+  });
+
+  let nextInventory = [...state.inventory];
+  let nextDrugs = { ...state.drugInventory };
+  let nextKush = Math.max(0, Math.round(state.kushGrams || 0));
+  let nextVehicleHidden = { ...state.vehicleHiddenStorage };
+  let nextVehicleItems = { ...state.vehicleStorageItems };
+  let nextBoxes = state.homeStorageBoxes.map((b) => ({ ...b, items: [...(b.items || [])] }));
+  let nextFridge = fridgeItems.map((x) => ({ ...x }));
+  let nextCupboard = cupboardItems.map((x) => ({ ...x }));
+
+  let deletedName = 'item';
+  let deletedQty = 0;
+
+  if (target.kind === 'BAG') {
+    if (itemId === KUSH_STORAGE_ITEM_ID) {
+      if (nextKush <= 0) return fail('No Kush in Bag.');
+      deletedQty = Math.min(nextKush, cleanReq);
+      nextKush -= deletedQty;
+      deletedName = 'Bulk Kush (g)';
+    } else if (itemId.startsWith(DRUG_STORAGE_PREFIX)) {
+      const drugId = itemId.slice(DRUG_STORAGE_PREFIX.length) as DrugItemId;
+      const held = Math.max(0, Math.round(nextDrugs[drugId] || 0));
+      if (held <= 0) return fail('Item not found in Bag.');
+      deletedQty = Math.min(held, cleanReq);
+      const rem = held - deletedQty;
+      if (rem <= 0) delete nextDrugs[drugId];
+      else nextDrugs[drugId] = rem;
+      deletedName = buildDrugStoredItem(drugId, 1).name;
+    } else {
+      const bagEntry = nextInventory.find((i) => i.id === itemId);
+      if (!bagEntry || bagEntry.quantity <= 0) return fail('Item not found in Bag.');
+      deletedQty = Math.min(bagEntry.quantity, cleanReq);
+      const rem = bagEntry.quantity - deletedQty;
+      nextInventory =
+        rem > 0
+          ? nextInventory.map((i) => (i.id === itemId ? { ...i, quantity: rem } : i))
+          : nextInventory.filter((i) => i.id !== itemId);
+      deletedName = bagEntry.name;
+    }
+  } else if (target.kind === 'VEHICLE') {
+    if (itemId.startsWith(DRUG_STORAGE_PREFIX)) {
+      const drugId = itemId.slice(DRUG_STORAGE_PREFIX.length) as DrugItemId;
+      const busDrugs = { ...(nextVehicleHidden[target.busId] || {}) };
+      const held = Math.max(0, Math.round(busDrugs[drugId] || 0));
+      if (held <= 0) return fail('Item not found in Vehicle storage.');
+      deletedQty = Math.min(held, cleanReq);
+      const rem = held - deletedQty;
+      if (rem <= 0) delete busDrugs[drugId];
+      else busDrugs[drugId] = rem;
+      nextVehicleHidden[target.busId] = busDrugs;
+      deletedName = buildDrugStoredItem(drugId, 1).name;
+    } else {
+      const busList = nextVehicleItems[target.busId] || [];
+      const res = removeStoredItemFromList(busList, itemId, cleanReq);
+      if (!res.removed || res.takenQty <= 0) return fail('Item not found in Vehicle storage.');
+      nextVehicleItems[target.busId] = res.next;
+      deletedQty = res.takenQty;
+      deletedName = res.removed.name;
+    }
+  } else if (target.kind === 'HOME_BOX') {
+    const srcIdx = nextBoxes.findIndex((b) => b.id === target.boxId);
+    if (srcIdx < 0) return fail('Selected 3D Storage Box not found.');
+    const res = removeStoredItemFromList(nextBoxes[srcIdx].items, itemId, cleanReq);
+    if (!res.removed || res.takenQty <= 0) return fail('Item not found in box.');
+    nextBoxes[srcIdx] = { ...nextBoxes[srcIdx], items: res.next };
+    deletedQty = res.takenQty;
+    deletedName = res.removed.name;
+  } else if (target.kind === 'FRIDGE') {
+    const res = removeStoredItemFromList(nextFridge, itemId, cleanReq);
+    if (!res.removed || res.takenQty <= 0) return fail('Item not found in Fridge.');
+    nextFridge = res.next;
+    deletedQty = res.takenQty;
+    deletedName = res.removed.name;
+  } else if (target.kind === 'CUPBOARD') {
+    const res = removeStoredItemFromList(nextCupboard, itemId, cleanReq);
+    if (!res.removed || res.takenQty <= 0) return fail('Item not found in Cupboard.');
+    nextCupboard = res.next;
+    deletedQty = res.takenQty;
+    deletedName = res.removed.name;
+  }
+
+  const repairKitsCount =
+    nextInventory.find((i) => i.id === REPAIR_KIT_ITEM_ID)?.quantity ?? 0;
+
+  return {
+    ok: true,
+    movedQty: deletedQty,
+    msg: `Deleted ${deletedQty}× ${deletedName}.`,
     nextState: {
       inventory: nextInventory,
       drugInventory: nextDrugs,

@@ -11,12 +11,15 @@ import {
   Plus,
   CheckCircle2,
   ArrowDownLeft,
+  ArrowUpRight,
   Bitcoin,
   Briefcase,
+  Receipt,
   Trash2,
 } from 'lucide-react';
 import {
   BusinessAdTargetType,
+  BusinessTaxYearRecord,
   BusinessWeeklyAdCampaign,
   CbcBusinessCategory,
   CbcCompanyRecord,
@@ -30,14 +33,22 @@ import {
   RentedCommercialProperty,
 } from '../types/game';
 import {
-  MAX_CBC_COMPANIES,
-  CBC_REGISTRATION_FEE_NAIRA,
+  BUSINESS_ANNUAL_TAX_MIN_NAIRA,
+  BUSINESS_ANNUAL_TAX_RATE,
   CBC_MONTHLY_WASH_LIMIT,
-  COMPANY_BANK_ACCOUNT_FEE_NAIRA,
+  CBC_ORDER_MAX_QTY,
+  CBC_ORDER_MIN_QTY,
+  CBC_REGISTRATION_FEE_NAIRA,
   CBC_STORE_CATALOG,
-  OFFICE_SPACES_FOR_RENT,
+  CBC_STORE_MAX_CAPACITY,
+  COMPANY_BANK_ACCOUNT_FEE_NAIRA,
+  MAX_CBC_COMPANIES,
+  NPC_MONTHLY_CLEAN_SALES_PER_EMPLOYEE,
+  NPC_MONTHLY_DIRTY_WASH_PER_EMPLOYEE,
   OFFICE_NPC_CANDIDATES,
+  OFFICE_SPACES_FOR_RENT,
   WEEKLY_BUSINESS_AD_PACKAGES,
+  getGameYearFromDay,
 } from '../game/economyData';
 import {
   RAMAZON_CATALOG,
@@ -70,13 +81,24 @@ interface MyBizAppViewProps {
     qty: number,
     payFrom: 'PERSONAL_BANK' | 'COMPANY_BANK' | 'WALLET'
   ) => { ok: boolean; msg: string };
-  onResellStoreStock: (
+  onResellStoreStock?: (
     companyId: string,
     productId: string,
     qty: number,
     useStolenBtcWash: boolean
   ) => { ok: boolean; msg: string };
+  onDepositCompanyBank?: (
+    companyId: string,
+    amountNaira: number,
+    fromAccount: 'BANK' | 'WALLET'
+  ) => { ok: boolean; msg: string };
   onWithdrawCompanyBank: (companyId: string, amountNaira: number) => { ok: boolean; msg: string };
+  businessTaxRecords?: Record<string, BusinessTaxYearRecord>;
+  onFileBusinessTax?: (
+    year: number,
+    payFrom: 'BANK' | 'COMPANY_BANK',
+    companyId?: string
+  ) => { ok: boolean; msg: string };
   onLeaseOfficeSpace: (
     officeId: string,
     payFrom: 'BANK' | 'WALLET'
@@ -118,7 +140,7 @@ interface MyBizAppViewProps {
   ) => { ok: boolean; msg: string };
 }
 
-type MyBizTab = 'CBC' | 'STORE' | 'OFFICES' | 'HR' | 'ADS';
+type MyBizTab = 'CBC' | 'STORE' | 'OFFICES' | 'HR' | 'ADS' | 'TAX';
 
 export const MyBizAppView: React.FC<MyBizAppViewProps> = ({
   walletNaira,
@@ -130,8 +152,10 @@ export const MyBizAppView: React.FC<MyBizAppViewProps> = ({
   onRegisterCbcCompany,
   onRequestCompanyBankAccount,
   onBuyWholesaleStoreStock,
-  onResellStoreStock,
+  onDepositCompanyBank,
   onWithdrawCompanyBank,
+  businessTaxRecords = {},
+  onFileBusinessTax,
   onLeaseOfficeSpace,
   onAssignCompanyOffice,
   onHireOfficeNpc,
@@ -161,6 +185,9 @@ export const MyBizAppView: React.FC<MyBizAppViewProps> = ({
   const [officeCorridorFilter, setOfficeCorridorFilter] = useState<'ALL' | 'ISLAND' | 'MAINLAND'>('ALL');
   const [statusMsg, setStatusMsg] = useState<{ ok: boolean; text: string } | null>(null);
   const [withdrawInput, setWithdrawInput] = useState<string>('100000');
+  const [orderQtyByProduct, setOrderQtyByProduct] = useState<Record<string, number>>({});
+  const [taxPayFrom, setTaxPayFrom] = useState<'BANK' | 'COMPANY_BANK'>('BANK');
+  const [taxCompanyId, setTaxCompanyId] = useState<string>(cbcCompanies[0]?.id || '');
 
   const activeCompany = useMemo(
     () => cbcCompanies.find((c) => c.id === selectedCompanyId) || cbcCompanies[0] || null,
@@ -209,7 +236,7 @@ export const MyBizAppView: React.FC<MyBizAppViewProps> = ({
         </div>
 
         {/* Sub-nav */}
-        <div className="grid grid-cols-5 gap-1 mt-2.5">
+        <div className="grid grid-cols-6 gap-1 mt-2.5">
           {(
             [
               { id: 'CBC', label: 'CBC', icon: Building2 },
@@ -217,6 +244,7 @@ export const MyBizAppView: React.FC<MyBizAppViewProps> = ({
               { id: 'OFFICES', label: 'Offices', icon: MapPin },
               { id: 'HR', label: 'HR', icon: Users },
               { id: 'ADS', label: 'Ads', icon: Megaphone },
+              { id: 'TAX', label: 'Tax', icon: Receipt },
             ] as const
           ).map((item) => {
             const Icon = item.icon;
@@ -520,12 +548,12 @@ export const MyBizAppView: React.FC<MyBizAppViewProps> = ({
                 ) : (
                   activeCompany && (
                     <>
-                      {/* Corporate Account & BTC Wash Balance Card */}
+                      {/* Corporate Account Inject / Withdraw & BTC Wash Balance Card */}
                       <div className="rounded-xl bg-gradient-to-br from-slate-900 to-indigo-950/80 border border-indigo-400/20 p-3 space-y-2">
                         <div className="flex items-center justify-between">
                           <div>
                             <div className="text-[10px] text-slate-400">
-                              {activeCompany.companyBankAccountNumber} · Company Account
+                              {activeCompany.companyBankAccountNumber} · Company Account (Orders Debit Only Here)
                             </div>
                             <div className="text-base font-black text-emerald-300">
                               ₦{(activeCompany.companyBankBalanceNaira ?? 0).toLocaleString()}
@@ -541,15 +569,52 @@ export const MyBizAppView: React.FC<MyBizAppViewProps> = ({
                           </div>
                         </div>
 
-                        <div className="flex items-center gap-1.5 pt-1 border-t border-white/10">
-                          <input
-                            type="number"
-                            min={1000}
-                            step={5000}
-                            value={withdrawInput}
-                            onChange={(e) => setWithdrawInput(e.target.value)}
-                            className="w-28 bg-slate-950 border border-slate-700 rounded px-2 py-1 text-xs text-white"
-                          />
+                        <div className="space-y-1.5 pt-1.5 border-t border-white/10">
+                          <div className="flex items-center gap-1.5">
+                            <input
+                              type="number"
+                              min={1000}
+                              step={10000}
+                              value={withdrawInput}
+                              onChange={(e) => setWithdrawInput(e.target.value)}
+                              className="w-28 bg-slate-950 border border-slate-700 rounded px-2 py-1 text-xs text-white"
+                            />
+                            <button
+                              type="button"
+                              onClick={() =>
+                                showResult(
+                                  onDepositCompanyBank
+                                    ? onDepositCompanyBank(
+                                        activeCompany.id,
+                                        Number(withdrawInput) || 0,
+                                        'BANK'
+                                      )
+                                    : { ok: false, msg: 'Company deposit unavailable.' }
+                                )
+                              }
+                              className="flex-1 py-1.5 px-2 rounded-lg bg-emerald-500 hover:bg-emerald-400 text-slate-950 text-[10px] font-black flex items-center justify-center gap-1"
+                            >
+                              <ArrowUpRight className="w-3 h-3" />
+                              Inject (Bank)
+                            </button>
+                            <button
+                              type="button"
+                              onClick={() =>
+                                showResult(
+                                  onDepositCompanyBank
+                                    ? onDepositCompanyBank(
+                                        activeCompany.id,
+                                        Number(withdrawInput) || 0,
+                                        'WALLET'
+                                      )
+                                    : { ok: false, msg: 'Company deposit unavailable.' }
+                                )
+                              }
+                              className="py-1.5 px-2 rounded-lg bg-amber-400 hover:bg-amber-300 text-slate-950 text-[10px] font-black"
+                            >
+                              +Cash
+                            </button>
+                          </div>
                           <button
                             type="button"
                             onClick={() =>
@@ -560,49 +625,65 @@ export const MyBizAppView: React.FC<MyBizAppViewProps> = ({
                                 )
                               )
                             }
-                            className="flex-1 py-1.5 px-2 rounded-lg bg-sky-500 hover:bg-sky-400 text-slate-950 text-[11px] font-black flex items-center justify-center gap-1"
+                            className="w-full py-1.5 px-2 rounded-lg bg-sky-500 hover:bg-sky-400 text-slate-950 text-[11px] font-black flex items-center justify-center gap-1"
                           >
                             <ArrowDownLeft className="w-3.5 h-3.5" />
-                            Settle to Personal 9jaBank
+                            Withdraw to Personal 9jaBank
                           </button>
                         </div>
                       </div>
 
-                      {/* Office, NPC & Monthly Wash Readiness Banner */}
+                      {/* Office, NPC & Automated Monthly Wash Banner + 100-Item Storage Cap */}
                       {(() => {
                         const hasOffice = Boolean(
                           activeCompany.assignedOfficeId &&
                             leasedOffices.some((o) => o.officeId === activeCompany.assignedOfficeId)
                         );
                         const staffCount = officeEmployees.filter((e) => e.companyId === activeCompany.id).length;
+                        const totalStockUnits = Object.values(activeCompany.storeInventory || {}).reduce(
+                          (s, n) => s + (n || 0),
+                          0
+                        );
+                        const remainingStoreCapacity = Math.max(0, CBC_STORE_MAX_CAPACITY - totalStockUnits);
                         const curMonth = getRamazonMonthKey(dayNumber);
                         const washesUsed =
                           activeCompany.washMonthKey === curMonth
                             ? activeCompany.monthlyWashCount ?? 0
                             : 0;
-                        const washCapHit = washesUsed >= CBC_MONTHLY_WASH_LIMIT;
                         const canOperateSales = hasOffice && staffCount > 0;
+                        const monthlyCleanCap = staffCount * NPC_MONTHLY_CLEAN_SALES_PER_EMPLOYEE;
+                        const monthlyWashCap = staffCount * NPC_MONTHLY_DIRTY_WASH_PER_EMPLOYEE;
                         return (
                           <div className="space-y-2">
                             <div
-                              className={`rounded-xl border p-2.5 text-[10.5px] space-y-1 ${
+                              className={`rounded-xl border p-2.5 text-[10.5px] space-y-1.5 ${
                                 canOperateSales
                                   ? 'bg-emerald-950/35 border-emerald-500/35 text-emerald-200'
                                   : 'bg-amber-950/45 border-amber-500/45 text-amber-200'
                               }`}
                             >
-                              <div className="flex items-center justify-between font-bold">
+                              <div className="flex items-center justify-between font-bold gap-2">
                                 <span>
                                   {canOperateSales
-                                    ? `✓ Office + ${staffCount} NPC Staff Ready for Sales & Washing`
-                                    : '⚠️ Office & NPC Staff Required Before Sales/Washing'}
+                                    ? `✓ ${staffCount} NPC Staff Auto-Operating Monthly`
+                                    : '⚠️ Assign Office & Hire NPC Staff for Monthly Auto-Sales'}
                                 </span>
-                                <span className={washCapHit ? 'text-rose-300 font-mono' : 'text-amber-300 font-mono'}>
-                                  Wash: {washesUsed}/{CBC_MONTHLY_WASH_LIMIT}/mo
+                                <span className="text-sky-300 font-mono shrink-0">
+                                  Store Cap: {totalStockUnits}/{CBC_STORE_MAX_CAPACITY}
                                 </span>
                               </div>
-                              <div className="text-[10px] opacity-90">
-                                Profit is earned strictly on completed sales executed by your hired office NPCs.
+                              <div className="w-full h-1.5 rounded-full bg-slate-900 overflow-hidden">
+                                <div
+                                  className={`h-full transition-all ${
+                                    totalStockUnits >= CBC_STORE_MAX_CAPACITY ? 'bg-rose-400' : 'bg-sky-400'
+                                  }`}
+                                  style={{
+                                    width: `${Math.min(100, Math.round((totalStockUnits / CBC_STORE_MAX_CAPACITY) * 100))}%`,
+                                  }}
+                                />
+                              </div>
+                              <div className="text-[10px] opacity-90 leading-relaxed">
+                                NPCs automatically sell up to <strong>{NPC_MONTHLY_CLEAN_SALES_PER_EMPLOYEE} clean</strong> &amp; wash up to <strong>{NPC_MONTHLY_DIRTY_WASH_PER_EMPLOYEE} dirty BTC</strong> items per employee each month ({monthlyCleanCap} clean + {monthlyWashCap} dirty/mo with {staffCount} staff · Washed so far: {washesUsed}). You&apos;ll get an automatic SMS report every month.
                               </div>
                               {!canOperateSales && (
                                 <div className="flex gap-1.5 pt-1">
@@ -628,17 +709,34 @@ export const MyBizAppView: React.FC<MyBizAppViewProps> = ({
                               )}
                             </div>
 
-                            {/* Catalog for company category */}
+                            {/* Wholesale Order Catalog (Min 20 - Max 100, Company Bank Only, 100-item Store Cap) */}
                             <div className="space-y-2">
-                              <div className="text-[11px] font-bold text-slate-300 uppercase tracking-wider">
-                                {activeCompany.category === 'PHONES_GADGETS'
-                                  ? '📱 Wholesale & Retail Phones / Gadgets'
-                                  : '🛋️ Wholesale & Retail Furniture'}
+                              <div className="flex items-center justify-between">
+                                <div className="text-[11px] font-bold text-slate-300 uppercase tracking-wider">
+                                  {activeCompany.category === 'PHONES_GADGETS'
+                                    ? '📱 Order Phones / Gadgets to Store'
+                                    : '🛋️ Order Furniture to Store'}
+                                </div>
+                                <span className="text-[10px] text-slate-400 font-mono">
+                                  Free Space: {remainingStoreCapacity}/{CBC_STORE_MAX_CAPACITY}
+                                </span>
                               </div>
                               {CBC_STORE_CATALOG.filter(
                                 (item) => item.category === activeCompany.category
                               ).map((item) => {
                                 const stockQty = activeCompany.storeInventory?.[item.id] ?? 0;
+                                const rawQty = orderQtyByProduct[item.id] ?? CBC_ORDER_MIN_QTY;
+                                const orderQty = Math.max(
+                                  CBC_ORDER_MIN_QTY,
+                                  Math.min(CBC_ORDER_MAX_QTY, Math.round(rawQty))
+                                );
+                                const orderCost = item.wholesaleNaira * orderQty;
+                                const corpBal = activeCompany.companyBankBalanceNaira ?? 0;
+                                const fitsStore = orderQty <= remainingStoreCapacity;
+                                const canOrder =
+                                  remainingStoreCapacity >= CBC_ORDER_MIN_QTY &&
+                                  fitsStore &&
+                                  corpBal >= orderCost;
                                 return (
                                   <div
                                     key={item.id}
@@ -657,55 +755,72 @@ export const MyBizAppView: React.FC<MyBizAppViewProps> = ({
                                     </div>
 
                                     <div className="flex items-center justify-between text-[10px] text-slate-300">
-                                      <span>Wholesale: ₦{item.wholesaleNaira.toLocaleString()}</span>
+                                      <span>Unit Cost: ₦{item.wholesaleNaira.toLocaleString()}</span>
                                       <span className="text-emerald-300 font-bold">
-                                        Resell: ₦{item.retailNaira.toLocaleString()}
+                                        Retail: ₦{item.retailNaira.toLocaleString()}
                                       </span>
                                       <span className="text-amber-300">
                                         Wash Cap: ${item.washCapacityUsd}
                                       </span>
                                     </div>
 
-                                    <div className="grid grid-cols-3 gap-1.5">
+                                    <div className="flex items-center gap-1.5">
+                                      <div className="flex items-center gap-1">
+                                        {[20, 50, 100].map((preset) => (
+                                          <button
+                                            key={preset}
+                                            type="button"
+                                            onClick={() =>
+                                              setOrderQtyByProduct((prev) => ({
+                                                ...prev,
+                                                [item.id]: preset,
+                                              }))
+                                            }
+                                            className={`px-1.5 py-1 rounded text-[10px] font-mono font-bold ${
+                                              orderQty === preset
+                                                ? 'bg-emerald-500 text-slate-950'
+                                                : 'bg-slate-800 text-slate-300 hover:bg-slate-700'
+                                            }`}
+                                          >
+                                            {preset}
+                                          </button>
+                                        ))}
+                                      </div>
+                                      <input
+                                        type="number"
+                                        min={CBC_ORDER_MIN_QTY}
+                                        max={CBC_ORDER_MAX_QTY}
+                                        value={orderQty}
+                                        onChange={(e) =>
+                                          setOrderQtyByProduct((prev) => ({
+                                            ...prev,
+                                            [item.id]: Number(e.target.value) || CBC_ORDER_MIN_QTY,
+                                          }))
+                                        }
+                                        className="w-14 bg-slate-950 border border-slate-700 rounded px-1.5 py-1 text-[11px] font-mono text-white text-center"
+                                      />
                                       <button
                                         type="button"
+                                        disabled={!canOrder}
                                         onClick={() =>
                                           showResult(
                                             onBuyWholesaleStoreStock(
                                               activeCompany.id,
                                               item.id,
-                                              1,
-                                              'PERSONAL_BANK'
+                                              orderQty,
+                                              'COMPANY_BANK'
                                             )
                                           )
                                         }
-                                        className="py-1.5 rounded bg-slate-800 hover:bg-slate-700 text-[10px] font-bold text-white"
+                                        className="flex-1 py-1.5 px-2 rounded bg-emerald-500 hover:bg-emerald-400 disabled:bg-slate-800 disabled:text-slate-500 text-[10px] font-black text-slate-950"
                                       >
-                                        Buy 1 (Bank)
-                                      </button>
-                                      <button
-                                        type="button"
-                                        disabled={stockQty < 1 || !canOperateSales}
-                                        onClick={() =>
-                                          showResult(
-                                            onResellStoreStock(activeCompany.id, item.id, 1, false)
-                                          )
-                                        }
-                                        className="py-1.5 rounded bg-emerald-600 hover:bg-emerald-500 disabled:bg-slate-800 disabled:text-slate-500 text-[10px] font-black text-white"
-                                      >
-                                        Resell 1 (Clean)
-                                      </button>
-                                      <button
-                                        type="button"
-                                        disabled={stockQty < 1 || laptopBtcUsd < 20 || !canOperateSales || washCapHit}
-                                        onClick={() =>
-                                          showResult(
-                                            onResellStoreStock(activeCompany.id, item.id, 1, true)
-                                          )
-                                        }
-                                        className="py-1.5 rounded bg-amber-500 hover:bg-amber-400 disabled:bg-slate-800 disabled:text-slate-500 text-[10px] font-black text-slate-950"
-                                      >
-                                        {washCapHit ? `Wash ${CBC_MONTHLY_WASH_LIMIT}/${CBC_MONTHLY_WASH_LIMIT}` : `Wash BTC (${washesUsed}/${CBC_MONTHLY_WASH_LIMIT})`}
+                                        {remainingStoreCapacity < CBC_ORDER_MIN_QTY
+                                          ? `Store Full (${totalStockUnits}/${CBC_STORE_MAX_CAPACITY})`
+                                          : !fitsStore
+                                            ? `Only ${remainingStoreCapacity} space left`
+                                            : corpBal < orderCost
+                                              ? `Need ₦${orderCost.toLocaleString()} Corp Bank`
+                                              : `Order ${orderQty} (₦${orderCost.toLocaleString()})`}
                                       </button>
                                     </div>
                                   </div>
@@ -1300,6 +1415,178 @@ export const MyBizAppView: React.FC<MyBizAppViewProps> = ({
                     })}
                   </div>
                 </>
+              )}
+            </div>
+          );
+        })()}
+        {/* TAB 6: ANNUAL BUSINESS TAX FILING (LIRS / FIRS) */}
+        {tab === 'TAX' && (() => {
+          const currentYear = getGameYearFromDay(dayNumber);
+          const hasAnyBiz =
+            cbcCompanies.length > 0 ||
+            ownedBusinesses.length > 0 ||
+            rentedCommercial.length > 0 ||
+            ownedExportBusinesses.length > 0 ||
+            Boolean(islandDealership && islandDealership.ownership !== 'NONE');
+
+          const yearKeys = new Set<number>();
+          Object.keys(businessTaxRecords || {}).forEach((k) => {
+            const parsed = Number(k);
+            if (Number.isFinite(parsed) && parsed >= 2004) yearKeys.add(parsed);
+          });
+          if (hasAnyBiz) yearKeys.add(currentYear);
+          const sortedYears = Array.from(yearKeys).sort((a, b) => b - a);
+          const corpPayCompanies = cbcCompanies.filter((c) => c.hasCompanyBankAccount);
+          const selectedTaxCompany =
+            corpPayCompanies.find((c) => c.id === taxCompanyId) || corpPayCompanies[0] || null;
+
+          return (
+            <div className="space-y-3">
+              <div className="rounded-xl bg-gradient-to-r from-indigo-950/70 to-emerald-950/60 border border-indigo-400/35 p-3 space-y-1.5">
+                <div className="flex items-center justify-between gap-2">
+                  <div className="text-xs font-black text-emerald-300 flex items-center gap-1.5">
+                    <Receipt className="w-4 h-4" />
+                    <span>Annual Business Tax (FIRS / LIRS)</span>
+                  </div>
+                  <span className="text-[10px] font-mono text-amber-300 font-bold">
+                    Tax Year {currentYear}
+                  </span>
+                </div>
+                <p className="text-[10.5px] text-slate-300 leading-relaxed">
+                  Every business year ({(BUSINESS_ANNUAL_TAX_RATE * 100).toFixed(1)}% of annual revenue, ₦{BUSINESS_ANNUAL_TAX_MIN_NAIRA.toLocaleString()} min), file and remit your annual business tax. Unfiled prior-year returns after Jan 15 incur +25% penalty &amp; LFCC scrutiny.
+                </p>
+                <div className="flex flex-wrap items-center gap-1.5 pt-1 text-[10px]">
+                  <button
+                    type="button"
+                    onClick={() => setTaxPayFrom('BANK')}
+                    className={`px-2 py-1 rounded font-bold ${
+                      taxPayFrom === 'BANK'
+                        ? 'bg-indigo-500 text-white'
+                        : 'bg-slate-800 text-slate-300'
+                    }`}
+                  >
+                    Personal Bank (₦{bankBalanceNaira.toLocaleString()})
+                  </button>
+                  {corpPayCompanies.length > 0 && (
+                    <button
+                      type="button"
+                      onClick={() => setTaxPayFrom('COMPANY_BANK')}
+                      className={`px-2 py-1 rounded font-bold ${
+                        taxPayFrom === 'COMPANY_BANK'
+                          ? 'bg-emerald-500 text-slate-950'
+                          : 'bg-slate-800 text-slate-300'
+                      }`}
+                    >
+                      Company Bank
+                    </button>
+                  )}
+                  {taxPayFrom === 'COMPANY_BANK' && corpPayCompanies.length > 0 && (
+                    <select
+                      value={selectedTaxCompany?.id || ''}
+                      onChange={(e) => setTaxCompanyId(e.target.value)}
+                      className="flex-1 bg-slate-950 border border-slate-700 rounded px-2 py-1 text-[10px] text-white"
+                    >
+                      {corpPayCompanies.map((c) => (
+                        <option key={c.id} value={c.id}>
+                          {c.name} (₦{(c.companyBankBalanceNaira ?? 0).toLocaleString()})
+                        </option>
+                      ))}
+                    </select>
+                  )}
+                </div>
+              </div>
+
+              {sortedYears.length === 0 ? (
+                <div className="rounded-xl bg-slate-900 border border-white/10 p-4 text-center text-xs text-slate-400">
+                  Register a CBC company or acquire a business to begin annual tax filing.
+                </div>
+              ) : (
+                <div className="space-y-2">
+                  {sortedYears.map((yr) => {
+                    const rec = businessTaxRecords[String(yr)];
+                    const rev = rec?.revenueNaira ?? 0;
+                    const baseTax = Math.max(
+                      hasAnyBiz || rev > 0 ? BUSINESS_ANNUAL_TAX_MIN_NAIRA : 0,
+                      Math.round(rev * BUSINESS_ANNUAL_TAX_RATE)
+                    );
+                    const penalty = rec?.penaltyNaira ?? 0;
+                    const totalTaxDue = baseTax + penalty;
+                    const isFiled = Boolean(rec?.filed);
+                    const isOverdue = !isFiled && yr < currentYear;
+                    return (
+                      <div
+                        key={yr}
+                        className={`rounded-xl border p-3 space-y-2 ${
+                          isFiled
+                            ? 'bg-emerald-950/25 border-emerald-500/35'
+                            : isOverdue
+                              ? 'bg-rose-950/40 border-rose-500/50'
+                              : 'bg-slate-900 border-white/10'
+                        }`}
+                      >
+                        <div className="flex items-center justify-between gap-2">
+                          <div>
+                            <div className="text-xs font-black text-white">
+                              FY {yr} Annual Business Return
+                            </div>
+                            <div className="text-[10px] text-slate-400">
+                              Reported Business Revenue: ₦{rev.toLocaleString()}
+                            </div>
+                          </div>
+                          <span
+                            className={`px-2 py-0.5 rounded text-[10px] font-mono font-bold ${
+                              isFiled
+                                ? 'bg-emerald-500/20 text-emerald-300'
+                                : isOverdue
+                                  ? 'bg-rose-500/20 text-rose-300'
+                                  : 'bg-amber-500/20 text-amber-300'
+                            }`}
+                          >
+                            {isFiled
+                              ? `FILED ✓ (Day ${rec?.filedDay ?? ''})`
+                              : isOverdue
+                                ? 'OVERDUE'
+                                : 'OPEN'}
+                          </span>
+                        </div>
+
+                        <div className="flex items-center justify-between text-[11px] bg-slate-950/70 rounded-lg p-2">
+                          <div>
+                            <span className="text-slate-400">
+                              {isFiled ? 'Tax Paid:' : 'Total Tax Due:'}{' '}
+                            </span>
+                            <span className="font-black text-amber-300">
+                              ₦{(isFiled ? rec?.taxPaidNaira ?? totalTaxDue : totalTaxDue).toLocaleString()}
+                            </span>
+                            {penalty > 0 && !isFiled && (
+                              <span className="ml-1.5 text-[10px] text-rose-300">
+                                (incl. ₦{penalty.toLocaleString()} penalty)
+                              </span>
+                            )}
+                          </div>
+                          {!isFiled && (
+                            <button
+                              type="button"
+                              disabled={!onFileBusinessTax}
+                              onClick={() => {
+                                if (!onFileBusinessTax) return;
+                                const res = onFileBusinessTax(
+                                  yr,
+                                  taxPayFrom,
+                                  taxPayFrom === 'COMPANY_BANK' ? selectedTaxCompany?.id : undefined
+                                );
+                                showResult(res);
+                              }}
+                              className="px-3 py-1 rounded-lg bg-emerald-500 hover:bg-emerald-400 text-slate-950 font-black text-[10px]"
+                            >
+                              File &amp; Pay {yr} Tax
+                            </button>
+                          )}
+                        </div>
+                      </div>
+                    );
+                  })}
+                </div>
               )}
             </div>
           );

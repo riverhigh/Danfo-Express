@@ -21,7 +21,7 @@ import {
   VEHICLE_STORAGE_MAX_ITEMS,
 } from '../game/storageSystem';
 import { getFoodFreshnessInfo } from '../game/cookingData';
-import { Box, Lock, Package, Plus, ShieldCheck, Truck, X } from 'lucide-react';
+import { Box, Lock, Package, Plus, ShieldCheck, Trash2, Truck, X } from 'lucide-react';
 
 interface StorageSystemModalProps {
   isOpen: boolean;
@@ -44,6 +44,11 @@ interface StorageSystemModalProps {
     itemId: string,
     qty: number
   ) => { ok: boolean; msg: string };
+  onDeleteItem?: (
+    target: StorageLocationTarget,
+    itemId: string,
+    qty: number
+  ) => { ok: boolean; msg: string };
   currentDay?: number;
 }
 
@@ -63,6 +68,7 @@ export const StorageSystemModal: React.FC<StorageSystemModalProps> = ({
   homeStorageBoxes,
   onBuyHomeStorageBox,
   onTransferItem,
+  onDeleteItem,
   currentDay = 1,
 }) => {
   const [selectedBoxIdx, setSelectedBoxIdx] = useState<number>(initialBoxIndex);
@@ -114,6 +120,12 @@ export const StorageSystemModal: React.FC<StorageSystemModalProps> = ({
     setFeedback({ ok: res.ok, msg: res.msg });
   };
 
+  const runDelete = (target: StorageLocationTarget, itemId: string, qty: number) => {
+    if (!onDeleteItem) return;
+    const res = onDeleteItem(target, itemId, qty);
+    setFeedback({ ok: res.ok, msg: res.msg });
+  };
+
   return (
     <div className="fixed inset-0 z-[70] bg-stone-950/90 backdrop-blur-sm flex items-center justify-center p-3 sm:p-4">
       <div className="bg-[#121936] border-2 border-amber-400/55 rounded-3xl max-w-4xl w-full max-h-[90dvh] flex flex-col shadow-2xl overflow-hidden">
@@ -128,7 +140,7 @@ export const StorageSystemModal: React.FC<StorageSystemModalProps> = ({
                 HOME 3D STORAGE BOXES
               </h3>
               <p className="text-[11px] text-sky-200/75 truncate">
-                50 items per 3D crate · Bag max {BAG_MAX_ITEMS} · Vehicle max {VEHICLE_STORAGE_MAX_ITEMS}
+                {HOME_BOX_MAX_ITEMS} items per 3D crate · Bag max {BAG_MAX_ITEMS} · Vehicle max {VEHICLE_STORAGE_MAX_ITEMS}
               </p>
             </div>
           </div>
@@ -269,7 +281,7 @@ export const StorageSystemModal: React.FC<StorageSystemModalProps> = ({
                 <div className="text-[11px] text-sky-200/70">
                   {activeBox
                     ? `Safe indoors · ${activeBoxUsed} / ${HOME_BOX_MAX_ITEMS} items`
-                    : 'Buy your first 3D Storage Box above (₦20,000 · 50 items)'}
+                    : `Buy your first 3D Storage Box above (₦${HOME_STORAGE_BOX_PRICE_NAIRA.toLocaleString()} · ${HOME_BOX_MAX_ITEMS} items)`}
                 </div>
               </div>
               {activeBox && (
@@ -287,7 +299,7 @@ export const StorageSystemModal: React.FC<StorageSystemModalProps> = ({
                 <Box className="w-10 h-10 text-amber-400/50" />
                 <p className="text-xs text-stone-300 max-w-xs">
                   Place a physical 3D Storage Box right inside your house. Each box stores up to{' '}
-                  <strong className="text-amber-300">50 items</strong> safely off the street.
+                  <strong className="text-amber-300">{HOME_BOX_MAX_ITEMS} items</strong> safely off the street.
                 </p>
                 <button
                   type="button"
@@ -380,6 +392,28 @@ export const StorageSystemModal: React.FC<StorageSystemModalProps> = ({
                         >
                           → Vehicle ×1
                         </button>
+                      )}
+                      {onDeleteItem && (
+                        <>
+                          <button
+                            type="button"
+                            onClick={() => runDelete({ kind: 'HOME_BOX', boxId: activeBox.id }, item.id, 1)}
+                            className="px-2 py-1 rounded-lg bg-rose-500/20 hover:bg-rose-500/35 border border-rose-400/40 text-rose-200 text-[10px] font-bold inline-flex items-center gap-1 cursor-pointer"
+                          >
+                            <Trash2 className="w-3 h-3" /> Del ×1
+                          </button>
+                          {item.quantity > 1 && (
+                            <button
+                              type="button"
+                              onClick={() =>
+                                runDelete({ kind: 'HOME_BOX', boxId: activeBox.id }, item.id, item.quantity)
+                              }
+                              className="px-2 py-1 rounded-lg bg-rose-600/30 hover:bg-rose-600/45 border border-rose-400/50 text-rose-100 text-[10px] font-bold cursor-pointer"
+                            >
+                              Del All
+                            </button>
+                          )}
+                        </>
                       )}
                     </div>
                   </div>
@@ -522,6 +556,26 @@ export const StorageSystemModal: React.FC<StorageSystemModalProps> = ({
                             → Vehicle ×1
                           </button>
                         )}
+                        {onDeleteItem && (
+                          <>
+                            <button
+                              type="button"
+                              onClick={() => runDelete({ kind: 'BAG' }, item.id, 1)}
+                              className="px-2 py-1 rounded-lg bg-rose-500/20 hover:bg-rose-500/35 border border-rose-400/40 text-rose-200 text-[10px] font-bold inline-flex items-center gap-1 cursor-pointer"
+                            >
+                              <Trash2 className="w-3 h-3" /> Del ×1
+                            </button>
+                            {item.quantity > 1 && (
+                              <button
+                                type="button"
+                                onClick={() => runDelete({ kind: 'BAG' }, item.id, item.quantity)}
+                                className="px-2 py-1 rounded-lg bg-rose-600/30 hover:bg-rose-600/45 border border-rose-400/50 text-rose-100 text-[10px] font-bold cursor-pointer"
+                              >
+                                Del All
+                              </button>
+                            )}
+                          </>
+                        )}
                       </div>
                     </div>
                   ))}
@@ -622,6 +676,32 @@ export const StorageSystemModal: React.FC<StorageSystemModalProps> = ({
                       >
                         → Bag ×1
                       </button>
+                      {onDeleteItem && (
+                        <>
+                          <button
+                            type="button"
+                            onClick={() => runDelete({ kind: 'VEHICLE', busId: activeVehicleId }, item.id, 1)}
+                            className="px-2 py-1 rounded-lg bg-rose-500/20 hover:bg-rose-500/35 border border-rose-400/40 text-rose-200 text-[10px] font-bold inline-flex items-center gap-1 cursor-pointer"
+                          >
+                            <Trash2 className="w-3 h-3" /> Del ×1
+                          </button>
+                          {item.quantity > 1 && (
+                            <button
+                              type="button"
+                              onClick={() =>
+                                runDelete(
+                                  { kind: 'VEHICLE', busId: activeVehicleId },
+                                  item.id,
+                                  item.quantity
+                                )
+                              }
+                              className="px-2 py-1 rounded-lg bg-rose-600/30 hover:bg-rose-600/45 border border-rose-400/50 text-rose-100 text-[10px] font-bold cursor-pointer"
+                            >
+                              Del All
+                            </button>
+                          )}
+                        </>
+                      )}
                     </div>
                   </div>
                 ))}

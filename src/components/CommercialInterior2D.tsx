@@ -33,7 +33,12 @@ import {
 } from '../types/game';
 import {
   CBC_MONTHLY_WASH_LIMIT,
+  CBC_ORDER_MAX_QTY,
+  CBC_ORDER_MIN_QTY,
   CBC_STORE_CATALOG,
+  CBC_STORE_MAX_CAPACITY,
+  NPC_MONTHLY_CLEAN_SALES_PER_EMPLOYEE,
+  NPC_MONTHLY_DIRTY_WASH_PER_EMPLOYEE,
   PHONE_ROOT_COST_NAIRA,
 } from '../game/economyData';
 import {
@@ -163,8 +168,8 @@ export const CommercialInterior2D: React.FC<CommercialInterior2DProps> = ({
   cbcCompanies = [],
   onLeaseOffice,
   onBuyWholesaleStoreStock,
-  onResellStoreStock,
-  onRunAgencyBusinessSale,
+  onResellStoreStock: _onResellStoreStock,
+  onRunAgencyBusinessSale: _onRunAgencyBusinessSale,
   onOpenMyBiz,
   homeStorageBoxes = [],
   lastRamazonOfficeSaleDay = 0,
@@ -1222,67 +1227,47 @@ export const CommercialInterior2D: React.FC<CommercialInterior2DProps> = ({
                             const prod =
                               CBC_STORE_CATALOG.find((p) => p.category === c.category) || CBC_STORE_CATALOG[0];
                             const stockHeld = prod ? c.storeInventory?.[prod.id] || 0 : 0;
+                            const totalStoreUnits = Object.values(c.storeInventory || {}).reduce(
+                              (s, n) => s + (n || 0),
+                              0
+                            );
+                            const remainingCap = Math.max(0, CBC_STORE_MAX_CAPACITY - totalStoreUnits);
+                            const orderUnits = Math.min(CBC_ORDER_MIN_QTY, remainingCap);
                             return (
                               <div key={c.id} className="p-2 rounded-lg bg-stone-950 border border-white/10 space-y-1.5">
-                                <div className="flex items-center justify-between">
+                                <div className="flex items-center justify-between gap-2">
                                   <span className="font-bold text-white">{c.name}</span>
                                   <span className="font-mono text-[10px] text-amber-300">
-                                    Wash: {washRec}/{CBC_MONTHLY_WASH_LIMIT}/mo · Bank ₦{c.companyBankBalanceNaira.toLocaleString()}
+                                    Stock: {totalStoreUnits}/{CBC_STORE_MAX_CAPACITY} · Bank ₦{c.companyBankBalanceNaira.toLocaleString()}
                                   </span>
                                 </div>
                                 {prod && (
                                   <div className="text-[10px] text-stone-300 flex items-center justify-between">
                                     <span>{prod.icon} {prod.name} (In stock: {stockHeld})</span>
                                     <span className="font-mono text-emerald-300">
-                                      Buy ₦{prod.wholesaleNaira.toLocaleString()} → Sell ₦{prod.retailNaira.toLocaleString()}
+                                      Order ₦{prod.wholesaleNaira.toLocaleString()} → Retail ₦{prod.retailNaira.toLocaleString()}
                                     </span>
                                   </div>
                                 )}
-                                <div className="grid grid-cols-3 gap-1.5">
-                                  <button
-                                    type="button"
-                                    disabled={!prod || !onBuyWholesaleStoreStock}
-                                    onClick={() => {
-                                      if (!prod || !onBuyWholesaleStoreStock) return;
-                                      const res = onBuyWholesaleStoreStock(c.id, prod.id, 1, 'PERSONAL_BANK');
-                                      setFeedback(res.msg);
-                                    }}
-                                    className="py-1.5 px-2 rounded-lg bg-sky-500/20 hover:bg-sky-500/35 border border-sky-400/40 text-sky-200 text-[10px] font-bold cursor-pointer"
-                                  >
-                                    +Stock (1)
-                                  </button>
-                                  <button
-                                    type="button"
-                                    disabled={!prod || !onResellStoreStock || !hasBranchStaff || stockHeld <= 0}
-                                    onClick={() => {
-                                      if (!prod || !onResellStoreStock) return;
-                                      const res = onResellStoreStock(c.id, prod.id, 1, false);
-                                      setFeedback(res.msg);
-                                    }}
-                                    className="py-1.5 px-2 rounded-lg bg-emerald-500/25 hover:bg-emerald-500/40 disabled:opacity-40 border border-emerald-400/50 text-emerald-200 text-[10px] font-bold cursor-pointer"
-                                  >
-                                    Sell Clean
-                                  </button>
-                                  <button
-                                    type="button"
-                                    disabled={
-                                      !prod ||
-                                      !onResellStoreStock ||
-                                      !hasBranchStaff ||
-                                      stockHeld <= 0 ||
-                                      washRec >= CBC_MONTHLY_WASH_LIMIT ||
-                                      laptopBtcUsd < 20
-                                    }
-                                    onClick={() => {
-                                      if (!prod || !onResellStoreStock) return;
-                                      const res = onResellStoreStock(c.id, prod.id, 1, true);
-                                      setFeedback(res.msg);
-                                    }}
-                                    className="py-1.5 px-2 rounded-lg bg-purple-500/25 hover:bg-purple-500/40 disabled:opacity-40 border border-purple-400/50 text-purple-200 text-[10px] font-bold cursor-pointer"
-                                  >
-                                    Wash BTC
-                                  </button>
+                                <div className="text-[10px] text-emerald-200/90 font-mono">
+                                  {hasBranchStaff
+                                    ? `Auto Monthly (${staffAtOffice.length} NPC): ${staffAtOffice.length * NPC_MONTHLY_CLEAN_SALES_PER_EMPLOYEE} clean & ${staffAtOffice.length * NPC_MONTHLY_DIRTY_WASH_PER_EMPLOYEE} dirty wash/mo (Washed: ${washRec})`
+                                    : 'Hire NPC staff in MyBiz for automatic monthly sales & BTC washes'}
                                 </div>
+                                <button
+                                  type="button"
+                                  disabled={!prod || !onBuyWholesaleStoreStock || orderUnits < CBC_ORDER_MIN_QTY}
+                                  onClick={() => {
+                                    if (!prod || !onBuyWholesaleStoreStock) return;
+                                    const res = onBuyWholesaleStoreStock(c.id, prod.id, CBC_ORDER_MIN_QTY, 'COMPANY_BANK');
+                                    setFeedback(res.msg);
+                                  }}
+                                  className="w-full py-1.5 px-2 rounded-lg bg-sky-500/20 hover:bg-sky-500/35 disabled:opacity-40 border border-sky-400/40 text-sky-200 text-[10px] font-bold cursor-pointer"
+                                >
+                                  {remainingCap < CBC_ORDER_MIN_QTY
+                                    ? `Store Full (${totalStoreUnits}/${CBC_STORE_MAX_CAPACITY})`
+                                    : `Order ${CBC_ORDER_MIN_QTY} (Corp Bank · ₦${((prod?.wholesaleNaira || 0) * CBC_ORDER_MIN_QTY).toLocaleString()})`}
+                                </button>
                               </div>
                             );
                           })}
@@ -1440,33 +1425,11 @@ export const CommercialInterior2D: React.FC<CommercialInterior2DProps> = ({
                       </div>
                     )}
 
-                    <div className="grid grid-cols-1 sm:grid-cols-2 gap-2 pt-1">
-                      <button
-                        type="button"
-                        disabled={!opsReady || !onRunAgencyBusinessSale}
-                        onClick={() => {
-                          if (!onRunAgencyBusinessSale) return;
-                          const res = onRunAgencyBusinessSale(biz.id, biz.name, biz.dailyIncomeNaira, false);
-                          setFeedback(res.msg);
-                        }}
-                        className="py-2.5 px-3 rounded-xl bg-emerald-400 hover:bg-emerald-300 disabled:bg-stone-800 disabled:text-stone-500 text-stone-950 font-black text-xs cursor-pointer"
-                      >
-                        💸 Run Customer Sale (+₦{biz.dailyIncomeNaira.toLocaleString()})
-                      </button>
-                      <button
-                        type="button"
-                        disabled={!opsReady || washCapHit || laptopBtcUsd < 20 || !onRunAgencyBusinessSale}
-                        onClick={() => {
-                          if (!onRunAgencyBusinessSale) return;
-                          const res = onRunAgencyBusinessSale(biz.id, biz.name, biz.dailyIncomeNaira, true);
-                          setFeedback(res.msg);
-                        }}
-                        className="py-2.5 px-3 rounded-xl bg-purple-600 hover:bg-purple-500 disabled:bg-stone-800 disabled:text-stone-500 text-white font-black text-xs cursor-pointer"
-                      >
-                        {washCapHit
-                          ? `🧼 Wash Cap Hit (${CBC_MONTHLY_WASH_LIMIT}/${CBC_MONTHLY_WASH_LIMIT})`
-                          : `🧼 NPC Wash BTC (${usedWashes}/${CBC_MONTHLY_WASH_LIMIT})`}
-                      </button>
+                    <div className="p-2.5 rounded-xl bg-stone-900/90 border border-emerald-500/30 text-[11px] text-emerald-200 space-y-1">
+                      <div className="font-bold text-white">🤖 Automated Monthly Operations</div>
+                      <p className="text-[10.5px] text-stone-300 leading-relaxed">
+                        Manual Wash BTC &amp; Resell buttons have been retired. Order wholesale stock (20–{CBC_ORDER_MAX_QTY} units, 100-item store cap) in MyBiz from your Company Bank Account — your hired NPCs automatically sell {NPC_MONTHLY_CLEAN_SALES_PER_EMPLOYEE} clean &amp; wash {NPC_MONTHLY_DIRTY_WASH_PER_EMPLOYEE} dirty BTC items each month per employee and send you a monthly SMS report.
+                      </p>
                     </div>
 
                     <div className="text-[10px] font-mono text-stone-400 flex items-center justify-between">

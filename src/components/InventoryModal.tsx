@@ -1118,7 +1118,7 @@ export const InventoryModal: React.FC<InventoryModalProps> = ({
                     </div>
                     <div className="text-[10px] text-slate-400">
                       {homeStorageBoxes.length === 0
-                        ? 'Buy 3D Storage Boxes inside your House (₦20k · 50 items/box).'
+                        ? 'Buy 3D Storage Boxes inside your House (₦500k · 100 items/box).'
                         : `${homeUsed} / ${homeCap} items stored safely at home. Click any 3D box inside your house to transfer.`}
                     </div>
                   </div>

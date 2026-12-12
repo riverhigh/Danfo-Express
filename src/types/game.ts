@@ -599,6 +599,8 @@ export interface PhoneMessage {
   timestamp: string;
   unread: boolean;
   isRead?: boolean;
+  createdDay?: number;
+  expiresDay?: number;
   actionRequired?: 'PAY_RENT' | 'PAY_NEPA' | 'PAY_LEVY' | 'DANFO_OFFER' | 'DANFO_WEEKLY_PAY';
   costNaira?: number;
 }
@@ -1445,6 +1447,18 @@ export interface CbcCompanyRecord {
   lastSettledDay: number;
   washMonthKey?: number;
   monthlyWashCount?: number;
+  lastAutoProcessMonthKey?: number;
+}
+
+export interface BusinessTaxYearRecord {
+  year: number;
+  revenueNaira: number;
+  taxPaidNaira: number;
+  filed: boolean;
+  filedDay?: number;
+  penaltyApplied?: boolean;
+  penaltyNaira?: number;
+  noticeSent?: boolean;
 }
 
 export interface OfficeSpaceSpec {

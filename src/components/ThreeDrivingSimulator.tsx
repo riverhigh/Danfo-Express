@@ -5558,7 +5558,7 @@ export const ThreeDrivingSimulator: React.FC<ThreeDrivingSimulatorProps> = ({
       const homeFree = getTotalHomeStorageFree(updatedHomeBoxes);
       if (homeFree < overflowToHomeQty) {
         addFeedMessage(
-          `🎒 BAG FULL (${curBagUsed}/${BAG_MAX_ITEMS}): Need ${bagQtyToAdd} slots for ${item.name}. Buy a ₦20k Home 3D Storage Box (50 cap) or clear Bag items!`
+          `🎒 BAG FULL (${curBagUsed}/${BAG_MAX_ITEMS}): Need ${bagQtyToAdd} slots for ${item.name}. Buy a ₦500k Home 3D Storage Box (100 cap) or clear Bag items!`
         );
         triggerCashToast(0, `Bag full (${curBagUsed}/${BAG_MAX_ITEMS})`);
         return;

@@ -104,29 +104,59 @@ export const NoDataPromptBanner: React.FC<NoDataPromptBannerProps> = ({
   </div>
 );
 
+const BUILTIN_PHONE_APPS: { id: string; name: string; category: string }[] = [
+  { id: 'DIALER', name: 'Phone / Dialer', category: 'Core Utility' },
+  { id: 'MESSAGES', name: 'Messages', category: 'Core Utility' },
+  { id: 'CONTACTS', name: 'Contacts', category: 'Core Utility' },
+  { id: 'DATA_SETTINGS', name: 'Data & Wi-Fi', category: 'Network' },
+  { id: 'HOTSPOT', name: 'Hotspot', category: 'Network' },
+  { id: 'MAPS', name: 'Lagos Maps', category: 'Navigation' },
+  { id: 'TUNDAHEADBUTT', name: 'Tunda Feed', category: 'Social' },
+  { id: 'HOUSING', name: 'Housing', category: 'Property' },
+  { id: 'JOBS', name: 'Jobs', category: 'Career' },
+  { id: 'GUIDE', name: 'Survival Guide', category: 'Guide' },
+  { id: 'AGS', name: 'AGS Hub', category: 'Gov' },
+  { id: 'RANKINGS', name: 'Rankings', category: 'Leaderboard' },
+  { id: 'CAR_IMPORT', name: 'Car Import', category: 'Auto Trade' },
+  { id: 'SHORT_LET', name: 'Short-Let', category: 'Stays' },
+  { id: 'RARE_BNB', name: 'RareBnB', category: 'Hosting' },
+  { id: 'FLEET_HIRE', name: 'Fleet Hire', category: 'Rentals' },
+  { id: 'VEHICLE_CARE', name: 'AutoCare', category: 'Garage' },
+  { id: 'RAMAZON', name: 'Ramazon', category: 'Logistics' },
+];
+
 export interface AppMarketViewProps {
   downloadedApps: DownloadableAppId[];
+  uninstalledHomeApps?: string[];
   mobileDataMb: number;
   mobileCarrierId: MobileCarrierId;
   homeWifiActive: boolean;
   homeBroadband: HomeBroadbandState;
   onDownloadApp: (app: AppMarketItem) => { ok: boolean; error?: string };
+  onUninstallApp?: (appId: DownloadableAppId) => { ok: boolean; msg: string };
+  onUninstallHomeApp?: (homeAppId: string) => { ok: boolean; msg: string };
+  onReinstallHomeApp?: (homeAppId: string) => { ok: boolean; msg: string };
   onOpenInstalledApp: (appId: DownloadableAppId) => void;
   onGoToDataSettings: () => void;
 }
 
 export const AppMarketView: React.FC<AppMarketViewProps> = ({
   downloadedApps,
+  uninstalledHomeApps = [],
   mobileDataMb,
   mobileCarrierId,
   homeWifiActive,
   homeBroadband,
   onDownloadApp,
+  onUninstallApp,
+  onUninstallHomeApp,
+  onReinstallHomeApp,
   onOpenInstalledApp,
   onGoToDataSettings,
 }) => {
   const [feedback, setFeedback] = useState<{ text: string; tone: 'ok' | 'err' } | null>(null);
   const installedSet = useMemo(() => new Set(downloadedApps), [downloadedApps]);
+  const uninstalledSet = useMemo(() => new Set(uninstalledHomeApps), [uninstalledHomeApps]);
 
   return (
     <div className="space-y-3 text-white pb-6">
@@ -134,7 +164,7 @@ export const AppMarketView: React.FC<AppMarketViewProps> = ({
         <div className="flex items-center justify-between gap-2">
           <div>
             <div className="text-[11px] font-black uppercase tracking-widest text-indigo-300">Lagos App Market</div>
-            <div className="text-sm font-black text-white">Download Official & Hustle Apps</div>
+            <div className="text-sm font-black text-white">Install &amp; Uninstall Phone Apps</div>
           </div>
           <button
             onClick={onGoToDataSettings}
@@ -155,7 +185,7 @@ export const AppMarketView: React.FC<AppMarketViewProps> = ({
         <p className="text-[11px] text-slate-300 mt-1.5">
           {homeWifiActive
             ? 'Home Wi-Fi active — app downloads use your monthly broadband instead of mobile prepaid MB.'
-            : 'App downloads burn Mobile Data (MB). Top up data or install Home Broadband to avoid fast SIM drain.'}
+            : 'App downloads burn Mobile Data (MB). Uninstall any app to tidy your Home Screen or reinstall later.'}
         </p>
       </div>
 
@@ -173,7 +203,10 @@ export const AppMarketView: React.FC<AppMarketViewProps> = ({
 
       <div className="space-y-2">
         {APP_MARKET_CATALOG.map((app) => {
-          const isInstalled = installedSet.has(app.id);
+          const isInstalled =
+            app.id === 'ytube'
+              ? installedSet.has('ytube') || !uninstalledSet.has('YTUBE')
+              : installedSet.has(app.id);
           const canAffordData = homeWifiActive || mobileDataMb >= app.sizeMb;
           return (
             <div
@@ -193,12 +226,25 @@ export const AppMarketView: React.FC<AppMarketViewProps> = ({
                 <p className="text-[11px] text-slate-300 mt-1 leading-snug">{app.description}</p>
               </div>
               {isInstalled ? (
-                <button
-                  onClick={() => onOpenInstalledApp(app.id)}
-                  className="shrink-0 px-3 py-2 rounded-xl bg-emerald-500/20 hover:bg-emerald-500/30 border border-emerald-400/50 text-emerald-200 text-xs font-black flex items-center gap-1 cursor-pointer"
-                >
-                  <CheckCircle2 className="w-3.5 h-3.5" /> Open
-                </button>
+                <div className="shrink-0 flex flex-col gap-1.5">
+                  <button
+                    onClick={() => onOpenInstalledApp(app.id)}
+                    className="px-3 py-1.5 rounded-xl bg-emerald-500/20 hover:bg-emerald-500/30 border border-emerald-400/50 text-emerald-200 text-xs font-black flex items-center justify-center gap-1 cursor-pointer"
+                  >
+                    <CheckCircle2 className="w-3.5 h-3.5" /> Open
+                  </button>
+                  {onUninstallApp && (
+                    <button
+                      onClick={() => {
+                        const res = onUninstallApp(app.id);
+                        setFeedback({ text: res.msg, tone: res.ok ? 'ok' : 'err' });
+                      }}
+                      className="px-3 py-1.5 rounded-xl bg-rose-500/20 hover:bg-rose-500/30 border border-rose-400/50 text-rose-200 text-[11px] font-black flex items-center justify-center gap-1 cursor-pointer"
+                    >
+                      <Trash2 className="w-3 h-3" /> Uninstall
+                    </button>
+                  )}
+                </div>
               ) : (
                 <button
                   onClick={() => {
@@ -223,6 +269,54 @@ export const AppMarketView: React.FC<AppMarketViewProps> = ({
           );
         })}
       </div>
+
+      {/* Built-in Phone Apps (all uninstallable & reinstallable except App Market) */}
+      {(onUninstallHomeApp || onReinstallHomeApp) && (
+        <div className="pt-2 space-y-2 border-t border-white/10">
+          <div className="text-[11px] font-black uppercase tracking-widest text-slate-400">
+            Built-in Phone Apps
+          </div>
+          <div className="grid grid-cols-1 gap-2">
+            {BUILTIN_PHONE_APPS.map((b) => {
+              const isUninstalled = uninstalledSet.has(b.id);
+              return (
+                <div
+                  key={b.id}
+                  className="rounded-xl bg-slate-900/75 border border-white/10 px-3 py-2 flex items-center justify-between gap-2"
+                >
+                  <div className="min-w-0">
+                    <div className="text-xs font-black text-white truncate">{b.name}</div>
+                    <div className="text-[10px] text-slate-400">{b.category}</div>
+                  </div>
+                  {isUninstalled ? (
+                    <button
+                      onClick={() => {
+                        if (!onReinstallHomeApp) return;
+                        const res = onReinstallHomeApp(b.id);
+                        setFeedback({ text: res.msg, tone: res.ok ? 'ok' : 'err' });
+                      }}
+                      className="shrink-0 px-2.5 py-1.5 rounded-lg bg-sky-600 hover:bg-sky-500 text-white text-[11px] font-black flex items-center gap-1 cursor-pointer"
+                    >
+                      <Download className="w-3 h-3" /> Reinstall (0 MB)
+                    </button>
+                  ) : (
+                    <button
+                      onClick={() => {
+                        if (!onUninstallHomeApp) return;
+                        const res = onUninstallHomeApp(b.id);
+                        setFeedback({ text: res.msg, tone: res.ok ? 'ok' : 'err' });
+                      }}
+                      className="shrink-0 px-2.5 py-1.5 rounded-lg bg-rose-500/20 hover:bg-rose-500/35 border border-rose-400/45 text-rose-200 text-[11px] font-black flex items-center gap-1 cursor-pointer"
+                    >
+                      <Trash2 className="w-3 h-3" /> Uninstall
+                    </button>
+                  )}
+                </div>
+              );
+            })}
+          </div>
+        </div>
+      )}
     </div>
   );
 };

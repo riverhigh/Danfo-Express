@@ -73,6 +73,7 @@ import {
   HomeFurniturePlacement,
   ImportedResaleVehicleUnit,
   InsiderStockTip,
+  LaptopPrivacyTier,
   LaptopSoftwareId,
   PhoneHardwarePartKey,
   DiyRepairSupplyId,
@@ -85,6 +86,7 @@ import {
   NpcCarImportOrder,
   BusinessWeeklyAdCampaign,
   BusinessAdTargetType,
+  BusinessTaxYearRecord,
 } from './types/game';
 import {
   MARKET_ASSET_MAP,
@@ -165,6 +167,7 @@ import {
   buildKushStoredItem,
   buildRamazonStoredItem,
   depositIntoHomeBoxes,
+  executeStorageDelete,
   executeStorageTransfer,
   extractRamazonItemId,
   getBagTotalItems,
@@ -260,10 +263,12 @@ import {
 } from './game/drivingControls';
 import type { PhoneApp } from './components/PhoneModal';
 import {
+  APP_MARKET_CATALOG,
   AppMarketItem,
   DATA_BUNDLES,
   DATA_BURN_RATES_MB,
   DirectPhoneChatMessage,
+  DownloadableAppId,
   HOME_BROADBAND_PLANS,
   HomeBroadbandProvider,
   MOBILE_CARRIERS,
@@ -374,6 +379,15 @@ import {
   DEALERSHIP_UPSELL_OPTIONS,
   WEEKLY_BUSINESS_AD_PACKAGES,
   NPC_IMPORT_BUYER_POOL,
+  CBC_STORE_MAX_CAPACITY,
+  CBC_ORDER_MIN_QTY,
+  CBC_ORDER_MAX_QTY,
+  NPC_MONTHLY_CLEAN_SALES_PER_EMPLOYEE,
+  NPC_MONTHLY_DIRTY_WASH_PER_EMPLOYEE,
+  BUSINESS_ANNUAL_TAX_RATE,
+  BUSINESS_ANNUAL_TAX_MIN_NAIRA,
+  PHONE_MESSAGE_EXPIRY_DAYS,
+  getGameYearFromDay,
 } from './game/economyData';
 import {
   Trophy,
@@ -612,15 +626,68 @@ function reconcileBillMessages(
   });
 }
 
-function mergePhoneMessages(dynamicMsgs: PhoneMessage[], billMessages: PhoneMessage[]): PhoneMessage[] {
+function stampPhoneMessage(msg: PhoneMessage, currentDay: number): PhoneMessage {
+  const safeDay = Math.max(1, currentDay || 1);
+  const createdDay = msg.createdDay ?? safeDay;
+  const expiresDay = msg.expiresDay ?? createdDay + PHONE_MESSAGE_EXPIRY_DAYS;
+  return { ...msg, createdDay, expiresDay };
+}
+
+function isPhoneMessageExpired(msg: PhoneMessage, currentDay: number): boolean {
+  const safeDay = Math.max(1, currentDay || 1);
+  const exp = msg.expiresDay ?? ((msg.createdDay ?? 1) + PHONE_MESSAGE_EXPIRY_DAYS);
+  return safeDay >= exp;
+}
+
+function mergePhoneMessages(
+  dynamicMsgs: PhoneMessage[],
+  billMessages: PhoneMessage[],
+  currentDay: number = 1
+): PhoneMessage[] {
   const seen = new Set<string>();
   const out: PhoneMessage[] = [];
-  [...(dynamicMsgs || []), ...(billMessages || [])].forEach((m) => {
-    if (!m || !m.id || seen.has(m.id)) return;
-    seen.add(m.id);
-    out.push(m);
+  [...(dynamicMsgs || []), ...(billMessages || [])].forEach((raw) => {
+    if (!raw || !raw.id || seen.has(raw.id)) return;
+    const stamped = stampPhoneMessage(raw, currentDay);
+    if (isPhoneMessageExpired(stamped, currentDay)) return;
+    seen.add(stamped.id);
+    out.push(stamped);
   });
   return out.slice(0, 40);
+}
+
+function hasAnyBusinessForTax(save: SaveData): boolean {
+  return (
+    (save.cbcCompanies?.length ?? 0) > 0 ||
+    (save.ownedBusinesses?.length ?? 0) > 0 ||
+    (save.ownedExportBusinesses?.length ?? 0) > 0 ||
+    Boolean(save.islandDealership && save.islandDealership.ownership !== 'NONE') ||
+    (save.rentedCommercial?.length ?? 0) > 0
+  );
+}
+
+function addBusinessTaxRevenue(
+  records: Record<string, BusinessTaxYearRecord> | undefined,
+  dayNumber: number,
+  revenueNaira: number
+): Record<string, BusinessTaxYearRecord> {
+  const year = getGameYearFromDay(dayNumber);
+  const key = String(year);
+  const prev = records?.[key] || {
+    year,
+    revenueNaira: 0,
+    taxPaidNaira: 0,
+    filed: false,
+  };
+  const nextRevenue = Math.max(0, (prev.revenueNaira || 0) + Math.max(0, Math.round(revenueNaira)));
+  return {
+    ...(records || {}),
+    [key]: {
+      ...prev,
+      year,
+      revenueNaira: nextRevenue,
+    },
+  };
 }
 
 function getBusinessWeeklyAdBoost(
@@ -709,6 +776,10 @@ function computeGlobalDayRolloverEffects(params: {
     lastGlobalRolloverProcessedDay: targetDay,
   };
 
+  let nextTaxRecords: Record<string, BusinessTaxYearRecord> = { ...(save.businessTaxRecords || {}) };
+  let taxRecordsDirty = false;
+  let nextTrace = save.efccTraceMeter ?? 0;
+
   // 1. Proxy SOCKS Monthly Renewal (₦1,000,000 / 30d)
   if (
     save.laptopPrivacyTier === 'PROXY_SOCKS_MONTHLY' &&
@@ -747,6 +818,8 @@ function computeGlobalDayRolloverEffects(params: {
         fullText: `Your ₦1,000,000/mo Dedicated Proxy SOCKS subscription expired on Day ${targetDay}. Tunnel disconnected — renew inside Software Market.`,
         timestamp: clockDisplay,
         unread: true,
+        createdDay: targetDay,
+        expiresDay: targetDay + PHONE_MESSAGE_EXPIRY_DAYS,
       };
       smsNotices.push(msg);
       feedMessages.push('⚠️ PROXY SOCKS EXPIRED: Dedicated Proxy SOCKS disconnected — renew for ₦1M/mo in Laptop Software Market.');
@@ -795,6 +868,8 @@ function computeGlobalDayRolloverEffects(params: {
         fullText: `Oga, your ${job.vehicleName} has completed its 7-day full accident restoration! All parts & engine calibrated 100%. Pull into Mechanic Service bay to Drive, Garage, or send it straight to your Island Dealership lot.`,
         timestamp: clockDisplay,
         unread: true,
+        createdDay: targetDay,
+        expiresDay: targetDay + PHONE_MESSAGE_EXPIRY_DAYS,
       };
       smsNotices.push(dm);
       feedMessages.push(`🔧📩 MECHANIC DM: "${job.vehicleName}" 1-week rebuild is complete! Check Phone Messages or visit Mechanic to claim it.`);
@@ -826,6 +901,8 @@ function computeGlobalDayRolloverEffects(params: {
   }
   if (adDailyTotal > 0) {
     nextBank += adDailyTotal;
+    nextTaxRecords = addBusinessTaxRevenue(nextTaxRecords, targetDay, adDailyTotal);
+    taxRecordsDirty = true;
     logs.push({
       id: `fin-bizads-daily-${targetDay}`,
       title: `Radio & Influencer Weekly Business Ads (${activeAds.length} running)`,
@@ -839,6 +916,136 @@ function computeGlobalDayRolloverEffects(params: {
   }
   if (expiredAdLabels.length > 0) {
     feedMessages.push(`⏳ WEEKLY AD COMPLETED: ${expiredAdLabels.join(', ')} finished its 7-day run.`);
+  }
+
+  // 3b. CBC Companies Monthly Automatic NPC Sales (8 clean / employee) & Dirty BTC Washing (5 dirty / employee)
+  const monthKey = getRamazonMonthKey(targetDay);
+  const cbcList = save.cbcCompanies || [];
+  let nextBtc = save.laptopBtcBalance ?? 0;
+  let cbcChanged = false;
+  const liveRate = getLiveUsdNgnRate(save.naijaVest?.marketPricesNaira?.USDT);
+  const updatedCbcList = cbcList.map((comp) => {
+    const basePrevMonth = comp.lastAutoProcessMonthKey ?? getRamazonMonthKey(comp.registeredDay || 1);
+    if (monthKey <= basePrevMonth) return comp;
+
+    cbcChanged = true;
+    const hasOffice =
+      Boolean(comp.assignedOfficeId) &&
+      (save.leasedOffices || []).some((o) => o.officeId === comp.assignedOfficeId);
+    const staffList = (save.officeEmployees || []).filter((e) => e.companyId === comp.id);
+    const invCopy: Record<string, number> = { ...(comp.storeInventory || {}) };
+    const totalStock = Object.values(invCopy).reduce((s, q) => s + Math.max(0, Number(q) || 0), 0);
+
+    if (!comp.hasCompanyBankAccount || !hasOffice || staffList.length === 0 || totalStock <= 0) {
+      return { ...comp, lastAutoProcessMonthKey: monthKey };
+    }
+
+    const adBoost = getBusinessWeeklyAdBoost(activeAds, comp.id, targetDay, 'CBC_STORE');
+    const staffWashBonusPerItem = Math.round(
+      staffList.reduce((s, e) => s + (e.dailyWashBonusUsd || 0), 0) / Math.max(1, staffList.length)
+    );
+    const dirtyQuota = staffList.length * NPC_MONTHLY_DIRTY_WASH_PER_EMPLOYEE;
+    const cleanQuota = staffList.length * NPC_MONTHLY_CLEAN_SALES_PER_EMPLOYEE;
+
+    let dirtyItemsWashed = 0;
+    let cleanItemsSold = 0;
+    let totalWashedUsd = 0;
+    let totalWashedNaira = 0;
+    let totalRetailNaira = 0;
+
+    // Step 1: Dirty BTC washing (5 dirty items per employee, only while store stock & dirty BTC >= $20 exist)
+    const skuKeys = Object.keys(invCopy).filter((k) => (invCopy[k] || 0) > 0);
+    for (const skuId of skuKeys) {
+      if (dirtyItemsWashed >= dirtyQuota) break;
+      const prod = CBC_STORE_CATALOG.find((p) => p.id === skuId);
+      if (!prod) continue;
+      while ((invCopy[skuId] || 0) > 0 && dirtyItemsWashed < dirtyQuota && btcToUsd(nextBtc) >= 20) {
+        const availUsd = btcToUsd(nextBtc);
+        const capUsd = prod.washCapacityUsd + staffWashBonusPerItem;
+        const unitWashedUsd = Math.round(Math.min(availUsd, capUsd));
+        if (unitWashedUsd <= 0) break;
+        const btcUsed = Math.min(nextBtc, usdToBtc(unitWashedUsd));
+        nextBtc = Number(Math.max(0, nextBtc - btcUsed).toFixed(6));
+        const unitWashNaira = Math.round(unitWashedUsd * 0.92 * liveRate);
+        const unitRetail = Math.round(prod.retailNaira * adBoost.salesMultiplier);
+
+        invCopy[skuId] = (invCopy[skuId] || 0) - 1;
+        if (invCopy[skuId] <= 0) delete invCopy[skuId];
+
+        dirtyItemsWashed += 1;
+        totalWashedUsd += unitWashedUsd;
+        totalWashedNaira += unitWashNaira;
+        totalRetailNaira += unitRetail;
+      }
+    }
+
+    // Step 2: Clean monthly NPC sales (8 clean items per employee from remaining stock)
+    for (const skuId of Object.keys(invCopy)) {
+      if (cleanItemsSold >= cleanQuota) break;
+      const prod = CBC_STORE_CATALOG.find((p) => p.id === skuId);
+      const availQty = invCopy[skuId] || 0;
+      if (!prod || availQty <= 0) continue;
+      const takeQty = Math.min(availQty, cleanQuota - cleanItemsSold);
+      if (takeQty <= 0) continue;
+      invCopy[skuId] = availQty - takeQty;
+      if (invCopy[skuId] <= 0) delete invCopy[skuId];
+      cleanItemsSold += takeQty;
+      totalRetailNaira += Math.round(prod.retailNaira * takeQty * adBoost.salesMultiplier);
+    }
+
+    const totalSoldUnits = dirtyItemsWashed + cleanItemsSold;
+    const totalCredit = totalRetailNaira + totalWashedNaira;
+    if (totalSoldUnits <= 0 || totalCredit <= 0) {
+      return { ...comp, lastAutoProcessMonthKey: monthKey };
+    }
+
+    if (dirtyItemsWashed > 0) {
+      nextTrace = Math.min(100, nextTrace + Math.min(8, dirtyItemsWashed));
+    }
+    const remStock = Object.values(invCopy).reduce((s, q) => s + Math.max(0, Number(q) || 0), 0);
+    nextTaxRecords = addBusinessTaxRevenue(nextTaxRecords, targetDay, totalCredit);
+    taxRecordsDirty = true;
+
+    const staffLead = staffList[0]?.name || 'Store Staff';
+    logs.push({
+      id: `fin-cbc-auto-${comp.id}-${monthKey}`,
+      title: `${comp.name} Monthly Auto-Ops (${cleanItemsSold} clean, ${dirtyItemsWashed} dirty / $${totalWashedUsd.toLocaleString()} BTC)`,
+      amount: totalCredit,
+      kind: 'CREDIT',
+      category: 'BUSINESS',
+      time: clockDisplay,
+      dayNumber: targetDay,
+    });
+    smsNotices.push({
+      id: `dm-cbc-auto-${comp.id}-${monthKey}`,
+      sender: `${staffLead} · ${comp.name}`,
+      avatar: '🏪',
+      preview: `Monthly Report: ${dirtyItemsWashed} washed ($${totalWashedUsd.toLocaleString()}), ${cleanItemsSold} clean sold · +₦${totalCredit.toLocaleString()}`,
+      fullText: `Month ${monthKey} Storefront Ops Report for ${comp.name} (${staffList.length} staff): Washed ${dirtyItemsWashed} dirty items ($${totalWashedUsd.toLocaleString()} BTC ➔ +₦${totalWashedNaira.toLocaleString()}) & sold ${cleanItemsSold} clean items (+₦${totalRetailNaira.toLocaleString()}). Total +₦${totalCredit.toLocaleString()} credited to Corporate Account (${comp.companyBankAccountNumber || 'CBC'}). Store stock remaining: ${remStock}/${CBC_STORE_MAX_CAPACITY} items.`,
+      timestamp: clockDisplay,
+      unread: true,
+      createdDay: targetDay,
+      expiresDay: targetDay + PHONE_MESSAGE_EXPIRY_DAYS,
+    });
+    feedMessages.push(
+      `🏪📲 ${comp.name} MONTHLY AUTO-OPS: ${dirtyItemsWashed} dirty washed ($${totalWashedUsd.toLocaleString()}) + ${cleanItemsSold} clean sold ➔ +₦${totalCredit.toLocaleString()} (Stock: ${remStock}/${CBC_STORE_MAX_CAPACITY}).`
+    );
+
+    return {
+      ...comp,
+      storeInventory: invCopy,
+      companyBankBalanceNaira: comp.companyBankBalanceNaira + totalCredit,
+      totalUnitsResold: comp.totalUnitsResold + totalSoldUnits,
+      totalRevenueNaira: comp.totalRevenueNaira + totalCredit,
+      totalWashedBtcUsd: comp.totalWashedBtcUsd + totalWashedUsd,
+      lastAutoProcessMonthKey: monthKey,
+    };
+  });
+  if (cbcChanged) {
+    patch.cbcCompanies = updatedCbcList;
+    if (nextBtc !== (save.laptopBtcBalance ?? 0)) {
+      patch.laptopBtcBalance = nextBtc;
+    }
   }
 
   // 4. Island Car Dealership: Monthly ₦3M Rent, Overdue NPC Orders & VIP Walk-In Spawns
@@ -902,6 +1109,8 @@ function computeGlobalDayRolloverEffects(params: {
           fullText: `We agreed on a 1-month delivery for ${ord.vehicleName} and today is Day ${targetDay}. My company clawed back ₦${penalty.toLocaleString()} refund + late penalty!`,
           timestamp: clockDisplay,
           unread: true,
+          createdDay: targetDay,
+          expiresDay: targetDay + PHONE_MESSAGE_EXPIRY_DAYS,
         });
         feedMessages.push(`⚠️ IMPORT ORDER OVERDUE: Missed 1-month deadline for ${ord.buyerName}'s ${ord.vehicleName}! Refunded ₦${penalty.toLocaleString()}.`);
         return { ...ord, status: 'FAILED_OVERDUE' as const };
@@ -926,6 +1135,8 @@ function computeGlobalDayRolloverEffects(params: {
         fullText: `${freshOrder.buyerName} (${freshOrder.buyerRole}) walked into your Island showroom requesting a custom import of ${freshOrder.vehicleName} (starting offer ₦${freshOrder.baseOfferNaira.toLocaleString()}). Negotiate & upsell inside Dealership → Island Dealer!`,
         timestamp: clockDisplay,
         unread: true,
+        createdDay: targetDay,
+        expiresDay: targetDay + PHONE_MESSAGE_EXPIRY_DAYS,
       });
       feedMessages.push(`🤝 NEW DEALER WALK-IN: ${freshOrder.buyerName} wants to order ${freshOrder.vehicleName} (₦${freshOrder.baseOfferNaira.toLocaleString()})!`);
     }
@@ -935,8 +1146,89 @@ function computeGlobalDayRolloverEffects(params: {
     }
   }
 
-  if (smsNotices.length > 0) {
-    patch.dynamicPhoneMessages = mergePhoneMessages(smsNotices, save.dynamicPhoneMessages || []);
+  // 5. Annual Business Tax Rollover Notice & Jan 15 Overdue Penalty
+  const currentYear = getGameYearFromDay(targetDay);
+  const prevYear = currentYear - 1;
+  const dayOfYear = ((targetDay - 1) % 365) + 1;
+  if (prevYear >= 1 && hasAnyBusinessForTax(save)) {
+    const prevKey = String(prevYear);
+    const existingPrev = nextTaxRecords[prevKey] || {
+      year: prevYear,
+      revenueNaira: 0,
+      taxPaidNaira: 0,
+      filed: false,
+    };
+    const baseDue = Math.max(
+      BUSINESS_ANNUAL_TAX_MIN_NAIRA,
+      Math.round((existingPrev.revenueNaira || 0) * BUSINESS_ANNUAL_TAX_RATE)
+    );
+    let updatedPrev: BusinessTaxYearRecord = {
+      ...existingPrev,
+      year: prevYear,
+    };
+    const currentPenalty = updatedPrev.penaltyNaira ?? 0;
+    const totalDueBeforePenalty = baseDue + currentPenalty;
+    let prevTaxChanged = !nextTaxRecords[prevKey];
+    if (!updatedPrev.filed) {
+      if (!updatedPrev.noticeSent) {
+        updatedPrev = { ...updatedPrev, noticeSent: true };
+        prevTaxChanged = true;
+        smsNotices.push({
+          id: `dm-tax-due-${prevYear}`,
+          sender: 'Lagos IRS · Business Tax',
+          avatar: '🧾',
+          preview: `Year ${prevYear} Business Tax Due: ₦${totalDueBeforePenalty.toLocaleString()}`,
+          fullText: `Annual Business Tax Filing Open for Year ${prevYear}: File & pay ₦${totalDueBeforePenalty.toLocaleString()} (7.5% on ₦${updatedPrev.revenueNaira.toLocaleString()} revenue) inside MyBiz → Tax before Day ${prevYear * 365 + 15} to avoid a 25% late penalty & LFCC audit.`,
+          timestamp: clockDisplay,
+          unread: true,
+          createdDay: targetDay,
+          expiresDay: targetDay + PHONE_MESSAGE_EXPIRY_DAYS,
+        });
+        feedMessages.push(`🧾 ANNUAL BUSINESS TAX DUE: File Year ${prevYear} tax (₦${totalDueBeforePenalty.toLocaleString()}) in MyBiz → TAX!`);
+      }
+      if (dayOfYear > 15 && !updatedPrev.penaltyApplied) {
+        const penalty = Math.round(baseDue * 0.25);
+        const totalAfterPenalty = baseDue + penalty;
+        updatedPrev = {
+          ...updatedPrev,
+          penaltyApplied: true,
+          penaltyNaira: penalty,
+        };
+        prevTaxChanged = true;
+        nextTrace = Math.min(100, nextTrace + 12);
+        smsNotices.push({
+          id: `dm-tax-late-${prevYear}`,
+          sender: 'Lagos IRS · Enforcement',
+          avatar: '🚨',
+          preview: `OVERDUE Year ${prevYear} Tax +25% Penalty!`,
+          fullText: `Unfiled Year ${prevYear} Business Tax is past the Jan 15 deadline! +25% late surcharge (+₦${penalty.toLocaleString()}) added and LFCC Trace raised +12%. Settle ₦${totalAfterPenalty.toLocaleString()} in MyBiz → TAX now.`,
+          timestamp: clockDisplay,
+          unread: true,
+          createdDay: targetDay,
+          expiresDay: targetDay + PHONE_MESSAGE_EXPIRY_DAYS,
+        });
+        feedMessages.push(`🚨 OVERDUE TAX PENALTY: Year ${prevYear} business tax +₦${penalty.toLocaleString()} & +12% LFCC Trace!`);
+      }
+    }
+    if (prevTaxChanged) {
+      nextTaxRecords = { ...nextTaxRecords, [prevKey]: updatedPrev };
+      taxRecordsDirty = true;
+    }
+  }
+
+  if (taxRecordsDirty) {
+    patch.businessTaxRecords = nextTaxRecords;
+  }
+  if (nextTrace !== (save.efccTraceMeter ?? 0)) {
+    patch.efccTraceMeter = nextTrace;
+  }
+
+  const prunedDynamic = mergePhoneMessages(smsNotices, save.dynamicPhoneMessages || [], targetDay);
+  if (
+    smsNotices.length > 0 ||
+    prunedDynamic.length !== (save.dynamicPhoneMessages || []).length
+  ) {
+    patch.dynamicPhoneMessages = prunedDynamic;
   }
 
   return {
@@ -1431,7 +1723,8 @@ export default function App() {
           nextNepaDueDay: saveData.nextNepaDueDay ?? 1,
           danfoDealAccepted: Boolean(saveData.danfoDealAccepted),
           readMessageIds: saveData.readMessageIds || [],
-        })
+        }),
+        saveData.dayNumber || 1
       ),
       nepaBillDue: saveData.nepaBillDue ?? 4500,
       rentDue: saveData.rentDue ?? (HOUSE_TIERS[saveData.homeTierIndex ?? 0]?.rentCost || DEFAULT_HOUSE.rentCost || 10000),
@@ -1685,7 +1978,8 @@ export default function App() {
             nextNepaDueDay: loaded.nextNepaDueDay ?? 1,
             danfoDealAccepted: Boolean(loaded.danfoDealAccepted),
             readMessageIds: loaded.readMessageIds || [],
-          })
+          }),
+          loadedDay
         ),
         dailyTicketPaid: Boolean(
           loaded.dailyTicketPaid && (loaded.dailyTicketPaidDay ?? loadedDay) === loadedDay
@@ -2211,9 +2505,7 @@ export default function App() {
               bankBalanceNaira: rolloverBank,
               streetCred: nextStreetCred,
               ...(nextFinanceLogs ? { financeLogs: nextFinanceLogs } : {}),
-              ...(rolloverSmsNotices.length > 0
-                ? { messages: mergePhoneMessages(rolloverSmsNotices, prev.messages || []) }
-                : {}),
+              messages: mergePhoneMessages(rolloverSmsNotices, prev.messages || [], nextDayNumber),
             }
           : {}),
       }));
@@ -2430,6 +2722,8 @@ export default function App() {
               isRead: alreadyRead,
               actionRequired: 'PAY_RENT',
               costNaira: res.rentDue,
+              createdDay: currentDay,
+              expiresDay: currentDay + PHONE_MESSAGE_EXPIRY_DAYS,
             },
             ...(prev.messages || []),
           ],
@@ -2516,6 +2810,8 @@ export default function App() {
               timestamp: formatGameDate(currentDay, 'short'),
               unread: !alreadyRead,
               isRead: alreadyRead,
+              createdDay: currentDay,
+              expiresDay: currentDay + PHONE_MESSAGE_EXPIRY_DAYS,
             },
             ...(prev.messages || []),
           ],
@@ -2560,6 +2856,23 @@ export default function App() {
     updateSave,
     addFeedMessage,
   ]);
+
+  // All Phone Texts Expire After 3 Game Days
+  useEffect(() => {
+    if (activeSlotId === null) return;
+    const currentDay = Math.max(1, saveData.dayNumber || 1);
+    const curDynamic = saveData.dynamicPhoneMessages || [];
+    const nextDynamic = curDynamic.filter((m) => !isPhoneMessageExpired(stampPhoneMessage(m, currentDay), currentDay));
+    if (nextDynamic.length !== curDynamic.length) {
+      updateSave({ dynamicPhoneMessages: nextDynamic });
+    }
+    setGameState((prev) => {
+      const curMsgs = prev.messages || [];
+      const filtered = curMsgs.filter((m) => !isPhoneMessageExpired(stampPhoneMessage(m, currentDay), currentDay));
+      if (filtered.length === curMsgs.length) return prev;
+      return { ...prev, messages: filtered };
+    });
+  }, [activeSlotId, saveData.dayNumber, saveData.dynamicPhoneMessages, updateSave]);
 
   // Cooked Food 3-Day Spoilage Purge across Bag, Fridge, Cupboard, Vehicle, and Home Storage Boxes
   useEffect(() => {
@@ -3400,8 +3713,8 @@ export default function App() {
       gasStations: fuelEval.stations,
       nextFuelPriceChangeDay: fuelEval.nextChangeDay,
       ...(eodAllSms.length > 0
-        ? { messages: mergePhoneMessages(eodAllSms, prev.messages || []) }
-        : {}),
+        ? { messages: mergePhoneMessages(eodAllSms, prev.messages || [], nextDay) }
+        : { messages: mergePhoneMessages([], prev.messages || [], nextDay) }),
     }));
     addFeedMessage(
       depositAmount > 0
@@ -4075,10 +4388,10 @@ export default function App() {
       updateSave({ phoneBatteryPercent: next });
       setGameState((prev) => ({ ...prev, phoneBatteryPercent: next }));
       if (cur > 5 && next <= 5 && next > 0) {
-        addFeedMessage('🪫 PHONE AT 5% BATTERY! Drop it on a table at home to charge or use a Power Bank!');
+        addFeedMessage('🪫 PHONE AT 5% BATTERY! Charge phone on a table at home or use a Power Bank!');
       } else if (cur > 0 && next === 0) {
         soundEngine.playStarterDeadClick();
-        addFeedMessage('🪫❌ PHONE BATTERY DEAD (0%): Drop phone on a table at home with light/solar/gen to charge!');
+        addFeedMessage('🪫❌ PHONE BATTERY DEAD (0%): Charge phone on a table at home with light/solar/gen!');
         handleDamagePhonePart('battery', 12);
       }
     },
@@ -4088,7 +4401,7 @@ export default function App() {
   const handleDropPhoneOnTable = useCallback(
     (tableKey?: string): boolean => {
       if (!isHome2DOpen) {
-        addFeedMessage('🏠 Return home to drop your phone on a table.');
+        addFeedMessage('🏠 Return home to charge your phone on a table.');
         return false;
       }
       const chosenTable = tableKey || saveData.phoneTableKey || 'starter_side_table';
@@ -4103,9 +4416,9 @@ export default function App() {
       if (issues.chargingPort) {
         addFeedMessage('🔌⚠️ Phone placed on table, but Charging Port is damaged! Replace the Charging Port to charge.');
       } else if (willCharge) {
-        addFeedMessage('📱🔌 Phone dropped on table & charging! Remember to pick it up before leaving home.');
+        addFeedMessage('📱🔌 Phone charging on table! Remember to pick it up before leaving home.');
       } else {
-        addFeedMessage('📱 Phone placed on table (plugged in, waiting for NEPA/Generator/Solar light to charge).');
+        addFeedMessage('📱 Phone plugged in on table (waiting for NEPA/Generator/Solar light to charge).');
       }
       return true;
     },
@@ -4114,7 +4427,7 @@ export default function App() {
 
   const handlePickUpPhoneFromTable = useCallback((): boolean => {
     if (!isHome2DOpen) {
-      addFeedMessage('📵 Your phone is at home on the table! Go home to pick it up.');
+      addFeedMessage('📵 Your phone is at home charging on the table! Go home to pick it up.');
       return false;
     }
     updateSave({
@@ -4130,7 +4443,7 @@ export default function App() {
     (initialApp?: PhoneApp): boolean => {
       if (!isHome2DOpen && saveData.phoneLeftAtHome) {
         soundEngine.playStarterDeadClick();
-        addFeedMessage('📵 You forgot your phone on the table at home! Return home to pick it up.');
+        addFeedMessage('📵 You left your phone charging on the table at home! Return home to pick it up.');
         return false;
       }
       if (isHome2DOpen && saveData.phoneLeftAtHome) {
@@ -4156,7 +4469,7 @@ export default function App() {
         return handleDropPhoneOnTable();
       }
       soundEngine.playStarterDeadClick();
-      addFeedMessage('📱 Drop your phone on a table inside your house to charge, or use a Power Bank!');
+      addFeedMessage('📱 Charge your phone on a table inside your house, or use a Power Bank!');
       return false;
     }
     const canCharge = homePowerSummary.effectivePowerOn || Boolean(saveData.hasPortableSolarGen);
@@ -4740,6 +5053,8 @@ export default function App() {
               isRead: alreadyRead,
               actionRequired: 'DANFO_OFFER',
               costNaira: DANFO_DOWN_PAYMENT_NAIRA,
+              createdDay: saveData.dayNumber || 1,
+              expiresDay: (saveData.dayNumber || 1) + PHONE_MESSAGE_EXPIRY_DAYS,
             },
             ...(prev.messages || []),
           ],
@@ -4803,6 +5118,8 @@ export default function App() {
               isRead: alreadyRead,
               actionRequired: 'DANFO_WEEKLY_PAY',
               costNaira: dueAmt,
+              createdDay: saveData.dayNumber || 1,
+              expiresDay: (saveData.dayNumber || 1) + PHONE_MESSAGE_EXPIRY_DAYS,
             },
             ...(prev.messages || []),
           ],
@@ -6555,6 +6872,8 @@ export default function App() {
                 timestamp: 'Just now',
                 unread: !alreadyRead,
                 isRead: alreadyRead,
+                createdDay: saveData.dayNumber || 1,
+                expiresDay: (saveData.dayNumber || 1) + PHONE_MESSAGE_EXPIRY_DAYS,
               },
               ...(prev.messages || []),
             ],
@@ -7327,11 +7646,13 @@ export default function App() {
       const nextLogs = [finEntry, ...(saveData.financeLogs || gameState.financeLogs || [])].slice(0, 40);
       const nextTickets = [ticket, ...(saveData.exportPayoutTickets || [])].slice(0, 30);
 
+      const nextTaxRecords = addBusinessTaxRevenue(saveData.businessTaxRecords, curDay, target.payoutNaira);
       updateSave({
         bankBalanceNaira: nextBank,
         exportShipments: updatedShipments,
         exportPayoutTickets: nextTickets,
         ownedExportBusinesses: updatedOwned,
+        businessTaxRecords: nextTaxRecords,
         financeLogs: nextLogs,
       });
       setGameState((prev) => ({
@@ -7964,7 +8285,7 @@ export default function App() {
         const homeFree = getTotalHomeStorageFree(curBoxes);
         if (homeFree < overflowToBoxes) {
           addFeedMessage(
-            `🎒 BAG LIMIT (${curBagUsed}/${BAG_MAX_ITEMS}): Need room for ${qty}g Kush. Buy a ₦20k Home 3D Storage Box (50 cap) or clear Bag items first!`
+            `🎒 BAG LIMIT (${curBagUsed}/${BAG_MAX_ITEMS}): Need room for ${qty}g Kush. Buy a ₦500k Home 3D Storage Box (100 cap) or clear Bag items first!`
           );
           return false;
         }
@@ -8328,7 +8649,7 @@ export default function App() {
     const nextBoxes = [...existing, newBox];
     const logEntry: FinanceLogEntry = {
       id: `fin-homebox-${Date.now()}`,
-      title: `3D Home Storage Crate #${boxNumber} (50 slots)`,
+      title: `3D Home Storage Crate #${boxNumber} (100 slots)`,
       amount: HOME_STORAGE_BOX_PRICE_NAIRA,
       kind: 'DEBIT',
       category: 'SHOP',
@@ -8347,7 +8668,7 @@ export default function App() {
       financeLogs: nextLogs,
     }));
     soundEngine.playUpgradeChime();
-    const msg = `📦 Bought ${newBox.label} (50-item capacity) placed inside your house bedroom!`;
+    const msg = `📦 Bought ${newBox.label} (100-item capacity) placed inside your house bedroom!`;
     addFeedMessage(msg);
     return { ok: true, msg };
   }, [saveData.homeStorageBoxes, saveData.dayNumber, saveData.financeLogs, walletNaira, gameState.dayNumber, updateSave, addFeedMessage]);
@@ -8449,6 +8770,74 @@ export default function App() {
       }));
       soundEngine.playCoin();
       addFeedMessage(`📦 ${res.msg}`);
+      return { ok: true, msg: res.msg };
+    },
+    [
+      saveData.ownedFurniture,
+      saveData.homeTierIndex,
+      saveData.drugInventory,
+      saveData.kushGrams,
+      saveData.vehicleHiddenStorage,
+      saveData.vehicleStorageItems,
+      saveData.homeStorageBoxes,
+      saveData.installedHiddenStorageVehicles,
+      saveData.fridgeItems,
+      saveData.cupboardItems,
+      updateSave,
+      addFeedMessage,
+    ]
+  );
+
+  const handleDeleteStorageItem = useCallback(
+    (
+      target: StorageLocationTarget,
+      itemId: string,
+      qty: number
+    ): { ok: boolean; msg: string } => {
+      const fridgeCapacity = getFridgeCapacity(
+        saveData.ownedFurniture || [],
+        saveData.homeTierIndex ?? 0
+      );
+      const cupboardCapacity = getCupboardCapacity(saveData.homeTierIndex ?? 0);
+      const res = executeStorageDelete(
+        {
+          inventory: gameStateRef.current.inventory || [],
+          drugInventory: saveData.drugInventory || {},
+          kushGrams: saveData.kushGrams ?? 0,
+          vehicleHiddenStorage: saveData.vehicleHiddenStorage || {},
+          vehicleStorageItems: saveData.vehicleStorageItems || {},
+          homeStorageBoxes: saveData.homeStorageBoxes || [],
+          installedHiddenStorageVehicles: saveData.installedHiddenStorageVehicles || {},
+          fridgeItems: saveData.fridgeItems || [],
+          cupboardItems: saveData.cupboardItems || [],
+          fridgeCapacity,
+          cupboardCapacity,
+        },
+        target,
+        itemId,
+        qty
+      );
+      if (!res.ok) {
+        addFeedMessage(`⚠️ ${res.msg}`);
+        return { ok: false, msg: res.msg };
+      }
+      updateSave({
+        bagInventory: res.nextState.inventory,
+        repairKits: res.repairKitsCount,
+        drugInventory: res.nextState.drugInventory,
+        kushGrams: res.nextState.kushGrams,
+        vehicleHiddenStorage: res.nextState.vehicleHiddenStorage,
+        vehicleStorageItems: res.nextState.vehicleStorageItems,
+        homeStorageBoxes: res.nextState.homeStorageBoxes,
+        fridgeItems: res.nextState.fridgeItems,
+        cupboardItems: res.nextState.cupboardItems,
+      });
+      setGameState((prev) => ({
+        ...prev,
+        inventory: res.nextState.inventory,
+      }));
+      soundEngine.playCoin();
+      addFeedMessage(`🗑️ ${res.msg}`);
       return { ok: true, msg: res.msg };
     },
     [
@@ -12155,6 +12544,57 @@ export default function App() {
     ]
   );
 
+  const handleUninstallLaptopSoftware = useCallback(
+    (softwareId: LaptopSoftwareId): { ok: boolean; msg: string } => {
+      const spec = PC_SOFTWARE_CATALOG.find((s) => s.id === softwareId);
+      const curSoftware = new Set<LaptopSoftwareId>(saveData.ownedLaptopSoftware || []);
+      if (saveData.laptopPrivacyTier === 'VPN') curSoftware.add('VPN');
+      if (saveData.laptopPrivacyTier === 'SOCKS5') {
+        curSoftware.add('VPN');
+        curSoftware.add('SOCKS5');
+      }
+      if (saveData.laptopPrivacyTier === 'PROXY_SOCKS_MONTHLY') {
+        curSoftware.add('VPN');
+        curSoftware.add('SOCKS5');
+        curSoftware.add('PROXY_SOCKS_MONTHLY');
+      }
+      if (!curSoftware.has(softwareId)) {
+        return { ok: false, msg: `${spec?.name || softwareId} is not currently installed.` };
+      }
+
+      // Cascade uninstall if removing a prerequisite (e.g., removing VPN also removes SOCKS5 / PROXY_SOCKS_MONTHLY)
+      curSoftware.delete(softwareId);
+      if (softwareId === 'VPN') {
+        curSoftware.delete('SOCKS5');
+        curSoftware.delete('PROXY_SOCKS_MONTHLY');
+      } else if (softwareId === 'SOCKS5') {
+        curSoftware.delete('PROXY_SOCKS_MONTHLY');
+      }
+
+      const nextTier: LaptopPrivacyTier = curSoftware.has('PROXY_SOCKS_MONTHLY')
+        ? 'PROXY_SOCKS_MONTHLY'
+        : curSoftware.has('SOCKS5')
+          ? 'SOCKS5'
+          : curSoftware.has('VPN')
+            ? 'VPN'
+            : 'NONE';
+
+      updateSave({
+        ownedLaptopSoftware: Array.from(curSoftware),
+        laptopPrivacyTier: nextTier,
+        ...(nextTier === 'NONE' ? { laptopTunnelConnected: false } : {}),
+        ...(softwareId === 'PROXY_SOCKS_MONTHLY' || nextTier !== 'PROXY_SOCKS_MONTHLY'
+          ? { proxySocksExpiresDay: 0 }
+          : {}),
+      });
+      soundEngine.playCoin();
+      const msg = `Uninstalled ${spec?.name || softwareId} from EkoBook Pro.`;
+      addFeedMessage(`🗑️ ${msg}`);
+      return { ok: true, msg };
+    },
+    [saveData.ownedLaptopSoftware, saveData.laptopPrivacyTier, updateSave, addFeedMessage]
+  );
+
   const handleScrubLaptopTrace = useCallback(
     (payFrom: 'WALLET' | 'BANK'): { ok: boolean; msg: string } => {
       const owned = saveData.ownedLaptopSoftware || [];
@@ -13074,6 +13514,7 @@ export default function App() {
         totalRevenueNaira: 0,
         totalWashedBtcUsd: 0,
         lastSettledDay: currentDay,
+        lastAutoProcessMonthKey: getRamazonMonthKey(currentDay),
       };
       const logEntry: FinanceLogEntry = {
         id: `fin-cbc-reg-${Date.now()}`,
@@ -13192,57 +13633,80 @@ export default function App() {
       companyId: string,
       productId: string,
       qty: number,
-      payFrom: 'PERSONAL_BANK' | 'COMPANY_BANK' | 'WALLET' = 'PERSONAL_BANK'
+      _payFrom: 'PERSONAL_BANK' | 'COMPANY_BANK' | 'WALLET' = 'COMPANY_BANK'
     ): { ok: boolean; msg: string } => {
       const companies = saveData.cbcCompanies || [];
       const comp = companies.find((c) => c.id === companyId);
       if (!comp) return { ok: false, msg: 'Company not found.' };
+      if (!comp.hasCompanyBankAccount) {
+        return { ok: false, msg: 'Open a Company Bank Account and inject funds before ordering store stock!' };
+      }
       const prod = CBC_STORE_CATALOG.find((p) => p.id === productId);
       if (!prod || prod.category !== comp.category) {
         return { ok: false, msg: 'Selected product does not match this company trade license.' };
       }
-      const cleanQty = Math.max(1, Math.min(25, Math.round(qty)));
-      const totalCost = prod.wholesaleNaira * cleanQty;
-      const avail =
-        payFrom === 'COMPANY_BANK'
-          ? comp.companyBankBalanceNaira
-          : payFrom === 'PERSONAL_BANK'
-            ? bankBalanceNaira
-            : walletNaira;
-      if (avail < totalCost) {
-        return { ok: false, msg: `Insufficient funds (Need ₦${totalCost.toLocaleString()}).` };
+      const reqQty = Math.round(qty);
+      if (!Number.isFinite(reqQty) || reqQty < CBC_ORDER_MIN_QTY || reqQty > CBC_ORDER_MAX_QTY) {
+        return {
+          ok: false,
+          msg: `Order quantity must be between ${CBC_ORDER_MIN_QTY} and ${CBC_ORDER_MAX_QTY} items per order.`,
+        };
       }
-      const nextWallet = payFrom === 'WALLET' ? walletNaira - totalCost : walletNaira;
-      const nextBank = payFrom === 'PERSONAL_BANK' ? bankBalanceNaira - totalCost : bankBalanceNaira;
+      const currentTotalStock = Object.values(comp.storeInventory || {}).reduce(
+        (sum, v) => sum + Math.max(0, Number(v) || 0),
+        0
+      );
+      if (currentTotalStock + reqQty > CBC_STORE_MAX_CAPACITY) {
+        const free = Math.max(0, CBC_STORE_MAX_CAPACITY - currentTotalStock);
+        return {
+          ok: false,
+          msg: `Store storage cap reached (${currentTotalStock}/${CBC_STORE_MAX_CAPACITY})! Only ${free} item slots left.`,
+        };
+      }
+      const totalCost = prod.wholesaleNaira * reqQty;
+      if (comp.companyBankBalanceNaira < totalCost) {
+        return {
+          ok: false,
+          msg: `Insufficient Company Bank funds (Need ₦${totalCost.toLocaleString()}). Inject funds into ${comp.name} first!`,
+        };
+      }
+      const currentDay = saveData.dayNumber || gameState.dayNumber || 1;
       const nextCompanies = companies.map((c) =>
         c.id === companyId
           ? {
               ...c,
-              companyBankBalanceNaira:
-                payFrom === 'COMPANY_BANK' ? c.companyBankBalanceNaira - totalCost : c.companyBankBalanceNaira,
+              companyBankBalanceNaira: c.companyBankBalanceNaira - totalCost,
               storeInventory: {
                 ...c.storeInventory,
-                [productId]: (c.storeInventory[productId] || 0) + cleanQty,
+                [productId]: (c.storeInventory[productId] || 0) + reqQty,
               },
             }
           : c
       );
+      const logEntry: FinanceLogEntry = {
+        id: `fin-cbc-ord-${Date.now()}`,
+        title: `${comp.name} Corp Order: ${reqQty}× ${prod.name}`,
+        amount: totalCost,
+        kind: 'DEBIT',
+        category: 'BUSINESS',
+        time: gameStateRef.current.shiftClockDisplay || '08:00 AM',
+        dayNumber: currentDay,
+      };
+      const nextLogs = [logEntry, ...(saveData.financeLogs || gameStateRef.current.financeLogs || [])].slice(0, 40);
       updateSave({
         cbcCompanies: nextCompanies,
-        walletNaira: nextWallet,
-        bankBalanceNaira: nextBank,
+        financeLogs: nextLogs,
       });
       setGameState((prev) => ({
         ...prev,
-        walletNaira: nextWallet,
-        bankBalanceNaira: nextBank,
+        financeLogs: nextLogs,
       }));
       soundEngine.playCoin();
-      const msg = `Stocked ${cleanQty}× ${prod.name} for ${comp.name} (-₦${totalCost.toLocaleString()}).`;
+      const msg = `Ordered ${reqQty}× ${prod.name} from ${comp.name} Company Bank (-₦${totalCost.toLocaleString()} · Store ${currentTotalStock + reqQty}/${CBC_STORE_MAX_CAPACITY}).`;
       addFeedMessage(`📦 ${msg}`);
       return { ok: true, msg };
     },
-    [saveData.cbcCompanies, bankBalanceNaira, walletNaira, updateSave, addFeedMessage]
+    [saveData.cbcCompanies, saveData.dayNumber, saveData.financeLogs, gameState.dayNumber, updateSave, addFeedMessage]
   );
 
   const handleResellStoreStock = useCallback(
@@ -13409,6 +13873,161 @@ export default function App() {
       return { ok: true, msg };
     },
     [saveData.cbcCompanies, saveData.dayNumber, saveData.financeLogs, bankBalanceNaira, gameState.dayNumber, updateSave, addFeedMessage]
+  );
+
+  const handleDepositCompanyBank = useCallback(
+    (companyId: string, amountNaira: number, fromAccount: 'BANK' | 'WALLET'): { ok: boolean; msg: string } => {
+      const companies = saveData.cbcCompanies || [];
+      const comp = companies.find((c) => c.id === companyId);
+      if (!comp || !comp.hasCompanyBankAccount) {
+        return { ok: false, msg: 'Open a Company Bank Account first.' };
+      }
+      const avail = fromAccount === 'BANK' ? bankBalanceNaira : walletNaira;
+      const amt = Math.min(avail, Math.max(0, Math.round(amountNaira)));
+      if (amt <= 0) {
+        return {
+          ok: false,
+          msg: `Insufficient funds in ${fromAccount === 'BANK' ? 'Personal Bank' : 'Cash Wallet'}.`,
+        };
+      }
+      const currentDay = saveData.dayNumber || gameState.dayNumber || 1;
+      const nextWallet = fromAccount === 'WALLET' ? walletNaira - amt : walletNaira;
+      const nextBank = fromAccount === 'BANK' ? bankBalanceNaira - amt : bankBalanceNaira;
+      const nextCompanies = companies.map((c) =>
+        c.id === companyId ? { ...c, companyBankBalanceNaira: c.companyBankBalanceNaira + amt } : c
+      );
+      const logEntry: FinanceLogEntry = {
+        id: `fin-cbc-inj-${Date.now()}`,
+        title: `Capital Injection into ${comp.name} (${fromAccount === 'BANK' ? 'Bank' : 'Cash'})`,
+        amount: amt,
+        kind: 'DEBIT',
+        category: 'BUSINESS',
+        time: gameStateRef.current.shiftClockDisplay || '08:00 AM',
+        dayNumber: currentDay,
+      };
+      const nextLogs = [logEntry, ...(saveData.financeLogs || gameStateRef.current.financeLogs || [])].slice(0, 40);
+      updateSave({
+        cbcCompanies: nextCompanies,
+        walletNaira: nextWallet,
+        bankBalanceNaira: nextBank,
+        financeLogs: nextLogs,
+      });
+      setGameState((prev) => ({
+        ...prev,
+        walletNaira: nextWallet,
+        bankBalanceNaira: nextBank,
+        financeLogs: nextLogs,
+      }));
+      soundEngine.playCoin();
+      const msg = `Injected ₦${amt.toLocaleString()} from ${fromAccount === 'BANK' ? 'Personal Bank' : 'Cash'} into ${comp.name} Company Bank!`;
+      addFeedMessage(`💼 ${msg}`);
+      return { ok: true, msg };
+    },
+    [
+      saveData.cbcCompanies,
+      saveData.dayNumber,
+      saveData.financeLogs,
+      bankBalanceNaira,
+      walletNaira,
+      gameState.dayNumber,
+      updateSave,
+      addFeedMessage,
+    ]
+  );
+
+  const handleFileBusinessTax = useCallback(
+    (year: number, payFrom: 'BANK' | 'COMPANY_BANK', companyId?: string): { ok: boolean; msg: string } => {
+      const key = String(year);
+      const records = saveData.businessTaxRecords || {};
+      const existing = records[key] || {
+        year,
+        revenueNaira: 0,
+        taxPaidNaira: 0,
+        filed: false,
+      };
+      if (existing.filed) {
+        return { ok: false, msg: `Year ${year} Business Tax is already filed & paid.` };
+      }
+      const baseDue = Math.max(
+        BUSINESS_ANNUAL_TAX_MIN_NAIRA,
+        Math.round((existing.revenueNaira || 0) * BUSINESS_ANNUAL_TAX_RATE)
+      );
+      const due = baseDue + (existing.penaltyNaira ?? 0);
+      const companies = saveData.cbcCompanies || [];
+      let nextCompanies = companies;
+      let nextBank = bankBalanceNaira;
+
+      if (payFrom === 'COMPANY_BANK') {
+        const comp = companies.find((c) => c.id === companyId) || companies.find((c) => c.hasCompanyBankAccount);
+        if (!comp || !comp.hasCompanyBankAccount) {
+          return { ok: false, msg: 'No active Company Bank Account selected to pay tax.' };
+        }
+        if (comp.companyBankBalanceNaira < due) {
+          return {
+            ok: false,
+            msg: `${comp.name} Company Bank needs ₦${due.toLocaleString()} to file Year ${year} tax.`,
+          };
+        }
+        nextCompanies = companies.map((c) =>
+          c.id === comp.id ? { ...c, companyBankBalanceNaira: c.companyBankBalanceNaira - due } : c
+        );
+      } else {
+        if (bankBalanceNaira < due) {
+          return { ok: false, msg: `Personal Bank needs ₦${due.toLocaleString()} to file Year ${year} tax.` };
+        }
+        nextBank = bankBalanceNaira - due;
+      }
+
+      const currentDay = saveData.dayNumber || gameState.dayNumber || 1;
+      const nextTrace = Math.max(0, (saveData.efccTraceMeter ?? 0) - 8);
+      const nextRecords: Record<string, BusinessTaxYearRecord> = {
+        ...records,
+        [key]: {
+          ...existing,
+          year,
+          taxPaidNaira: due,
+          filed: true,
+          filedDay: currentDay,
+        },
+      };
+      const logEntry: FinanceLogEntry = {
+        id: `fin-biztax-${year}-${Date.now()}`,
+        title: `Lagos IRS Year ${year} Business Tax Filing`,
+        amount: due,
+        kind: 'DEBIT',
+        category: 'BILL',
+        time: gameStateRef.current.shiftClockDisplay || '08:00 AM',
+        dayNumber: currentDay,
+      };
+      const nextLogs = [logEntry, ...(saveData.financeLogs || gameStateRef.current.financeLogs || [])].slice(0, 40);
+      updateSave({
+        businessTaxRecords: nextRecords,
+        cbcCompanies: nextCompanies,
+        bankBalanceNaira: nextBank,
+        efccTraceMeter: nextTrace,
+        financeLogs: nextLogs,
+      });
+      setGameState((prev) => ({
+        ...prev,
+        bankBalanceNaira: nextBank,
+        financeLogs: nextLogs,
+      }));
+      soundEngine.playBankTellerStamp();
+      const msg = `Filed Year ${year} Business Tax (-₦${due.toLocaleString()} · LFCC Trace -8%)!`;
+      addFeedMessage(`🧾✅ ${msg}`);
+      return { ok: true, msg };
+    },
+    [
+      saveData.businessTaxRecords,
+      saveData.cbcCompanies,
+      saveData.dayNumber,
+      saveData.efccTraceMeter,
+      saveData.financeLogs,
+      bankBalanceNaira,
+      gameState.dayNumber,
+      updateSave,
+      addFeedMessage,
+    ]
   );
 
   const handleLeaseOfficeSpace = useCallback(
@@ -13999,10 +14618,12 @@ export default function App() {
         dayNumber: currentDay,
       };
       const nextLogs = [logEntry, ...(saveData.financeLogs || gameStateRef.current.financeLogs || [])].slice(0, 40);
+      const nextTaxRecords = addBusinessTaxRevenue(saveData.businessTaxRecords, currentDay, salePrice);
       updateSave({
         islandDealership: nextDealer,
         bankBalanceNaira: nextBank,
         walletNaira: nextWallet,
+        businessTaxRecords: nextTaxRecords,
         financeLogs: nextLogs,
       });
       setGameState((prev) => ({
@@ -14224,8 +14845,10 @@ export default function App() {
           dayNumber: currentDay,
         };
         const nextLogs = [logEntry, ...(saveData.financeLogs || gameStateRef.current.financeLogs || [])].slice(0, 40);
+        const nextTaxRecords = addBusinessTaxRevenue(saveData.businessTaxRecords, currentDay, totalDeal);
         updateSave({
           islandDealership: nextDealer,
+          businessTaxRecords: nextTaxRecords,
           financeLogs: nextLogs,
         });
         setGameState((prev) => ({ ...prev, financeLogs: nextLogs }));
@@ -14730,6 +15353,8 @@ export default function App() {
               fullText: `Boss, LFCC watches jumbo drops so I pushed ₦${immediatePayout.toLocaleString()} into your ${targetAccount === 'BANK' ? 'Bank' : 'Cash'} today. Remaining ₦${queuedBalance.toLocaleString()} drips in ₦2M tranches every 3 days (Next: Day ${nextPayoutDay}).`,
               timestamp: `Day ${currentDay} · ${gameStateRef.current.shiftClockDisplay || '08:00 AM'}`,
               unread: true,
+              createdDay: currentDay,
+              expiresDay: currentDay + PHONE_MESSAGE_EXPIRY_DAYS,
             }
           : null;
 
@@ -14742,6 +15367,8 @@ export default function App() {
             fullText: `Boss, you just crossed $100,000 traded with me! I got my hands on a military-grade Hacked PC Rig ($8,000 in crypto ONLY, no cash). It pulls $1,400–$3,000 per fraud op, lasts 20–40 months, and eats heavy internet data + electricity. Supply is capped at 7/month (max 3/day). Pull up to Oniru Beach Cabanas when ready.`,
             timestamp: `Day ${currentDay} · ${gameStateRef.current.shiftClockDisplay || '08:00 AM'}`,
             unread: true,
+            createdDay: currentDay,
+            expiresDay: currentDay + PHONE_MESSAGE_EXPIRY_DAYS,
           }
         : null;
 
@@ -14908,6 +15535,8 @@ export default function App() {
             fullText: `Credit Alert: +₦${unilagDailySalaryPaid.toLocaleString()} deposited into your 9jaBank account from ${deg.careerTitle} payroll.`,
             timestamp: nextClock,
             unread: true,
+            createdDay: nextDayNum,
+            expiresDay: nextDayNum + PHONE_MESSAGE_EXPIRY_DAYS,
           });
         }
       }
@@ -14963,7 +15592,7 @@ export default function App() {
           walletNaira: nextWallet,
           bankBalanceNaira: nextBank,
           financeLogs: mergedLogs,
-          ...(tickSms.length > 0 ? { messages: mergePhoneMessages(tickSms, prev.messages || []) } : {}),
+          messages: mergePhoneMessages(tickSms, prev.messages || [], nextDayNum),
         }));
         if (wireDrip.totalSettledNaira > 0) {
           addFeedMessage(`🕶️ WIRE COLE 3-DAY PAYOUT: +₦${wireDrip.totalSettledNaira.toLocaleString()} pushed to your account!`);
@@ -15276,7 +15905,7 @@ export default function App() {
       if (!spec) return { ok: false, msg: 'Unknown Ramazon item.' };
       const boxes = saveData.homeStorageBoxes || [];
       if (boxes.length === 0) {
-        const msg = 'Buy a 3D Home Storage Box (₦20,000 · 50 capacity) inside your House first!';
+        const msg = 'Buy a 3D Home Storage Box (₦500,000 · 100 capacity) inside your House first!';
         addFeedMessage(`📦 ${msg}`);
         return { ok: false, msg };
       }
@@ -15548,12 +16177,14 @@ export default function App() {
       };
       const nextLogs = [logEntry, ...(saveData.financeLogs || gameStateRef.current.financeLogs || [])].slice(0, 40);
 
+      const nextTaxRecords = addBusinessTaxRevenue(saveData.businessTaxRecords, currentDay, earnedNaira);
       updateSave({
         homeStorageBoxes: updatedBoxes,
         cbcCompanies: nextCompanies,
         bankBalanceNaira: nextBank,
         efccTraceMeter: nextTrace,
         lastRamazonOfficeSaleDay: currentDay,
+        businessTaxRecords: nextTaxRecords,
         financeLogs: nextLogs,
       });
       setGameState((prev) => ({
@@ -16286,6 +16917,8 @@ export default function App() {
             timestamp: ev.time,
             unread: true,
             isRead: false,
+            createdDay: saveData.dayNumber || 1,
+            expiresDay: (saveData.dayNumber || 1) + PHONE_MESSAGE_EXPIRY_DAYS,
           },
           ...(prev.messages || []),
         ],
@@ -16306,18 +16939,118 @@ export default function App() {
   const handleDownloadPhoneApp = useCallback(
     (app: AppMarketItem): { ok: boolean; error?: string } => {
       const currentApps = saveData.downloadedPhoneApps || [];
-      if (currentApps.includes(app.id)) return { ok: true };
+      const curUninstalled = saveData.uninstalledPhoneApps || [];
+      const homeIdMap: Partial<Record<DownloadableAppId, string>> = {
+        qcash: 'QCASH',
+        '9ja_stocks': '9JA_STOCKS',
+        naijavest: 'NAIJA_VEST',
+        mybiz: 'MY_BIZ',
+        ads_app: 'MY_ADS',
+        spaces: 'SERVER_CONNECT',
+        solar_hub: 'SOLAR_FIRST',
+        ytube: 'YTUBE',
+        outdrive_pro: 'OUTDRIVE_PRO',
+      };
+      const linkedHome = homeIdMap[app.id];
+      const alreadyDownloaded = currentApps.includes(app.id);
+      if (alreadyDownloaded && (!linkedHome || !curUninstalled.includes(linkedHome))) {
+        return { ok: true };
+      }
       const net = consumeMobileOrHomeWifiMb(app.sizeMb, { allowPartialDrain: false });
       if (!net.ok) return { ok: false, error: net.error };
       const nextApps = Array.from(new Set([...currentApps, app.id]));
-      updateSave({ downloadedPhoneApps: nextApps });
+      const nextUninstalled = linkedHome
+        ? curUninstalled.filter((id) => id !== linkedHome)
+        : curUninstalled;
+      updateSave({
+        downloadedPhoneApps: nextApps,
+        uninstalledPhoneApps: nextUninstalled,
+      });
       soundEngine.playUpgradeChime();
       addFeedMessage(
         `📲 APP MARKET: Installed ${app.name} (${net.usedWifi ? 'Home Wi-Fi' : `${net.drainedMb.toFixed(1)} MB mobile data`})!`
       );
       return { ok: true };
     },
-    [saveData.downloadedPhoneApps, consumeMobileOrHomeWifiMb, updateSave, addFeedMessage]
+    [saveData.downloadedPhoneApps, saveData.uninstalledPhoneApps, consumeMobileOrHomeWifiMb, updateSave, addFeedMessage]
+  );
+
+  const handleUninstallPhoneApp = useCallback(
+    (appId: DownloadableAppId): { ok: boolean; msg: string } => {
+      const spec = APP_MARKET_CATALOG.find((a) => a.id === appId);
+      const currentApps = saveData.downloadedPhoneApps || [];
+      const curUninstalled = saveData.uninstalledPhoneApps || [];
+      const homeIdMap: Partial<Record<DownloadableAppId, string>> = {
+        qcash: 'QCASH',
+        '9ja_stocks': '9JA_STOCKS',
+        naijavest: 'NAIJA_VEST',
+        mybiz: 'MY_BIZ',
+        ads_app: 'MY_ADS',
+        spaces: 'SERVER_CONNECT',
+        solar_hub: 'SOLAR_FIRST',
+        ytube: 'YTUBE',
+        outdrive_pro: 'OUTDRIVE_PRO',
+      };
+      const linkedHome = homeIdMap[appId];
+      const nextApps = currentApps.filter((id) => id !== appId);
+      const nextUninstalled = linkedHome
+        ? Array.from(new Set([...curUninstalled, linkedHome]))
+        : curUninstalled;
+      updateSave({
+        downloadedPhoneApps: nextApps,
+        uninstalledPhoneApps: nextUninstalled,
+      });
+      soundEngine.playCoin();
+      const msg = `Uninstalled ${spec?.name || appId}. Reinstall anytime from App Market.`;
+      addFeedMessage(`🗑️ ${msg}`);
+      return { ok: true, msg };
+    },
+    [saveData.downloadedPhoneApps, saveData.uninstalledPhoneApps, updateSave, addFeedMessage]
+  );
+
+  const handleUninstallHomeApp = useCallback(
+    (homeAppId: string): { ok: boolean; msg: string } => {
+      if (homeAppId === 'APP_MARKET') {
+        return { ok: false, msg: 'App Market stays on your phone so you can reinstall apps anytime.' };
+      }
+      const curUninstalled = saveData.uninstalledPhoneApps || [];
+      const currentApps = saveData.downloadedPhoneApps || [];
+      const homeToMarket: Record<string, DownloadableAppId | undefined> = {
+        QCASH: 'qcash',
+        '9JA_STOCKS': '9ja_stocks',
+        NAIJA_VEST: 'naijavest',
+        MY_BIZ: 'mybiz',
+        MY_ADS: 'ads_app',
+        SERVER_CONNECT: 'spaces',
+        SOLAR_FIRST: 'solar_hub',
+        YTUBE: 'ytube',
+        OUTDRIVE_PRO: 'outdrive_pro',
+      };
+      const marketId = homeToMarket[homeAppId];
+      const nextApps = marketId ? currentApps.filter((id) => id !== marketId) : currentApps;
+      const nextUninstalled = Array.from(new Set([...curUninstalled, homeAppId]));
+      updateSave({
+        downloadedPhoneApps: nextApps,
+        uninstalledPhoneApps: nextUninstalled,
+      });
+      soundEngine.playCoin();
+      const msg = `Uninstalled ${homeAppId.replace(/_/g, ' ')}. Reinstall anytime in App Market.`;
+      addFeedMessage(`🗑️ ${msg}`);
+      return { ok: true, msg };
+    },
+    [saveData.uninstalledPhoneApps, saveData.downloadedPhoneApps, updateSave, addFeedMessage]
+  );
+
+  const handleReinstallHomeApp = useCallback(
+    (homeAppId: string): { ok: boolean; msg: string } => {
+      const nextUninstalled = (saveData.uninstalledPhoneApps || []).filter((id) => id !== homeAppId);
+      updateSave({ uninstalledPhoneApps: nextUninstalled });
+      soundEngine.playUpgradeChime();
+      const msg = `Reinstalled ${homeAppId.replace(/_/g, ' ')} on Home Screen.`;
+      addFeedMessage(`📲 ${msg}`);
+      return { ok: true, msg };
+    },
+    [saveData.uninstalledPhoneApps, updateSave, addFeedMessage]
   );
 
   const handleSwitchMobileCarrier = useCallback(
@@ -16867,6 +17600,7 @@ export default function App() {
     mobileDataMb: currentMobileDataMb,
     firstPrepaidPromoClaimed: Boolean(saveData.firstPrepaidPromoClaimed),
     downloadedPhoneApps: currentDownloadedApps,
+    uninstalledPhoneApps: saveData.uninstalledPhoneApps || [],
     homeBroadband: currentHomeBroadband,
     qcashState: currentQcashState,
     directPhoneChats: currentDirectChats,
@@ -16874,6 +17608,9 @@ export default function App() {
     initialApp: phoneInitialApp,
     onConsumeOnlineData: consumeMobileOrHomeWifiMb,
     onDownloadPhoneApp: handleDownloadPhoneApp,
+    onUninstallPhoneApp: handleUninstallPhoneApp,
+    onUninstallHomeApp: handleUninstallHomeApp,
+    onReinstallHomeApp: handleReinstallHomeApp,
     onSwitchMobileCarrier: handleSwitchMobileCarrier,
     onBuyMobileDataBundle: handleBuyMobileDataBundle,
     onSubscribeHomeBroadband: handleSubscribeHomeBroadband,
@@ -16931,7 +17668,10 @@ export default function App() {
     onRequestCompanyBankAccount: handleRequestCompanyBankAccount,
     onBuyWholesaleStoreStock: handleBuyWholesaleStoreStock,
     onResellStoreStock: handleResellStoreStock,
+    onDepositCompanyBank: handleDepositCompanyBank,
     onWithdrawCompanyBank: handleWithdrawCompanyBankToPersonal,
+    businessTaxRecords: saveData.businessTaxRecords || {},
+    onFileBusinessTax: handleFileBusinessTax,
     onLeaseOfficeSpace: handleLeaseOfficeSpace,
     onAssignCompanyOffice: handleAssignCompanyOffice,
     onHireOfficeNpc: handleHireOfficeNpc,
@@ -16998,6 +17738,7 @@ export default function App() {
     kushGrams: saveData.kushGrams ?? 0,
     onBuyHomeStorageBox: handleBuyHomeStorageBox,
     onTransferStorageItem: handleTransferStorageItem,
+    onDeleteStorageItem: handleDeleteStorageItem,
     fridgeItems: saveData.fridgeItems || [],
     cupboardItems: saveData.cupboardItems || [],
     onCookAtStove: handleCookAtStove,
@@ -17068,6 +17809,7 @@ export default function App() {
     ownedLaptopSoftware: saveData.ownedLaptopSoftware || [],
     lastTraceScrubDay: saveData.lastTraceScrubDay ?? 0,
     onBuyLaptopSoftware: handleBuyLaptopSoftware,
+    onUninstallLaptopSoftware: handleUninstallLaptopSoftware,
     onScrubLaptopTrace: handleScrubLaptopTrace,
     onToggleLaptopInBag: handleToggleLaptopInBag,
     onOpenMyBizOnPhone: () => {
@@ -17755,6 +18497,12 @@ export default function App() {
                   setIsTabletOpen(false);
                   openPhoneWithCheck('TUNDAHEADBUTT');
                 }}
+                naijaVest={saveData.naijaVest || createDefaultNaijaVestPortfolio()}
+                bankBalanceNaira={bankBalanceNaira}
+                efccFrozenNaira={saveData.efccFrozenNaira ?? 0}
+                insiderStockTips={saveData.insiderStockTips || []}
+                onTradeNaijaVestAsset={handleTradeNaijaVestAsset}
+                onRefreshNaijaVestMarket={handleRefreshNaijaVestMarket}
               />
             </Suspense>
           </ErrorBoundary>
@@ -20402,6 +21150,12 @@ export default function App() {
                 setIsTabletOpen(false);
                 openPhoneWithCheck('TUNDAHEADBUTT');
               }}
+              naijaVest={saveData.naijaVest || createDefaultNaijaVestPortfolio()}
+              bankBalanceNaira={bankBalanceNaira}
+              efccFrozenNaira={saveData.efccFrozenNaira ?? 0}
+              insiderStockTips={saveData.insiderStockTips || []}
+              onTradeNaijaVestAsset={handleTradeNaijaVestAsset}
+              onRefreshNaijaVestMarket={handleRefreshNaijaVestMarket}
             />
           </Suspense>
         </ErrorBoundary>

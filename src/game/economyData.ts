@@ -771,6 +771,20 @@ import type {
 
 export const MAX_CBC_COMPANIES = 5;
 export const CBC_MONTHLY_WASH_LIMIT = 5;
+export const CBC_STORE_MAX_CAPACITY = 100;
+export const CBC_ORDER_MIN_QTY = 20;
+export const CBC_ORDER_MAX_QTY = 100;
+export const NPC_MONTHLY_CLEAN_SALES_PER_EMPLOYEE = 8;
+export const NPC_MONTHLY_DIRTY_WASH_PER_EMPLOYEE = 5;
+export const BUSINESS_ANNUAL_TAX_RATE = 0.075;
+export const BUSINESS_ANNUAL_TAX_MIN_NAIRA = 25_000;
+export const PHONE_MESSAGE_EXPIRY_DAYS = 3;
+
+export function getGameYearFromDay(dayNumber: number): number {
+  const safeDay = Math.max(1, Math.floor(Number.isFinite(dayNumber) ? dayNumber : 1));
+  return new Date(Date.UTC(2004, 4, 5 + (safeDay - 1))).getUTCFullYear();
+}
+
 export const CBC_REGISTRATION_FEE_NAIRA = 150_000;
 export const COMPANY_BANK_ACCOUNT_FEE_NAIRA = 75_000;
 export const LAPTOP_REPAIR_MIN_FEE_NAIRA = 18_000;
