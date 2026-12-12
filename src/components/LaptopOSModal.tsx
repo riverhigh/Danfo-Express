@@ -19,6 +19,10 @@ import {
   Backpack,
   Eraser,
   Cpu,
+  Wallet,
+  ChevronRight,
+  SlidersHorizontal,
+  Activity,
 } from 'lucide-react';
 import {
   HomePowerSummary,
@@ -140,16 +144,26 @@ interface LaptopOSModalProps {
   onOpenDataTopUp?: () => void;
 }
 
-type DesktopSection = 'FRAUD' | 'STORE' | 'DARKWEB' | 'RAMAZON' | 'COVER';
+type DesktopAppId = 'FRAUD' | 'STORE' | 'DARKWEB' | 'RAMAZON' | 'COVER' | 'WALLET';
 type RiskFilter = 'ALL' | 'LOW' | 'HIGH' | 'SYNDICATE';
+type DesktopWorkspace = 'OS-1' | 'TOR-2';
 
-const RISK_STYLE_MAP: Record<LaptopFraudScenario['riskLabel'], string> = {
-  LOW: 'bg-sky-500/15 text-sky-300 border-sky-500/30',
-  GUARDED: 'bg-emerald-500/15 text-emerald-300 border-emerald-500/30',
-  ELEVATED: 'bg-amber-500/15 text-amber-300 border-amber-500/35',
-  HIGH: 'bg-orange-500/15 text-orange-300 border-orange-500/35',
-  EXTREME: 'bg-rose-500/15 text-rose-300 border-rose-500/40',
-  SYNDICATE: 'bg-fuchsia-500/20 text-fuchsia-300 border-fuchsia-500/45',
+const RISK_TEXT_STYLE_MAP: Record<LaptopFraudScenario['riskLabel'], string> = {
+  LOW: 'text-sky-300',
+  GUARDED: 'text-emerald-300',
+  ELEVATED: 'text-amber-300',
+  HIGH: 'text-orange-300',
+  EXTREME: 'text-rose-300',
+  SYNDICATE: 'text-fuchsia-300',
+};
+
+const RISK_DOT_STYLE_MAP: Record<LaptopFraudScenario['riskLabel'], string> = {
+  LOW: 'bg-sky-400',
+  GUARDED: 'bg-emerald-400',
+  ELEVATED: 'bg-amber-400',
+  HIGH: 'bg-orange-400',
+  EXTREME: 'bg-rose-400',
+  SYNDICATE: 'bg-fuchsia-400',
 };
 
 export const LaptopOSModal: React.FC<LaptopOSModalProps> = ({
@@ -207,8 +221,16 @@ export const LaptopOSModal: React.FC<LaptopOSModalProps> = ({
   onConsumeOnlineData,
   onOpenDataTopUp,
 }) => {
-  const [section, setSection] = useState<DesktopSection>('FRAUD');
+  const [section, setSection] = useState<DesktopAppId>('FRAUD');
+  const [workspace, setWorkspace] = useState<DesktopWorkspace>('OS-1');
+  const [windowExpanded, setWindowExpanded] = useState<boolean>(false);
+  const [diagnosticsOpen, setDiagnosticsOpen] = useState<boolean>(false);
+
   const [riskFilter, setRiskFilter] = useState<RiskFilter>('ALL');
+  const [selectedScenarioId, setSelectedScenarioId] = useState<string>(
+    LAPTOP_FRAUD_SCENARIOS[0]?.id ?? ''
+  );
+
   const [payFrom, setPayFrom] = useState<'BANK' | 'WALLET'>('BANK');
   const [feedback, setFeedback] = useState<{ text: string; kind: 'ok' | 'err' } | null>(null);
 
@@ -290,7 +312,7 @@ export const LaptopOSModal: React.FC<LaptopOSModalProps> = ({
 
   useEffect(() => {
     if (!isOpen || !laptopOwned || !powerSummary.effectivePowerOn) return;
-    if (section === 'COVER' || section === 'STORE') return;
+    if (section === 'COVER' || section === 'STORE' || section === 'WALLET') return;
     const homeWifi = isHomeBroadbandActive(homeBroadband, dayNumber, powerSummary.effectivePowerOn);
     if (!homeWifi && mobileDataMb <= 0) return;
     const timer = window.setInterval(() => {
@@ -336,7 +358,12 @@ export const LaptopOSModal: React.FC<LaptopOSModalProps> = ({
   const totalNairaAvailable = payFrom === 'BANK' ? bankBalanceNaira : walletNaira;
   const homeWifiOnline = isHomeBroadbandActive(homeBroadband, dayNumber, powerOnline);
   const hasInternet = homeWifiOnline || mobileDataMb > 0;
-  const netLabel = homeWifiOnline
+  const netShortLabel = homeWifiOnline
+    ? `${homeBroadband?.remainingGb.toFixed(0)} GB`
+    : mobileDataMb > 0
+      ? formatMbCompact(mobileDataMb)
+      : '0 MB';
+  const netFullLabel = homeWifiOnline
     ? `${homeBroadband?.provider === 'MOONLINK' ? 'Moonlink Dish' : 'Fiber2 Wi-Fi'} (${homeBroadband?.remainingGb.toFixed(0)} GB)`
     : mobileDataMb > 0
       ? `${MOBILE_CARRIERS[mobileCarrierId].name} (${formatMbCompact(mobileDataMb)})`
@@ -364,43 +391,70 @@ export const LaptopOSModal: React.FC<LaptopOSModalProps> = ({
     return true;
   });
 
-  const navItems: Array<{
-    id: DesktopSection;
+  const inspectedScenario =
+    filteredScenarios.find((sc) => sc.id === selectedScenarioId) ?? filteredScenarios[0] ?? null;
+
+  const dockApps: Array<{
+    id: DesktopAppId;
     label: string;
-    subtitle: string;
+    windowTitle: string;
+    accentClass: string;
+    iconBgClass: string;
     icon: React.ReactNode;
+    badgeText?: string;
   }> = [
     {
       id: 'FRAUD',
       label: 'Fraud OS',
-      subtitle: hasFraudOS ? 'Tiers 1–6 active' : 'Tiers 1–2',
-      icon: <Terminal className="w-4 h-4" />,
+      windowTitle: 'Fraud OS · Spoof Operations',
+      accentClass: 'text-amber-300',
+      iconBgClass: 'bg-amber-400/15 border-amber-400/35 text-amber-300',
+      icon: <Terminal className="w-4 h-4 sm:w-5 sm:h-5" />,
     },
     {
       id: 'STORE',
-      label: 'Software Market',
-      subtitle: `${softwareSet.size}/${PC_SOFTWARE_CATALOG.length} installed`,
-      icon: <Store className="w-4 h-4" />,
+      label: 'Software',
+      windowTitle: 'Eko Software Market',
+      accentClass: 'text-sky-300',
+      iconBgClass: 'bg-sky-400/15 border-sky-400/35 text-sky-300',
+      icon: <Store className="w-4 h-4 sm:w-5 sm:h-5" />,
     },
     {
       id: 'DARKWEB',
-      label: '.onion Market',
-      subtitle: hasDarkwebTunnel ? 'Tunnel encrypted' : 'VPN required',
-      icon: <Bitcoin className="w-4 h-4" />,
+      label: '.onion',
+      windowTitle: '.onion BTC Market',
+      accentClass: 'text-purple-300',
+      iconBgClass: 'bg-purple-500/15 border-purple-400/35 text-purple-300',
+      icon: <Bitcoin className="w-4 h-4 sm:w-5 sm:h-5" />,
     },
     {
       id: 'RAMAZON',
-      label: 'Ramazon BTC',
-      subtitle: 'Hardware cargo',
-      icon: <ShoppingBag className="w-4 h-4" />,
+      label: 'Ramazon',
+      windowTitle: 'Ramazon BTC Logistics',
+      accentClass: 'text-cyan-300',
+      iconBgClass: 'bg-cyan-400/15 border-cyan-400/35 text-cyan-300',
+      icon: <ShoppingBag className="w-4 h-4 sm:w-5 sm:h-5" />,
     },
     {
       id: 'COVER',
-      label: 'Audit Shield',
-      subtitle: `Cover ${cover.legitCoverScore}/100`,
-      icon: <Briefcase className="w-4 h-4" />,
+      label: 'Shield',
+      windowTitle: 'LFCC Audit Shield',
+      accentClass: 'text-emerald-300',
+      iconBgClass: 'bg-emerald-400/15 border-emerald-400/35 text-emerald-300',
+      icon: <Briefcase className="w-4 h-4 sm:w-5 sm:h-5" />,
+    },
+    {
+      id: 'WALLET',
+      label: 'Wallet',
+      windowTitle: 'Cold BTC Wallet · Wire Cole OTC',
+      accentClass: 'text-amber-300',
+      iconBgClass: 'bg-fuchsia-500/15 border-fuchsia-400/35 text-amber-300',
+      icon: <Wallet className="w-4 h-4 sm:w-5 sm:h-5" />,
+      badgeText: wireColePayoutTickets.length > 0 ? String(wireColePayoutTickets.length) : undefined,
     },
   ];
+
+  const activeAppMeta = dockApps.find((app) => app.id === section) ?? dockApps[0];
 
   const handleInstallSoftware = (softId: LaptopSoftwareId) => {
     if (onBuyLaptopSoftware) {
@@ -423,87 +477,249 @@ export const LaptopOSModal: React.FC<LaptopOSModalProps> = ({
     }
   };
 
+  const handleSelectWorkspace = (nextWs: DesktopWorkspace) => {
+    setWorkspace(nextWs);
+    setFeedback(null);
+    if (nextWs === 'TOR-2' && section !== 'DARKWEB' && section !== 'FRAUD') {
+      setSection('DARKWEB');
+    } else if (nextWs === 'OS-1' && section === 'DARKWEB') {
+      setSection('FRAUD');
+    }
+  };
+
+  const handleLaunchScenario = (sc: LaptopFraudScenario) => {
+    setFeedback(null);
+    if (onStartFraudTry) {
+      const startRes = onStartFraudTry();
+      if (!startRes.ok) {
+        setFeedback({ text: startRes.msg, kind: 'err' });
+        return;
+      }
+      setFeedback({ text: startRes.msg, kind: 'ok' });
+    }
+    setActiveScenario(sc);
+    setMiniStage(1);
+    setSuspicion(6);
+    setSignalCursor(15);
+  };
+
+  const powerCompact = powerSummary.powerSourceLabel.replace(/\s+/g, ' ').trim();
+
   return (
     <div
       onPointerDown={(e) => e.stopPropagation()}
       onClick={(e) => {
         if (e.target === e.currentTarget) onClose();
       }}
-      className="fixed inset-0 z-[125] bg-slate-950/90 backdrop-blur-sm flex items-center justify-center p-2 sm:p-4 pointer-events-auto"
+      className="fixed inset-0 z-[125] bg-slate-950/88 backdrop-blur-md flex items-center justify-center p-1.5 sm:p-4 pointer-events-auto"
     >
-      {/* Widescreen Landscape Workstation */}
-      <div className="w-[96vw] max-w-[1260px] h-[88dvh] max-h-[780px] bg-slate-950 border border-slate-800 rounded-2xl shadow-2xl flex flex-col overflow-hidden">
-        {/* Top Desktop Bar */}
-        <header className="h-12 px-4 bg-slate-950 border-b border-slate-800 flex items-center justify-between gap-4 shrink-0">
-          <div className="flex items-center gap-3 min-w-0">
-            <div className="w-7 h-7 rounded-lg bg-slate-900 border border-slate-700 flex items-center justify-center shrink-0">
-              <Laptop className="w-4 h-4 text-sky-400" />
-            </div>
-            <div className="min-w-0">
-              <div className="text-xs font-bold text-white truncate">EkoBook Pro Workstation</div>
-              <div className="text-[11px] text-slate-400 truncate">
-                {powerSummary.powerSourceLabel} · {hasDarkwebTunnel ? activePrivacy.name : 'Unprotected IP'}
-              </div>
-            </div>
+      {/* macOS / Linux Desktop Shell */}
+      <div
+        className={`relative w-full transition-all duration-200 ${
+          windowExpanded
+            ? 'max-w-[1340px] h-[96dvh]'
+            : 'max-w-[1140px] h-[94dvh] sm:h-[90dvh] sm:max-h-[820px]'
+        } rounded-[22px] border border-white/10 shadow-[0_28px_80px_rgba(2,6,23,0.9)] flex flex-col overflow-hidden ${
+          workspace === 'TOR-2'
+            ? 'bg-[radial-gradient(circle_at_20%_15%,rgba(147,51,234,0.22),transparent_48%),radial-gradient(circle_at_85%_80%,rgba(14,165,233,0.14),transparent_45%),#060913]'
+            : 'bg-[radial-gradient(circle_at_18%_12%,rgba(56,189,248,0.18),transparent_48%),radial-gradient(circle_at_82%_85%,rgba(245,158,11,0.12),transparent_44%),#070b14]'
+        }`}
+      >
+        {/* ── SLIM TOP OS MENU BAR (macOS / GNOME Style) ── */}
+        <header className="relative z-20 h-11 px-2.5 sm:px-4 bg-slate-950/80 backdrop-blur-xl border-b border-white/10 flex items-center justify-between gap-2 shrink-0">
+          {/* Left: Workspace Switcher + Title + Power */}
+          <div className="flex items-center gap-2 min-w-0">
+            <button
+              type="button"
+              onClick={() => handleSelectWorkspace(workspace === 'OS-1' ? 'TOR-2' : 'OS-1')}
+              title="Switch OS Workspace"
+              className={`min-h-[30px] px-2 py-1 rounded-md border text-[11px] font-mono font-semibold flex items-center gap-1.5 whitespace-nowrap shrink-0 cursor-pointer transition ${
+                workspace === 'TOR-2'
+                  ? 'bg-purple-500/20 border-purple-400/40 text-purple-200'
+                  : 'bg-white/5 hover:bg-white/10 border-white/10 text-slate-200'
+              }`}
+            >
+              <Laptop className="w-3.5 h-3.5 text-sky-400 shrink-0" />
+              <span>{workspace === 'TOR-2' ? 'Tor' : 'OS-1'}</span>
+            </button>
+
+            <span className="text-xs font-bold text-white whitespace-nowrap truncate">
+              EkoBook Pro
+            </span>
+
+            <span className="inline-flex items-center gap-1 text-[11px] font-medium text-amber-300/90 whitespace-nowrap min-w-0">
+              <Zap className="w-3 h-3 shrink-0" />
+              <span className="truncate max-w-[68px] sm:max-w-[160px]">{powerCompact}</span>
+            </span>
           </div>
 
-          <div className="flex items-center gap-2 shrink-0">
+          {/* Right: Live Telemetry Triggers + Close */}
+          <div className="flex items-center gap-1.5 shrink-0">
+            <button
+              type="button"
+              onClick={() => setDiagnosticsOpen((prev) => !prev)}
+              className={`min-h-[30px] px-2 py-1 rounded-md border text-[11px] font-mono tabular-nums whitespace-nowrap shrink-0 cursor-pointer transition ${
+                laptopBroken
+                  ? 'border-rose-500/45 bg-rose-500/15 text-rose-300'
+                  : laptopHealth < 50
+                    ? 'border-amber-500/40 bg-amber-500/15 text-amber-300'
+                    : 'border-white/10 bg-white/5 hover:bg-white/10 text-slate-200'
+              }`}
+              aria-expanded={diagnosticsOpen}
+              aria-label="Hardware health diagnostics"
+            >
+              HW {laptopBroken ? 'FAULT' : `${laptopHealth}%`}
+            </button>
+
+            <button
+              type="button"
+              onClick={() => setDiagnosticsOpen((prev) => !prev)}
+              className={`min-h-[30px] px-2 py-1 rounded-md border text-[11px] font-mono tabular-nums whitespace-nowrap shrink-0 cursor-pointer transition ${
+                efccTraceMeter >= 75
+                  ? 'border-rose-500/45 bg-rose-500/15 text-rose-300'
+                  : efccTraceMeter >= 40
+                    ? 'border-amber-500/40 bg-amber-500/15 text-amber-300'
+                    : 'border-white/10 bg-white/5 hover:bg-white/10 text-emerald-300'
+              }`}
+              aria-expanded={diagnosticsOpen}
+              aria-label="Trace diagnostics"
+            >
+              Trace {efccTraceMeter}%
+            </button>
+
             <button
               type="button"
               onClick={() => {
                 if (onOpenDataTopUp) {
                   onClose();
                   onOpenDataTopUp();
+                } else {
+                  setDiagnosticsOpen((prev) => !prev);
                 }
               }}
-              className={`hidden sm:inline-flex items-center gap-1.5 px-2.5 py-1 rounded-lg border text-[11px] font-medium cursor-pointer transition ${
+              className={`hidden sm:inline-flex min-h-[30px] items-center gap-1.5 px-2 py-1 rounded-md border text-[11px] font-mono tabular-nums whitespace-nowrap shrink-0 cursor-pointer transition ${
                 homeWifiOnline
                   ? 'border-emerald-500/35 bg-emerald-500/10 text-emerald-300'
                   : mobileDataMb > 0
-                    ? 'border-slate-700 bg-slate-900 text-slate-200'
-                    : 'border-rose-500/50 bg-rose-500/15 text-rose-300'
+                    ? 'border-white/10 bg-white/5 text-slate-200'
+                    : 'border-rose-500/45 bg-rose-500/15 text-rose-300'
               }`}
             >
-              <Wifi className="w-3.5 h-3.5" />
-              <span className="tabular-nums">{netLabel}</span>
+              <Wifi className="w-3 h-3 shrink-0" />
+              <span>{netShortLabel}</span>
             </button>
-
-            <span
-              className={`px-2.5 py-1 rounded-lg border text-[11px] font-mono tabular-nums ${
-                laptopBroken
-                  ? 'border-rose-500/50 bg-rose-500/10 text-rose-300'
-                  : laptopHealth < 50
-                    ? 'border-amber-500/40 bg-amber-500/10 text-amber-300'
-                    : 'border-slate-800 bg-slate-900 text-slate-300'
-              }`}
-            >
-              HW {laptopBroken ? 'FAULT' : `${laptopHealth}%`}
-            </span>
-
-            <span
-              className={`px-2.5 py-1 rounded-lg border text-[11px] font-mono tabular-nums ${
-                efccTraceMeter >= 75
-                  ? 'border-rose-500/50 bg-rose-500/10 text-rose-300'
-                  : efccTraceMeter >= 40
-                    ? 'border-amber-500/40 bg-amber-500/10 text-amber-300'
-                    : 'border-slate-800 bg-slate-900 text-emerald-300'
-              }`}
-            >
-              Trace {efccTraceMeter}%
-            </span>
 
             <button
               type="button"
               onClick={onClose}
-              className="w-8 h-8 rounded-lg bg-slate-900 hover:bg-rose-600 border border-slate-800 text-slate-300 hover:text-white flex items-center justify-center cursor-pointer transition-colors"
-              aria-label="Close Workstation"
+              className="w-8 h-8 rounded-md bg-white/5 hover:bg-rose-600 border border-white/10 text-slate-300 hover:text-white flex items-center justify-center cursor-pointer transition-colors shrink-0"
+              aria-label="Close EkoBook Pro"
             >
               <X className="w-4 h-4" />
             </button>
           </div>
         </header>
 
-        {/* Workstation Body */}
+        {/* ── DIAGNOSTIC POPOVER (Tap HW or Trace in top menu bar) ── */}
+        {diagnosticsOpen && (
+          <div className="absolute right-2.5 sm:right-4 top-12 z-30 w-[min(92vw,340px)] rounded-2xl bg-slate-900/95 backdrop-blur-xl border border-white/15 shadow-2xl p-3.5 space-y-3">
+            <div className="flex items-center justify-between gap-2">
+              <div className="flex items-center gap-2 text-xs font-bold text-white">
+                <Activity className="w-3.5 h-3.5 text-sky-400" />
+                <span>System Diagnostics</span>
+              </div>
+              <button
+                type="button"
+                onClick={() => setDiagnosticsOpen(false)}
+                className="w-7 h-7 rounded-md bg-white/5 hover:bg-white/10 text-slate-400 hover:text-white flex items-center justify-center cursor-pointer"
+                aria-label="Close diagnostics"
+              >
+                <X className="w-3.5 h-3.5" />
+              </button>
+            </div>
+
+            <div className="grid grid-cols-2 gap-2 text-xs">
+              <div className="p-2.5 rounded-xl bg-slate-950/80 border border-white/10">
+                <div className="text-[10px] text-slate-400">Board Health</div>
+                <div
+                  className={`mt-0.5 font-mono font-bold tabular-nums ${
+                    laptopBroken ? 'text-rose-400' : laptopHealth < 50 ? 'text-amber-300' : 'text-emerald-300'
+                  }`}
+                >
+                  {laptopBroken ? 'FAULT (0%)' : `${laptopHealth}%`}
+                </div>
+              </div>
+              <div className="p-2.5 rounded-xl bg-slate-950/80 border border-white/10">
+                <div className="text-[10px] text-slate-400">LFCC Trace</div>
+                <div
+                  className={`mt-0.5 font-mono font-bold tabular-nums ${
+                    efccTraceMeter >= 75 ? 'text-rose-400' : efccTraceMeter >= 40 ? 'text-amber-300' : 'text-emerald-300'
+                  }`}
+                >
+                  {efccTraceMeter}% / 100%
+                </div>
+              </div>
+              <div className="p-2.5 rounded-xl bg-slate-950/80 border border-white/10">
+                <div className="text-[10px] text-slate-400">Network Tunnel</div>
+                <div className="mt-0.5 font-semibold text-white truncate">
+                  {hasDarkwebTunnel ? activePrivacy.name : 'Unprotected IP'}
+                </div>
+              </div>
+              <div className="p-2.5 rounded-xl bg-slate-950/80 border border-white/10">
+                <div className="text-[10px] text-slate-400">Weekly Hacks</div>
+                <div className="mt-0.5 font-mono font-bold text-white tabular-nums">
+                  {weeklyFraudHacksUsed}/2 · {laptopFraudRunsCompleted} runs
+                </div>
+              </div>
+            </div>
+
+            <div className="p-2.5 rounded-xl bg-slate-950/80 border border-white/10 flex items-center justify-between gap-2">
+              <div className="min-w-0">
+                <div className="text-[10px] text-slate-400">Power &amp; Connection</div>
+                <div className="text-xs font-medium text-slate-200 truncate">
+                  {powerCompact} · {netFullLabel}
+                </div>
+              </div>
+              {onOpenDataTopUp && (
+                <button
+                  type="button"
+                  onClick={() => {
+                    onClose();
+                    onOpenDataTopUp();
+                  }}
+                  className="px-2.5 py-1.5 rounded-lg bg-sky-500 hover:bg-sky-400 text-slate-950 font-bold text-[11px] whitespace-nowrap shrink-0 cursor-pointer"
+                >
+                  Data Plan
+                </button>
+              )}
+            </div>
+
+            <div className="flex items-center justify-between gap-2 pt-1 border-t border-white/10">
+              <button
+                type="button"
+                onClick={() => {
+                  setDiagnosticsOpen(false);
+                  setSection('COVER');
+                }}
+                className="text-xs font-semibold text-emerald-300 hover:text-emerald-200 cursor-pointer"
+              >
+                Open Audit Shield →
+              </button>
+              <button
+                type="button"
+                onClick={() => {
+                  setDiagnosticsOpen(false);
+                  setSection('STORE');
+                }}
+                className="text-xs font-semibold text-sky-300 hover:text-sky-200 cursor-pointer"
+              >
+                Software Market →
+              </button>
+            </div>
+          </div>
+        )}
+
+        {/* ── WORKSTATION BODY ── */}
         {!powerOnline ? (
           <div className="flex-1 flex flex-col items-center justify-center p-8 text-center space-y-4">
             <div className="w-14 h-14 rounded-2xl bg-rose-500/10 border border-rose-500/40 flex items-center justify-center">
@@ -547,7 +763,7 @@ export const LaptopOSModal: React.FC<LaptopOSModalProps> = ({
                     const res = onToggleLaptopInBag();
                     setFeedback({ text: res.msg, kind: res.ok ? 'ok' : 'err' });
                   }}
-                  className={`px-4 py-2.5 rounded-xl font-bold text-xs flex items-center gap-2 cursor-pointer ${
+                  className={`min-h-[44px] px-4 py-2.5 rounded-xl font-bold text-xs flex items-center gap-2 cursor-pointer ${
                     laptopInBag
                       ? 'bg-emerald-500/15 border border-emerald-500/40 text-emerald-300'
                       : 'bg-amber-400 hover:bg-amber-300 text-slate-950'
@@ -560,889 +776,1075 @@ export const LaptopOSModal: React.FC<LaptopOSModalProps> = ({
               <button
                 type="button"
                 onClick={onClose}
-                className="px-4 py-2.5 rounded-xl bg-slate-800 hover:bg-slate-700 text-slate-200 font-semibold text-xs cursor-pointer"
+                className="min-h-[44px] px-4 py-2.5 rounded-xl bg-slate-800 hover:bg-slate-700 text-slate-200 font-semibold text-xs cursor-pointer"
               >
                 Close
               </button>
             </div>
           </div>
         ) : (
-          /* Clean Landscape 2-Pane OS Shell */
-          <div className="flex-1 flex min-h-0 overflow-hidden">
-            {/* Left Desktop Sidebar */}
-            <aside className="w-48 sm:w-56 shrink-0 bg-slate-950 border-r border-slate-800 flex flex-col justify-between p-3 gap-3">
-              <nav className="space-y-1">
-                {navItems.map((item) => {
-                  const active = section === item.id;
-                  return (
-                    <button
-                      key={item.id}
-                      type="button"
-                      onClick={() => {
-                        setFeedback(null);
-                        setSection(item.id);
-                      }}
-                      className={`w-full px-3 py-2.5 rounded-xl text-left flex items-center gap-2.5 transition-colors cursor-pointer ${
-                        active
-                          ? 'bg-slate-900 border border-slate-700 text-white'
-                          : 'border border-transparent text-slate-400 hover:bg-slate-900/60 hover:text-slate-200'
-                      }`}
-                    >
-                      <span className={active ? 'text-sky-400 shrink-0' : 'text-slate-500 shrink-0'}>
-                        {item.icon}
-                      </span>
-                      <div className="min-w-0">
-                        <div className="text-xs font-semibold truncate">{item.label}</div>
-                        <div className="text-[10px] text-slate-500 truncate">{item.subtitle}</div>
-                      </div>
-                    </button>
-                  );
-                })}
-              </nav>
+          /* Desktop Canvas + Floating OS Window + Bottom Dock */
+          <div className="flex-1 flex flex-col min-h-0 p-2 sm:p-4 gap-2 sm:gap-3 overflow-hidden">
+            {/* Compact Desktop Wallet & Cover Status Strip */}
+            <div className="flex items-center justify-between gap-2 px-1 shrink-0">
+              <button
+                type="button"
+                onClick={() => {
+                  setFeedback(null);
+                  setSection('WALLET');
+                }}
+                className="min-h-[36px] flex items-center gap-2 px-3 py-1 rounded-xl bg-slate-900/75 hover:bg-slate-900 border border-white/10 text-left cursor-pointer transition min-w-0"
+              >
+                <Wallet className="w-3.5 h-3.5 text-amber-300 shrink-0" />
+                <span className="text-xs font-mono font-bold text-amber-300 tabular-nums whitespace-nowrap">
+                  {laptopBtcBalance.toFixed(5)} BTC
+                </span>
+                <span className="text-[11px] font-mono text-emerald-400 tabular-nums whitespace-nowrap">
+                  ≈ ${laptopUsdValue.toLocaleString()}
+                </span>
+              </button>
 
-              {/* Cold Wallet Summary */}
-              <div className="p-3 rounded-xl bg-slate-900/80 border border-slate-800 space-y-2">
-                <div className="text-[10px] font-medium uppercase tracking-wider text-slate-400">
-                  Cold BTC Wallet
+              <button
+                type="button"
+                onClick={() => {
+                  setFeedback(null);
+                  setSection('COVER');
+                }}
+                className="min-h-[36px] flex items-center gap-1.5 px-3 py-1 rounded-xl bg-slate-900/75 hover:bg-slate-900 border border-white/10 text-xs cursor-pointer transition shrink-0"
+              >
+                <span className="text-[11px] text-slate-400">Cover</span>
+                <span className="font-mono font-bold text-emerald-300 tabular-nums">
+                  {cover.legitCoverScore}/100
+                </span>
+              </button>
+            </div>
+
+            {/* Active Rounded OS Window Frame */}
+            <div className="flex-1 min-h-0 rounded-2xl bg-slate-950/90 backdrop-blur-xl border border-white/12 shadow-[0_18px_50px_rgba(0,0,0,0.65)] flex flex-col overflow-hidden">
+              {/* macOS / Linux Window Titlebar */}
+              <div className="h-10 px-3 sm:px-4 bg-slate-900/85 border-b border-white/10 flex items-center justify-between gap-2 shrink-0">
+                {/* Traffic-Light Window Controls */}
+                <div className="flex items-center gap-2 shrink-0">
+                  <button
+                    type="button"
+                    onClick={onClose}
+                    title="Close window"
+                    className="w-3 h-3 rounded-full bg-rose-500/90 hover:bg-rose-400 cursor-pointer transition"
+                    aria-label="Close EkoBook window"
+                  />
+                  <button
+                    type="button"
+                    onClick={() => setDiagnosticsOpen((prev) => !prev)}
+                    title="Toggle diagnostics"
+                    className="w-3 h-3 rounded-full bg-amber-400/90 hover:bg-amber-300 cursor-pointer transition"
+                    aria-label="Toggle system diagnostics"
+                  />
+                  <button
+                    type="button"
+                    onClick={() => setWindowExpanded((prev) => !prev)}
+                    title="Toggle expanded frame"
+                    className="w-3 h-3 rounded-full bg-emerald-500/90 hover:bg-emerald-400 cursor-pointer transition"
+                    aria-label="Toggle window size"
+                  />
                 </div>
-                <div>
-                  <div className="text-sm font-bold font-mono text-amber-300 tabular-nums">
-                    {laptopBtcBalance.toFixed(5)} BTC
-                  </div>
-                  <div className="text-xs font-mono text-emerald-400 tabular-nums">
-                    ≈ ${laptopUsdValue.toLocaleString()}
-                  </div>
+
+                {/* Window Title */}
+                <div className="flex items-center gap-1.5 min-w-0">
+                  <span className={`${activeAppMeta.accentClass} shrink-0`}>
+                    {activeAppMeta.icon}
+                  </span>
+                  <span className="text-xs font-semibold text-slate-100 truncate">
+                    {activeAppMeta.windowTitle}
+                  </span>
                 </div>
-                <div className="pt-2 border-t border-slate-800 text-[11px] text-slate-400 flex items-center justify-between">
-                  <span>Cover Score</span>
-                  <span className="font-mono text-slate-200 tabular-nums">{cover.legitCoverScore}/100</span>
+
+                {/* Right Contextual Window Action */}
+                <div className="flex items-center gap-1.5 shrink-0">
+                  {section === 'FRAUD' ? (
+                    <button
+                      type="button"
+                      onClick={() => setSection('WALLET')}
+                      className="px-2.5 py-1 rounded-md bg-white/5 hover:bg-white/10 border border-white/10 text-[11px] font-medium text-amber-300 whitespace-nowrap cursor-pointer transition"
+                    >
+                      Cash Out
+                    </button>
+                  ) : (
+                    <button
+                      type="button"
+                      onClick={() => setSection('FRAUD')}
+                      className="px-2.5 py-1 rounded-md bg-white/5 hover:bg-white/10 border border-white/10 text-[11px] font-medium text-slate-300 whitespace-nowrap cursor-pointer transition"
+                    >
+                      Fraud OS
+                    </button>
+                  )}
                 </div>
               </div>
-            </aside>
 
-            {/* Right Main Landscape Viewport */}
-            <main className="flex-1 overflow-y-auto bg-slate-900/45 p-4 sm:p-5 space-y-4">
-              {!hasInternet && section !== 'COVER' && section !== 'STORE' && (
-                <NoDataPromptBanner
-                  title={`No Data — Online Workstation Session Paused (${DATA_BURN_RATES_MB.LAPTOP_FRAUD_AND_RAMAZON_PER_MIN} MB/min)`}
-                  onTopUp={
-                    onOpenDataTopUp
-                      ? () => {
-                          onClose();
-                          onOpenDataTopUp();
-                        }
-                      : undefined
-                  }
-                />
-              )}
+              {/* Scrollable App Viewport */}
+              <main className="flex-1 overflow-y-auto p-3.5 sm:p-5 space-y-4">
+                {!hasInternet && section !== 'COVER' && section !== 'STORE' && (
+                  <NoDataPromptBanner
+                    title={`No Data — Online Workstation Session Paused (${DATA_BURN_RATES_MB.LAPTOP_FRAUD_AND_RAMAZON_PER_MIN} MB/min)`}
+                    onTopUp={
+                      onOpenDataTopUp
+                        ? () => {
+                            onClose();
+                            onOpenDataTopUp();
+                          }
+                        : undefined
+                    }
+                  />
+                )}
 
-              {feedback && (
-                <div
-                  className={`px-3.5 py-2.5 rounded-xl border text-xs font-medium ${
-                    feedback.kind === 'ok'
-                      ? 'bg-emerald-950/60 border-emerald-500/40 text-emerald-200'
-                      : 'bg-rose-950/65 border-rose-500/45 text-rose-200'
-                  }`}
-                >
-                  {feedback.text}
-                </div>
-              )}
-
-              {/* ── SECTION 1: FRAUD OS WORKSPACE ── */}
-              {section === 'FRAUD' && (
-                <div className="space-y-4">
-                  {/* Top Summary Strip */}
-                  <div className="grid grid-cols-1 sm:grid-cols-3 gap-3">
-                    <div className="p-3.5 rounded-xl bg-slate-950 border border-slate-800">
-                      <div className="text-[11px] text-slate-400">Active Network Stack</div>
-                      <div className="mt-1 text-sm font-bold text-white truncate">
-                        {activePrivacy.name}
-                      </div>
-                      <div className="mt-0.5 text-[11px] text-slate-400">
-                        {hasFraudOS ? 'Fraud OS v4 Installed' : 'Base Shell'} ·{' '}
-                        {hasSpoofRelay ? 'Relay +15% Yield' : 'Standard Mailer'}
-                      </div>
-                    </div>
-
-                    <div className="p-3.5 rounded-xl bg-slate-950 border border-slate-800">
-                      <div className="text-[11px] text-slate-400">Weekly Hacks (7 GB/try)</div>
-                      <div className={`mt-1 text-sm font-bold font-mono tabular-nums ${weeklyFraudHacksUsed >= 2 ? 'text-rose-400' : 'text-white'}`}>
-                        {weeklyFraudHacksUsed}/2 this week · {laptopFraudRunsCompleted} runs
-                      </div>
-                      <div className="mt-0.5 text-[11px] text-slate-400">
-                        Max 2 hacks/week · 7 GB data per launch
-                      </div>
-                    </div>
-
-                    <div className="p-3.5 rounded-xl bg-slate-950 border border-slate-800 space-y-1.5">
-                      <div className="flex items-center justify-between text-[11px]">
-                        <span className="text-slate-400">Wire Cole VIP Milestone</span>
-                        <span className="font-mono font-bold text-white tabular-nums">
-                          ${Math.round(wireColeTotalUsdTraded).toLocaleString()} / $10,000
-                        </span>
-                      </div>
-                      <div className="h-2 rounded-full bg-slate-900 overflow-hidden">
-                        <div
-                          className="h-full bg-gradient-to-r from-amber-400 to-fuchsia-500 transition-all"
-                          style={{ width: `${milestonePct}%` }}
-                        />
-                      </div>
-                      <div className="text-[11px] text-slate-400 truncate">
-                        {muilox10kInviteUnlocked || wireColeTotalUsdTraded >= WIRE_COLE_MILESTONE_USD
-                          ? 'Club Muilox VIP unlocked (7,435m)'
-                          : `$${Math.max(0, WIRE_COLE_MILESTONE_USD - Math.round(wireColeTotalUsdTraded)).toLocaleString()} left for VIP invite`}
-                      </div>
-                    </div>
+                {feedback && (
+                  <div
+                    className={`px-3.5 py-2.5 rounded-xl border text-xs font-medium ${
+                      feedback.kind === 'ok'
+                        ? 'bg-emerald-950/60 border-emerald-500/40 text-emerald-200'
+                        : 'bg-rose-950/65 border-rose-500/45 text-rose-200'
+                    }`}
+                  >
+                    {feedback.text}
                   </div>
+                )}
 
-                  {!hasDarkwebTunnel ? (
-                    <div className="p-6 rounded-2xl bg-slate-950 border border-rose-500/40 text-center space-y-3">
-                      <ShieldAlert className="w-9 h-9 text-rose-400 mx-auto" />
-                      <div className="text-sm font-bold text-white">
-                        VPN or SOCKS5 Proxy Required for Fraud OS
+                {/* ── APP 1: FRAUD OS WORKSPACE (Selector Strip + Focused Target Inspector) ── */}
+                {section === 'FRAUD' && (
+                  <div className="space-y-4">
+                    {/* Compact Status Line (No Stacked Heavy Boxes) */}
+                    <div className="flex flex-wrap items-center justify-between gap-2 pb-3 border-b border-white/10 text-xs">
+                      <div className="flex flex-wrap items-center gap-x-2 gap-y-1 text-slate-300">
+                        <span className="font-semibold text-white">{activePrivacy.name}</span>
+                        <span className="text-slate-600">·</span>
+                        <span>{hasFraudOS ? 'Fraud OS v4' : 'Base Shell'}</span>
+                        <span className="text-slate-600">·</span>
+                        <span>{hasSpoofRelay ? 'Relay +15% Yield' : 'Standard Mailer'}</span>
                       </div>
-                      <p className="text-xs text-slate-400 max-w-md mx-auto">
-                        Open Software Market to install WireGuard VPN (₦180,000), Residential SOCKS5 (₦650,000), and Fraud OS v4 (₦320,000).
-                      </p>
-                      <button
-                        type="button"
-                        onClick={() => setSection('STORE')}
-                        className="px-4 py-2 rounded-xl bg-sky-500 hover:bg-sky-400 text-slate-950 font-bold text-xs cursor-pointer"
+                      <div
+                        className={`font-mono font-semibold tabular-nums ${
+                          weeklyFraudHacksUsed >= 2 ? 'text-rose-400' : 'text-amber-300'
+                        }`}
                       >
-                        Go to Software Market
-                      </button>
-                    </div>
-                  ) : (
-                    /* 2-Column Landscape Desk: Operations Left · OTC Exchange Right */
-                    <div className="grid grid-cols-1 lg:grid-cols-12 gap-4 items-start">
-                      {/* Left: Fraud Ops Catalog or Active Spoof Console */}
-                      <div className="lg:col-span-7 space-y-3">
-                        {activeScenario ? (
-                          <div className="p-4 rounded-2xl bg-slate-950 border border-amber-400/60 space-y-4">
-                            <div className="flex items-start justify-between gap-3">
-                              <div>
-                                <div className="text-[11px] font-mono text-amber-300">
-                                  Stage {miniStage} of 3 · Risk {activeScenario.riskLevel}/6 ({activeScenario.riskLabel})
-                                </div>
-                                <div className="text-base font-bold text-white mt-0.5">{activeScenario.title}</div>
-                              </div>
-                              <button
-                                type="button"
-                                onClick={() => setActiveScenario(null)}
-                                className="px-3 py-1.5 rounded-lg bg-slate-900 hover:bg-slate-800 border border-slate-700 text-xs text-slate-300 cursor-pointer"
-                              >
-                                Abort
-                              </button>
-                            </div>
-
-                            <div className="space-y-1.5">
-                              <div className="flex items-center justify-between text-xs font-mono">
-                                <span className="text-slate-400">Target Suspicion</span>
-                                <span
-                                  className={`font-bold tabular-nums ${
-                                    suspicion >= 70
-                                      ? 'text-rose-400'
-                                      : suspicion >= 40
-                                        ? 'text-amber-300'
-                                        : 'text-emerald-300'
-                                  }`}
-                                >
-                                  {Math.round(suspicion)}% / 100%
-                                </span>
-                              </div>
-                              <div className="h-2.5 rounded-full bg-slate-900 overflow-hidden">
-                                <div
-                                  className={`h-full transition-all ${
-                                    suspicion >= 70
-                                      ? 'bg-rose-500'
-                                      : suspicion >= 40
-                                        ? 'bg-amber-400'
-                                        : 'bg-emerald-400'
-                                  }`}
-                                  style={{ width: `${Math.min(100, suspicion)}%` }}
-                                />
-                              </div>
-                            </div>
-
-                            {miniStage === 1 && (
-                              <div className="space-y-2">
-                                <div className="text-xs text-slate-300">
-                                  1. Select the cleanest domain spoof for{' '}
-                                  <code className="px-1.5 py-0.5 rounded bg-slate-900 text-amber-300">
-                                    {activeScenario.targetDomain}
-                                  </code>
-                                </div>
-                                <div className="space-y-1.5">
-                                  {activeScenario.spoofOptions.map((opt, idx) => (
-                                    <button
-                                      key={idx}
-                                      type="button"
-                                      onClick={() => {
-                                        if (opt.isCorrect) {
-                                          soundEngine.playUpgradeChime();
-                                          setMiniStage(2);
-                                        } else {
-                                          setSuspicion((s) => Math.min(100, s + 34));
-                                          setFeedback({
-                                            text: 'Fake sender domain flagged — target suspicion jumped +34%.',
-                                            kind: 'err',
-                                          });
-                                        }
-                                      }}
-                                      className="w-full text-left px-3 py-2.5 rounded-xl bg-slate-900 hover:bg-slate-800 border border-slate-800 text-xs font-mono text-white cursor-pointer"
-                                    >
-                                      {opt.label}
-                                    </button>
-                                  ))}
-                                </div>
-                              </div>
-                            )}
-
-                            {miniStage === 2 && (
-                              <div className="space-y-2">
-                                <div className="text-xs text-amber-200 bg-slate-900 border border-slate-800 p-3 rounded-xl">
-                                  2. Target asks: {activeScenario.promptQuestion}
-                                </div>
-                                <div className="space-y-1.5">
-                                  {activeScenario.replyOptions.map((opt, idx) => (
-                                    <button
-                                      key={idx}
-                                      type="button"
-                                      onClick={() => {
-                                        if (opt.isCorrect) {
-                                          soundEngine.playUpgradeChime();
-                                          setSignalCursor(12);
-                                          setSignalDir(1);
-                                          setMiniStage(3);
-                                        } else {
-                                          setSuspicion((s) => Math.min(100, s + 34));
-                                          setFeedback({
-                                            text: 'Reply raised an audit red flag (+34% suspicion).',
-                                            kind: 'err',
-                                          });
-                                        }
-                                      }}
-                                      className="w-full text-left px-3 py-2.5 rounded-xl bg-slate-900 hover:bg-slate-800 border border-slate-800 text-xs text-white cursor-pointer"
-                                    >
-                                      {opt.label}
-                                    </button>
-                                  ))}
-                                </div>
-                              </div>
-                            )}
-
-                            {miniStage === 3 && (() => {
-                              const halfW = activeScenario.timingWindowHalfWidth;
-                              const winMin = 50 - halfW;
-                              const winMax = 50 + halfW;
-                              return (
-                                <div className="space-y-3">
-                                  <div className="text-xs text-slate-300">
-                                    3. Click <strong className="text-emerald-300">Route Payload</strong> inside the green{' '}
-                                    <strong className="text-emerald-400 tabular-nums">
-                                      {winMin}%–{winMax}%
-                                    </strong>{' '}
-                                    timing window.
-                                  </div>
-                                  <div className="relative h-7 rounded-xl bg-slate-900 border border-slate-800 overflow-hidden">
-                                    <div
-                                      className="absolute inset-y-0 bg-emerald-500/35 border-x-2 border-emerald-400"
-                                      style={{ left: `${winMin}%`, width: `${halfW * 2}%` }}
-                                    />
-                                    <div
-                                      className="absolute top-0.5 bottom-0.5 w-2 rounded bg-amber-300 shadow-[0_0_10px_#fcd34d]"
-                                      style={{ left: `calc(${signalCursor}% - 4px)` }}
-                                    />
-                                  </div>
-                                  <button
-                                    type="button"
-                                    onClick={() => {
-                                      if (signalCursor >= winMin && signalCursor <= winMax) {
-                                        const span = activeScenario.rewardUsdMax - activeScenario.rewardUsdMin;
-                                        const baseUsd = activeScenario.rewardUsdMin + Math.random() * span;
-                                        const rewardUsd = Math.round(baseUsd * (hasSpoofRelay ? 1.15 : 1.0));
-                                        const res = onCompleteFraudMiniGame?.(
-                                          rewardUsd,
-                                          activeScenario.baseTraceGain,
-                                          activeScenario.title,
-                                          {
-                                            failed: false,
-                                            wearDamage: activeScenario.wearDamage,
-                                            streetHeatGain: activeScenario.streetHeatGain,
-                                          }
-                                        );
-                                        setActiveScenario(null);
-                                        if (res) {
-                                          soundEngine.playCoin();
-                                          setFeedback({ text: res.msg, kind: res.ok ? 'ok' : 'err' });
-                                        }
-                                      } else {
-                                        setSuspicion((s) => Math.min(100, s + 28));
-                                        setFeedback({
-                                          text: `Missed the ${winMin}%–${winMax}% window (+28% suspicion).`,
-                                          kind: 'err',
-                                        });
-                                      }
-                                    }}
-                                    className="w-full py-2.5 rounded-xl bg-emerald-500 hover:bg-emerald-400 text-slate-950 font-bold text-xs flex items-center justify-center gap-1.5 cursor-pointer"
-                                  >
-                                    <Zap className="w-4 h-4" />
-                                    <span>Route Payload Now</span>
-                                  </button>
-                                </div>
-                              );
-                            })()}
-                          </div>
-                        ) : (
-                          <>
-                            <div className="flex flex-wrap items-center justify-between gap-2">
-                              <div className="text-xs font-semibold text-slate-200">
-                                Fraud OS Operations ({filteredScenarios.length})
-                              </div>
-                              <div className="flex items-center gap-1 bg-slate-950 p-1 rounded-lg border border-slate-800 text-[11px]">
-                                {(
-                                  [
-                                    { id: 'ALL', label: 'All' },
-                                    { id: 'LOW', label: 'Low 1–2' },
-                                    { id: 'HIGH', label: 'High 3–4' },
-                                    { id: 'SYNDICATE', label: 'Extreme 5–6' },
-                                  ] as const
-                                ).map((f) => (
-                                  <button
-                                    key={f.id}
-                                    type="button"
-                                    onClick={() => setRiskFilter(f.id)}
-                                    className={`px-2.5 py-1 rounded-md cursor-pointer transition ${
-                                      riskFilter === f.id
-                                        ? 'bg-slate-800 text-white font-semibold'
-                                        : 'text-slate-400 hover:text-slate-200'
-                                    }`}
-                                  >
-                                    {f.label}
-                                  </button>
-                                ))}
-                              </div>
-                            </div>
-
-                            <div className="grid grid-cols-1 md:grid-cols-2 gap-3">
-                              {filteredScenarios.map((sc) => {
-                                const lockedSocks5 = sc.tierRequired === 'SOCKS5' && laptopPrivacyTier !== 'SOCKS5';
-                                const lockedOs = Boolean(sc.requiresFraudOS && !hasFraudOS);
-                                const isLocked = lockedSocks5 || lockedOs;
-                                const lockLabel = lockedOs
-                                  ? 'Requires Fraud OS v4'
-                                  : lockedSocks5
-                                    ? 'Requires SOCKS5 Proxy'
-                                    : null;
-                                const maxDisplay = Math.round(sc.rewardUsdMax * (hasSpoofRelay ? 1.15 : 1));
-                                const minDisplay = Math.round(sc.rewardUsdMin * (hasSpoofRelay ? 1.15 : 1));
-
-                                return (
-                                  <div
-                                    key={sc.id}
-                                    className="p-3.5 rounded-xl bg-slate-950 border border-slate-800 flex flex-col justify-between gap-3"
-                                  >
-                                    <div className="space-y-1.5">
-                                      <div className="flex items-center justify-between gap-2">
-                                        <span
-                                          className={`px-2 py-0.5 rounded border text-[10px] font-mono font-semibold ${RISK_STYLE_MAP[sc.riskLabel]}`}
-                                        >
-                                          Risk {sc.riskLevel}/6 · {sc.riskLabel}
-                                        </span>
-                                        <span className="text-xs font-mono font-bold text-amber-300 tabular-nums">
-                                          ${minDisplay.toLocaleString()}–${maxDisplay.toLocaleString()}
-                                        </span>
-                                      </div>
-
-                                      <div className="text-sm font-bold text-white leading-snug">{sc.title}</div>
-                                      <div className="text-[11px] text-slate-400 tabular-nums">
-                                        {sc.tierRequired} · +{Math.round(sc.baseTraceGain * activePrivacy.traceMultiplier)}% trace · +{sc.streetHeatGain} heat · -{sc.wearDamage}% HW
-                                      </div>
-                                    </div>
-
-                                    {isLocked ? (
-                                      <button
-                                        type="button"
-                                        onClick={() => setSection('STORE')}
-                                        className="w-full py-2 rounded-lg bg-slate-900 hover:bg-slate-800 border border-slate-700 text-slate-300 font-semibold text-xs cursor-pointer"
-                                      >
-                                        Unlock in Store ({lockLabel})
-                                      </button>
-                                    ) : (
-                                      <button
-                                        type="button"
-                                        disabled={!hasInternet || weeklyFraudHacksUsed >= 2}
-                                        onClick={() => {
-                                          setFeedback(null);
-                                          if (onStartFraudTry) {
-                                            const startRes = onStartFraudTry();
-                                            if (!startRes.ok) {
-                                              setFeedback({ text: startRes.msg, kind: 'err' });
-                                              return;
-                                            }
-                                            setFeedback({ text: startRes.msg, kind: 'ok' });
-                                          }
-                                          setActiveScenario(sc);
-                                          setMiniStage(1);
-                                          setSuspicion(6);
-                                          setSignalCursor(15);
-                                        }}
-                                        className="w-full py-2 rounded-lg bg-amber-400 hover:bg-amber-300 disabled:bg-slate-800 disabled:text-slate-500 text-slate-950 font-bold text-xs cursor-pointer"
-                                      >
-                                        {weeklyFraudHacksUsed >= 2
-                                          ? 'Weekly Hack Cap Reached (2/2)'
-                                          : 'Launch Spoof Op (-7 GB)'}
-                                      </button>
-                                    )}
-                                  </div>
-                                );
-                              })}
-                            </div>
-                          </>
-                        )}
+                        {weeklyFraudHacksUsed}/2 hacks/wk · 7 GB/launch
                       </div>
+                    </div>
 
-                      {/* Right: Wire Cole OTC Cashout Desk */}
-                      <div className="lg:col-span-5 p-4 rounded-xl bg-slate-950 border border-slate-800 space-y-3">
-                        <div className="flex items-start justify-between gap-2">
-                          <div className="flex items-center gap-2">
-                            <ArrowRightLeft className="w-4 h-4 text-purple-300 shrink-0" />
-                            <div>
-                              <div className="text-xs font-bold text-white">Wire Cole OTC Exchange</div>
-                              <div className="text-[11px] text-slate-400 tabular-nums">
-                                10% fee · ₦{liveUsdNgnRate.toLocaleString()}/$ · Deals {wireColeMonthlyDealsUsed}/20/mo
-                              </div>
-                            </div>
-                          </div>
-                          <div className="flex gap-1 bg-slate-900 p-1 rounded-lg border border-slate-800 text-[11px]">
-                            <button
-                              type="button"
-                              onClick={() => setCashoutTarget('BANK')}
-                              className={`px-2 py-0.5 rounded cursor-pointer ${
-                                cashoutTarget === 'BANK' ? 'bg-sky-500 text-slate-950 font-semibold' : 'text-slate-400'
-                              }`}
-                            >
-                              Bank
-                            </button>
-                            <button
-                              type="button"
-                              onClick={() => setCashoutTarget('WALLET')}
-                              className={`px-2 py-0.5 rounded cursor-pointer ${
-                                cashoutTarget === 'WALLET'
-                                  ? 'bg-amber-400 text-slate-950 font-semibold'
-                                  : 'text-slate-400'
-                              }`}
-                            >
-                              Cash
-                            </button>
-                          </div>
+                    {!hasDarkwebTunnel ? (
+                      <div className="p-6 rounded-2xl bg-slate-900/60 border border-rose-500/35 text-center space-y-3">
+                        <ShieldAlert className="w-9 h-9 text-rose-400 mx-auto" />
+                        <div className="text-sm font-bold text-white">
+                          VPN or SOCKS5 Proxy Required for Fraud OS
                         </div>
-
-                        <div className="flex flex-wrap items-center gap-1.5">
-                          <input
-                            type="number"
-                            min={WIRE_COLE_MIN_CASHOUT_USD}
-                            step={50}
-                            value={cashoutUsdInput}
-                            onChange={(e) => setCashoutUsdInput(e.target.value)}
-                            className="w-24 rounded-lg bg-slate-900 border border-slate-700 px-2.5 py-1.5 text-xs font-mono font-bold text-white tabular-nums"
-                          />
-                          {[500, 1500, 4000].map((preset) => (
-                            <button
-                              key={preset}
-                              type="button"
-                              onClick={() => setCashoutUsdInput(String(preset))}
-                              className="px-2 py-1.5 rounded-lg bg-slate-900 hover:bg-slate-800 border border-slate-800 text-[11px] font-mono text-slate-200 cursor-pointer tabular-nums"
-                            >
-                              ${preset.toLocaleString()}
-                            </button>
-                          ))}
-                          <button
-                            type="button"
-                            onClick={() => setCashoutUsdInput(String(Math.floor(laptopUsdValue)))}
-                            className="px-2 py-1.5 rounded-lg bg-slate-900 hover:bg-slate-800 border border-slate-800 text-[11px] font-mono text-emerald-300 cursor-pointer tabular-nums"
-                          >
-                            Max
-                          </button>
-                        </div>
-
-                        <div className="flex items-center justify-between text-xs font-mono bg-slate-900 px-3 py-2 rounded-lg border border-slate-800 tabular-nums">
-                          <span className="text-slate-400">
-                            Net ${otcNetUsd.toLocaleString()}
-                          </span>
-                          <span className="text-emerald-400 font-bold">
-                            ₦{otcNairaPreview.toLocaleString()}
-                          </span>
-                        </div>
-
+                        <p className="text-xs text-slate-400 max-w-md mx-auto">
+                          Open Software Market to install WireGuard VPN (₦180,000), Residential SOCKS5 (₦650,000), and Fraud OS v4 (₦320,000).
+                        </p>
                         <button
                           type="button"
-                          disabled={
-                            !hasInternet ||
-                            !onWireColeCashout ||
-                            wireColeMonthlyDealsUsed >= 20 ||
-                            parsedCashoutUsd < WIRE_COLE_MIN_CASHOUT_USD ||
-                            laptopUsdValue + 0.5 < parsedCashoutUsd
-                          }
-                          onClick={() => {
-                            if (!onWireColeCashout) return;
-                            const res = onWireColeCashout(parsedCashoutUsd, cashoutTarget);
-                            setFeedback({ text: res.msg, kind: res.ok ? 'ok' : 'err' });
-                            if (res.ok) soundEngine.playCoin();
-                          }}
-                          className="w-full py-2.5 rounded-xl bg-purple-600 hover:bg-purple-500 disabled:bg-slate-800 disabled:text-slate-500 text-white font-bold text-xs cursor-pointer"
+                          onClick={() => setSection('STORE')}
+                          className="min-h-[44px] px-4 py-2 rounded-xl bg-sky-500 hover:bg-sky-400 text-slate-950 font-bold text-xs cursor-pointer"
                         >
-                          {!hasInternet
-                            ? 'Offline — Top Up Data'
-                            : wireColeMonthlyDealsUsed >= 20
-                              ? 'Monthly Limit Reached (20/20)'
-                              : parsedCashoutUsd < WIRE_COLE_MIN_CASHOUT_USD
-                                ? `Min Cashout $${WIRE_COLE_MIN_CASHOUT_USD}`
-                                : laptopUsdValue + 0.5 < parsedCashoutUsd
-                                  ? `Need $${parsedCashoutUsd.toLocaleString()} BTC`
-                                  : `Cash Out $${parsedCashoutUsd.toLocaleString()} BTC (+₦${otcNairaPreview.toLocaleString()})`}
+                          Go to Software Market
                         </button>
-
-                        <WireColePayoutTrackerCard
-                          tickets={wireColePayoutTickets}
-                          dayNumber={dayNumber}
-                        />
                       </div>
-                    </div>
-                  )}
-                </div>
-              )}
-
-              {/* ── SECTION 2: PC SOFTWARE MARKET (VPN, SOCKS5, FRAUD OS & TOOLS) ── */}
-              {section === 'STORE' && (
-                <div className="space-y-4">
-                  <div className="flex flex-wrap items-center justify-between gap-3 bg-slate-950 border border-slate-800 rounded-xl p-4">
-                    <div>
-                      <div className="text-sm font-bold text-white">Eko Software Market</div>
-                      <div className="text-xs text-slate-400 mt-0.5">
-                        Download privacy tunnels, Fraud OS kernels, and anti-forensic utilities.
-                      </div>
-                    </div>
-                    <div className="flex items-center gap-1.5 bg-slate-900 p-1 rounded-lg border border-slate-800 text-xs font-mono tabular-nums">
-                      <button
-                        type="button"
-                        onClick={() => setPayFrom('BANK')}
-                        className={`px-3 py-1.5 rounded-md cursor-pointer ${
-                          payFrom === 'BANK' ? 'bg-sky-500 text-slate-950 font-bold' : 'text-slate-400'
-                        }`}
-                      >
-                        Bank ₦{bankBalanceNaira.toLocaleString()}
-                      </button>
-                      <button
-                        type="button"
-                        onClick={() => setPayFrom('WALLET')}
-                        className={`px-3 py-1.5 rounded-md cursor-pointer ${
-                          payFrom === 'WALLET' ? 'bg-amber-400 text-slate-950 font-bold' : 'text-slate-400'
-                        }`}
-                      >
-                        Cash ₦{walletNaira.toLocaleString()}
-                      </button>
-                    </div>
-                  </div>
-
-                  {/* Active Anti-Forensic Trace Scrubber Tool */}
-                  {hasTraceScrubber && (
-                    <div className="p-4 rounded-xl bg-slate-950 border border-emerald-500/35 flex flex-wrap items-center justify-between gap-3">
-                      <div className="flex items-center gap-3">
-                        <div className="w-9 h-9 rounded-lg bg-emerald-500/15 flex items-center justify-center shrink-0">
-                          <Eraser className="w-4 h-4 text-emerald-300" />
-                        </div>
-                        <div>
-                          <div className="text-xs font-bold text-white">Anti-Forensic Log Wiper Ready</div>
-                          <div className="text-[11px] text-slate-400 tabular-nums">
-                            Purges -{TRACE_SCRUB_REDUCTION}% LFCC trace for ₦{TRACE_SCRUB_COST_NAIRA.toLocaleString()} ·{' '}
-                            {scrubCooldownLeft > 0 ? `Cooldown: ${scrubCooldownLeft} day(s)` : 'Ready now'}
-                          </div>
-                        </div>
-                      </div>
-                      <button
-                        type="button"
-                        disabled={!canScrubNow || !onScrubLaptopTrace}
-                        onClick={() => {
-                          if (!onScrubLaptopTrace) return;
-                          const res = onScrubLaptopTrace(payFrom);
-                          setFeedback({ text: res.msg, kind: res.ok ? 'ok' : 'err' });
-                          if (res.ok) soundEngine.playUpgradeChime();
-                        }}
-                        className="px-4 py-2 rounded-lg bg-emerald-500 hover:bg-emerald-400 disabled:bg-slate-800 disabled:text-slate-500 text-slate-950 font-bold text-xs cursor-pointer"
-                      >
-                        {efccTraceMeter <= 0
-                          ? 'Trace Already 0%'
-                          : scrubCooldownLeft > 0
-                            ? `Wait ${scrubCooldownLeft}d`
-                            : `Scrub Trace · ₦${TRACE_SCRUB_COST_NAIRA.toLocaleString()}`}
-                      </button>
-                    </div>
-                  )}
-
-                  <div className="grid grid-cols-1 md:grid-cols-2 lg:grid-cols-3 gap-3.5">
-                    {PC_SOFTWARE_CATALOG.map((item) => {
-                      const isOwned = softwareSet.has(item.id);
-                      const prereqMissing = Boolean(item.prerequisite && !softwareSet.has(item.prerequisite));
-                      const canAfford = totalNairaAvailable >= item.priceNaira;
-
-                      return (
-                        <div
-                          key={item.id}
-                          className={`p-4 rounded-xl border flex flex-col justify-between gap-3 ${
-                            isOwned
-                              ? 'bg-emerald-950/20 border-emerald-500/40'
-                              : 'bg-slate-950 border-slate-800'
-                          }`}
-                        >
-                          <div className="space-y-2">
-                            <div className="flex items-center justify-between gap-2">
-                              <span className="text-[11px] font-mono font-semibold text-sky-300">
-                                {item.badge}
-                              </span>
-                              <span className="text-xs font-mono font-bold text-amber-300 tabular-nums">
-                                ₦{item.priceNaira.toLocaleString()}
-                              </span>
+                    ) : activeScenario ? (
+                      /* Active 3-Stage Hacking Minigame Console */
+                      <div className="p-4 sm:p-5 rounded-2xl bg-slate-900/70 border border-amber-400/50 space-y-4">
+                        <div className="flex items-start justify-between gap-3">
+                          <div className="min-w-0">
+                            <div className="text-[11px] font-mono text-amber-300">
+                              Stage {miniStage} of 3 · Risk {activeScenario.riskLevel}/6 ({activeScenario.riskLabel})
                             </div>
-                            <div className="flex items-center gap-2">
-                              <Cpu className="w-4 h-4 text-slate-400 shrink-0" />
-                              <div className="text-sm font-bold text-white">{item.name}</div>
+                            <div className="text-base font-bold text-white mt-0.5 leading-snug">
+                              {activeScenario.title}
                             </div>
-                            <p className="text-xs text-slate-400 leading-relaxed">{item.summary}</p>
-                            <div className="text-[11px] text-emerald-300 font-medium">{item.effectText}</div>
                           </div>
-
                           <button
                             type="button"
-                            disabled={isOwned || prereqMissing || !canAfford}
-                            onClick={() => handleInstallSoftware(item.id)}
-                            className={`w-full py-2.5 rounded-lg font-bold text-xs flex items-center justify-center gap-1.5 cursor-pointer transition ${
-                              isOwned
-                                ? 'bg-emerald-500/15 text-emerald-300 border border-emerald-500/35 cursor-default'
-                                : prereqMissing || !canAfford
-                                  ? 'bg-slate-800 text-slate-500 cursor-not-allowed'
-                                  : 'bg-sky-500 hover:bg-sky-400 text-slate-950'
-                            }`}
+                            onClick={() => setActiveScenario(null)}
+                            className="min-h-[36px] px-3 py-1.5 rounded-lg bg-slate-950 hover:bg-slate-800 border border-slate-700 text-xs text-slate-300 shrink-0 cursor-pointer"
                           >
-                            <ShieldCheck className="w-4 h-4" />
-                            <span>
-                              {isOwned
-                                ? 'Installed'
-                                : prereqMissing
-                                  ? `Install ${item.prerequisite} First`
-                                  : `Install · ₦${item.priceNaira.toLocaleString()}`}
+                            Abort
+                          </button>
+                        </div>
+
+                        <div className="space-y-1.5">
+                          <div className="flex items-center justify-between text-xs font-mono">
+                            <span className="text-slate-400">Target Suspicion</span>
+                            <span
+                              className={`font-bold tabular-nums ${
+                                suspicion >= 70
+                                  ? 'text-rose-400'
+                                  : suspicion >= 40
+                                    ? 'text-amber-300'
+                                    : 'text-emerald-300'
+                              }`}
+                            >
+                              {Math.round(suspicion)}% / 100%
                             </span>
-                          </button>
-                        </div>
-                      );
-                    })}
-                  </div>
-                </div>
-              )}
-
-              {/* ── SECTION 3: DARK WEB MARKETPLACE (.onion BTC-ONLY) ── */}
-              {section === 'DARKWEB' && (
-                <div className="space-y-4">
-                  {!hasDarkwebTunnel ? (
-                    <div className="p-6 rounded-2xl bg-slate-950 border border-rose-500/40 text-center space-y-3">
-                      <ShieldAlert className="w-9 h-9 text-rose-400 mx-auto" />
-                      <div className="text-sm font-bold text-rose-200">
-                        Exposed IP — VPN or SOCKS5 Proxy Required
-                      </div>
-                      <p className="text-xs text-slate-400 max-w-lg mx-auto">
-                        Accessing .onion escrow nodes without a VPN or SOCKS5 Proxy exposes your home IP directly to LFCC monitors.
-                      </p>
-                      <button
-                        type="button"
-                        onClick={() => setSection('STORE')}
-                        className="px-4 py-2 rounded-xl bg-sky-500 hover:bg-sky-400 text-slate-950 font-bold text-xs cursor-pointer"
-                      >
-                        Open Software Market
-                      </button>
-                    </div>
-                  ) : (
-                    <>
-                      <div className="p-3.5 rounded-xl bg-slate-950 border border-slate-800 flex flex-wrap items-center justify-between gap-3">
-                        <div className="text-xs text-slate-300 tabular-nums">
-                          Cold BTC: <strong className="text-amber-300 font-mono">{laptopBtcBalance.toFixed(5)} BTC</strong> · Direct 9jaVest deposits blocked — wash via Wire Cole, Ramazon, or MyBiz
-                        </div>
-                        <div className="flex items-center gap-2">
-                          <button
-                            type="button"
-                            onClick={() => setSection('RAMAZON')}
-                            className="px-3 py-1.5 rounded-lg bg-slate-900 hover:bg-slate-800 border border-slate-700 text-cyan-300 text-xs font-semibold cursor-pointer"
-                          >
-                            Ramazon BTC
-                          </button>
-                          {onOpenMyBizOnPhone && (
-                            <button
-                              type="button"
-                              onClick={onOpenMyBizOnPhone}
-                              className="px-3 py-1.5 rounded-lg bg-slate-900 hover:bg-slate-800 border border-slate-700 text-emerald-300 text-xs font-semibold cursor-pointer"
-                            >
-                              MyBiz Store
-                            </button>
-                          )}
-                        </div>
-                      </div>
-
-                      <div className="grid grid-cols-1 md:grid-cols-2 gap-3.5">
-                        {DARKWEB_LAPTOP_KITS.map((kit) => {
-                          const canPayBtc = laptopBtcBalance >= kit.btcCost;
-                          const effectiveTraceAdd = Math.max(
-                            4,
-                            Math.round(kit.traceRiskBase * activePrivacy.traceMultiplier)
-                          );
-                          return (
+                          </div>
+                          <div className="h-2.5 rounded-full bg-slate-950 overflow-hidden">
                             <div
-                              key={kit.id}
-                              className="p-4 rounded-xl bg-slate-950 border border-slate-800 flex flex-col justify-between gap-3"
-                            >
-                              <div className="space-y-1.5">
-                                <div className="flex items-center justify-between gap-2 text-[11px] font-mono">
-                                  <span className="text-purple-300 font-semibold">{kit.badge}</span>
-                                  <span className="text-rose-300 tabular-nums">+{effectiveTraceAdd}% Trace</span>
-                                </div>
-                                <div className="text-sm font-bold text-white">{kit.title}</div>
-                                <p className="text-xs text-slate-400 leading-relaxed">{kit.description}</p>
-                              </div>
+                              className={`h-full transition-all ${
+                                suspicion >= 70
+                                  ? 'bg-rose-500'
+                                  : suspicion >= 40
+                                    ? 'bg-amber-400'
+                                    : 'bg-emerald-400'
+                              }`}
+                              style={{ width: `${Math.min(100, suspicion)}%` }}
+                            />
+                          </div>
+                        </div>
 
-                              <div className="space-y-2 pt-2 border-t border-slate-800">
-                                <div className="flex items-center justify-between text-xs font-mono tabular-nums">
-                                  <span className="text-amber-300">Cost: {kit.btcCost.toFixed(4)} BTC</span>
-                                  <span className="text-emerald-400">
-                                    {kit.btcPayout > 0 ? `+${kit.btcPayout.toFixed(4)} BTC` : 'Vehicle Drop'}
-                                  </span>
-                                </div>
+                        {miniStage === 1 && (
+                          <div className="space-y-2">
+                            <div className="text-xs text-slate-300">
+                              1. Select the cleanest domain spoof for{' '}
+                              <code className="px-1.5 py-0.5 rounded bg-slate-950 text-amber-300">
+                                {activeScenario.targetDomain}
+                              </code>
+                            </div>
+                            <div className="space-y-2">
+                              {activeScenario.spoofOptions.map((opt, idx) => (
                                 <button
+                                  key={idx}
                                   type="button"
-                                  disabled={!hasInternet || !canPayBtc}
                                   onClick={() => {
-                                    const ok = onExecuteDarkwebKit(kit);
-                                    if (ok) {
-                                      soundEngine.playCoin();
-                                      setFeedback({
-                                        text:
-                                          kit.btcPayout > 0
-                                            ? `Executed "${kit.title}" (+${kit.btcPayout.toFixed(4)} BTC).`
-                                            : `Executed "${kit.title}" — contraband loaded into vehicle storage.`,
-                                        kind: 'ok',
-                                      });
+                                    if (opt.isCorrect) {
+                                      soundEngine.playUpgradeChime();
+                                      setMiniStage(2);
                                     } else {
+                                      setSuspicion((s) => Math.min(100, s + 34));
                                       setFeedback({
-                                        text: `Need ${kit.btcCost.toFixed(4)} BTC in Laptop Wallet first.`,
+                                        text: 'Fake sender domain flagged — target suspicion jumped +34%.',
                                         kind: 'err',
                                       });
                                     }
                                   }}
-                                  className="w-full py-2.5 rounded-lg bg-purple-600 hover:bg-purple-500 disabled:bg-slate-800 disabled:text-slate-500 text-white font-bold text-xs cursor-pointer tabular-nums"
+                                  className="w-full min-h-[44px] text-left px-3.5 py-2.5 rounded-xl bg-slate-950 hover:bg-slate-800 border border-slate-800 text-xs font-mono text-white cursor-pointer"
                                 >
-                                  {!hasInternet
-                                    ? 'Offline — Top Up Data'
-                                    : canPayBtc
-                                      ? `Pay ${kit.btcCost.toFixed(4)} BTC & Run`
-                                      : 'Insufficient BTC'}
+                                  {opt.label}
                                 </button>
+                              ))}
+                            </div>
+                          </div>
+                        )}
+
+                        {miniStage === 2 && (
+                          <div className="space-y-2">
+                            <div className="text-xs text-amber-200 bg-slate-950 border border-slate-800 p-3 rounded-xl">
+                              2. Target asks: {activeScenario.promptQuestion}
+                            </div>
+                            <div className="space-y-2">
+                              {activeScenario.replyOptions.map((opt, idx) => (
+                                <button
+                                  key={idx}
+                                  type="button"
+                                  onClick={() => {
+                                    if (opt.isCorrect) {
+                                      soundEngine.playUpgradeChime();
+                                      setSignalCursor(12);
+                                      setSignalDir(1);
+                                      setMiniStage(3);
+                                    } else {
+                                      setSuspicion((s) => Math.min(100, s + 34));
+                                      setFeedback({
+                                        text: 'Reply raised an audit red flag (+34% suspicion).',
+                                        kind: 'err',
+                                      });
+                                    }
+                                  }}
+                                  className="w-full min-h-[44px] text-left px-3.5 py-2.5 rounded-xl bg-slate-950 hover:bg-slate-800 border border-slate-800 text-xs text-white cursor-pointer"
+                                >
+                                  {opt.label}
+                                </button>
+                              ))}
+                            </div>
+                          </div>
+                        )}
+
+                        {miniStage === 3 && (() => {
+                          const halfW = activeScenario.timingWindowHalfWidth;
+                          const winMin = 50 - halfW;
+                          const winMax = 50 + halfW;
+                          return (
+                            <div className="space-y-3">
+                              <div className="text-xs text-slate-300">
+                                3. Click <strong className="text-emerald-300">Route Payload</strong> inside the green{' '}
+                                <strong className="text-emerald-400 tabular-nums">
+                                  {winMin}%–{winMax}%
+                                </strong>{' '}
+                                timing window.
                               </div>
+                              <div className="relative h-8 rounded-xl bg-slate-950 border border-slate-800 overflow-hidden">
+                                <div
+                                  className="absolute inset-y-0 bg-emerald-500/35 border-x-2 border-emerald-400"
+                                  style={{ left: `${winMin}%`, width: `${halfW * 2}%` }}
+                                />
+                                <div
+                                  className="absolute top-0.5 bottom-0.5 w-2 rounded bg-amber-300 shadow-[0_0_10px_#fcd34d]"
+                                  style={{ left: `calc(${signalCursor}% - 4px)` }}
+                                />
+                              </div>
+                              <button
+                                type="button"
+                                onClick={() => {
+                                  if (signalCursor >= winMin && signalCursor <= winMax) {
+                                    const span = activeScenario.rewardUsdMax - activeScenario.rewardUsdMin;
+                                    const baseUsd = activeScenario.rewardUsdMin + Math.random() * span;
+                                    const rewardUsd = Math.round(baseUsd * (hasSpoofRelay ? 1.15 : 1.0));
+                                    const res = onCompleteFraudMiniGame?.(
+                                      rewardUsd,
+                                      activeScenario.baseTraceGain,
+                                      activeScenario.title,
+                                      {
+                                        failed: false,
+                                        wearDamage: activeScenario.wearDamage,
+                                        streetHeatGain: activeScenario.streetHeatGain,
+                                      }
+                                    );
+                                    setActiveScenario(null);
+                                    if (res) {
+                                      soundEngine.playCoin();
+                                      setFeedback({ text: res.msg, kind: res.ok ? 'ok' : 'err' });
+                                    }
+                                  } else {
+                                    setSuspicion((s) => Math.min(100, s + 28));
+                                    setFeedback({
+                                      text: `Missed the ${winMin}%–${winMax}% window (+28% suspicion).`,
+                                      kind: 'err',
+                                    });
+                                  }
+                                }}
+                                className="w-full min-h-[46px] py-2.5 rounded-xl bg-emerald-500 hover:bg-emerald-400 text-slate-950 font-bold text-xs flex items-center justify-center gap-1.5 cursor-pointer"
+                              >
+                                <Zap className="w-4 h-4" />
+                                <span>Route Payload Now</span>
+                              </button>
                             </div>
                           );
-                        })}
+                        })()}
                       </div>
-                    </>
-                  )}
-                </div>
-              )}
+                    ) : (
+                      /* Target Selector Strip + Focused Operation Inspector */
+                      <div className="grid grid-cols-1 lg:grid-cols-12 gap-4 items-start">
+                        {/* Focused Operation Inspector (Full readable width on mobile; right/primary anchor on desktop) */}
+                        <div className="lg:col-span-6 lg:order-2">
+                          {inspectedScenario && (() => {
+                            const lockedSocks5 =
+                              inspectedScenario.tierRequired === 'SOCKS5' && laptopPrivacyTier !== 'SOCKS5';
+                            const lockedOs = Boolean(inspectedScenario.requiresFraudOS && !hasFraudOS);
+                            const isLocked = lockedSocks5 || lockedOs;
+                            const lockLabel = lockedOs
+                              ? 'Requires Fraud OS v4'
+                              : lockedSocks5
+                                ? 'Requires SOCKS5 Proxy'
+                                : null;
+                            const maxDisplay = Math.round(
+                              inspectedScenario.rewardUsdMax * (hasSpoofRelay ? 1.15 : 1)
+                            );
+                            const minDisplay = Math.round(
+                              inspectedScenario.rewardUsdMin * (hasSpoofRelay ? 1.15 : 1)
+                            );
+                            const traceAdd = Math.round(
+                              inspectedScenario.baseTraceGain * activePrivacy.traceMultiplier
+                            );
 
-              {/* ── SECTION 4: RAMAZON BTC STOREFRONT ── */}
-              {section === 'RAMAZON' && (
-                <RamazonStoreView
-                  hasInternet={hasInternet}
-                  dayNumber={dayNumber}
-                  selectedBusId={selectedBusId}
-                  laptopBtcBalance={laptopBtcBalance}
-                  usdtNairaPrice={usdtNairaPrice}
-                  ramazonShipments={ramazonShipments}
-                  ramazonCargoInventory={ramazonCargoInventory}
-                  ramazonMonthlySales={ramazonMonthlySales}
-                  ramazonMonthlyDealsUsed={ramazonMonthlyDealsUsed}
-                  onOrderItem={onOrderRamazonItem}
-                  onClaimShipment={onClaimRamazonShipment}
-                  onNavigateToBuyer={(hubId) => {
-                    onNavigateToRamazonBuyer?.(hubId);
-                    onClose();
-                  }}
-                  onOpenDataTopUp={
-                    onOpenDataTopUp
-                      ? () => {
-                          onClose();
-                          onOpenDataTopUp();
+                            return (
+                              <div className="p-4 rounded-2xl bg-slate-900/75 border border-white/12 space-y-4">
+                                <div className="flex items-center justify-between gap-2">
+                                  <div className="flex items-center gap-2 text-xs font-mono">
+                                    <span
+                                      className={`w-2 h-2 rounded-full shrink-0 ${RISK_DOT_STYLE_MAP[inspectedScenario.riskLabel]}`}
+                                    />
+                                    <span className={`font-semibold ${RISK_TEXT_STYLE_MAP[inspectedScenario.riskLabel]}`}>
+                                      Risk {inspectedScenario.riskLevel}/6 · {inspectedScenario.riskLabel}
+                                    </span>
+                                  </div>
+                                  <span className="text-sm font-mono font-bold text-amber-300 tabular-nums">
+                                    ${minDisplay.toLocaleString()}–${maxDisplay.toLocaleString()}
+                                  </span>
+                                </div>
+
+                                <div>
+                                  <div className="text-base font-bold text-white leading-snug">
+                                    {inspectedScenario.title}
+                                  </div>
+                                  <div className="text-xs font-mono text-slate-400 mt-1 truncate">
+                                    Target: {inspectedScenario.targetDomain}
+                                  </div>
+                                </div>
+
+                                <div className="grid grid-cols-2 sm:grid-cols-4 gap-2 pt-3 border-t border-white/10 text-xs">
+                                  <div>
+                                    <div className="text-[10px] text-slate-400">Proxy</div>
+                                    <div className="font-mono font-semibold text-white">
+                                      {inspectedScenario.tierRequired}
+                                    </div>
+                                  </div>
+                                  <div>
+                                    <div className="text-[10px] text-slate-400">Trace</div>
+                                    <div className="font-mono font-semibold text-rose-300 tabular-nums">
+                                      +{traceAdd}%
+                                    </div>
+                                  </div>
+                                  <div>
+                                    <div className="text-[10px] text-slate-400">Street Heat</div>
+                                    <div className="font-mono font-semibold text-amber-300 tabular-nums">
+                                      +{inspectedScenario.streetHeatGain}
+                                    </div>
+                                  </div>
+                                  <div>
+                                    <div className="text-[10px] text-slate-400">HW / Data</div>
+                                    <div className="font-mono font-semibold text-slate-200 tabular-nums">
+                                      -{inspectedScenario.wearDamage}% · 7 GB
+                                    </div>
+                                  </div>
+                                </div>
+
+                                {isLocked ? (
+                                  <button
+                                    type="button"
+                                    onClick={() => setSection('STORE')}
+                                    className="w-full min-h-[46px] py-2.5 px-4 rounded-xl bg-slate-800 hover:bg-slate-700 border border-white/10 text-slate-100 font-semibold text-xs flex items-center justify-center gap-2 cursor-pointer"
+                                  >
+                                    <Lock className="w-4 h-4 text-amber-300 shrink-0" />
+                                    <span>Unlock in Software Market ({lockLabel})</span>
+                                  </button>
+                                ) : (
+                                  <button
+                                    type="button"
+                                    disabled={!hasInternet || weeklyFraudHacksUsed >= 2}
+                                    onClick={() => handleLaunchScenario(inspectedScenario)}
+                                    className="w-full min-h-[46px] py-2.5 px-4 rounded-xl bg-amber-400 hover:bg-amber-300 disabled:bg-slate-800 disabled:text-slate-500 text-slate-950 font-bold text-xs flex items-center justify-center gap-2 cursor-pointer transition"
+                                  >
+                                    <Terminal className="w-4 h-4 shrink-0" />
+                                    <span>
+                                      {!hasInternet
+                                        ? 'Offline — Top Up Data'
+                                        : weeklyFraudHacksUsed >= 2
+                                          ? 'Weekly Hack Cap Reached (2/2)'
+                                          : 'Launch Spoof Op (-7 GB)'}
+                                    </span>
+                                  </button>
+                                )}
+                              </div>
+                            );
+                          })()}
+                        </div>
+
+                        {/* Compact Target Selector List (No repeated giant buttons) */}
+                        <div className="lg:col-span-6 lg:order-1 space-y-2.5">
+                          <div className="flex flex-wrap items-center justify-between gap-2">
+                            <div className="flex items-center gap-1.5 text-xs font-semibold text-slate-200">
+                              <SlidersHorizontal className="w-3.5 h-3.5 text-amber-300" />
+                              <span>Select Target ({filteredScenarios.length})</span>
+                            </div>
+                            <div className="flex items-center gap-1 bg-slate-900/90 p-1 rounded-lg border border-white/10 text-[11px]">
+                              {(
+                                [
+                                  { id: 'ALL', label: 'All' },
+                                  { id: 'LOW', label: 'Low 1–2' },
+                                  { id: 'HIGH', label: 'High 3–4' },
+                                  { id: 'SYNDICATE', label: '5–6' },
+                                ] as const
+                              ).map((f) => (
+                                <button
+                                  key={f.id}
+                                  type="button"
+                                  onClick={() => setRiskFilter(f.id)}
+                                  className={`min-h-[30px] px-2.5 py-1 rounded-md cursor-pointer transition whitespace-nowrap ${
+                                    riskFilter === f.id
+                                      ? 'bg-slate-800 text-white font-semibold'
+                                      : 'text-slate-400 hover:text-slate-200'
+                                  }`}
+                                >
+                                  {f.label}
+                                </button>
+                              ))}
+                            </div>
+                          </div>
+
+                          <div className="rounded-2xl bg-slate-900/50 border border-white/10 divide-y divide-white/8 overflow-hidden">
+                            {filteredScenarios.map((sc) => {
+                              const isSelected = inspectedScenario?.id === sc.id;
+                              const lockedSocks5 =
+                                sc.tierRequired === 'SOCKS5' && laptopPrivacyTier !== 'SOCKS5';
+                              const lockedOs = Boolean(sc.requiresFraudOS && !hasFraudOS);
+                              const isLocked = lockedSocks5 || lockedOs;
+                              const maxDisplay = Math.round(
+                                sc.rewardUsdMax * (hasSpoofRelay ? 1.15 : 1)
+                              );
+                              const minDisplay = Math.round(
+                                sc.rewardUsdMin * (hasSpoofRelay ? 1.15 : 1)
+                              );
+
+                              return (
+                                <button
+                                  key={sc.id}
+                                  type="button"
+                                  onClick={() => setSelectedScenarioId(sc.id)}
+                                  className={`w-full min-h-[54px] px-3.5 py-2.5 text-left flex items-center justify-between gap-3 cursor-pointer transition ${
+                                    isSelected
+                                      ? 'bg-amber-400/10 text-white'
+                                      : 'hover:bg-white/[0.03] text-slate-300'
+                                  }`}
+                                >
+                                  <div className="flex items-center gap-2.5 min-w-0">
+                                    <span
+                                      className={`w-2 h-2 rounded-full shrink-0 ${RISK_DOT_STYLE_MAP[sc.riskLabel]}`}
+                                    />
+                                    <div className="min-w-0">
+                                      <div className="text-xs font-semibold text-white truncate">
+                                        {sc.title}
+                                      </div>
+                                      <div className="text-[11px] text-slate-400 font-mono tabular-nums">
+                                        Risk {sc.riskLevel}/6 · {sc.tierRequired}
+                                        {isLocked ? ' · Locked' : ''}
+                                      </div>
+                                    </div>
+                                  </div>
+
+                                  <div className="flex items-center gap-2 shrink-0">
+                                    <span className="text-xs font-mono font-bold text-amber-300 tabular-nums whitespace-nowrap">
+                                      ${minDisplay.toLocaleString()}–${maxDisplay.toLocaleString()}
+                                    </span>
+                                    {isLocked ? (
+                                      <Lock className="w-3.5 h-3.5 text-slate-500" />
+                                    ) : (
+                                      <ChevronRight
+                                        className={`w-4 h-4 ${
+                                          isSelected ? 'text-amber-300' : 'text-slate-500'
+                                        }`}
+                                      />
+                                    )}
+                                  </div>
+                                </button>
+                              );
+                            })}
+                          </div>
+                        </div>
+                      </div>
+                    )}
+                  </div>
+                )}
+
+                {/* ── APP 2: PC SOFTWARE MARKET ── */}
+                {section === 'STORE' && (
+                  <div className="space-y-4">
+                    <div className="flex flex-wrap items-center justify-between gap-3 pb-3 border-b border-white/10">
+                      <div>
+                        <div className="text-sm font-bold text-white">Eko Software Market</div>
+                        <div className="text-xs text-slate-400 mt-0.5">
+                          Privacy tunnels, Fraud OS kernels, and anti-forensic utilities.
+                        </div>
+                      </div>
+                      <div className="flex items-center gap-1 bg-slate-900 p-1 rounded-lg border border-white/10 text-xs font-mono tabular-nums">
+                        <button
+                          type="button"
+                          onClick={() => setPayFrom('BANK')}
+                          className={`min-h-[34px] px-3 py-1 rounded-md cursor-pointer whitespace-nowrap ${
+                            payFrom === 'BANK' ? 'bg-sky-500 text-slate-950 font-bold' : 'text-slate-400'
+                          }`}
+                        >
+                          Bank ₦{bankBalanceNaira.toLocaleString()}
+                        </button>
+                        <button
+                          type="button"
+                          onClick={() => setPayFrom('WALLET')}
+                          className={`min-h-[34px] px-3 py-1 rounded-md cursor-pointer whitespace-nowrap ${
+                            payFrom === 'WALLET' ? 'bg-amber-400 text-slate-950 font-bold' : 'text-slate-400'
+                          }`}
+                        >
+                          Cash ₦{walletNaira.toLocaleString()}
+                        </button>
+                      </div>
+                    </div>
+
+                    {hasTraceScrubber && (
+                      <div className="p-4 rounded-xl bg-slate-900/70 border border-emerald-500/35 flex flex-wrap items-center justify-between gap-3">
+                        <div className="flex items-center gap-3">
+                          <div className="w-9 h-9 rounded-lg bg-emerald-500/15 flex items-center justify-center shrink-0">
+                            <Eraser className="w-4 h-4 text-emerald-300" />
+                          </div>
+                          <div>
+                            <div className="text-xs font-bold text-white">Anti-Forensic Log Wiper Ready</div>
+                            <div className="text-[11px] text-slate-400 tabular-nums">
+                              Purges -{TRACE_SCRUB_REDUCTION}% LFCC trace for ₦{TRACE_SCRUB_COST_NAIRA.toLocaleString()} ·{' '}
+                              {scrubCooldownLeft > 0 ? `Cooldown: ${scrubCooldownLeft} day(s)` : 'Ready now'}
+                            </div>
+                          </div>
+                        </div>
+                        <button
+                          type="button"
+                          disabled={!canScrubNow || !onScrubLaptopTrace}
+                          onClick={() => {
+                            if (!onScrubLaptopTrace) return;
+                            const res = onScrubLaptopTrace(payFrom);
+                            setFeedback({ text: res.msg, kind: res.ok ? 'ok' : 'err' });
+                            if (res.ok) soundEngine.playUpgradeChime();
+                          }}
+                          className="min-h-[40px] px-4 py-2 rounded-lg bg-emerald-500 hover:bg-emerald-400 disabled:bg-slate-800 disabled:text-slate-500 text-slate-950 font-bold text-xs cursor-pointer"
+                        >
+                          {efccTraceMeter <= 0
+                            ? 'Trace Already 0%'
+                            : scrubCooldownLeft > 0
+                              ? `Wait ${scrubCooldownLeft}d`
+                              : `Scrub Trace · ₦${TRACE_SCRUB_COST_NAIRA.toLocaleString()}`}
+                        </button>
+                      </div>
+                    )}
+
+                    <div className="grid grid-cols-1 md:grid-cols-2 lg:grid-cols-3 gap-3.5">
+                      {PC_SOFTWARE_CATALOG.map((item) => {
+                        const isOwned = softwareSet.has(item.id);
+                        const prereqMissing = Boolean(item.prerequisite && !softwareSet.has(item.prerequisite));
+                        const canAfford = totalNairaAvailable >= item.priceNaira;
+
+                        return (
+                          <div
+                            key={item.id}
+                            className={`p-4 rounded-xl border flex flex-col justify-between gap-3 ${
+                              isOwned
+                                ? 'bg-emerald-950/20 border-emerald-500/40'
+                                : 'bg-slate-900/60 border-white/10'
+                            }`}
+                          >
+                            <div className="space-y-2">
+                              <div className="flex items-center justify-between gap-2">
+                                <span className="text-[11px] font-mono font-semibold text-sky-300">
+                                  {item.badge}
+                                </span>
+                                <span className="text-xs font-mono font-bold text-amber-300 tabular-nums">
+                                  ₦{item.priceNaira.toLocaleString()}
+                                </span>
+                              </div>
+                              <div className="flex items-center gap-2">
+                                <Cpu className="w-4 h-4 text-slate-400 shrink-0" />
+                                <div className="text-sm font-bold text-white">{item.name}</div>
+                              </div>
+                              <p className="text-xs text-slate-400 leading-relaxed">{item.summary}</p>
+                              <div className="text-[11px] text-emerald-300 font-medium">{item.effectText}</div>
+                            </div>
+
+                            <button
+                              type="button"
+                              disabled={isOwned || prereqMissing || !canAfford}
+                              onClick={() => handleInstallSoftware(item.id)}
+                              className={`w-full min-h-[42px] py-2 rounded-lg font-bold text-xs flex items-center justify-center gap-1.5 cursor-pointer transition ${
+                                isOwned
+                                  ? 'bg-emerald-500/15 text-emerald-300 border border-emerald-500/35 cursor-default'
+                                  : prereqMissing || !canAfford
+                                    ? 'bg-slate-800 text-slate-500 cursor-not-allowed'
+                                    : 'bg-sky-500 hover:bg-sky-400 text-slate-950'
+                              }`}
+                            >
+                              <ShieldCheck className="w-4 h-4 shrink-0" />
+                              <span>
+                                {isOwned
+                                  ? 'Installed'
+                                  : prereqMissing
+                                    ? `Install ${item.prerequisite} First`
+                                    : `Install · ₦${item.priceNaira.toLocaleString()}`}
+                              </span>
+                            </button>
+                          </div>
+                        );
+                      })}
+                    </div>
+                  </div>
+                )}
+
+                {/* ── APP 3: .onion DARKWEB MARKETPLACE ── */}
+                {section === 'DARKWEB' && (
+                  <div className="space-y-4">
+                    {!hasDarkwebTunnel ? (
+                      <div className="p-6 rounded-2xl bg-slate-900/60 border border-rose-500/40 text-center space-y-3">
+                        <ShieldAlert className="w-9 h-9 text-rose-400 mx-auto" />
+                        <div className="text-sm font-bold text-rose-200">
+                          Exposed IP — VPN or SOCKS5 Proxy Required
+                        </div>
+                        <p className="text-xs text-slate-400 max-w-lg mx-auto">
+                          Accessing .onion escrow nodes without a VPN or SOCKS5 Proxy exposes your home IP directly to LFCC monitors.
+                        </p>
+                        <button
+                          type="button"
+                          onClick={() => setSection('STORE')}
+                          className="min-h-[44px] px-4 py-2 rounded-xl bg-sky-500 hover:bg-sky-400 text-slate-950 font-bold text-xs cursor-pointer"
+                        >
+                          Open Software Market
+                        </button>
+                      </div>
+                    ) : (
+                      <>
+                        <div className="p-3.5 rounded-xl bg-slate-900/70 border border-white/10 flex flex-wrap items-center justify-between gap-3">
+                          <div className="text-xs text-slate-300 tabular-nums">
+                            Cold BTC: <strong className="text-amber-300 font-mono">{laptopBtcBalance.toFixed(5)} BTC</strong> · Wash via Wire Cole, Ramazon, or MyBiz
+                          </div>
+                          <div className="flex items-center gap-2">
+                            <button
+                              type="button"
+                              onClick={() => setSection('RAMAZON')}
+                              className="min-h-[36px] px-3 py-1.5 rounded-lg bg-slate-950 hover:bg-slate-800 border border-white/10 text-cyan-300 text-xs font-semibold cursor-pointer"
+                            >
+                              Ramazon BTC
+                            </button>
+                            {onOpenMyBizOnPhone && (
+                              <button
+                                type="button"
+                                onClick={onOpenMyBizOnPhone}
+                                className="min-h-[36px] px-3 py-1.5 rounded-lg bg-slate-950 hover:bg-slate-800 border border-white/10 text-emerald-300 text-xs font-semibold cursor-pointer"
+                              >
+                                MyBiz Store
+                              </button>
+                            )}
+                          </div>
+                        </div>
+
+                        <div className="grid grid-cols-1 md:grid-cols-2 gap-3.5">
+                          {DARKWEB_LAPTOP_KITS.map((kit) => {
+                            const canPayBtc = laptopBtcBalance >= kit.btcCost;
+                            const effectiveTraceAdd = Math.max(
+                              4,
+                              Math.round(kit.traceRiskBase * activePrivacy.traceMultiplier)
+                            );
+                            return (
+                              <div
+                                key={kit.id}
+                                className="p-4 rounded-xl bg-slate-900/60 border border-white/10 flex flex-col justify-between gap-3"
+                              >
+                                <div className="space-y-1.5">
+                                  <div className="flex items-center justify-between gap-2 text-[11px] font-mono">
+                                    <span className="text-purple-300 font-semibold">{kit.badge}</span>
+                                    <span className="text-rose-300 tabular-nums">+{effectiveTraceAdd}% Trace</span>
+                                  </div>
+                                  <div className="text-sm font-bold text-white">{kit.title}</div>
+                                  <p className="text-xs text-slate-400 leading-relaxed">{kit.description}</p>
+                                </div>
+
+                                <div className="space-y-2 pt-2 border-t border-white/10">
+                                  <div className="flex items-center justify-between text-xs font-mono tabular-nums">
+                                    <span className="text-amber-300">Cost: {kit.btcCost.toFixed(4)} BTC</span>
+                                    <span className="text-emerald-400">
+                                      {kit.btcPayout > 0 ? `+${kit.btcPayout.toFixed(4)} BTC` : 'Vehicle Drop'}
+                                    </span>
+                                  </div>
+                                  <button
+                                    type="button"
+                                    disabled={!hasInternet || !canPayBtc}
+                                    onClick={() => {
+                                      const ok = onExecuteDarkwebKit(kit);
+                                      if (ok) {
+                                        soundEngine.playCoin();
+                                        setFeedback({
+                                          text:
+                                            kit.btcPayout > 0
+                                              ? `Executed "${kit.title}" (+${kit.btcPayout.toFixed(4)} BTC).`
+                                              : `Executed "${kit.title}" — contraband loaded into vehicle storage.`,
+                                          kind: 'ok',
+                                        });
+                                      } else {
+                                        setFeedback({
+                                          text: `Need ${kit.btcCost.toFixed(4)} BTC in Laptop Wallet first.`,
+                                          kind: 'err',
+                                        });
+                                      }
+                                    }}
+                                    className="w-full min-h-[42px] py-2 rounded-lg bg-purple-600 hover:bg-purple-500 disabled:bg-slate-800 disabled:text-slate-500 text-white font-bold text-xs cursor-pointer tabular-nums"
+                                  >
+                                    {!hasInternet
+                                      ? 'Offline — Top Up Data'
+                                      : canPayBtc
+                                        ? `Pay ${kit.btcCost.toFixed(4)} BTC & Run`
+                                        : 'Insufficient BTC'}
+                                  </button>
+                                </div>
+                              </div>
+                            );
+                          })}
+                        </div>
+                      </>
+                    )}
+                  </div>
+                )}
+
+                {/* ── APP 4: RAMAZON BTC STOREFRONT ── */}
+                {section === 'RAMAZON' && (
+                  <RamazonStoreView
+                    hasInternet={hasInternet}
+                    dayNumber={dayNumber}
+                    selectedBusId={selectedBusId}
+                    laptopBtcBalance={laptopBtcBalance}
+                    usdtNairaPrice={usdtNairaPrice}
+                    ramazonShipments={ramazonShipments}
+                    ramazonCargoInventory={ramazonCargoInventory}
+                    ramazonMonthlySales={ramazonMonthlySales}
+                    ramazonMonthlyDealsUsed={ramazonMonthlyDealsUsed}
+                    onOrderItem={onOrderRamazonItem}
+                    onClaimShipment={onClaimRamazonShipment}
+                    onNavigateToBuyer={(hubId) => {
+                      onNavigateToRamazonBuyer?.(hubId);
+                      onClose();
+                    }}
+                    onOpenDataTopUp={
+                      onOpenDataTopUp
+                        ? () => {
+                            onClose();
+                            onOpenDataTopUp();
+                          }
+                        : undefined
+                    }
+                  />
+                )}
+
+                {/* ── APP 5: LFCC AUDIT SHIELD ── */}
+                {section === 'COVER' && (
+                  <div className="space-y-4">
+                    <div className="grid grid-cols-1 md:grid-cols-3 gap-3">
+                      <div className="p-4 rounded-xl bg-slate-900/65 border border-white/10">
+                        <div className="text-xs text-slate-400">Clean Bank Allowance</div>
+                        <div className="mt-1 text-lg font-bold font-mono text-amber-300 tabular-nums">
+                          ₦{cover.dailyAuditAllowanceNaira.toLocaleString()}/day
+                        </div>
+                      </div>
+                      <div className="p-4 rounded-xl bg-slate-900/65 border border-white/10">
+                        <div className="text-xs text-slate-400">Legit Cover Rating</div>
+                        <div className="mt-1 text-lg font-bold font-mono text-emerald-400 tabular-nums">
+                          {cover.legitCoverScore}/100 · {cover.sourcesCount} fronts
+                        </div>
+                      </div>
+                      <div className="p-4 rounded-xl bg-slate-900/65 border border-white/10">
+                        <div className="text-xs text-slate-400">LFCC Trace Meter</div>
+                        <div className="mt-1 text-lg font-bold font-mono text-rose-400 tabular-nums">
+                          {efccTraceMeter}% / 100%
+                        </div>
+                      </div>
+                    </div>
+
+                    <div className="p-4 rounded-xl bg-slate-900/65 border border-white/10 space-y-3">
+                      <div className="flex items-start gap-2.5">
+                        <AlertTriangle className="w-4 h-4 text-amber-400 shrink-0 mt-0.5" />
+                        <p className="text-xs text-slate-300 leading-relaxed">
+                          {cover.summaryText} Large unexplained bank inflows above ₦
+                          {cover.dailyAuditAllowanceNaira.toLocaleString()}/day flag LFCC audits. Grow Alaba Wholesale, OutDrive Pro, Fleet rentals, rareBnB, and shops to cool LFCC trace by -{cover.dailyTraceCooling}%/day.
+                        </p>
+                      </div>
+
+                      <div className="grid grid-cols-2 sm:grid-cols-4 gap-2.5 text-xs font-mono">
+                        <div className="p-3 rounded-lg bg-slate-950/75 border border-white/10">
+                          <div className="text-[10px] text-slate-400">Alaba Wholesale</div>
+                          <div className="mt-0.5 text-emerald-300 font-bold tabular-nums">
+                            ₦{alabaWholesaleRevenueTotal.toLocaleString()}
+                          </div>
+                        </div>
+                        <div className="p-3 rounded-lg bg-slate-950/75 border border-white/10">
+                          <div className="text-[10px] text-slate-400">Owned Businesses</div>
+                          <div className="mt-0.5 text-white font-bold tabular-nums">{ownedBusinesses.length}</div>
+                        </div>
+                        <div className="p-3 rounded-lg bg-slate-950/75 border border-white/10">
+                          <div className="text-[10px] text-slate-400">Fleet / OutDrive</div>
+                          <div className="mt-0.5 text-white font-bold tabular-nums">
+                            {hiredFleetCount} {isUberRegistered ? '· Partner' : ''}
+                          </div>
+                        </div>
+                        <div className="p-3 rounded-lg bg-slate-950/75 border border-white/10">
+                          <div className="text-[10px] text-slate-400">Daily Trace Cool</div>
+                          <div className="mt-0.5 text-sky-300 font-bold tabular-nums">
+                            -{cover.dailyTraceCooling}%/day
+                          </div>
+                        </div>
+                      </div>
+                    </div>
+                  </div>
+                )}
+
+                {/* ── APP 6: COLD BTC WALLET & WIRE COLE OTC EXCHANGE ── */}
+                {section === 'WALLET' && (
+                  <div className="space-y-4">
+                    <div className="grid grid-cols-1 md:grid-cols-2 gap-3">
+                      <div className="p-4 rounded-2xl bg-slate-900/75 border border-white/10 space-y-1.5">
+                        <div className="text-xs text-slate-400">Cold BTC Wallet</div>
+                        <div className="text-xl font-bold font-mono text-amber-300 tabular-nums">
+                          {laptopBtcBalance.toFixed(5)} BTC
+                        </div>
+                        <div className="text-xs font-mono text-emerald-400 tabular-nums">
+                          ≈ ${laptopUsdValue.toLocaleString()} · ₦{Math.round(laptopUsdValue * liveUsdNgnRate).toLocaleString()}
+                        </div>
+                      </div>
+
+                      <div className="p-4 rounded-2xl bg-slate-900/75 border border-white/10 space-y-2">
+                        <div className="flex items-center justify-between text-xs">
+                          <span className="text-slate-400">Wire Cole VIP Milestone</span>
+                          <span className="font-mono font-bold text-white tabular-nums">
+                            ${Math.round(wireColeTotalUsdTraded).toLocaleString()} / $10,000
+                          </span>
+                        </div>
+                        <div className="h-2 rounded-full bg-slate-950 overflow-hidden">
+                          <div
+                            className="h-full bg-gradient-to-r from-amber-400 to-fuchsia-500 transition-all"
+                            style={{ width: `${milestonePct}%` }}
+                          />
+                        </div>
+                        <div className="text-[11px] text-slate-400 truncate">
+                          {muilox10kInviteUnlocked || wireColeTotalUsdTraded >= WIRE_COLE_MILESTONE_USD
+                            ? 'Club Muilox VIP unlocked (7,435m)'
+                            : `$${Math.max(0, WIRE_COLE_MILESTONE_USD - Math.round(wireColeTotalUsdTraded)).toLocaleString()} left for VIP invite`}
+                        </div>
+                      </div>
+                    </div>
+
+                    <div className="p-4 rounded-2xl bg-slate-900/70 border border-white/10 space-y-3.5">
+                      <div className="flex flex-wrap items-center justify-between gap-2">
+                        <div className="flex items-center gap-2">
+                          <ArrowRightLeft className="w-4 h-4 text-purple-300 shrink-0" />
+                          <div>
+                            <div className="text-xs font-bold text-white">Wire Cole OTC Exchange</div>
+                            <div className="text-[11px] text-slate-400 tabular-nums">
+                              10% fee · ₦{liveUsdNgnRate.toLocaleString()}/$ · Deals {wireColeMonthlyDealsUsed}/20/mo
+                            </div>
+                          </div>
+                        </div>
+
+                        <div className="flex gap-1 bg-slate-950 p-1 rounded-lg border border-white/10 text-[11px]">
+                          <button
+                            type="button"
+                            onClick={() => setCashoutTarget('BANK')}
+                            className={`min-h-[30px] px-3 py-1 rounded cursor-pointer ${
+                              cashoutTarget === 'BANK' ? 'bg-sky-500 text-slate-950 font-semibold' : 'text-slate-400'
+                            }`}
+                          >
+                            Bank
+                          </button>
+                          <button
+                            type="button"
+                            onClick={() => setCashoutTarget('WALLET')}
+                            className={`min-h-[30px] px-3 py-1 rounded cursor-pointer ${
+                              cashoutTarget === 'WALLET'
+                                ? 'bg-amber-400 text-slate-950 font-semibold'
+                                : 'text-slate-400'
+                            }`}
+                          >
+                            Cash
+                          </button>
+                        </div>
+                      </div>
+
+                      <div className="flex flex-wrap items-center gap-1.5">
+                        <input
+                          type="number"
+                          min={WIRE_COLE_MIN_CASHOUT_USD}
+                          step={50}
+                          value={cashoutUsdInput}
+                          onChange={(e) => setCashoutUsdInput(e.target.value)}
+                          className="w-24 min-h-[38px] rounded-lg bg-slate-950 border border-white/15 px-2.5 py-1.5 text-xs font-mono font-bold text-white tabular-nums"
+                        />
+                        {[500, 1500, 4000].map((preset) => (
+                          <button
+                            key={preset}
+                            type="button"
+                            onClick={() => setCashoutUsdInput(String(preset))}
+                            className="min-h-[38px] px-2.5 py-1.5 rounded-lg bg-slate-950 hover:bg-slate-800 border border-white/10 text-[11px] font-mono text-slate-200 cursor-pointer tabular-nums"
+                          >
+                            ${preset.toLocaleString()}
+                          </button>
+                        ))}
+                        <button
+                          type="button"
+                          onClick={() => setCashoutUsdInput(String(Math.floor(laptopUsdValue)))}
+                          className="min-h-[38px] px-2.5 py-1.5 rounded-lg bg-slate-950 hover:bg-slate-800 border border-white/10 text-[11px] font-mono text-emerald-300 cursor-pointer tabular-nums"
+                        >
+                          Max
+                        </button>
+                      </div>
+
+                      <div className="flex items-center justify-between text-xs font-mono bg-slate-950 px-3 py-2.5 rounded-xl border border-white/10 tabular-nums">
+                        <span className="text-slate-400">Net ${otcNetUsd.toLocaleString()}</span>
+                        <span className="text-emerald-400 font-bold">
+                          ₦{otcNairaPreview.toLocaleString()}
+                        </span>
+                      </div>
+
+                      <button
+                        type="button"
+                        disabled={
+                          !hasInternet ||
+                          !onWireColeCashout ||
+                          wireColeMonthlyDealsUsed >= 20 ||
+                          parsedCashoutUsd < WIRE_COLE_MIN_CASHOUT_USD ||
+                          laptopUsdValue + 0.5 < parsedCashoutUsd
                         }
-                      : undefined
-                  }
-                />
-              )}
+                        onClick={() => {
+                          if (!onWireColeCashout) return;
+                          const res = onWireColeCashout(parsedCashoutUsd, cashoutTarget);
+                          setFeedback({ text: res.msg, kind: res.ok ? 'ok' : 'err' });
+                          if (res.ok) soundEngine.playCoin();
+                        }}
+                        className="w-full min-h-[46px] py-2.5 rounded-xl bg-purple-600 hover:bg-purple-500 disabled:bg-slate-800 disabled:text-slate-500 text-white font-bold text-xs cursor-pointer"
+                      >
+                        {!hasInternet
+                          ? 'Offline — Top Up Data'
+                          : wireColeMonthlyDealsUsed >= 20
+                            ? 'Monthly Limit Reached (20/20)'
+                            : parsedCashoutUsd < WIRE_COLE_MIN_CASHOUT_USD
+                              ? `Min Cashout $${WIRE_COLE_MIN_CASHOUT_USD}`
+                              : laptopUsdValue + 0.5 < parsedCashoutUsd
+                                ? `Need $${parsedCashoutUsd.toLocaleString()} BTC`
+                                : `Cash Out $${parsedCashoutUsd.toLocaleString()} BTC (+₦${otcNairaPreview.toLocaleString()})`}
+                      </button>
 
-              {/* ── SECTION 5: LFCC AUDIT SHIELD ── */}
-              {section === 'COVER' && (
-                <div className="space-y-4">
-                  <div className="grid grid-cols-1 md:grid-cols-3 gap-3">
-                    <div className="p-4 rounded-xl bg-slate-950 border border-slate-800">
-                      <div className="text-xs text-slate-400">Clean Bank Allowance</div>
-                      <div className="mt-1 text-lg font-bold font-mono text-amber-300 tabular-nums">
-                        ₦{cover.dailyAuditAllowanceNaira.toLocaleString()}/day
-                      </div>
-                    </div>
-                    <div className="p-4 rounded-xl bg-slate-950 border border-slate-800">
-                      <div className="text-xs text-slate-400">Legit Cover Rating</div>
-                      <div className="mt-1 text-lg font-bold font-mono text-emerald-400 tabular-nums">
-                        {cover.legitCoverScore}/100 · {cover.sourcesCount} fronts
-                      </div>
-                    </div>
-                    <div className="p-4 rounded-xl bg-slate-950 border border-slate-800">
-                      <div className="text-xs text-slate-400">LFCC Trace Meter</div>
-                      <div className="mt-1 text-lg font-bold font-mono text-rose-400 tabular-nums">
-                        {efccTraceMeter}% / 100%
-                      </div>
+                      <WireColePayoutTrackerCard
+                        tickets={wireColePayoutTickets}
+                        dayNumber={dayNumber}
+                      />
                     </div>
                   </div>
+                )}
+              </main>
+            </div>
 
-                  <div className="p-4 rounded-xl bg-slate-950 border border-slate-800 space-y-3">
-                    <div className="flex items-start gap-2.5">
-                      <AlertTriangle className="w-4 h-4 text-amber-400 shrink-0 mt-0.5" />
-                      <p className="text-xs text-slate-300 leading-relaxed">
-                        {cover.summaryText} Large unexplained bank inflows above ₦
-                        {cover.dailyAuditAllowanceNaira.toLocaleString()}/day flag LFCC audits. Grow Alaba Wholesale, OutDrive Pro, Fleet rentals, rareBnB, and shops to cool LFCC trace by -{cover.dailyTraceCooling}%/day.
-                      </p>
+            {/* ── BOTTOM macOS / LINUX DOCK ── */}
+            <nav
+              aria-label="EkoBook Dock"
+              className="mx-auto w-full max-w-[640px] px-1.5 py-1.5 rounded-2xl bg-slate-900/85 backdrop-blur-xl border border-white/12 shadow-xl grid grid-cols-6 gap-1 shrink-0"
+            >
+              {dockApps.map((app) => {
+                const isActive = section === app.id;
+                return (
+                  <button
+                    key={app.id}
+                    type="button"
+                    onClick={() => {
+                      setFeedback(null);
+                      setSection(app.id);
+                    }}
+                    className={`relative min-h-[50px] px-1 py-1 rounded-xl flex flex-col items-center justify-center gap-1 cursor-pointer transition ${
+                      isActive ? 'bg-white/10 text-white' : 'hover:bg-white/5 text-slate-400 hover:text-slate-200'
+                    }`}
+                  >
+                    <div
+                      className={`w-7 h-7 sm:w-8 sm:h-8 rounded-lg border flex items-center justify-center transition-transform ${
+                        isActive ? `${app.iconBgClass} scale-105` : 'bg-slate-950/70 border-white/10'
+                      }`}
+                    >
+                      {app.icon}
                     </div>
-
-                    <div className="grid grid-cols-2 sm:grid-cols-4 gap-2.5 text-xs font-mono">
-                      <div className="p-3 rounded-lg bg-slate-900 border border-slate-800">
-                        <div className="text-[10px] text-slate-400">Alaba Wholesale</div>
-                        <div className="mt-0.5 text-emerald-300 font-bold tabular-nums">
-                          ₦{alabaWholesaleRevenueTotal.toLocaleString()}
-                        </div>
-                      </div>
-                      <div className="p-3 rounded-lg bg-slate-900 border border-slate-800">
-                        <div className="text-[10px] text-slate-400">Owned Businesses</div>
-                        <div className="mt-0.5 text-white font-bold tabular-nums">{ownedBusinesses.length}</div>
-                      </div>
-                      <div className="p-3 rounded-lg bg-slate-900 border border-slate-800">
-                        <div className="text-[10px] text-slate-400">Fleet / OutDrive</div>
-                        <div className="mt-0.5 text-white font-bold tabular-nums">
-                          {hiredFleetCount} {isUberRegistered ? '· Partner' : ''}
-                        </div>
-                      </div>
-                      <div className="p-3 rounded-lg bg-slate-900 border border-slate-800">
-                        <div className="text-[10px] text-slate-400">Daily Trace Cool</div>
-                        <div className="mt-0.5 text-sky-300 font-bold tabular-nums">
-                          -{cover.dailyTraceCooling}%/day
-                        </div>
-                      </div>
-                    </div>
-                  </div>
-                </div>
-              )}
-            </main>
+                    <span className="text-[10px] font-medium leading-none truncate max-w-full">
+                      {app.label}
+                    </span>
+                    {app.badgeText && (
+                      <span className="absolute top-1 right-1.5 min-w-[14px] h-[14px] px-1 rounded-full bg-amber-400 text-slate-950 text-[9px] font-bold flex items-center justify-center tabular-nums">
+                        {app.badgeText}
+                      </span>
+                    )}
+                    <span
+                      className={`w-1 h-1 rounded-full transition-opacity ${
+                        isActive ? 'bg-amber-300 opacity-100' : 'opacity-0'
+                      }`}
+                    />
+                  </button>
+                );
+              })}
+            </nav>
           </div>
         )}
       </div>
