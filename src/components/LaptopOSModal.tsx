@@ -142,6 +142,13 @@ interface LaptopOSModalProps {
   onNavigateToRamazonBuyer?: (hubId: RamazonBuyerHubId) => void;
   onConsumeOnlineData?: (mbCost: number, opts?: { silentZero?: boolean }) => { ok: boolean; error?: string };
   onOpenDataTopUp?: () => void;
+  atHome?: boolean;
+  isHomeBroadbandPlaced?: boolean;
+  phoneLeftAtHome?: boolean;
+  phoneBatteryPercent?: number;
+  phoneHotspotEnabled?: boolean;
+  hotspotConnectedLaptop?: boolean;
+  onConnectHotspot?: () => boolean;
 }
 
 type DesktopAppId = 'FRAUD' | 'STORE' | 'DARKWEB' | 'RAMAZON' | 'COVER' | 'WALLET';
@@ -220,6 +227,13 @@ export const LaptopOSModal: React.FC<LaptopOSModalProps> = ({
   onNavigateToRamazonBuyer,
   onConsumeOnlineData,
   onOpenDataTopUp,
+  atHome = false,
+  isHomeBroadbandPlaced = false,
+  phoneLeftAtHome = false,
+  phoneBatteryPercent = 88,
+  phoneHotspotEnabled = false,
+  hotspotConnectedLaptop = false,
+  onConnectHotspot,
 }) => {
   const [section, setSection] = useState<DesktopAppId>('FRAUD');
   const [workspace, setWorkspace] = useState<DesktopWorkspace>('OS-1');
@@ -311,17 +325,27 @@ export const LaptopOSModal: React.FC<LaptopOSModalProps> = ({
   ]);
 
   useEffect(() => {
-    if (!isOpen || !laptopOwned || !powerSummary.effectivePowerOn) return;
+    const poweredNow = atHome ? powerSummary.effectivePowerOn : Boolean(laptopInBag);
+    if (!isOpen || !laptopOwned || !poweredNow) return;
     if (section === 'COVER' || section === 'STORE' || section === 'WALLET') return;
-    const homeWifi = isHomeBroadbandActive(homeBroadband, dayNumber, powerSummary.effectivePowerOn);
-    if (!homeWifi && mobileDataMb <= 0) return;
+    const homeWifi = Boolean(
+      atHome && isHomeBroadbandPlaced && isHomeBroadbandActive(homeBroadband, dayNumber, powerSummary.effectivePowerOn)
+    );
+    const hotspotNet = Boolean(
+      (!phoneLeftAtHome || atHome) &&
+        phoneBatteryPercent > 0 &&
+        phoneHotspotEnabled &&
+        hotspotConnectedLaptop &&
+        mobileDataMb > 0
+    );
+    if (!homeWifi && !hotspotNet) return;
     const timer = window.setInterval(() => {
       const perTickMb = DATA_BURN_RATES_MB.LAPTOP_FRAUD_AND_RAMAZON_PER_MIN * (2 / 60);
       const res = onConsumeOnlineData?.(perTickMb, { silentZero: true });
       if (res && !res.ok) {
         setActiveScenario(null);
         setFeedback({
-          text: 'Out of Data (0 MB). Online workstation session paused — top up SIM data or activate Home Wi-Fi.',
+          text: res.error || 'Out of Data (0 MB). Online workstation session paused — top up SIM data or activate Home Wi-Fi.',
           kind: 'err',
         });
       }
@@ -330,6 +354,13 @@ export const LaptopOSModal: React.FC<LaptopOSModalProps> = ({
   }, [
     isOpen,
     laptopOwned,
+    laptopInBag,
+    atHome,
+    isHomeBroadbandPlaced,
+    phoneLeftAtHome,
+    phoneBatteryPercent,
+    phoneHotspotEnabled,
+    hotspotConnectedLaptop,
     powerSummary.effectivePowerOn,
     section,
     homeBroadband,
@@ -340,7 +371,7 @@ export const LaptopOSModal: React.FC<LaptopOSModalProps> = ({
 
   if (!isOpen) return null;
 
-  const powerOnline = powerSummary.effectivePowerOn;
+  const powerOnline = atHome ? powerSummary.effectivePowerOn : Boolean(laptopInBag);
   const cover = computeLegitCoverSummary({
     ownedBusinesses,
     rentedCommercial,
@@ -356,18 +387,33 @@ export const LaptopOSModal: React.FC<LaptopOSModalProps> = ({
   const activePrivacy = LAPTOP_PRIVACY_TIERS[laptopPrivacyTier];
   const hasDarkwebTunnel = laptopPrivacyTier === 'VPN' || laptopPrivacyTier === 'SOCKS5';
   const totalNairaAvailable = payFrom === 'BANK' ? bankBalanceNaira : walletNaira;
-  const homeWifiOnline = isHomeBroadbandActive(homeBroadband, dayNumber, powerOnline);
-  const hasInternet = homeWifiOnline || mobileDataMb > 0;
+  const homeWifiOnline = Boolean(
+    atHome &&
+      isHomeBroadbandPlaced &&
+      isHomeBroadbandActive(homeBroadband, dayNumber, powerSummary.effectivePowerOn)
+  );
+  const hotspotOnline = Boolean(
+    (!phoneLeftAtHome || atHome) &&
+      phoneBatteryPercent > 0 &&
+      phoneHotspotEnabled &&
+      hotspotConnectedLaptop &&
+      mobileDataMb > 0
+  );
+  const hasInternet = homeWifiOnline || hotspotOnline;
   const netShortLabel = homeWifiOnline
     ? `${homeBroadband?.remainingGb.toFixed(0)} GB`
-    : mobileDataMb > 0
-      ? formatMbCompact(mobileDataMb)
-      : '0 MB';
+    : hotspotOnline
+      ? `HS · ${formatMbCompact(mobileDataMb)}`
+      : 'OFFLINE';
   const netFullLabel = homeWifiOnline
     ? `${homeBroadband?.provider === 'MOONLINK' ? 'Moonlink Dish' : 'Fiber2 Wi-Fi'} (${homeBroadband?.remainingGb.toFixed(0)} GB)`
-    : mobileDataMb > 0
-      ? `${MOBILE_CARRIERS[mobileCarrierId].name} (${formatMbCompact(mobileDataMb)})`
-      : 'OFFLINE (0 MB)';
+    : hotspotOnline
+      ? `Phone Hotspot · ${MOBILE_CARRIERS[mobileCarrierId].name} (${formatMbCompact(mobileDataMb)})`
+      : !atHome && phoneLeftAtHome
+        ? 'OFFLINE (Phone Left at Home)'
+        : mobileDataMb > 0
+          ? 'OFFLINE (Connect Phone Hotspot)'
+          : 'OFFLINE (0 MB)';
 
   const liveUsdNgnRate = getLiveUsdNgnRate(usdtNairaPrice);
   const laptopUsdValue = btcToUsd(laptopBtcBalance);
@@ -600,8 +646,8 @@ export const LaptopOSModal: React.FC<LaptopOSModalProps> = ({
               className={`hidden sm:inline-flex min-h-[30px] items-center gap-1.5 px-2 py-1 rounded-md border text-[11px] font-mono tabular-nums whitespace-nowrap shrink-0 cursor-pointer transition ${
                 homeWifiOnline
                   ? 'border-emerald-500/35 bg-emerald-500/10 text-emerald-300'
-                  : mobileDataMb > 0
-                    ? 'border-white/10 bg-white/5 text-slate-200'
+                  : hotspotOnline
+                    ? 'border-sky-500/35 bg-sky-500/10 text-sky-200'
                     : 'border-rose-500/45 bg-rose-500/15 text-rose-300'
               }`}
             >
@@ -883,17 +929,56 @@ export const LaptopOSModal: React.FC<LaptopOSModalProps> = ({
               {/* Scrollable App Viewport */}
               <main className="flex-1 overflow-y-auto p-3.5 sm:p-5 space-y-4">
                 {!hasInternet && section !== 'COVER' && section !== 'STORE' && (
-                  <NoDataPromptBanner
-                    title={`No Data — Online Workstation Session Paused (${DATA_BURN_RATES_MB.LAPTOP_FRAUD_AND_RAMAZON_PER_MIN} MB/min)`}
-                    onTopUp={
-                      onOpenDataTopUp
-                        ? () => {
-                            onClose();
-                            onOpenDataTopUp();
-                          }
-                        : undefined
-                    }
-                  />
+                  <div className="space-y-2">
+                    <NoDataPromptBanner
+                      title={
+                        !atHome && phoneLeftAtHome
+                          ? 'Offline — Phone Left on Table at Home'
+                          : atHome && Boolean(homeBroadband?.provider) && !isHomeBroadbandPlaced
+                            ? 'Home Router Not Placed Yet'
+                            : mobileDataMb > 0
+                              ? 'Offline — Connect Phone Personal Hotspot'
+                              : `No Data — Online Workstation Session Paused (${DATA_BURN_RATES_MB.LAPTOP_FRAUD_AND_RAMAZON_PER_MIN} MB/min)`
+                      }
+                      description={
+                        !atHome && phoneLeftAtHome
+                          ? 'Your phone is sitting on the table at home, so Personal Hotspot cannot share mobile data outside.'
+                          : atHome && Boolean(homeBroadband?.provider) && !isHomeBroadbandPlaced
+                            ? 'Use Arrange inside your apartment to place your Fiber2 router or Moonlink dish before Home Wi-Fi comes online.'
+                            : mobileDataMb > 0
+                              ? `Pair this EkoBook Pro with your Phone Hotspot to browse on ${MOBILE_CARRIERS[mobileCarrierId].name} (${formatMbCompact(mobileDataMb)}).`
+                              : undefined
+                      }
+                      onTopUp={
+                        onOpenDataTopUp && (atHome || !phoneLeftAtHome)
+                          ? () => {
+                              onClose();
+                              onOpenDataTopUp();
+                            }
+                          : undefined
+                      }
+                    />
+                    {onConnectHotspot && (!phoneLeftAtHome || atHome) && phoneBatteryPercent > 0 && mobileDataMb > 0 && (
+                      <div className="flex justify-center">
+                        <button
+                          type="button"
+                          onClick={() => {
+                            const ok = onConnectHotspot();
+                            setFeedback({
+                              text: ok
+                                ? 'Connected EkoBook Pro to Phone Personal Hotspot!'
+                                : 'Could not enable Phone Hotspot right now.',
+                              kind: ok ? 'ok' : 'err',
+                            });
+                          }}
+                          className="px-4 py-2 rounded-xl bg-sky-400 hover:bg-sky-300 text-slate-950 text-xs font-black cursor-pointer inline-flex items-center gap-1.5 shadow"
+                        >
+                          <Wifi className="w-3.5 h-3.5" />
+                          <span>Connect via Phone Hotspot</span>
+                        </button>
+                      </div>
+                    )}
+                  </div>
                 )}
 
                 {feedback && (

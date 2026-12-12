@@ -49,6 +49,8 @@ import {
   UnilagEnrollmentState,
   ImportedResaleVehicleUnit,
   InsiderStockTip,
+  PhoneHardwareHealth,
+  PhoneHardwareIssues,
 } from '../types/game';
 import {
   NAIJAVEST_STOCKS,
@@ -206,6 +208,8 @@ import {
   Play,
   Pause,
   Film,
+  Laptop,
+  Tablet,
 } from 'lucide-react';
 import {
   DownloadableAppId,
@@ -529,12 +533,26 @@ interface PhoneModalProps {
   wireColeMonthlyDealsUsed?: number;
   onEnterOffice2D?: (officeId: string) => void;
   onOrderChowdeckFood?: (food: (typeof CHOWDECK_MENU)[number]) => boolean;
+  phoneLeftAtHome?: boolean;
+  phoneChargingOnTable?: boolean;
+  phoneHealth?: PhoneHardwareHealth;
+  phoneIssues?: PhoneHardwareIssues;
+  phoneHotspotEnabled?: boolean;
+  hotspotConnectedLaptop?: boolean;
+  hotspotConnectedTablet?: boolean;
+  tabletOwned?: boolean;
+  tabletInBag?: boolean;
+  isHomeBroadbandPlaced?: boolean;
+  onToggleHotspot?: (next?: boolean) => boolean;
+  onToggleHotspotDevice?: (device: 'LAPTOP' | 'TABLET', next?: boolean) => boolean;
+  onOpenTablet?: () => void;
 }
 
 export type PhoneApp =
   | 'HOME'
   | 'DIALER'
   | 'DATA_SETTINGS'
+  | 'HOTSPOT'
   | 'APP_MARKET'
   | 'QCASH'
   | '9JA_STOCKS'
@@ -569,6 +587,7 @@ type HomeAppId =
   | 'MESSAGES'
   | 'CONTACTS'
   | 'DATA_SETTINGS'
+  | 'HOTSPOT'
   | 'APP_MARKET'
   | 'OUTDRIVE_PRO'
   | 'MAPS'
@@ -601,6 +620,7 @@ const DEFAULT_HOME_APP_ORDER: HomeAppId[] = [
   'MESSAGES',
   'CONTACTS',
   'DATA_SETTINGS',
+  'HOTSPOT',
   'APP_MARKET',
   'OUTDRIVE_PRO',
   'MAPS',
@@ -856,6 +876,19 @@ export const PhoneModal: React.FC<PhoneModalProps> = ({
   ahmedaTotalBulkSoldNaira = 0,
   onEnterOffice2D,
   onOrderChowdeckFood,
+  phoneLeftAtHome = false,
+  phoneChargingOnTable = false,
+  phoneHealth = { battery: 100, chargingPort: 100, screen: 100 },
+  phoneIssues = { battery: false, chargingPort: false, screen: false },
+  phoneHotspotEnabled = false,
+  hotspotConnectedLaptop = false,
+  hotspotConnectedTablet = false,
+  tabletOwned = false,
+  tabletInBag = false,
+  isHomeBroadbandPlaced = true,
+  onToggleHotspot,
+  onToggleHotspotDevice,
+  onOpenTablet,
 }) => {
   const [careerShiftNotice, setCareerShiftNotice] = useState<{ ok: boolean; msg: string } | null>(null);
   const [outDriveRegFeedback, setOutDriveRegFeedback] = useState<string | null>(null);
@@ -1031,6 +1064,7 @@ export const PhoneModal: React.FC<PhoneModalProps> = ({
 
   const homeWifiActiveGlobal =
     atHome &&
+    isHomeBroadbandPlaced &&
     isHomeBroadbandActive(
       effectiveBroadband,
       gameState.dayNumber || 1,
@@ -1467,7 +1501,10 @@ export const PhoneModal: React.FC<PhoneModalProps> = ({
 
         {/* Top Status Bar */}
         {(() => {
-          const homeWifiLive = atHome && isHomeBroadbandActive(effectiveBroadband, gameState.dayNumber || 1, computedPowerSummary.effectivePowerOn);
+          const homeWifiLive =
+            atHome &&
+            isHomeBroadbandPlaced &&
+            isHomeBroadbandActive(effectiveBroadband, gameState.dayNumber || 1, computedPowerSummary.effectivePowerOn);
           const sig = getCarrierSignalAtPlace(mobileCarrierId, currentPlaceName);
           return (
             <div className="h-10 pt-2 px-7 flex items-center justify-between text-xs text-white z-40 shrink-0 font-medium select-none">
@@ -1475,6 +1512,17 @@ export const PhoneModal: React.FC<PhoneModalProps> = ({
                 {gameState.shiftClockDisplay || '08:00 AM'}
               </span>
               <div className="flex items-center gap-1.5 opacity-95 text-[10.5px]">
+                {phoneHotspotEnabled && (
+                  <button
+                    type="button"
+                    onClick={() => setActiveApp('HOTSPOT')}
+                    title="Personal Hotspot Active"
+                    className="inline-flex items-center gap-0.5 px-1.5 py-0.5 rounded-full bg-indigo-500/35 border border-indigo-400/50 text-indigo-200 font-mono text-[9.5px] font-bold cursor-pointer"
+                  >
+                    <Radio className="w-2.5 h-2.5" />
+                    <span>HS</span>
+                  </button>
+                )}
                 <button
                   type="button"
                   onClick={() => setActiveApp('DATA_SETTINGS')}
@@ -1519,6 +1567,47 @@ export const PhoneModal: React.FC<PhoneModalProps> = ({
           );
         })()}
 
+        {/* Hardware Fault Strip (Battery / Charging Port / Cracked Screen) */}
+        {(phoneIssues.battery || phoneIssues.chargingPort || phoneIssues.screen) && (
+          <div className="mx-3 mt-1 px-2.5 py-1 rounded-xl bg-rose-950/90 border border-rose-500/45 text-[10px] text-rose-200 flex items-center justify-between gap-2 z-40 shrink-0">
+            <span className="truncate font-semibold">
+              🛠️ Hardware Issue:{' '}
+              {[
+                phoneIssues.battery ? 'Battery (55% cap)' : '',
+                phoneIssues.chargingPort ? 'Charging Port Broken' : '',
+                phoneIssues.screen ? 'Screen Cracked' : '',
+              ]
+                .filter(Boolean)
+                .join(' · ')}
+            </span>
+            <span className="font-mono text-[9.5px] text-amber-300 shrink-0">
+              {phoneHealth.battery}%/{phoneHealth.chargingPort}%/{phoneHealth.screen}%
+            </span>
+          </div>
+        )}
+
+        {/* Cracked Glass Visual Overlay when Screen Damaged */}
+        {phoneIssues.screen && (
+          <svg
+            viewBox="0 0 360 720"
+            className="pointer-events-none absolute inset-0 w-full h-full z-40 opacity-55"
+            preserveAspectRatio="none"
+          >
+            <path
+              d="M340 40 L275 118 L245 148 L190 230 M275 118 L315 170 L348 215 M245 148 L185 162 L120 198 M190 230 L215 310 L175 395 M340 40 L295 85 L220 75"
+              stroke="rgba(255,255,255,0.62)"
+              strokeWidth="1.6"
+              fill="none"
+            />
+            <path
+              d="M275 118 L255 210 M185 162 L152 245 M215 310 L275 345"
+              stroke="rgba(203,213,225,0.38)"
+              strokeWidth="1"
+              fill="none"
+            />
+          </svg>
+        )}
+
         {/* Phone Close Button (Home Screen & Standard Sub-Apps; custom-header apps render inline Close) */}
         {activeApp !== 'AGS' && activeApp !== 'SOLAR_FIRST' && activeApp !== 'TUNDAHEADBUTT' && activeApp !== 'SERVER_CONNECT' && (
           <button
@@ -1546,20 +1635,15 @@ export const PhoneModal: React.FC<PhoneModalProps> = ({
               <div className="space-y-1">
                 <h2 className="text-base font-['Bungee'] text-rose-300">PHONE BATTERY 0%</h2>
                 <p className="text-xs text-stone-300 max-w-[260px]">
-                  OutDrive, Bank, My Ads, and Lagos Spaces are locked until your phone receives power.
+                  {phoneIssues.chargingPort
+                    ? 'Your charging port is damaged! Replace it using a DIY Phone Repair Kit in your Bag or at Computer Village.'
+                    : atHome
+                      ? 'Drop your phone on a table inside your house while power is on, or use a Power Bank.'
+                      : 'Phone dead! Head home and drop it on a table to charge, or use a Power Bank.'}
                 </p>
               </div>
               <div className="w-full max-w-[270px] space-y-2 pt-1">
-                {computedPowerSummary.effectivePowerOn && onChargePhone && (
-                  <button
-                    type="button"
-                    onClick={() => setShowPlugMiniGame(true)}
-                    className="w-full py-2.5 rounded-xl bg-emerald-400 hover:bg-emerald-300 text-stone-950 font-black text-xs cursor-pointer"
-                  >
-                    ⚡ Plug Into Powered Outlet (100%)
-                  </button>
-                )}
-                {ownPowerBank && pbPercent > 0 && onUsePowerBank && (
+                {ownPowerBank && pbPercent > 0 && !phoneIssues.chargingPort && onUsePowerBank && (
                   <button
                     type="button"
                     onClick={() => {
@@ -1581,9 +1665,9 @@ export const PhoneModal: React.FC<PhoneModalProps> = ({
                     🛒 Order 20,000mAh Power Bank (₦{POWER_BANK_PRICE.toLocaleString()})
                   </button>
                 )}
-                {!computedPowerSummary.effectivePowerOn && (
+                {!computedPowerSummary.effectivePowerOn && atHome && (
                   <p className="text-[10.5px] font-mono text-amber-300/90">
-                    Home NEPA is currently OFF — start Generator, go home with Solar, or use a Power Bank.
+                    Home NEPA is OFF — start Generator or Solar, then drop phone on your table!
                   </p>
                 )}
               </div>
@@ -1656,6 +1740,10 @@ export const PhoneModal: React.FC<PhoneModalProps> = ({
                   case 'DATA_SETTINGS':
                     soundEngine.playCoin();
                     setActiveApp('DATA_SETTINGS');
+                    break;
+                  case 'HOTSPOT':
+                    soundEngine.playCoin();
+                    setActiveApp('HOTSPOT');
                     break;
                   case 'APP_MARKET':
                     soundEngine.playCoin();
@@ -1810,6 +1898,28 @@ export const PhoneModal: React.FC<PhoneModalProps> = ({
                     badgeNode = (
                       <span className="absolute top-0 right-1 px-1.5 py-0.5 bg-rose-500 text-white rounded-full text-[9px] font-black border border-stone-900">
                         0MB
+                      </span>
+                    );
+                  }
+                  break;
+                case 'HOTSPOT':
+                  label = 'Hotspot';
+                  labelClass = phoneHotspotEnabled ? 'text-indigo-200 font-semibold' : 'text-stone-200';
+                  iconNode = (
+                    <div
+                      className={`w-14 h-14 rounded-2xl border flex items-center justify-center shadow-lg ${
+                        phoneHotspotEnabled
+                          ? 'bg-gradient-to-br from-indigo-500 via-sky-500 to-emerald-600 border-emerald-300/70'
+                          : 'bg-gradient-to-br from-indigo-700 to-slate-800 border-indigo-400/40'
+                      }`}
+                    >
+                      <Radio className="w-7 h-7 text-white" />
+                    </div>
+                  );
+                  if (phoneHotspotEnabled) {
+                    badgeNode = (
+                      <span className="absolute top-0 right-1 px-1.5 py-0.5 bg-emerald-400 text-stone-950 rounded-full text-[9px] font-black border border-stone-900 shadow">
+                        ON
                       </span>
                     );
                   }
@@ -8834,11 +8944,13 @@ export const PhoneModal: React.FC<PhoneModalProps> = ({
           {(activeApp === 'APP_MARKET' ||
             activeApp === 'DIALER' ||
             activeApp === 'DATA_SETTINGS' ||
+            activeApp === 'HOTSPOT' ||
             activeApp === 'QCASH' ||
             activeApp === 'RAMAZON' ||
             activeApp === 'YTUBE') && (() => {
             const homeWifiActive =
               atHome &&
+              isHomeBroadbandPlaced &&
               isHomeBroadbandActive(
                 effectiveBroadband,
                 gameState.dayNumber || 1,
@@ -8849,6 +8961,7 @@ export const PhoneModal: React.FC<PhoneModalProps> = ({
               APP_MARKET: 'App Market',
               DIALER: 'Phone & 7-Digit SIM',
               DATA_SETTINGS: 'SIM, Data & Broadband',
+              HOTSPOT: 'Personal Hotspot (Tether)',
               QCASH: 'Qcash Loans',
               RAMAZON: 'Ramazon Global (BTC)',
               YTUBE: 'YTUBE Stream',
@@ -8960,6 +9073,7 @@ export const PhoneModal: React.FC<PhoneModalProps> = ({
                       dayNumber={gameState.dayNumber || 1}
                       atHome={atHome}
                       homePowerOnline={computedPowerSummary.effectivePowerOn}
+                      isHomeBroadbandPlaced={isHomeBroadbandPlaced}
                       walletNaira={gameState.walletNaira}
                       bankBalanceNaira={gameState.bankBalanceNaira}
                       onSwitchCarrier={(carrier, useBank) =>
@@ -8978,6 +9092,135 @@ export const PhoneModal: React.FC<PhoneModalProps> = ({
                           : { ok: false, error: 'Broadband unavailable.' }
                       }
                     />
+                  )}
+                  {activeApp === 'HOTSPOT' && (
+                    <div className="space-y-3 text-white pb-4">
+                      <div className="rounded-2xl bg-gradient-to-br from-indigo-950/90 via-slate-900 to-slate-950 border border-indigo-400/40 p-3.5 space-y-2.5">
+                        <div className="flex items-center justify-between gap-2">
+                          <div>
+                            <div className="text-[10px] font-black uppercase tracking-wider text-indigo-300">
+                              Personal Hotspot (DanfoTether)
+                            </div>
+                            <div className="text-sm font-black text-white">
+                              {phoneHotspotEnabled ? 'Hotspot Broadcasting' : 'Hotspot OFF'}
+                            </div>
+                          </div>
+                          <button
+                            type="button"
+                            onClick={() => onToggleHotspot?.()}
+                            className={`px-3.5 py-2 rounded-xl text-xs font-black cursor-pointer transition ${
+                              phoneHotspotEnabled
+                                ? 'bg-emerald-400 hover:bg-emerald-300 text-stone-950'
+                                : 'bg-indigo-600 hover:bg-indigo-500 text-white'
+                            }`}
+                          >
+                            {phoneHotspotEnabled ? 'Turn OFF' : 'Turn ON'}
+                          </button>
+                        </div>
+
+                        <div className="text-[11px] text-slate-300 leading-snug">
+                          {homeWifiActive
+                            ? `At Home: Phone is using ${effectiveBroadband.provider === 'MOONLINK' ? 'Moonlink' : 'Fiber2'} Home Wi-Fi. Laptop & Tablet connect directly to your Home Wi-Fi router.`
+                            : mobileDataMb > 0
+                              ? `Outside Home: Sharing ${MOBILE_CARRIERS[mobileCarrierId].name} SIM Data (${formatMbCompact(mobileDataMb)} left) with paired devices.`
+                              : '0 MB Mobile Data left! Buy a prepaid data bundle in Network settings before tethering outside.'}
+                        </div>
+
+                        {phoneBattery <= 5 && (
+                          <div className="text-[10.5px] font-bold text-rose-300 bg-rose-500/15 border border-rose-400/35 rounded-xl px-2.5 py-1.5">
+                            🪫 Phone battery too low ({phoneBattery}%). Charge on your house table or Power Bank to run Hotspot.
+                          </div>
+                        )}
+                      </div>
+
+                      {/* Paired Device 1: EkoBook Pro Laptop */}
+                      <div className="rounded-2xl bg-slate-900 border border-white/10 p-3 space-y-2">
+                        <div className="flex items-center justify-between gap-2">
+                          <div className="flex items-center gap-2 min-w-0">
+                            <div className="w-9 h-9 rounded-xl bg-purple-500/20 border border-purple-400/40 flex items-center justify-center shrink-0">
+                              <Laptop className="w-4 h-4 text-purple-300" />
+                            </div>
+                            <div className="min-w-0">
+                              <div className="text-xs font-black text-white truncate">EkoBook Pro Laptop</div>
+                              <div className="text-[10px] text-slate-400">
+                                {!laptopOwned
+                                  ? 'Not owned yet'
+                                  : hotspotConnectedLaptop
+                                    ? 'Paired to Phone Hotspot'
+                                    : 'Disconnected from Hotspot'}
+                              </div>
+                            </div>
+                          </div>
+                          <button
+                            type="button"
+                            disabled={!laptopOwned}
+                            onClick={() => onToggleHotspotDevice?.('LAPTOP')}
+                            className={`px-3 py-1.5 rounded-xl text-[11px] font-black cursor-pointer disabled:opacity-40 ${
+                              hotspotConnectedLaptop
+                                ? 'bg-emerald-500/25 border border-emerald-400/50 text-emerald-200'
+                                : 'bg-white/10 hover:bg-white/20 text-white'
+                            }`}
+                          >
+                            {hotspotConnectedLaptop ? 'Connected' : 'Connect'}
+                          </button>
+                        </div>
+                      </div>
+
+                      {/* Paired Device 2: EyePed Pro Tablet */}
+                      <div className="rounded-2xl bg-slate-900 border border-white/10 p-3 space-y-2">
+                        <div className="flex items-center justify-between gap-2">
+                          <div className="flex items-center gap-2 min-w-0">
+                            <div className="w-9 h-9 rounded-xl bg-sky-500/20 border border-sky-400/40 flex items-center justify-center shrink-0">
+                              <Tablet className="w-4 h-4 text-sky-300" />
+                            </div>
+                            <div className="min-w-0">
+                              <div className="text-xs font-black text-white truncate">EyePed Pro Tablet</div>
+                              <div className="text-[10px] text-slate-400">
+                                {!tabletOwned
+                                  ? 'Buy at Computer Village (₦165,000)'
+                                  : hotspotConnectedTablet
+                                    ? 'Paired to Phone Hotspot'
+                                    : tabletInBag
+                                      ? 'In Bag · Tap Connect'
+                                      : 'Tap Connect to tether'}
+                              </div>
+                            </div>
+                          </div>
+                          <button
+                            type="button"
+                            disabled={!tabletOwned}
+                            onClick={() => onToggleHotspotDevice?.('TABLET')}
+                            className={`px-3 py-1.5 rounded-xl text-[11px] font-black cursor-pointer disabled:opacity-40 ${
+                              hotspotConnectedTablet
+                                ? 'bg-emerald-500/25 border border-emerald-400/50 text-emerald-200'
+                                : 'bg-white/10 hover:bg-white/20 text-white'
+                            }`}
+                          >
+                            {hotspotConnectedTablet ? 'Connected' : 'Connect'}
+                          </button>
+                        </div>
+                        {tabletOwned && onOpenTablet && (
+                          <button
+                            type="button"
+                            onClick={() => {
+                              onClose();
+                              onOpenTablet();
+                            }}
+                            className="w-full py-2 rounded-xl bg-sky-500/20 hover:bg-sky-500/30 border border-sky-400/40 text-sky-200 text-[11px] font-black cursor-pointer"
+                          >
+                            Open EyePed Pro Tablet ➔
+                          </button>
+                        )}
+                      </div>
+
+                      {!hasInternet && (
+                        <NoDataPromptBanner
+                          title="No Active Internet to Share"
+                          description="Buy SIM data or install/place Home Broadband to share internet."
+                          onTopUp={() => setActiveApp('DATA_SETTINGS')}
+                        />
+                      )}
+                    </div>
                   )}
                   {activeApp === 'QCASH' && (
                     <QcashAppView

@@ -74,6 +74,8 @@ import {
   ImportedResaleVehicleUnit,
   InsiderStockTip,
   LaptopSoftwareId,
+  PhoneHardwarePartKey,
+  DiyRepairSupplyId,
 } from './types/game';
 import {
   MARKET_ASSET_MAP,
@@ -297,6 +299,7 @@ const Dealership = lazyNamed(() => import('./components/Dealership'), 'Dealershi
 const HotelShortLet2D = lazyNamed(() => import('./components/HotelShortLet2D'), 'HotelShortLet2D');
 const LaptopOSModal = lazyNamed(() => import('./components/LaptopOSModal'), 'LaptopOSModal');
 const EfccRaidModal = lazyNamed(() => import('./components/EfccRaidModal'), 'EfccRaidModal');
+const TabletModal = lazyNamed(() => import('./components/TabletModal'), 'TabletModal');
 import {
   AGENCY_BUSINESS_LISTINGS,
   AGENCY_RENTAL_LISTINGS,
@@ -327,6 +330,11 @@ import {
   INSIDER_STOCK_TIP_COST_NAIRA,
   DARKWEB_ILLEGAL_DEALS,
   getRareBnbBillingMode,
+  PHONE_REPAIR_TRAINING_COST,
+  LAPTOP_REPAIR_TRAINING_COST,
+  TABLET_PURCHASE_PRICE,
+  PHONE_TECH_REPAIR_FEES,
+  DIY_REPAIR_SUPPLIES,
 } from './game/economyData';
 import {
   Trophy,
@@ -699,6 +707,7 @@ export default function App() {
   const [isAjoOpen, setIsAjoOpen] = useState<boolean>(false);
   const [isHome2DOpen, setIsHome2DOpen] = useState<boolean>(false);
   const [isLaptopOpen, setIsLaptopOpen] = useState<boolean>(false);
+  const [isTabletOpen, setIsTabletOpen] = useState<boolean>(false);
   const [pendingEfccRaid, setPendingEfccRaid] = useState<EfccRaidRecord | null>(null);
   const [isLeaderboardOpen, setIsLeaderboardOpen] = useState<boolean>(false);
   const [isDealershipOpen, setIsDealershipOpen] = useState<boolean>(false);
@@ -790,6 +799,16 @@ export default function App() {
     homeUpgradesValueNaira +
     businessesValueNaira;
 
+  const unplacedHomeItems = saveData.unplacedHomeItems || [];
+  const isSolarMpptPlaced = !unplacedHomeItems.includes('solar_mppt');
+  const isHomeBroadbandPlaced = useMemo(() => {
+    const hb = saveData.homeBroadband || createDefaultHomeBroadband();
+    if (!hb.provider) return false;
+    if (unplacedHomeItems.includes('fiber_router')) return false;
+    if (hb.provider === 'MOONLINK' && unplacedHomeItems.includes('moonlink_dish')) return false;
+    return true;
+  }, [saveData.homeBroadband, unplacedHomeItems]);
+
   const homePowerSummary = useMemo<HomePowerSummary>(
     () =>
       computeHomePowerSummary({
@@ -801,7 +820,7 @@ export default function App() {
         solarBatteryType: saveData.solarBatteryType ?? 'CHEAP_LEAD_ACID',
         solarBatteryCount: saveData.solarBatteryCount ?? 0,
         solarBatteryPercent: saveData.solarBatteryPercent ?? 100,
-        solarInverterOn: saveData.solarInverterOn !== false,
+        solarInverterOn: saveData.solarInverterOn !== false && isSolarMpptPlaced,
         homeAppliances: saveData.homeAppliances,
         hasGenerator: saveData.hasGenerator,
         generatorModel: saveData.generatorModel,
@@ -823,6 +842,7 @@ export default function App() {
       saveData.solarBatteryCount,
       saveData.solarBatteryPercent,
       saveData.solarInverterOn,
+      isSolarMpptPlaced,
       saveData.homeAppliances,
       saveData.hasGenerator,
       saveData.generatorModel,
@@ -1643,7 +1663,7 @@ export default function App() {
         solarBatteryType: saveData.solarBatteryType ?? 'CHEAP_LEAD_ACID',
         solarBatteryCount: saveData.solarBatteryCount ?? 0,
         solarBatteryPercent: solarStep.nextSolarBatteryPercent,
-        solarInverterOn: saveData.solarInverterOn !== false,
+        solarInverterOn: saveData.solarInverterOn !== false && !unplacedHomeItems.includes('solar_mppt'),
         homeAppliances: saveData.homeAppliances,
         hasGenerator: saveData.hasGenerator,
         generatorModel: saveData.generatorModel,
@@ -1655,14 +1675,17 @@ export default function App() {
         worldMinutes: nextMins,
         nepaBillDue: dueNepa,
       });
-      const autoChargePhone = futurePowerSummary.effectivePowerOn && elapsedMins >= 30;
-      const nextPhoneBattery = autoChargePhone
-        ? 100
-        : (saveData.phoneBatteryPercent ?? gameStateRef.current.phoneBatteryPercent ?? 88);
-      const nextPowerBankPct =
-        autoChargePhone && (saveData.hasPowerBank || gameStateRef.current.hasPowerBank)
-          ? 100
-          : (saveData.powerBankPercent ?? gameStateRef.current.powerBankPercent ?? 0);
+      const phoneIssuesNow = saveData.phoneIssues || { battery: false, chargingPort: false, screen: false };
+      const shouldTableChargePhone =
+        Boolean(saveData.phoneLeftAtHome) &&
+        Boolean(saveData.phoneChargingOnTable) &&
+        futurePowerSummary.effectivePowerOn &&
+        !phoneIssuesNow.chargingPort;
+      const maxPhoneChargeCap = phoneIssuesNow.battery ? 55 : 100;
+      const curPhoneBatt = saveData.phoneBatteryPercent ?? gameStateRef.current.phoneBatteryPercent ?? 88;
+      const nextPhoneBattery = shouldTableChargePhone
+        ? Math.min(maxPhoneChargeCap, Math.max(curPhoneBatt, curPhoneBatt + Math.max(2, Math.round(elapsedMins * 0.65))))
+        : curPhoneBatt;
 
       const nextFinanceLogs =
         rolloverLogs.length > 0
@@ -1725,7 +1748,7 @@ export default function App() {
         fuelStationPrices: priceMap,
         nextFuelPriceChangeDay: fuelEval.nextChangeDay,
         ...(saveData.solarPackageId ? { solarBatteryPercent: solarStep.nextSolarBatteryPercent } : {}),
-        ...(autoChargePhone ? { phoneBatteryPercent: nextPhoneBattery, powerBankPercent: nextPowerBankPct } : {}),
+        ...(shouldTableChargePhone ? { phoneBatteryPercent: nextPhoneBattery } : {}),
         ...(shouldBurnGen
           ? { generatorFuelLiters: nextGenFuel, generatorHealth: nextGenHealth, generatorOn: nextGenOn }
           : {}),
@@ -1766,7 +1789,7 @@ export default function App() {
         gasStations: fuelEval.stations,
         nextFuelPriceChangeDay: fuelEval.nextChangeDay,
         ...(saveData.solarPackageId ? { solarBatteryPercent: solarStep.nextSolarBatteryPercent } : {}),
-        ...(autoChargePhone ? { phoneBatteryPercent: nextPhoneBattery, powerBankPercent: nextPowerBankPct } : {}),
+        ...(shouldTableChargePhone ? { phoneBatteryPercent: nextPhoneBattery } : {}),
         ...(shouldBurnGen
           ? {
               generatorHealth: nextGenHealth,
@@ -3181,6 +3204,14 @@ export default function App() {
         saveData.solarBatteryType || (solarTierNum >= 2 ? 'LITHIUM' : 'CHEAP_LEAD_ACID');
       const curDayNow = saveData.dayNumber || gameState.dayNumber || 1;
 
+      const nextUnplaced = Array.from(
+        new Set([
+          ...(saveData.unplacedHomeItems || []),
+          'solar_mppt',
+          ...(!(saveData.homeFurnitureLayout || {})['solar_battery_rack'] ? ['solar_battery_rack'] : []),
+        ])
+      );
+
       updateSave({
         walletNaira: nextWallet,
         bankBalanceNaira: nextBank,
@@ -3189,7 +3220,7 @@ export default function App() {
         solarBatteryCount: nextBattCount,
         solarBatteryType: nextBattChem,
         solarInverterOn: true,
-        phoneBatteryPercent: 100,
+        unplacedHomeItems: nextUnplaced,
         heatFatigue: false,
         sleepBuffUntilDay: curDayNow + 1,
         nepaBillDue: 0,
@@ -3204,7 +3235,6 @@ export default function App() {
         solarBatteryPercent: 100,
         solarBatteryCount: nextBattCount,
         solarBatteryType: nextBattChem,
-        phoneBatteryPercent: 100,
         heatFatigue: false,
         sleepBuffUntilDay: curDayNow + 1,
         nepaBillDue: 0,
@@ -3233,7 +3263,7 @@ export default function App() {
           content:
             solarTierNum >= 3
               ? `While the rest of ${homeLabel} is roaring with "I Better Pass My Neighbor" generators during the blackout, ${playerHandle}'s home and Lagos shops stay ice-cold with 24/7 rooftop solar power and neighbors lining up with ₦500 phone-charge tips.`
-              : `Roof panels mounted! ${playerHandle} upgraded to ${pkgName} in ${homeLabel}, freeing every jerrycan of petrol for the road and keeping AC, lights & phone battery at 100%.`,
+              : `Roof panels & MPPT inverter delivered! ${playerHandle} upgraded to ${pkgName} in ${homeLabel}, freeing every jerrycan of petrol for the road.`,
           comments: [
             { user: '@nepa_sufferer', text: 'Abeg allow me charge my phone for ₦500, NEPA don finish us!' },
             { user: '@solarfirst_ng', text: 'Zero fuel burned, 24/7 AC & full shop uptime. Big W!' },
@@ -3242,9 +3272,7 @@ export default function App() {
         15000
       );
       addFeedMessage(
-        solarTierNum >= 3
-          ? `☀️ 10kVA COMMERCIAL SOLAR LIVE: Roof panels mounted on your home AND owned shops! 24/7 uptime + ₦500 neighbor phone-charging tips unlocked!`
-          : `☀️ SOLARFIRST ACTIVE: ${pkgName} panels mounted on your 3D roof! Enjoy 24/7 power, zero fuel burn & fast phone charging!`
+        `☀️ SOLAR DELIVERED: Go to your House and use "Place Items" to mount your Solar MPPT & Battery Rack before switching power on!`
       );
       return true;
     },
@@ -3577,44 +3605,157 @@ export default function App() {
     return true;
   }, [saveData.hasGenerator, saveData.dayNumber, saveData.financeLogs, walletNaira, bankBalanceNaira, gameState.dayNumber, updateSave, addFeedMessage]);
 
+  const handleDamagePhonePart = useCallback(
+    (part: PhoneHardwarePartKey, damage: number) => {
+      const amt = Math.max(1, Math.round(damage));
+      const curHealth = saveData.phoneHealth || { battery: 100, chargingPort: 100, screen: 100 };
+      const curIssues = saveData.phoneIssues || { battery: false, chargingPort: false, screen: false };
+      const nextVal = Math.max(5, (curHealth[part] ?? 100) - amt);
+      const nextHealth = { ...curHealth, [part]: nextVal };
+      const triggeredIssue = nextVal <= 35 && !curIssues[part];
+      const nextIssues = nextVal <= 35 ? { ...curIssues, [part]: true } : curIssues;
+      updateSave({ phoneHealth: nextHealth, phoneIssues: nextIssues });
+      if (triggeredIssue) {
+        const labels: Record<PhoneHardwarePartKey, string> = {
+          battery: '🔋 Phone Battery swollen/weak (55% cap & faster drain)',
+          chargingPort: '🔌 Phone Charging Port loose/damaged (cannot table-charge)',
+          screen: '📱 Phone Screen cracked',
+        };
+        addFeedMessage(
+          `⚠️ HARDWARE FAULT: ${labels[part]}! Fix yourself with a Phone Repair Kit + part or visit Computer Village.`
+        );
+      }
+    },
+    [saveData.phoneHealth, saveData.phoneIssues, updateSave, addFeedMessage]
+  );
+
   const handleDrainPhoneBattery = useCallback(
     (amount: number) => {
       const cur = saveData.phoneBatteryPercent ?? gameStateRef.current.phoneBatteryPercent ?? 88;
-      const next = Math.max(0, Math.min(100, Math.round(cur - amount)));
+      const issues = saveData.phoneIssues || { battery: false, chargingPort: false, screen: false };
+      const effectiveDrain = issues.battery ? Math.ceil(amount * 1.5) : amount;
+      const next = Math.max(0, Math.min(100, Math.round(cur - effectiveDrain)));
       if (next === cur) return;
       updateSave({ phoneBatteryPercent: next });
       setGameState((prev) => ({ ...prev, phoneBatteryPercent: next }));
       if (cur > 5 && next <= 5 && next > 0) {
-        addFeedMessage('🪫 PHONE AT 5% BATTERY! OutDrive & Bank Transfers dimmed — find light or use a Power Bank!');
+        addFeedMessage('🪫 PHONE AT 5% BATTERY! Drop it on a table at home to charge or use a Power Bank!');
       } else if (cur > 0 && next === 0) {
         soundEngine.playStarterDeadClick();
-        addFeedMessage('🪫❌ PHONE BATTERY DEAD (0%): Apps locked! Charge at home with power or use a Power Bank.');
+        addFeedMessage('🪫❌ PHONE BATTERY DEAD (0%): Drop phone on a table at home with light/solar/gen to charge!');
+        handleDamagePhonePart('battery', 12);
       }
     },
-    [saveData.phoneBatteryPercent, updateSave, addFeedMessage]
+    [saveData.phoneBatteryPercent, saveData.phoneIssues, updateSave, addFeedMessage, handleDamagePhonePart]
+  );
+
+  const handleDropPhoneOnTable = useCallback(
+    (tableKey?: string): boolean => {
+      if (!isHome2DOpen) {
+        addFeedMessage('🏠 Return home to drop your phone on a table.');
+        return false;
+      }
+      const chosenTable = tableKey || saveData.phoneTableKey || 'starter_side_table';
+      const issues = saveData.phoneIssues || { battery: false, chargingPort: false, screen: false };
+      const willCharge = !issues.chargingPort && homePowerSummary.effectivePowerOn;
+      updateSave({
+        phoneLeftAtHome: true,
+        phoneChargingOnTable: true,
+        phoneTableKey: chosenTable,
+      });
+      soundEngine.playCoin();
+      if (issues.chargingPort) {
+        addFeedMessage('🔌⚠️ Phone placed on table, but Charging Port is damaged! Replace the Charging Port to charge.');
+      } else if (willCharge) {
+        addFeedMessage('📱🔌 Phone dropped on table & charging! Remember to pick it up before leaving home.');
+      } else {
+        addFeedMessage('📱 Phone placed on table (plugged in, waiting for NEPA/Generator/Solar light to charge).');
+      }
+      return true;
+    },
+    [isHome2DOpen, saveData.phoneTableKey, saveData.phoneIssues, homePowerSummary.effectivePowerOn, updateSave, addFeedMessage]
+  );
+
+  const handlePickUpPhoneFromTable = useCallback((): boolean => {
+    if (!isHome2DOpen) {
+      addFeedMessage('📵 Your phone is at home on the table! Go home to pick it up.');
+      return false;
+    }
+    updateSave({
+      phoneLeftAtHome: false,
+      phoneChargingOnTable: false,
+    });
+    soundEngine.playCoin();
+    addFeedMessage(`📱 Picked up your phone (${Math.round(saveData.phoneBatteryPercent ?? 88)}%) and slipped it into your pocket.`);
+    return true;
+  }, [isHome2DOpen, saveData.phoneBatteryPercent, updateSave, addFeedMessage]);
+
+  const openPhoneWithCheck = useCallback(
+    (initialApp?: PhoneApp): boolean => {
+      if (!isHome2DOpen && saveData.phoneLeftAtHome) {
+        soundEngine.playStarterDeadClick();
+        addFeedMessage('📵 You forgot your phone on the table at home! Return home to pick it up.');
+        return false;
+      }
+      if (isHome2DOpen && saveData.phoneLeftAtHome) {
+        updateSave({ phoneLeftAtHome: false, phoneChargingOnTable: false });
+        addFeedMessage('📱 Picked up your phone from the table.');
+      }
+      if (initialApp) setPhoneInitialApp(initialApp);
+      setIsPhoneOpen(true);
+      return true;
+    },
+    [isHome2DOpen, saveData.phoneLeftAtHome, updateSave, addFeedMessage]
   );
 
   const handleChargePhone = useCallback((): boolean => {
+    const issues = saveData.phoneIssues || { battery: false, chargingPort: false, screen: false };
+    if (issues.chargingPort) {
+      soundEngine.playStarterDeadClick();
+      addFeedMessage('🔌⚠️ CHARGING PORT BROKEN! Learn Phone Repair (₦800k) or replace Charging Port at Computer Village.');
+      return false;
+    }
+    if (!saveData.phoneLeftAtHome || !saveData.phoneChargingOnTable) {
+      if (isHome2DOpen) {
+        return handleDropPhoneOnTable();
+      }
+      soundEngine.playStarterDeadClick();
+      addFeedMessage('📱 Drop your phone on a table inside your house to charge, or use a Power Bank!');
+      return false;
+    }
     const canCharge = homePowerSummary.effectivePowerOn || Boolean(saveData.hasPortableSolarGen);
     if (!canCharge) {
       soundEngine.playStarterDeadClick();
       addFeedMessage('🌑 No Power! Wait for UP NEPA, start Generator, install Solar, or use a Power Bank.');
       return false;
     }
-    updateSave({ phoneBatteryPercent: 100 });
-    setGameState((prev) => ({ ...prev, phoneBatteryPercent: 100 }));
+    const cap = issues.battery ? 55 : 100;
+    const cur = saveData.phoneBatteryPercent ?? 88;
+    const next = Math.min(cap, Math.max(cur, cur + 15));
+    updateSave({ phoneBatteryPercent: next });
+    setGameState((prev) => ({ ...prev, phoneBatteryPercent: next }));
     soundEngine.playCoin();
     addFeedMessage(
-      homePowerSummary.solarPoweredNow
-        ? '☀️⚡ PHONE CHARGED 100% via Home Solar Inverter!'
-        : '🔌⚡ PHONE CHARGED 100%!'
+      issues.battery && next >= 55
+        ? '🔋 Phone charged to 55% (Faulty Battery cap — replace Battery for 100%!).'
+        : `🔌⚡ Phone charging on table (${next}%)!`
     );
     return true;
-  }, [homePowerSummary.effectivePowerOn, homePowerSummary.solarPoweredNow, saveData.hasPortableSolarGen, updateSave, addFeedMessage]);
+  }, [
+    saveData.phoneIssues,
+    saveData.phoneLeftAtHome,
+    saveData.phoneChargingOnTable,
+    saveData.hasPortableSolarGen,
+    saveData.phoneBatteryPercent,
+    isHome2DOpen,
+    homePowerSummary.effectivePowerOn,
+    handleDropPhoneOnTable,
+    updateSave,
+    addFeedMessage,
+  ]);
 
   const handleBuyPowerBank = useCallback((): boolean => {
     if (saveData.hasPowerBank || gameStateRef.current.hasPowerBank) {
-      // Allow refilling / buying fresh charge if depleted or inform player
       if ((saveData.powerBankPercent ?? 0) >= 95) {
         addFeedMessage('🔋 Your 20,000mAh Power Bank is already charged!');
         return false;
@@ -3648,6 +3789,16 @@ export default function App() {
   }, [saveData.hasPowerBank, saveData.powerBankPercent, walletNaira, bankBalanceNaira, updateSave, addFeedMessage]);
 
   const handleUsePowerBank = useCallback((): boolean => {
+    if (!isHome2DOpen && saveData.phoneLeftAtHome) {
+      addFeedMessage('📵 Your phone is on the table at home!');
+      return false;
+    }
+    const issues = saveData.phoneIssues || { battery: false, chargingPort: false, screen: false };
+    if (issues.chargingPort) {
+      soundEngine.playStarterDeadClick();
+      addFeedMessage('🔌⚠️ Phone Charging Port is damaged — even the Power Bank cable will not connect until repaired!');
+      return false;
+    }
     const owned = Boolean(saveData.hasPowerBank ?? gameStateRef.current.hasPowerBank);
     const pbPct = saveData.powerBankPercent ?? gameStateRef.current.powerBankPercent ?? 0;
     const phonePct = saveData.phoneBatteryPercent ?? gameStateRef.current.phoneBatteryPercent ?? 88;
@@ -3656,23 +3807,24 @@ export default function App() {
       return false;
     }
     if (pbPct <= 2) {
-      addFeedMessage('🪫 Power Bank is empty (0%)! Wait for UP NEPA or Solar to recharge it.');
+      addFeedMessage('🪫 Power Bank is empty (0%)!');
       return false;
     }
-    if (phonePct >= 98) {
-      addFeedMessage('📱 Phone battery is already full!');
+    const cap = issues.battery ? 55 : 100;
+    if (phonePct >= cap - 1) {
+      addFeedMessage(issues.battery ? '🔋 Battery capped at 55% due to battery wear!' : '📱 Phone battery is already full!');
       return false;
     }
-    const needed = 100 - phonePct;
+    const needed = cap - phonePct;
     const transfer = Math.min(pbPct, needed);
-    const nextPhone = Math.min(100, phonePct + transfer);
+    const nextPhone = Math.min(cap, phonePct + transfer);
     const nextPb = Math.max(0, pbPct - transfer);
     updateSave({ phoneBatteryPercent: nextPhone, powerBankPercent: nextPb });
     setGameState((prev) => ({ ...prev, phoneBatteryPercent: nextPhone, powerBankPercent: nextPb }));
     soundEngine.playCoin();
     addFeedMessage(`🔋⚡ POWER BANK BOOST: Phone charged to ${nextPhone}% (${nextPb}% left in Power Bank)!`);
     return true;
-  }, [saveData.hasPowerBank, saveData.powerBankPercent, saveData.phoneBatteryPercent, updateSave, addFeedMessage]);
+  }, [isHome2DOpen, saveData.phoneLeftAtHome, saveData.phoneIssues, saveData.hasPowerBank, saveData.powerBankPercent, saveData.phoneBatteryPercent, updateSave, addFeedMessage]);
 
   const handleCollectNeighborPhoneTip = useCallback((): boolean => {
     if (homePowerSummary.solarTier < 1 || !homePowerSummary.solarPoweredNow || homePowerSummary.gridOnlineNow) {
@@ -5551,6 +5703,9 @@ export default function App() {
       }
       return;
     }
+    if (saveData.phoneLeftAtHome) {
+      addFeedMessage('📵 Reminder: You left your phone on the table at home!');
+    }
     if (gameStateRef.current.screen === 'SHIFT_ACTIVE') {
       setIsHome2DOpen(false);
       setSpawnVehicleAtHouseApron(true);
@@ -5562,7 +5717,7 @@ export default function App() {
     if (launched) {
       setIsHome2DOpen(false);
     }
-  }, [saveData.tutorialDriveCompleted, saveData.storyIntroCompleted, launchTutorialDrive, addFeedMessage]);
+  }, [saveData.tutorialDriveCompleted, saveData.storyIntroCompleted, saveData.phoneLeftAtHome, launchTutorialDrive, addFeedMessage]);
 
   const handleRequestHomeGoToWork = () => {
     if (!saveData.tutorialDriveCompleted) {
@@ -9469,6 +9624,12 @@ export default function App() {
       const nextLogs = [logEntry, ...(saveData.financeLogs || gameStateRef.current.financeLogs || [])].slice(0, 40);
       const nextSolarPkg = saveData.solarPackageId || 'SOLAR_STARTER_1KVA';
 
+      const nextUnplaced =
+        !(saveData.homeFurnitureLayout || {})['solar_battery_rack'] &&
+        !(saveData.unplacedHomeItems || []).includes('solar_battery_rack')
+          ? [...(saveData.unplacedHomeItems || []), 'solar_battery_rack']
+          : saveData.unplacedHomeItems || [];
+
       updateSave({
         walletNaira: nextWallet,
         bankBalanceNaira: nextBank,
@@ -9476,6 +9637,7 @@ export default function App() {
         solarBatteryType: chemistry,
         solarBatteryCount: clampedCount,
         solarBatteryPercent: 100,
+        unplacedHomeItems: nextUnplaced,
         financeLogs: nextLogs,
       });
       setGameState((prev) => ({
@@ -9489,10 +9651,14 @@ export default function App() {
         financeLogs: nextLogs,
       }));
       soundEngine.playUpgradeChime();
-      addFeedMessage(`🔋 WALL MPPT BANK (${clampedCount}/6): Installed ${spec.shortName} inside your house!`);
+      addFeedMessage(
+        nextUnplaced.includes('solar_battery_rack')
+          ? `🔋 WALL MPPT BANK (${clampedCount}/6): Bought ${spec.shortName}! Open "Place Items" at home to mount it on a room wall.`
+          : `🔋 WALL MPPT BANK (${clampedCount}/6): Upgraded with ${spec.shortName}!`
+      );
       return true;
     },
-    [bankBalanceNaira, walletNaira, saveData.dayNumber, saveData.financeLogs, saveData.solarPackageId, gameState.dayNumber, updateSave, addFeedMessage]
+    [bankBalanceNaira, walletNaira, saveData.dayNumber, saveData.financeLogs, saveData.solarPackageId, saveData.homeFurnitureLayout, saveData.unplacedHomeItems, gameState.dayNumber, updateSave, addFeedMessage]
   );
 
   // Rent Monthly or Buy Outright Property (2004 Apartments & Island/Mainland Homes)
@@ -9972,12 +10138,16 @@ export default function App() {
         dayNumber: currentDay,
       };
       const nextLogs = [logEntry, ...(saveData.financeLogs || gameStateRef.current.financeLogs || [])].slice(0, 40);
+      const nextUnplaced = !(saveData.homeFurnitureLayout || {})['wire_laptop']
+        ? Array.from(new Set([...(saveData.unplacedHomeItems || []), 'wire_laptop']))
+        : saveData.unplacedHomeItems || [];
       updateSave({
         wireStatus: 'ACCEPTED',
         laptopOwned: true,
         laptopHealth: 100,
         laptopBroken: false,
         laptopNextSpoilDay: rollLaptopNextSpoilDay(currentDay),
+        unplacedHomeItems: nextUnplaced,
         walletNaira: nextWallet,
         bankBalanceNaira: nextBank,
         financeLogs: nextLogs,
@@ -9990,13 +10160,15 @@ export default function App() {
       }));
       soundEngine.playUpgradeChime();
       addFeedMessage(
-        '💻 WORKSTATION DELIVERED: Placed on your Desk & Chair Set! Open Laptop OS inside your apartment whenever power is ON.'
+        '💻 LAPTOP DELIVERED: Go to your House and use "Place Items" to choose where to set up your Workstation Laptop!'
       );
       return true;
     },
     [
       saveData.laptopOwned,
       saveData.ownedFurniture,
+      saveData.homeFurnitureLayout,
+      saveData.unplacedHomeItems,
       saveData.dayNumber,
       saveData.financeLogs,
       bankBalanceNaira,
@@ -10032,13 +10204,15 @@ export default function App() {
   const consumeMobileOrHomeWifiMb = useCallback(
     (
       mbCost: number,
-      opts?: { silentZero?: boolean; allowPartialDrain?: boolean }
+      opts?: { silentZero?: boolean; allowPartialDrain?: boolean; sourceDevice?: 'PHONE' | 'LAPTOP' | 'TABLET' }
     ): { ok: boolean; usedWifi: boolean; drainedMb: number; error?: string } => {
       const cost = Math.max(0.01, Number(mbCost) || 0);
       const currentDay = saveData.dayNumber || gameStateRef.current.dayNumber || 1;
       const hb = homeBroadbandRef.current || saveData.homeBroadband || createDefaultHomeBroadband();
       const atHomeNow = isHome2DOpen;
-      if (atHomeNow && isHomeBroadbandActive(hb, currentDay, homePowerSummary.effectivePowerOn)) {
+      const sourceDevice = opts?.sourceDevice || 'PHONE';
+
+      if (atHomeNow && isHomeBroadbandPlaced && isHomeBroadbandActive(hb, currentDay, homePowerSummary.effectivePowerOn)) {
         const usedGb = cost / 1024;
         const allowPartial = opts?.allowPartialDrain !== false;
         if (!allowPartial && hb.remainingGb < usedGb) {
@@ -10057,6 +10231,38 @@ export default function App() {
           homeBroadband: nextHb,
         });
         return { ok: true, usedWifi: true, drainedMb: Number(cost.toFixed(2)) };
+      }
+
+      if (sourceDevice === 'PHONE' && !atHomeNow && saveData.phoneLeftAtHome) {
+        return { ok: false, usedWifi: false, drainedMb: 0, error: 'Phone is left on the table at home.' };
+      }
+
+      if (sourceDevice === 'LAPTOP' || sourceDevice === 'TABLET') {
+        if (!atHomeNow && saveData.phoneLeftAtHome) {
+          const err = 'Phone is at home on the table — Hotspot unavailable!';
+          if (!opts?.silentZero) addFeedMessage(`📵 ${err}`);
+          return { ok: false, usedWifi: false, drainedMb: 0, error: err };
+        }
+        if ((saveData.phoneBatteryPercent ?? 88) <= 0) {
+          const err = 'Phone battery is 0% — Hotspot offline!';
+          if (!opts?.silentZero) addFeedMessage(`🪫 ${err}`);
+          return { ok: false, usedWifi: false, drainedMb: 0, error: err };
+        }
+        const connected =
+          sourceDevice === 'LAPTOP'
+            ? Boolean(saveData.phoneHotspotEnabled && saveData.hotspotConnectedLaptop)
+            : Boolean(saveData.phoneHotspotEnabled && saveData.hotspotConnectedTablet);
+        if (!connected) {
+          const err = atHomeNow && hb.provider && !isHomeBroadbandPlaced
+            ? 'Place your Fiber/Moonlink router inside your room first, or connect via Phone Hotspot!'
+            : `No Home Wi-Fi! Open Phone -> Hotspot and connect your ${sourceDevice === 'LAPTOP' ? 'Laptop' : 'Tablet'} to mobile data.`;
+          const now = Date.now();
+          if (!opts?.silentZero && now - lastZeroDataFeedAtRef.current >= 6000) {
+            lastZeroDataFeedAtRef.current = now;
+            addFeedMessage(`📡 ${err}`);
+          }
+          return { ok: false, usedWifi: false, drainedMb: 0, error: err };
+        }
       }
 
       const carrier = saveData.mobileCarrierId || 'NTM';
@@ -10102,7 +10308,13 @@ export default function App() {
       saveData.homeBroadband,
       saveData.mobileCarrierId,
       saveData.mobileDataMb,
+      saveData.phoneLeftAtHome,
+      saveData.phoneBatteryPercent,
+      saveData.phoneHotspotEnabled,
+      saveData.hotspotConnectedLaptop,
+      saveData.hotspotConnectedTablet,
       isHome2DOpen,
+      isHomeBroadbandPlaced,
       homePowerSummary.effectivePowerOn,
       updateSave,
       addFeedMessage,
@@ -10152,6 +10364,39 @@ export default function App() {
     }, 15000);
     return () => window.clearInterval(iv);
   }, [activeSlotId, gameState.screen, activeOutDriveJob, isPhoneOpen, saveData.phoneBatteryPercent, handleDrainPhoneBattery]);
+
+  // Live charging tick ONLY when phone is dropped on a table at home with power ON & working charging port
+  useEffect(() => {
+    if (
+      activeSlotId === null ||
+      !isHome2DOpen ||
+      !saveData.phoneLeftAtHome ||
+      !saveData.phoneChargingOnTable ||
+      !homePowerSummary.effectivePowerOn ||
+      saveData.phoneIssues?.chargingPort
+    ) {
+      return;
+    }
+    const iv = window.setInterval(() => {
+      const cap = saveData.phoneIssues?.battery ? 55 : 100;
+      const cur = saveData.phoneBatteryPercent ?? gameStateRef.current.phoneBatteryPercent ?? 88;
+      if (cur >= cap) return;
+      const next = Math.min(cap, cur + 3);
+      updateSave({ phoneBatteryPercent: next });
+      setGameState((prev) => ({ ...prev, phoneBatteryPercent: next }));
+    }, 3000);
+    return () => window.clearInterval(iv);
+  }, [
+    activeSlotId,
+    isHome2DOpen,
+    saveData.phoneLeftAtHome,
+    saveData.phoneChargingOnTable,
+    saveData.phoneIssues?.chargingPort,
+    saveData.phoneIssues?.battery,
+    saveData.phoneBatteryPercent,
+    homePowerSummary.effectivePowerOn,
+    updateSave,
+  ]);
 
   const handleTradeNaijaVestAsset = useCallback(
     (assetId: MarketAssetId, side: 'BUY' | 'SELL', nairaOrFraction: number): boolean => {
@@ -10870,7 +11115,7 @@ export default function App() {
         financeLogs: nextLogs,
       }));
       soundEngine.playUpgradeChime();
-      const msg = `Laptop repaired to 100% at Computer Village (-₦${repairFee.toLocaleString()})! Ready for ops at home.`;
+      const msg = `Laptop repaired to 100% at Computer Village (-₦${repairFee.toLocaleString()})! Ready for ops.`;
       addFeedMessage(`🛠️ ${msg}`);
       return { ok: true, msg };
     },
@@ -10886,6 +11131,423 @@ export default function App() {
       updateSave,
       addFeedMessage,
     ]
+  );
+
+  // ═════════════════════════════════════════════════════════════════════════════
+  // COMPUTER VILLAGE TRAINING (PHONE ₦800k · LAPTOP ₦1.9M), DIY PARTS & TABLET
+  // ═════════════════════════════════════════════════════════════════════════════
+
+  const handleTrainRepairSkill = useCallback(
+    (skill: 'PHONE' | 'LAPTOP', payFrom: 'WALLET' | 'BANK' = 'BANK'): { ok: boolean; msg: string } => {
+      const already = skill === 'PHONE' ? Boolean(saveData.phoneRepairTrained) : Boolean(saveData.laptopRepairTrained);
+      if (already) {
+        return { ok: false, msg: `You already completed the ${skill === 'PHONE' ? 'Phone' : 'Laptop'} Repair apprenticeship!` };
+      }
+      const fee = skill === 'PHONE' ? PHONE_REPAIR_TRAINING_COST : LAPTOP_REPAIR_TRAINING_COST;
+      const safeWallet = Number.isFinite(walletNaira) ? walletNaira : 0;
+      const safeBank = Number.isFinite(bankBalanceNaira) ? bankBalanceNaira : 0;
+      const avail = payFrom === 'BANK' ? safeBank : safeWallet;
+      if (avail < fee) {
+        return {
+          ok: false,
+          msg: `Need ₦${fee.toLocaleString()} in ${payFrom === 'BANK' ? 'Bank' : 'Wallet'} for ${skill === 'PHONE' ? 'Phone' : 'Laptop'} Repair training.`,
+        };
+      }
+      const nextWallet = payFrom === 'WALLET' ? safeWallet - fee : safeWallet;
+      const nextBank = payFrom === 'BANK' ? safeBank - fee : safeBank;
+      const currentDay = saveData.dayNumber || gameState.dayNumber || 1;
+      const logEntry: FinanceLogEntry = {
+        id: `fin-train-${skill.toLowerCase()}-${Date.now()}`,
+        title: `Computer Village Masterclass: ${skill === 'PHONE' ? 'Phone Hardware Repair' : 'Laptop Board & SSD Repair'}`,
+        amount: fee,
+        kind: 'DEBIT',
+        category: 'SHOP',
+        time: gameStateRef.current.shiftClockDisplay || '08:00 AM',
+        dayNumber: currentDay,
+      };
+      const nextLogs = [logEntry, ...(saveData.financeLogs || gameStateRef.current.financeLogs || [])].slice(0, 40);
+      updateSave({
+        walletNaira: nextWallet,
+        bankBalanceNaira: nextBank,
+        ...(skill === 'PHONE' ? { phoneRepairTrained: true } : { laptopRepairTrained: true }),
+        financeLogs: nextLogs,
+      });
+      setGameState((prev) => ({
+        ...prev,
+        walletNaira: nextWallet,
+        bankBalanceNaira: nextBank,
+        financeLogs: nextLogs,
+      }));
+      soundEngine.playUpgradeChime();
+      const msg =
+        skill === 'PHONE'
+          ? `Phone Repair Certified (-₦${fee.toLocaleString()})! Buy a Phone Repair Kit + parts to swap batteries, charging ports & screens yourself.`
+          : `Laptop Repair Certified (-₦${fee.toLocaleString()})! Buy a Laptop Repair Kit + motherboard module to fix laptops yourself.`;
+      addFeedMessage(`🎓 ${msg}`);
+      return { ok: true, msg };
+    },
+    [
+      saveData.phoneRepairTrained,
+      saveData.laptopRepairTrained,
+      saveData.dayNumber,
+      saveData.financeLogs,
+      walletNaira,
+      bankBalanceNaira,
+      gameState.dayNumber,
+      updateSave,
+      addFeedMessage,
+    ]
+  );
+
+  const handleBuyRepairSupply = useCallback(
+    (supplyId: DiyRepairSupplyId, payFrom: 'WALLET' | 'BANK' = 'WALLET'): { ok: boolean; msg: string } => {
+      const spec = DIY_REPAIR_SUPPLIES.find((s) => s.id === supplyId);
+      if (!spec) return { ok: false, msg: 'Unknown repair supply.' };
+      const curBag = Array.isArray(saveData.bagInventory) ? saveData.bagInventory : gameStateRef.current.inventory || [];
+      if (spec.reusable && curBag.some((i) => i.id === supplyId && i.quantity > 0)) {
+        return { ok: false, msg: `You already own a reusable ${spec.name} in your Bag!` };
+      }
+      const bagUsed = getBagTotalItems(curBag, saveData.drugInventory || {}, saveData.kushGrams ?? 0);
+      if (bagUsed >= BAG_MAX_ITEMS) {
+        return { ok: false, msg: `Bag full (${bagUsed}/${BAG_MAX_ITEMS})! Free up 1 slot first.` };
+      }
+      const safeWallet = Number.isFinite(walletNaira) ? walletNaira : 0;
+      const safeBank = Number.isFinite(bankBalanceNaira) ? bankBalanceNaira : 0;
+      const avail = payFrom === 'BANK' ? safeBank : safeWallet;
+      if (avail < spec.priceNaira) {
+        return { ok: false, msg: `Need ₦${spec.priceNaira.toLocaleString()} in ${payFrom === 'BANK' ? 'Bank' : 'Wallet'} for ${spec.name}.` };
+      }
+      const nextWallet = payFrom === 'WALLET' ? safeWallet - spec.priceNaira : safeWallet;
+      const nextBank = payFrom === 'BANK' ? safeBank - spec.priceNaira : safeBank;
+      const existing = curBag.find((i) => i.id === supplyId);
+      const nextBag = existing
+        ? curBag.map((i) => (i.id === supplyId ? { ...i, quantity: i.quantity + 1 } : i))
+        : [
+            ...curBag,
+            {
+              id: supplyId,
+              name: spec.name,
+              category: spec.kind === 'TOOLKIT' ? ('GEAR' as const) : ('SPARE_PART' as const),
+              quantity: 1,
+              icon: spec.icon,
+              description: spec.description,
+              effect: spec.reusable ? 'Reusable DIY Toolkit' : '1x Replacement Part',
+            },
+          ];
+      const currentDay = saveData.dayNumber || gameState.dayNumber || 1;
+      const logEntry: FinanceLogEntry = {
+        id: `fin-supply-${supplyId}-${Date.now()}`,
+        title: `Computer Village Supply: ${spec.name}`,
+        amount: spec.priceNaira,
+        kind: 'DEBIT',
+        category: 'SHOP',
+        time: gameStateRef.current.shiftClockDisplay || '08:00 AM',
+        dayNumber: currentDay,
+      };
+      const nextLogs = [logEntry, ...(saveData.financeLogs || gameStateRef.current.financeLogs || [])].slice(0, 40);
+      updateSave({
+        walletNaira: nextWallet,
+        bankBalanceNaira: nextBank,
+        bagInventory: nextBag,
+        financeLogs: nextLogs,
+      });
+      setGameState((prev) => ({
+        ...prev,
+        walletNaira: nextWallet,
+        bankBalanceNaira: nextBank,
+        inventory: nextBag,
+        financeLogs: nextLogs,
+      }));
+      soundEngine.playCoin();
+      const msg = `Bought ${spec.name} (-₦${spec.priceNaira.toLocaleString()}) -> added to Bag!`;
+      addFeedMessage(`🧰 ${msg}`);
+      return { ok: true, msg };
+    },
+    [
+      saveData.bagInventory,
+      saveData.drugInventory,
+      saveData.kushGrams,
+      saveData.dayNumber,
+      saveData.financeLogs,
+      walletNaira,
+      bankBalanceNaira,
+      gameState.dayNumber,
+      updateSave,
+      addFeedMessage,
+    ]
+  );
+
+  const handleDiyRepairPhonePart = useCallback(
+    (part: PhoneHardwarePartKey): { ok: boolean; msg: string } => {
+      if (!saveData.phoneRepairTrained) {
+        return {
+          ok: false,
+          msg: `Learn Phone Repair at Computer Village (₦${PHONE_REPAIR_TRAINING_COST.toLocaleString()}) before DIY phone repairs!`,
+        };
+      }
+      const curBag = Array.isArray(saveData.bagInventory) ? saveData.bagInventory : gameStateRef.current.inventory || [];
+      if (!curBag.some((i) => i.id === 'phone_repair_kit' && i.quantity > 0)) {
+        return { ok: false, msg: 'Need a Phone Repair Kit in your Bag (buy at Computer Village).' };
+      }
+      const partMap: Record<PhoneHardwarePartKey, DiyRepairSupplyId> = {
+        battery: 'phone_battery_part',
+        chargingPort: 'phone_charging_port_part',
+        screen: 'phone_screen_part',
+      };
+      const neededPartId = partMap[part];
+      const partItem = curBag.find((i) => i.id === neededPartId && i.quantity > 0);
+      if (!partItem) {
+        const partLabel =
+          part === 'battery' ? 'Phone Replacement Battery' : part === 'chargingPort' ? 'Phone Charging Port Flex' : 'Phone OLED Screen Assembly';
+        return { ok: false, msg: `Missing ${partLabel} in your Bag!` };
+      }
+      const curHealth = saveData.phoneHealth || { battery: 100, chargingPort: 100, screen: 100 };
+      const curIssues = saveData.phoneIssues || { battery: false, chargingPort: false, screen: false };
+      if (!curIssues[part] && (curHealth[part] ?? 100) >= 95) {
+        return { ok: false, msg: `Your phone ${part} is already in top shape!` };
+      }
+      const nextBag = curBag
+        .map((i) => (i.id === neededPartId ? { ...i, quantity: i.quantity - 1 } : i))
+        .filter((i) => i.quantity > 0);
+      const nextHealth = { ...curHealth, [part]: 100 };
+      const nextIssues = { ...curIssues, [part]: false };
+      updateSave({
+        bagInventory: nextBag,
+        phoneHealth: nextHealth,
+        phoneIssues: nextIssues,
+      });
+      setGameState((prev) => ({ ...prev, inventory: nextBag }));
+      soundEngine.playUpgradeChime();
+      const label = part === 'battery' ? 'Battery' : part === 'chargingPort' ? 'Charging Port' : 'Screen';
+      const msg = `DIY Replaced Phone ${label} -> 100% health!`;
+      addFeedMessage(`🔧📱 ${msg}`);
+      return { ok: true, msg };
+    },
+    [saveData.phoneRepairTrained, saveData.bagInventory, saveData.phoneHealth, saveData.phoneIssues, updateSave, addFeedMessage]
+  );
+
+  const handleTechRepairPhonePart = useCallback(
+    (part: PhoneHardwarePartKey, payFrom: 'WALLET' | 'BANK' = 'WALLET'): { ok: boolean; msg: string } => {
+      const curHealth = saveData.phoneHealth || { battery: 100, chargingPort: 100, screen: 100 };
+      const curIssues = saveData.phoneIssues || { battery: false, chargingPort: false, screen: false };
+      if (!curIssues[part] && (curHealth[part] ?? 100) >= 95) {
+        return { ok: false, msg: `Phone ${part} does not need repair right now.` };
+      }
+      const fee = PHONE_TECH_REPAIR_FEES[part];
+      const safeWallet = Number.isFinite(walletNaira) ? walletNaira : 0;
+      const safeBank = Number.isFinite(bankBalanceNaira) ? bankBalanceNaira : 0;
+      const avail = payFrom === 'BANK' ? safeBank : safeWallet;
+      if (avail < fee) {
+        return { ok: false, msg: `Need ₦${fee.toLocaleString()} in ${payFrom === 'BANK' ? 'Bank' : 'Wallet'} for technician repair.` };
+      }
+      const nextWallet = payFrom === 'WALLET' ? safeWallet - fee : safeWallet;
+      const nextBank = payFrom === 'BANK' ? safeBank - fee : safeBank;
+      const nextHealth = { ...curHealth, [part]: 100 };
+      const nextIssues = { ...curIssues, [part]: false };
+      updateSave({
+        walletNaira: nextWallet,
+        bankBalanceNaira: nextBank,
+        phoneHealth: nextHealth,
+        phoneIssues: nextIssues,
+      });
+      setGameState((prev) => ({ ...prev, walletNaira: nextWallet, bankBalanceNaira: nextBank }));
+      soundEngine.playUpgradeChime();
+      const label = part === 'battery' ? 'Battery' : part === 'chargingPort' ? 'Charging Port' : 'Screen';
+      const msg = `Computer Village technician replaced Phone ${label} (-₦${fee.toLocaleString()}) -> 100%!`;
+      addFeedMessage(`🛠️📱 ${msg}`);
+      return { ok: true, msg };
+    },
+    [saveData.phoneHealth, saveData.phoneIssues, walletNaira, bankBalanceNaira, updateSave, addFeedMessage]
+  );
+
+  const handleDiyRepairLaptop = useCallback((): { ok: boolean; msg: string } => {
+    if (!saveData.laptopOwned) return { ok: false, msg: 'You do not own a laptop yet.' };
+    if (!saveData.laptopRepairTrained) {
+      return {
+        ok: false,
+        msg: `Learn Laptop Repair at Computer Village (₦${LAPTOP_REPAIR_TRAINING_COST.toLocaleString()}) first!`,
+      };
+    }
+    const curHealth = Number.isFinite(saveData.laptopHealth) ? (saveData.laptopHealth as number) : 100;
+    const broken = Boolean(saveData.laptopBroken) || curHealth <= 0;
+    if (!broken && curHealth >= 98) {
+      return { ok: false, msg: 'Laptop is already at full health!' };
+    }
+    const curBag = Array.isArray(saveData.bagInventory) ? saveData.bagInventory : gameStateRef.current.inventory || [];
+    if (!curBag.some((i) => i.id === 'laptop_repair_kit' && i.quantity > 0)) {
+      return { ok: false, msg: 'Need a Laptop Repair Kit in your Bag!' };
+    }
+    if (!curBag.some((i) => i.id === 'laptop_part_module' && i.quantity > 0)) {
+      return { ok: false, msg: 'Need a Laptop SSD & Motherboard Module in your Bag!' };
+    }
+    const nextBag = curBag
+      .map((i) => (i.id === 'laptop_part_module' ? { ...i, quantity: i.quantity - 1 } : i))
+      .filter((i) => i.quantity > 0);
+    const currentDay = saveData.dayNumber || gameState.dayNumber || 1;
+    updateSave({
+      bagInventory: nextBag,
+      laptopHealth: 100,
+      laptopBroken: false,
+      laptopNextSpoilDay: rollLaptopNextSpoilDay(currentDay),
+    });
+    setGameState((prev) => ({ ...prev, inventory: nextBag }));
+    soundEngine.playUpgradeChime();
+    const msg = 'DIY Laptop Motherboard & SSD replaced -> 100% health!';
+    addFeedMessage(`🔧💻 ${msg}`);
+    return { ok: true, msg };
+  }, [
+    saveData.laptopOwned,
+    saveData.laptopRepairTrained,
+    saveData.laptopHealth,
+    saveData.laptopBroken,
+    saveData.bagInventory,
+    saveData.dayNumber,
+    gameState.dayNumber,
+    updateSave,
+    addFeedMessage,
+  ]);
+
+  const handleBuyTablet = useCallback(
+    (payFrom: 'WALLET' | 'BANK' = 'BANK'): { ok: boolean; msg: string } => {
+      if (saveData.tabletOwned) {
+        return { ok: false, msg: 'You already own the EyePed Pro Tablet!' };
+      }
+      const avail = payFrom === 'BANK' ? bankBalanceNaira : walletNaira;
+      if (avail < TABLET_PURCHASE_PRICE) {
+        return {
+          ok: false,
+          msg: `Need ₦${TABLET_PURCHASE_PRICE.toLocaleString()} in ${payFrom === 'BANK' ? 'Bank' : 'Wallet'} to buy the EyePed Pro Tablet.`,
+        };
+      }
+      const nextWallet = payFrom === 'WALLET' ? walletNaira - TABLET_PURCHASE_PRICE : walletNaira;
+      const nextBank = payFrom === 'BANK' ? bankBalanceNaira - TABLET_PURCHASE_PRICE : bankBalanceNaira;
+      const currentDay = saveData.dayNumber || gameState.dayNumber || 1;
+      const logEntry: FinanceLogEntry = {
+        id: `fin-tablet-${Date.now()}`,
+        title: 'EyePed Pro Tablet (Computer Village)',
+        amount: TABLET_PURCHASE_PRICE,
+        kind: 'DEBIT',
+        category: 'SHOP',
+        time: gameStateRef.current.shiftClockDisplay || '08:00 AM',
+        dayNumber: currentDay,
+      };
+      const nextLogs = [logEntry, ...(saveData.financeLogs || gameStateRef.current.financeLogs || [])].slice(0, 40);
+      updateSave({
+        walletNaira: nextWallet,
+        bankBalanceNaira: nextBank,
+        tabletOwned: true,
+        tabletInBag: true,
+        financeLogs: nextLogs,
+      });
+      setGameState((prev) => ({
+        ...prev,
+        walletNaira: nextWallet,
+        bankBalanceNaira: nextBank,
+        financeLogs: nextLogs,
+      }));
+      soundEngine.playUpgradeChime();
+      const msg = 'Bought EyePed Pro Tablet! Open it from Bag or Phone Hotspot outside using your Phone Hotspot.';
+      addFeedMessage(`📱✨ ${msg}`);
+      return { ok: true, msg };
+    },
+    [saveData.tabletOwned, saveData.dayNumber, saveData.financeLogs, walletNaira, bankBalanceNaira, gameState.dayNumber, updateSave, addFeedMessage]
+  );
+
+  const handleToggleTabletInBag = useCallback((): { ok: boolean; inBag: boolean; msg: string } => {
+    if (!saveData.tabletOwned) {
+      return { ok: false, inBag: false, msg: 'Buy an EyePed Pro Tablet at Computer Village first.' };
+    }
+    const nextInBag = !Boolean(saveData.tabletInBag);
+    updateSave({ tabletInBag: nextInBag });
+    const msg = nextInBag ? '🎒 Packed EyePed Pro Tablet into your Bag!' : '🏠 Left EyePed Pro Tablet at home.';
+    addFeedMessage(msg);
+    return { ok: true, inBag: nextInBag, msg };
+  }, [saveData.tabletOwned, saveData.tabletInBag, updateSave, addFeedMessage]);
+
+  const handleToggleHotspot = useCallback(
+    (next?: boolean): boolean => {
+      if (!isHome2DOpen && saveData.phoneLeftAtHome) {
+        addFeedMessage('📵 Phone is on the table at home — cannot toggle Hotspot!');
+        return false;
+      }
+      if ((saveData.phoneBatteryPercent ?? 88) <= 0) {
+        addFeedMessage('🪫 Phone battery is 0% — charge it first!');
+        return false;
+      }
+      const nextState = typeof next === 'boolean' ? next : !Boolean(saveData.phoneHotspotEnabled);
+      updateSave({ phoneHotspotEnabled: nextState });
+      soundEngine.playCoin();
+      addFeedMessage(
+        nextState
+          ? '📡 PERSONAL HOTSPOT ON: Phone sharing mobile data with paired Laptop & Tablet.'
+          : '📡 PERSONAL HOTSPOT OFF: Mobile tethering paused.'
+      );
+      return nextState;
+    },
+    [isHome2DOpen, saveData.phoneLeftAtHome, saveData.phoneBatteryPercent, saveData.phoneHotspotEnabled, updateSave, addFeedMessage]
+  );
+
+  const handleToggleHotspotDevice = useCallback(
+    (device: 'LAPTOP' | 'TABLET', next?: boolean): boolean => {
+      if (!isHome2DOpen && saveData.phoneLeftAtHome) {
+        addFeedMessage('📵 Phone is left at home!');
+        return false;
+      }
+      if (device === 'LAPTOP' && !saveData.laptopOwned) {
+        addFeedMessage('💻 You do not own a Laptop yet.');
+        return false;
+      }
+      if (device === 'TABLET' && !saveData.tabletOwned) {
+        addFeedMessage('📱 Buy an EyePed Pro Tablet at Computer Village first.');
+        return false;
+      }
+      const cur = device === 'LAPTOP' ? Boolean(saveData.hotspotConnectedLaptop) : Boolean(saveData.hotspotConnectedTablet);
+      const nextConn = typeof next === 'boolean' ? next : !cur;
+      updateSave({
+        ...(nextConn ? { phoneHotspotEnabled: true } : {}),
+        ...(device === 'LAPTOP' ? { hotspotConnectedLaptop: nextConn } : { hotspotConnectedTablet: nextConn }),
+      });
+      soundEngine.playCoin();
+      addFeedMessage(
+        nextConn
+          ? `📡 Connected ${device === 'LAPTOP' ? 'Laptop' : 'EyePed Tablet'} to your Phone Hotspot!`
+          : `📡 Disconnected ${device === 'LAPTOP' ? 'Laptop' : 'EyePed Tablet'} from Phone Hotspot.`
+      );
+      return nextConn;
+    },
+    [
+      isHome2DOpen,
+      saveData.phoneLeftAtHome,
+      saveData.laptopOwned,
+      saveData.tabletOwned,
+      saveData.hotspotConnectedLaptop,
+      saveData.hotspotConnectedTablet,
+      updateSave,
+      addFeedMessage,
+    ]
+  );
+
+  const handlePlaceHomeItem = useCallback(
+    (itemKey: string, placement: HomeFurniturePlacement) => {
+      const curLayout = saveData.homeFurnitureLayout || {};
+      const curUnplaced = saveData.unplacedHomeItems || [];
+      const nextLayout = { ...curLayout, [itemKey]: placement };
+      const nextUnplaced = curUnplaced.filter((k) => k !== itemKey);
+      updateSave({
+        homeFurnitureLayout: nextLayout,
+        unplacedHomeItems: nextUnplaced,
+      });
+    },
+    [saveData.homeFurnitureLayout, saveData.unplacedHomeItems, updateSave]
+  );
+
+  const handleQueueUnplacedHomeItem = useCallback(
+    (itemKey: string) => {
+      const curUnplaced = saveData.unplacedHomeItems || [];
+      if (curUnplaced.includes(itemKey)) return;
+      updateSave({ unplacedHomeItems: [...curUnplaced, itemKey] });
+    },
+    [saveData.unplacedHomeItems, updateSave]
   );
 
   // ═════════════════════════════════════════════════════════════════════════════
@@ -13128,13 +13790,21 @@ export default function App() {
         routerLocation: (provider === 'MOONLINK' ? 'ROOF' : 'ENTRANCE') as 'ROOF' | 'ENTRANCE',
       };
       homeBroadbandRef.current = nextHb;
+      const curLayout = saveData.homeFurnitureLayout || {};
+      const nextUnplaced = Array.from(
+        new Set([
+          ...(saveData.unplacedHomeItems || []),
+          ...(!curLayout['fiber_router'] ? ['fiber_router'] : []),
+          ...(provider === 'MOONLINK' && !curLayout['moonlink_dish'] ? ['moonlink_dish'] : []),
+        ])
+      );
       if (useBank) {
         const nextBank = bankBalanceNaira - cost;
-        updateSave({ bankBalanceNaira: nextBank, homeBroadband: nextHb });
+        updateSave({ bankBalanceNaira: nextBank, homeBroadband: nextHb, unplacedHomeItems: nextUnplaced });
         setGameState((prev) => ({ ...prev, bankBalanceNaira: nextBank }));
       } else {
         const nextWallet = walletNaira - cost;
-        updateSave({ walletNaira: nextWallet, homeBroadband: nextHb });
+        updateSave({ walletNaira: nextWallet, homeBroadband: nextHb, unplacedHomeItems: nextUnplaced });
         setGameState((prev) => ({ ...prev, walletNaira: nextWallet }));
       }
       appendFinanceLog({
@@ -13145,13 +13815,13 @@ export default function App() {
       });
       soundEngine.playUpgradeChime();
       addFeedMessage(
-        provider === 'MOONLINK'
-          ? `🛰️ MOONLINK DISH MOUNTED: ${plan.monthlyCapGb} GB/mo satellite internet active on your roof for 30 days!`
-          : `🔌 FIBER2 OPTICAL INSTALLED: ${plan.monthlyCapGb} GB/mo fiber Wi-Fi active in your apartment!`
+        nextUnplaced.includes('fiber_router') || nextUnplaced.includes('moonlink_dish')
+          ? `📡 ${plan.name.toUpperCase()} DELIVERED: Open "Place Items" in your House to place your ${provider === 'MOONLINK' ? 'Moonlink Dish & Router' : 'Fiber2 Router'} before Home Wi-Fi goes live!`
+          : `📡 ${plan.name.toUpperCase()} RENEWED: ${plan.monthlyCapGb} GB/mo Home Wi-Fi active for 30 days!`
       );
       return { ok: true };
     },
-    [saveData.homeBroadband, saveData.dayNumber, bankBalanceNaira, walletNaira, updateSave, appendFinanceLog, addFeedMessage]
+    [saveData.homeBroadband, saveData.dayNumber, saveData.homeFurnitureLayout, saveData.unplacedHomeItems, bankBalanceNaira, walletNaira, updateSave, appendFinanceLog, addFeedMessage]
   );
 
   const handleVerifyQcash = useCallback(() => {
@@ -13513,6 +14183,8 @@ export default function App() {
     isLeaderboardOpen ||
     isDealershipOpen ||
     isCoopModalOpen ||
+    isLaptopOpen ||
+    isTabletOpen ||
     isHotel2DOpen !== null ||
     showIncoming200kCall ||
     showWireMuilox10kCall ||
@@ -13625,6 +14297,22 @@ export default function App() {
       setRequestedOffice2DId(officeId);
     },
     onOrderChowdeckFood: handleOrderChowdeckFood,
+    phoneLeftAtHome: Boolean(saveData.phoneLeftAtHome),
+    phoneChargingOnTable: Boolean(saveData.phoneChargingOnTable),
+    phoneHealth: saveData.phoneHealth || { battery: 100, chargingPort: 100, screen: 100 },
+    phoneIssues: saveData.phoneIssues || { battery: false, chargingPort: false, screen: false },
+    phoneHotspotEnabled: Boolean(saveData.phoneHotspotEnabled),
+    hotspotConnectedLaptop: Boolean(saveData.hotspotConnectedLaptop),
+    hotspotConnectedTablet: Boolean(saveData.hotspotConnectedTablet),
+    tabletOwned: Boolean(saveData.tabletOwned),
+    tabletInBag: Boolean(saveData.tabletInBag),
+    isHomeBroadbandPlaced,
+    onToggleHotspot: handleToggleHotspot,
+    onToggleHotspotDevice: handleToggleHotspotDevice,
+    onOpenTablet: () => {
+      setIsPhoneOpen(false);
+      setIsTabletOpen(true);
+    },
   };
 
   const homeEcosystemProps = {
@@ -13633,8 +14321,7 @@ export default function App() {
     mobileCarrierId: currentCarrierId,
     onConsumeOnlineData: consumeMobileOrHomeWifiMb,
     onOpenBroadbandSettings: () => {
-      setPhoneInitialApp('DATA_SETTINGS');
-      setIsPhoneOpen(true);
+      openPhoneWithCheck('DATA_SETTINGS');
     },
     onReduceStreetHeat: handleReduceStreetHeat,
     streetHeat: saveData.streetHeat ?? 0,
@@ -13657,6 +14344,20 @@ export default function App() {
     onToggleLaptopInBag: handleToggleLaptopInBag,
     onOpenBag: () => setIsInventoryOpen(true),
     homeFurnitureLayout: saveData.homeFurnitureLayout || {},
+    unplacedHomeItems,
+    onPlaceHomeItem: handlePlaceHomeItem,
+    onQueueUnplacedHomeItem: handleQueueUnplacedHomeItem,
+    phoneLeftAtHome: Boolean(saveData.phoneLeftAtHome),
+    phoneChargingOnTable: Boolean(saveData.phoneChargingOnTable),
+    phoneTableKey: saveData.phoneTableKey || null,
+    phoneHealth: saveData.phoneHealth || { battery: 100, chargingPort: 100, screen: 100 },
+    phoneIssues: saveData.phoneIssues || { battery: false, chargingPort: false, screen: false },
+    onDropPhoneOnTable: handleDropPhoneOnTable,
+    onPickUpPhoneFromTable: handlePickUpPhoneFromTable,
+    isSolarMpptPlaced,
+    isHomeBroadbandPlaced,
+    tabletOwned: Boolean(saveData.tabletOwned),
+    onOpenTablet: () => setIsTabletOpen(true),
   };
 
   const laptopEcosystemProps = {
@@ -13666,8 +14367,7 @@ export default function App() {
     onConsumeOnlineData: consumeMobileOrHomeWifiMb,
     onOpenDataTopUp: () => {
       setIsLaptopOpen(false);
-      setPhoneInitialApp('DATA_SETTINGS');
-      setIsPhoneOpen(true);
+      openPhoneWithCheck('DATA_SETTINGS');
     },
     dayNumber: saveData.dayNumber || gameState.dayNumber || 1,
     wireColeTotalUsdTraded: saveData.wireColeTotalUsdTraded ?? 0,
@@ -13700,8 +14400,35 @@ export default function App() {
     onToggleLaptopInBag: handleToggleLaptopInBag,
     onOpenMyBizOnPhone: () => {
       setIsLaptopOpen(false);
-      setPhoneInitialApp('MY_BIZ');
-      setIsPhoneOpen(true);
+      openPhoneWithCheck('MY_BIZ');
+    },
+    atHome: isHome2DOpen,
+    isHomeBroadbandPlaced,
+    phoneLeftAtHome: Boolean(saveData.phoneLeftAtHome),
+    phoneBatteryPercent: saveData.phoneBatteryPercent ?? 88,
+    phoneHotspotEnabled: Boolean(saveData.phoneHotspotEnabled),
+    hotspotConnectedLaptop: Boolean(saveData.hotspotConnectedLaptop),
+    onConnectHotspot: () => handleToggleHotspotDevice('LAPTOP', true),
+  };
+
+  const inventoryRepairProps = {
+    phoneHealth: saveData.phoneHealth || { battery: 100, chargingPort: 100, screen: 100 },
+    phoneIssues: saveData.phoneIssues || { battery: false, chargingPort: false, screen: false },
+    phoneRepairTrained: Boolean(saveData.phoneRepairTrained),
+    laptopRepairTrained: Boolean(saveData.laptopRepairTrained),
+    phoneLeftAtHome: Boolean(saveData.phoneLeftAtHome),
+    tabletOwned: Boolean(saveData.tabletOwned),
+    tabletInBag: Boolean(saveData.tabletInBag),
+    onToggleTabletInBag: handleToggleTabletInBag,
+    onDiyRepairPhonePart: handleDiyRepairPhonePart,
+    onDiyRepairLaptop: handleDiyRepairLaptop,
+    onOpenLaptop: () => {
+      setIsInventoryOpen(false);
+      setIsLaptopOpen(true);
+    },
+    onOpenTablet: () => {
+      setIsInventoryOpen(false);
+      setIsTabletOpen(true);
     },
   };
 
@@ -13842,7 +14569,7 @@ export default function App() {
             updateSave(updates);
             setGameState((prev) => ({ ...prev, ...updates }));
           }}
-          onOpenPhone={() => setIsPhoneOpen(true)}
+          onOpenPhone={() => openPhoneWithCheck()}
           onOpenMap={() => setIsMapOpen(true)}
           wireStatus={saveData.wireStatus ?? 'UNMET'}
           laptopOwned={Boolean(saveData.laptopOwned)}
@@ -14288,6 +15015,7 @@ export default function App() {
               laptopHealth={saveData.laptopHealth ?? 100}
               laptopInBag={Boolean(saveData.laptopInBag)}
               onToggleLaptopInBag={handleToggleLaptopInBag}
+              {...inventoryRepairProps}
               onPinComputerVillage={() => {
                 setIsInventoryOpen(false);
                 setIsHome2DOpen(false);
@@ -14296,16 +15024,46 @@ export default function App() {
                 }
                 useDanfoStore.getState().setActiveGpsTarget({
                   id: 'computer-village-repair-pin',
-                  name: 'Computer Village (Laptop Repair)',
+                  name: 'Computer Village (Repair & Parts)',
                   district: 'Ikeja • Mainland',
                   category: 'SHOP',
                   x: 45,
                   z: 1235,
                 });
-                addFeedMessage('📍 GPS pinned to Computer Village (Ikeja, 1235m) for Laptop repair!');
+                addFeedMessage('📍 GPS pinned to Computer Village (Ikeja, 1235m) for training, parts & repairs!');
               }}
             />
           </Suspense>
+          </ErrorBoundary>
+        )}
+        {isTabletOpen && saveData.tabletOwned && (
+          <ErrorBoundary title="EyePed Tablet Hiccup" onRecover={() => setIsTabletOpen(false)}>
+            <Suspense fallback={null}>
+              <TabletModal
+                isOpen={isTabletOpen}
+                onClose={() => setIsTabletOpen(false)}
+                atHome={true}
+                homeBroadband={currentHomeBroadband}
+                isHomeBroadbandPlaced={isHomeBroadbandPlaced}
+                powerOnline={homePowerSummary.effectivePowerOn}
+                mobileDataMb={currentMobileDataMb}
+                mobileCarrierId={currentCarrierId}
+                phoneLeftAtHome={Boolean(saveData.phoneLeftAtHome)}
+                phoneBatteryPercent={saveData.phoneBatteryPercent ?? 88}
+                phoneHotspotEnabled={Boolean(saveData.phoneHotspotEnabled)}
+                hotspotConnectedTablet={Boolean(saveData.hotspotConnectedTablet)}
+                onConsumeOnlineData={(mb, opts) => consumeMobileOrHomeWifiMb(mb, { ...opts, sourceDevice: 'TABLET' })}
+                onConnectHotspot={() => handleToggleHotspotDevice('TABLET', true)}
+                onOpenNaijaVest={() => {
+                  setIsTabletOpen(false);
+                  openPhoneWithCheck('NAIJA_VEST');
+                }}
+                onOpenTundaFeed={() => {
+                  setIsTabletOpen(false);
+                  openPhoneWithCheck('TUNDAHEADBUTT');
+                }}
+              />
+            </Suspense>
           </ErrorBoundary>
         )}
         {pendingEfccRaid && (
@@ -15550,7 +16308,7 @@ export default function App() {
             onFinishShift={handleFinishShift}
             onConductorAction={handleConductorAction}
             onHireConductor={() => setIsConductorModalOpen(true)}
-            onOpenPhone={() => setIsPhoneOpen(true)}
+            onOpenPhone={() => openPhoneWithCheck()}
             onOpenLeaderboard={() => setIsLeaderboardOpen(true)}
             isPhoneOpen={isPhoneOpen}
             isOverlayOpen={isAnyBuildingOverlayOpen}
@@ -15558,8 +16316,7 @@ export default function App() {
             mobileDataMb={currentMobileDataMb}
             homeBroadband={currentHomeBroadband}
             onOpenDataTopUp={() => {
-              setPhoneInitialApp('DATA_SETTINGS');
-              setIsPhoneOpen(true);
+              openPhoneWithCheck('DATA_SETTINGS');
             }}
             busColorHex={saveData.busColorHex}
             busStripeColorHex={saveData.busStripeColorHex}
@@ -15785,6 +16542,24 @@ export default function App() {
             laptopInBag={Boolean(saveData.laptopInBag)}
             onToggleLaptopInBag={handleToggleLaptopInBag}
             onRepairLaptopAtComputerVillage={handleRepairLaptopAtComputerVillage}
+            phoneLeftAtHome={Boolean(saveData.phoneLeftAtHome)}
+            phoneHealth={saveData.phoneHealth || { battery: 100, chargingPort: 100, screen: 100 }}
+            phoneIssues={saveData.phoneIssues || { battery: false, chargingPort: false, screen: false }}
+            phoneRepairTrained={Boolean(saveData.phoneRepairTrained)}
+            laptopRepairTrained={Boolean(saveData.laptopRepairTrained)}
+            bagInventory={Array.isArray(saveData.bagInventory) ? saveData.bagInventory : gameState.inventory || []}
+            tabletOwned={Boolean(saveData.tabletOwned)}
+            tabletInBag={Boolean(saveData.tabletInBag)}
+            onDamagePhonePart={handleDamagePhonePart}
+            onTrainRepairSkill={handleTrainRepairSkill}
+            onBuyRepairSupply={handleBuyRepairSupply}
+            onDiyRepairPhonePart={handleDiyRepairPhonePart}
+            onDiyRepairLaptop={handleDiyRepairLaptop}
+            onTechRepairPhonePart={handleTechRepairPhonePart}
+            onBuyTablet={handleBuyTablet}
+            onToggleTabletInBag={handleToggleTabletInBag}
+            onOpenLaptop={() => setIsLaptopOpen(true)}
+            onOpenTablet={() => setIsTabletOpen(true)}
             unilagEnrollment={saveData.unilagEnrollment || {
               activeDegreeId: null,
               progressByDegree: {},
@@ -15816,8 +16591,7 @@ export default function App() {
             onSellBulkToAhmeda={handleSellBulkToAhmeda}
             ahmedaTotalBulkSoldNaira={saveData.ahmedaTotalBulkSoldNaira ?? 0}
             onOpenMyBiz={() => {
-              setPhoneInitialApp('MY_BIZ');
-              setIsPhoneOpen(true);
+              openPhoneWithCheck('MY_BIZ');
             }}
           />
           </Suspense>
@@ -15953,7 +16727,7 @@ export default function App() {
               updateSave(updates);
               setGameState((prev) => ({ ...prev, ...updates }));
             }}
-            onOpenPhone={() => setIsPhoneOpen(true)}
+            onOpenPhone={() => openPhoneWithCheck()}
             onOpenMap={() => setIsMapOpen(true)}
             wireStatus={saveData.wireStatus ?? 'UNMET'}
             laptopOwned={Boolean(saveData.laptopOwned)}
@@ -16519,6 +17293,7 @@ export default function App() {
             laptopHealth={saveData.laptopHealth ?? 100}
             laptopInBag={Boolean(saveData.laptopInBag)}
             onToggleLaptopInBag={handleToggleLaptopInBag}
+            {...inventoryRepairProps}
             onPinComputerVillage={() => {
               setIsInventoryOpen(false);
               setIsHome2DOpen(false);
@@ -16527,13 +17302,13 @@ export default function App() {
               }
               useDanfoStore.getState().setActiveGpsTarget({
                 id: 'computer-village-repair-pin',
-                name: 'Computer Village (Laptop Repair)',
+                name: 'Computer Village (Repair & Parts)',
                 district: 'Ikeja • Mainland',
                 category: 'SHOP',
                 x: 45,
                 z: 1235,
               });
-              addFeedMessage('📍 GPS pinned to Computer Village (Ikeja, 1235m) for Laptop repair!');
+              addFeedMessage('📍 GPS pinned to Computer Village (Ikeja, 1235m) for training, parts & repairs!');
             }}
           />
         </Suspense>
@@ -16789,7 +17564,7 @@ export default function App() {
             }}
             onOpenPhone={() => {
               setIsHotel2DOpen(null);
-              setIsPhoneOpen(true);
+              openPhoneWithCheck();
             }}
             onOpenMap={() => {
               setIsHotel2DOpen(null);
@@ -16824,8 +17599,8 @@ export default function App() {
         </Suspense>
         </ErrorBoundary>
       )}
-      {/* INDOOR WORKSTATION LAPTOP OS (Power-gated inside PlayerHome2D) */}
-      {isLaptopOpen && isHome2DOpen && (
+      {/* WORKSTATION LAPTOP OS (At home OR packed in Bag via Phone Hotspot) */}
+      {isLaptopOpen && (isHome2DOpen || saveData.laptopInBag) && (
         <ErrorBoundary title="Laptop OS Hiccup" onRecover={() => setIsLaptopOpen(false)}>
           <Suspense fallback={null}>
             <LaptopOSModal
@@ -16850,10 +17625,41 @@ export default function App() {
               onExecuteDarkwebKit={handleExecuteDarkwebKit}
               onOpenPhoneForNaijaVest={() => {
                 setIsLaptopOpen(false);
-                setPhoneInitialApp('NAIJA_VEST');
-                setIsPhoneOpen(true);
+                openPhoneWithCheck('NAIJA_VEST');
               }}
               {...laptopEcosystemProps}
+            />
+          </Suspense>
+        </ErrorBoundary>
+      )}
+
+      {/* EYEPED PRO TABLET MODAL */}
+      {isTabletOpen && saveData.tabletOwned && (isHome2DOpen || saveData.tabletInBag) && (
+        <ErrorBoundary title="EyePed Tablet Hiccup" onRecover={() => setIsTabletOpen(false)}>
+          <Suspense fallback={null}>
+            <TabletModal
+              isOpen={isTabletOpen}
+              onClose={() => setIsTabletOpen(false)}
+              atHome={Boolean(isHome2DOpen)}
+              homeBroadband={currentHomeBroadband}
+              isHomeBroadbandPlaced={isHomeBroadbandPlaced}
+              powerOnline={homePowerSummary.effectivePowerOn}
+              mobileDataMb={currentMobileDataMb}
+              mobileCarrierId={currentCarrierId}
+              phoneLeftAtHome={Boolean(saveData.phoneLeftAtHome)}
+              phoneBatteryPercent={saveData.phoneBatteryPercent ?? 88}
+              phoneHotspotEnabled={Boolean(saveData.phoneHotspotEnabled)}
+              hotspotConnectedTablet={Boolean(saveData.hotspotConnectedTablet)}
+              onConsumeOnlineData={(mb, opts) => consumeMobileOrHomeWifiMb(mb, { ...opts, sourceDevice: 'TABLET' })}
+              onConnectHotspot={() => handleToggleHotspotDevice('TABLET', true)}
+              onOpenNaijaVest={() => {
+                setIsTabletOpen(false);
+                openPhoneWithCheck('NAIJA_VEST');
+              }}
+              onOpenTundaFeed={() => {
+                setIsTabletOpen(false);
+                openPhoneWithCheck('TUNDAHEADBUTT');
+              }}
             />
           </Suspense>
         </ErrorBoundary>

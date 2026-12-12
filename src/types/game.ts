@@ -1028,6 +1028,19 @@ export interface GameState {
   phoneBatteryPercent?: number;
   hasPowerBank?: boolean;
   powerBankPercent?: number;
+  phoneLeftAtHome?: boolean;
+  phoneChargingOnTable?: boolean;
+  phoneTableKey?: string | null;
+  phoneHealth?: PhoneHardwareHealth;
+  phoneIssues?: PhoneHardwareIssues;
+  phoneRepairTrained?: boolean;
+  laptopRepairTrained?: boolean;
+  phoneHotspotEnabled?: boolean;
+  hotspotConnectedLaptop?: boolean;
+  hotspotConnectedTablet?: boolean;
+  tabletOwned?: boolean;
+  tabletInBag?: boolean;
+  unplacedHomeItems?: string[];
   heatFatigue?: boolean;
   sleepBuffUntilDay?: number;
   generatorHealth?: number;
@@ -1395,3 +1408,26 @@ export interface ActiveOutDriveJob {
   pickupLotName?: string;
   riderCount?: number;
 }
+
+export type PhoneHardwarePartKey = 'battery' | 'chargingPort' | 'screen';
+
+export interface PhoneHardwareHealth {
+  battery: number;
+  chargingPort: number;
+  screen: number;
+}
+
+export interface PhoneHardwareIssues {
+  battery: boolean;
+  chargingPort: boolean;
+  screen: boolean;
+}
+
+export type DiyRepairSupplyId =
+  | 'phone_repair_kit'
+  | 'phone_battery_part'
+  | 'phone_charging_port_part'
+  | 'phone_screen_part'
+  | 'laptop_repair_kit'
+  | 'laptop_part_module';
+

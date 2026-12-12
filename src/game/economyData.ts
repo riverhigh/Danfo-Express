@@ -776,6 +776,95 @@ export const COMPANY_BANK_ACCOUNT_FEE_NAIRA = 75_000;
 export const LAPTOP_REPAIR_MIN_FEE_NAIRA = 18_000;
 export const LAPTOP_REPAIR_MAX_FEE_NAIRA = 55_000;
 
+export const PHONE_REPAIR_TRAINING_COST = 800_000;
+export const LAPTOP_REPAIR_TRAINING_COST = 1_900_000;
+export const TABLET_PURCHASE_PRICE = 165_000;
+
+export const PHONE_TECH_REPAIR_FEES = {
+  battery: 38_000,
+  chargingPort: 28_000,
+  screen: 75_000,
+} as const;
+
+export interface DiyRepairSupplySpec {
+  id: import('../types/game').DiyRepairSupplyId;
+  name: string;
+  icon: string;
+  priceNaira: number;
+  kind: 'TOOLKIT' | 'PHONE_PART' | 'LAPTOP_PART';
+  targetDevice: 'PHONE' | 'LAPTOP';
+  replacesPart?: import('../types/game').PhoneHardwarePartKey | 'motherboard';
+  reusable: boolean;
+  description: string;
+}
+
+export const DIY_REPAIR_SUPPLIES: DiyRepairSupplySpec[] = [
+  {
+    id: 'phone_repair_kit',
+    name: 'Precision Phone Repair Toolkit',
+    icon: '🧰',
+    priceNaira: 35_000,
+    kind: 'TOOLKIT',
+    targetDevice: 'PHONE',
+    reusable: true,
+    description: 'Micro-screwdrivers, pry spudgers, ESD tweezers & soldering flux for DIY phone repairs.',
+  },
+  {
+    id: 'phone_battery_part',
+    name: 'OEM Phone Battery Cell (5000mAh)',
+    icon: '🔋',
+    priceNaira: 18_000,
+    kind: 'PHONE_PART',
+    targetDevice: 'PHONE',
+    replacesPart: 'battery',
+    reusable: false,
+    description: 'Replaces swollen or worn phone battery causing fast drain and low max charge.',
+  },
+  {
+    id: 'phone_charging_port_part',
+    name: 'USB-C Charging Port Flex Board',
+    icon: '🔌',
+    priceNaira: 14_000,
+    kind: 'PHONE_PART',
+    targetDevice: 'PHONE',
+    replacesPart: 'chargingPort',
+    reusable: false,
+    description: 'Fixes dead or loose charging port so your phone can charge on the table again.',
+  },
+  {
+    id: 'phone_screen_part',
+    name: 'OLED Phone Screen Assembly',
+    icon: '📱',
+    priceNaira: 48_000,
+    kind: 'PHONE_PART',
+    targetDevice: 'PHONE',
+    replacesPart: 'screen',
+    reusable: false,
+    description: 'Replaces cracked or glitching smartphone display glass & touch digitizer.',
+  },
+  {
+    id: 'laptop_repair_kit',
+    name: 'Laptop BGA & Diagnostics Toolkit',
+    icon: '🛠️',
+    priceNaira: 85_000,
+    kind: 'TOOLKIT',
+    targetDevice: 'LAPTOP',
+    reusable: true,
+    description: 'Hot-air rework station, multimeter & BGA stencils required for DIY laptop repairs.',
+  },
+  {
+    id: 'laptop_part_module',
+    name: 'Laptop Motherboard IC & SSD Spare Kit',
+    icon: '💾',
+    priceNaira: 65_000,
+    kind: 'LAPTOP_PART',
+    targetDevice: 'LAPTOP',
+    replacesPart: 'motherboard',
+    reusable: false,
+    description: 'Replacement power IC, fan & NVMe module to restore a broken laptop to 100%.',
+  },
+];
+
 export function computeLaptopRepairFeeNaira(laptopBroken: boolean, laptopHealth: number): number {
   const safeHealth = Number.isFinite(laptopHealth) ? Math.max(0, Math.min(100, laptopHealth)) : 100;
   const missingHealth = Math.max(0, 100 - safeHealth);

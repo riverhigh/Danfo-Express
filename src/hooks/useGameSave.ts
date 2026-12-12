@@ -272,6 +272,19 @@ export interface SaveData {
   weeklyFraudHackWeekKey?: number;
   weeklyFraudHackCount?: number;
   businessMonthlyWashes?: Record<string, { monthKey: number; count: number }>;
+  phoneLeftAtHome?: boolean;
+  phoneChargingOnTable?: boolean;
+  phoneTableKey?: string | null;
+  phoneHealth?: { battery: number; chargingPort: number; screen: number };
+  phoneIssues?: { battery: boolean; chargingPort: boolean; screen: boolean };
+  phoneRepairTrained?: boolean;
+  laptopRepairTrained?: boolean;
+  phoneHotspotEnabled?: boolean;
+  hotspotConnectedLaptop?: boolean;
+  hotspotConnectedTablet?: boolean;
+  tabletOwned?: boolean;
+  tabletInBag?: boolean;
+  unplacedHomeItems?: string[];
 }
 
 export const MONTHLY_BILL_CYCLE_DAYS = 30;
@@ -559,6 +572,19 @@ export const DEFAULT_SAVE: SaveData = {
   weeklyFraudHackWeekKey: 0,
   weeklyFraudHackCount: 0,
   businessMonthlyWashes: {},
+  phoneLeftAtHome: false,
+  phoneChargingOnTable: false,
+  phoneTableKey: null,
+  phoneHealth: { battery: 100, chargingPort: 100, screen: 100 },
+  phoneIssues: { battery: false, chargingPort: false, screen: false },
+  phoneRepairTrained: false,
+  laptopRepairTrained: false,
+  phoneHotspotEnabled: false,
+  hotspotConnectedLaptop: false,
+  hotspotConnectedTablet: false,
+  tabletOwned: false,
+  tabletInBag: false,
+  unplacedHomeItems: [],
 };
 
 const SLOTS_KEY = 'danfo_express_slots_v2';
@@ -1318,6 +1344,41 @@ function normalizeSave(raw: any): SaveData {
       parsed.homeFurnitureLayout && typeof parsed.homeFurnitureLayout === 'object'
         ? parsed.homeFurnitureLayout
         : {},
+    phoneLeftAtHome: Boolean(parsed.phoneLeftAtHome),
+    phoneChargingOnTable: Boolean(parsed.phoneChargingOnTable) && Boolean(parsed.phoneLeftAtHome),
+    phoneTableKey: typeof parsed.phoneTableKey === 'string' ? parsed.phoneTableKey : null,
+    phoneHealth: (() => {
+      const ph = parsed.phoneHealth && typeof parsed.phoneHealth === 'object' ? parsed.phoneHealth : {};
+      const clamp100 = (v: unknown) =>
+        typeof v === 'number' && Number.isFinite(v) ? Math.max(0, Math.min(100, Math.round(v))) : 100;
+      return {
+        battery: clamp100(ph.battery),
+        chargingPort: clamp100(ph.chargingPort),
+        screen: clamp100(ph.screen),
+      };
+    })(),
+    phoneIssues: (() => {
+      const pi = parsed.phoneIssues && typeof parsed.phoneIssues === 'object' ? parsed.phoneIssues : {};
+      return {
+        battery: Boolean(pi.battery),
+        chargingPort: Boolean(pi.chargingPort),
+        screen: Boolean(pi.screen),
+      };
+    })(),
+    phoneRepairTrained: Boolean(parsed.phoneRepairTrained),
+    laptopRepairTrained: Boolean(parsed.laptopRepairTrained),
+    phoneHotspotEnabled: Boolean(parsed.phoneHotspotEnabled),
+    hotspotConnectedLaptop: Boolean(parsed.hotspotConnectedLaptop),
+    hotspotConnectedTablet: Boolean(parsed.hotspotConnectedTablet),
+    tabletOwned: Boolean(parsed.tabletOwned),
+    tabletInBag: Boolean(parsed.tabletInBag) && Boolean(parsed.tabletOwned),
+    unplacedHomeItems: Array.isArray(parsed.unplacedHomeItems)
+      ? Array.from(
+          new Set(
+            parsed.unplacedHomeItems.filter((k: unknown): k is string => typeof k === 'string' && k.trim().length > 0)
+          )
+        )
+      : [],
     homeBroadband: (() => {
       const hb = parsed.homeBroadband && typeof parsed.homeBroadband === 'object' ? parsed.homeBroadband : null;
       if (!hb || (hb.provider !== 'FIBER2' && hb.provider !== 'MOONLINK')) {

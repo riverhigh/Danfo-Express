@@ -62,6 +62,8 @@ import {
   SolarBatteryChemistry,
   HomeAppliancesState,
   StoredItemRecord,
+  PhoneHardwareHealth,
+  PhoneHardwareIssues,
 } from '../types/game';
 import {
   PLAYER_OUTFITS,
@@ -214,6 +216,20 @@ interface PlayerHome2DProps {
   homeWallColor?: string;
   homeTrimColor?: string;
   onChangeHousePaint?: (wallColor: string, trimColor: string) => void;
+  unplacedHomeItems?: string[];
+  onPlaceHomeItem?: (itemKey: string, placement: HomeFurniturePlacement) => void;
+  onQueueUnplacedHomeItem?: (itemKey: string) => void;
+  phoneLeftAtHome?: boolean;
+  phoneChargingOnTable?: boolean;
+  phoneTableKey?: string | null;
+  phoneHealth?: PhoneHardwareHealth;
+  phoneIssues?: PhoneHardwareIssues;
+  onDropPhoneOnTable?: (tableKey?: string) => boolean;
+  onPickUpPhoneFromTable?: () => boolean;
+  isSolarMpptPlaced?: boolean;
+  isHomeBroadbandPlaced?: boolean;
+  tabletOwned?: boolean;
+  onOpenTablet?: () => void;
 }
 
 type HomeInteractAction =
@@ -235,7 +251,8 @@ type HomeInteractAction =
   | 'PC'
   | 'LAPTOP'
   | 'DRINK'
-  | 'STORAGE';
+  | 'STORAGE'
+  | 'PHONE_TABLE';
 
 type DevicePromptKind = 'GENERATOR' | 'SOLAR' | 'FAN' | 'TV' | 'AC' | 'LIGHTS';
 
@@ -682,6 +699,20 @@ export const PlayerHome2D: React.FC<PlayerHome2DProps> = ({
   homeWallColor = '#f1f5f9',
   homeTrimColor = '#334155',
   onChangeHousePaint,
+  unplacedHomeItems = [],
+  onPlaceHomeItem,
+  onQueueUnplacedHomeItem,
+  phoneLeftAtHome = false,
+  phoneChargingOnTable = false,
+  phoneTableKey = null,
+  phoneHealth = { battery: 100, chargingPort: 100, screen: 100 },
+  phoneIssues = { battery: false, chargingPort: false, screen: false },
+  onDropPhoneOnTable,
+  onPickUpPhoneFromTable,
+  isSolarMpptPlaced = true,
+  isHomeBroadbandPlaced = true,
+  tabletOwned = false,
+  onOpenTablet,
 }) => {
   const walletNaira = gameState.walletNaira || 0;
   const bankBalanceNaira = gameState.bankBalanceNaira ?? 0;
@@ -956,6 +987,7 @@ export const PlayerHome2D: React.FC<PlayerHome2DProps> = ({
     starterMoonlinkDishGroup: THREE.Group | null;
     tier2MoonlinkDishGroup: THREE.Group | null;
     fullMoonlinkDishGroup: THREE.Group | null;
+    moonlinkDishGroup: THREE.Group | null;
     fiberRouterGroup: THREE.Group | null;
     extGenGroup: THREE.Group | null;
     extGenTankMesh: THREE.Mesh | null;
@@ -979,6 +1011,7 @@ export const PlayerHome2D: React.FC<PlayerHome2DProps> = ({
     starterMoonlinkDishGroup: null,
     tier2MoonlinkDishGroup: null,
     fullMoonlinkDishGroup: null,
+    moonlinkDishGroup: null,
     fiberRouterGroup: null,
     extGenGroup: null,
     extGenTankMesh: null,
@@ -1019,12 +1052,25 @@ export const PlayerHome2D: React.FC<PlayerHome2DProps> = ({
   const storageBoxGroupsRef = useRef<Array<{ group: THREE.Group; ledMat: THREE.MeshStandardMaterial }>>([]);
   const laptopGroupRef = useRef<THREE.Object3D | null>(null);
   const laptopScreenMatRef = useRef<THREE.MeshStandardMaterial | null>(null);
+  const phoneOnTableGroupRef = useRef<THREE.Group | null>(null);
+  const phoneScreenMatRef = useRef<THREE.MeshStandardMaterial | null>(null);
+  const phonePlugLedMatRef = useRef<THREE.MeshStandardMaterial | null>(null);
   const laptopOwnedRef = useRef<boolean>(laptopOwned);
   const laptopInBagRef = useRef<boolean>(laptopInBag);
   const laptopBrokenRef = useRef<boolean>(laptopBroken);
+  const unplacedHomeItemsRef = useRef<string[]>(unplacedHomeItems);
+  const phoneLeftAtHomeRef = useRef<boolean>(phoneLeftAtHome);
+  const phoneChargingOnTableRef = useRef<boolean>(phoneChargingOnTable);
+  const phoneTableKeyRef = useRef<string | null>(phoneTableKey);
+  const phoneIssuesRef = useRef<PhoneHardwareIssues>(phoneIssues);
   laptopOwnedRef.current = laptopOwned;
   laptopInBagRef.current = laptopInBag;
   laptopBrokenRef.current = laptopBroken;
+  unplacedHomeItemsRef.current = unplacedHomeItems;
+  phoneLeftAtHomeRef.current = phoneLeftAtHome;
+  phoneChargingOnTableRef.current = phoneChargingOnTable;
+  phoneTableKeyRef.current = phoneTableKey;
+  phoneIssuesRef.current = phoneIssues;
   const extraAcUnitsRef = useRef<THREE.Object3D[]>([]);
   const fanRotorsRef = useRef<Array<{ obj: THREE.Object3D; axis: 'y' | 'z'; speed: number }>>([]);
   const unlockedTierRef = useRef<number>(unlockedTierIndex);
@@ -1069,22 +1115,28 @@ export const PlayerHome2D: React.FC<PlayerHome2DProps> = ({
       roofGrp.visible = usePerRoomRoofs && roomVisible;
     });
 
+    const unplacedSet = new Set(unplacedHomeItemsRef.current || []);
     const hasSolar = Boolean(activeSolarPkgId);
+    const hasSolarPlaced = hasSolar && !unplacedSet.has('solar_mppt');
     const hasMoonlink = homeBroadband?.provider === 'MOONLINK' && (homeBroadband.expiresDay || 0) >= (gameState.dayNumber || 1);
     const hasFiber2 = homeBroadband?.provider === 'FIBER2' && (homeBroadband.expiresDay || 0) >= (gameState.dayNumber || 1);
+    const hasFiberRouterPlaced = (hasFiber2 || hasMoonlink) && !unplacedSet.has('fiber_router');
+    const hasMoonlinkDishPlaced = hasMoonlink && !unplacedSet.has('moonlink_dish');
+    const hasBatteryRackPlaced = (hasSolar || activeBatteryCount > 0) && !unplacedSet.has('solar_battery_rack');
     const useStarterRoofDevices = isSingleRoomOnly || (!isFullMansionFootprint && unlockedTierIndex <= 1);
     const useTier2RoofDevices = !isSingleRoomOnly && !isFullMansionFootprint && unlockedTierIndex === 2;
     if (eq.starterRoofGroup) eq.starterRoofGroup.visible = showRoof && isSingleRoomOnly;
     if (eq.fullRoofGroup) eq.fullRoofGroup.visible = showRoof && isFullMansionFootprint;
-    if (eq.starterSolarGroup) eq.starterSolarGroup.visible = showRoof && useStarterRoofDevices && hasSolar;
-    if (eq.tier2SolarGroup) eq.tier2SolarGroup.visible = showRoof && useTier2RoofDevices && hasSolar;
-    if (eq.fullSolarGroup) eq.fullSolarGroup.visible = showRoof && isFullMansionFootprint && hasSolar;
-    if (eq.starterMoonlinkDishGroup) eq.starterMoonlinkDishGroup.visible = showRoof && useStarterRoofDevices && hasMoonlink;
-    if (eq.tier2MoonlinkDishGroup) eq.tier2MoonlinkDishGroup.visible = showRoof && useTier2RoofDevices && hasMoonlink;
-    if (eq.fullMoonlinkDishGroup) eq.fullMoonlinkDishGroup.visible = showRoof && isFullMansionFootprint && hasMoonlink;
-    if (eq.fiberRouterGroup) eq.fiberRouterGroup.visible = hasFiber2 || hasMoonlink;
+    if (eq.starterSolarGroup) eq.starterSolarGroup.visible = showRoof && useStarterRoofDevices && hasSolarPlaced;
+    if (eq.tier2SolarGroup) eq.tier2SolarGroup.visible = showRoof && useTier2RoofDevices && hasSolarPlaced;
+    if (eq.fullSolarGroup) eq.fullSolarGroup.visible = showRoof && isFullMansionFootprint && hasSolarPlaced;
+    if (eq.starterMoonlinkDishGroup) eq.starterMoonlinkDishGroup.visible = false;
+    if (eq.tier2MoonlinkDishGroup) eq.tier2MoonlinkDishGroup.visible = false;
+    if (eq.fullMoonlinkDishGroup) eq.fullMoonlinkDishGroup.visible = false;
+    if (eq.moonlinkDishGroup) eq.moonlinkDishGroup.visible = hasMoonlinkDishPlaced;
+    if (eq.fiberRouterGroup) eq.fiberRouterGroup.visible = hasFiberRouterPlaced;
     if (eq.solarCellMat) {
-      eq.solarCellMat.emissiveIntensity = hasSolar && resolvedInverterOn ? 0.24 : 0.03;
+      eq.solarCellMat.emissiveIntensity = hasSolarPlaced && resolvedInverterOn ? 0.24 : 0.03;
     }
 
     // 3. Outside Physical Generator
@@ -1105,15 +1157,14 @@ export const PlayerHome2D: React.FC<PlayerHome2DProps> = ({
       }
     }
 
-    // 4. Wall-mounted MPPT + 1–6 Batteries Inside House
-    const showMpptAndRack = hasSolar || activeBatteryCount > 0;
-    if (eq.mpptGroup) eq.mpptGroup.visible = showMpptAndRack;
+    // 4. Wall-mounted MPPT + 1–6 Batteries Inside House (only visible once placed!)
+    if (eq.mpptGroup) eq.mpptGroup.visible = hasSolarPlaced;
     if (eq.mpptScreenMat) {
-      const inverterLive = hasSolar && resolvedInverterOn;
+      const inverterLive = hasSolarPlaced && resolvedInverterOn;
       eq.mpptScreenMat.emissive.set(inverterLive ? '#22c55e' : '#f59e0b');
       eq.mpptScreenMat.emissiveIntensity = inverterLive ? 1.65 : 0.35;
     }
-    if (eq.batteryRackGroup) eq.batteryRackGroup.visible = showMpptAndRack;
+    if (eq.batteryRackGroup) eq.batteryRackGroup.visible = hasBatteryRackPlaced;
     eq.batterySlots.forEach((slot, idx) => {
       slot.slotGroup.visible = idx < activeBatteryCount;
       slot.leadAcidMesh.visible = activeBatteryType === 'CHEAP_LEAD_ACID';
@@ -1134,6 +1185,7 @@ export const PlayerHome2D: React.FC<PlayerHome2DProps> = ({
     activeBatteryType,
     homeBroadband,
     gameState.dayNumber,
+    unplacedHomeItems,
   ]);
 
   useEffect(() => {
@@ -1205,9 +1257,10 @@ export const PlayerHome2D: React.FC<PlayerHome2DProps> = ({
   // Sync 3D furniture visibility inside the player's room without recreating WebGL context
   useEffect(() => {
     const ownedSet = new Set(furnitureIds);
+    const unplacedSet = new Set(unplacedHomeItems);
     const groups = furnitureGroupsRef.current;
-    const hasWoodenBed = ownedSet.has('bed_frame_wooden');
-    const hasFoamMattress = ownedSet.has('mattress_foam');
+    const hasWoodenBed = ownedSet.has('bed_frame_wooden') && !unplacedSet.has('bed_frame_wooden');
+    const hasFoamMattress = ownedSet.has('mattress_foam') && !unplacedSet.has('mattress_foam');
 
     if (groups.floor_mat) {
       groups.floor_mat.visible = !hasWoodenBed && !hasFoamMattress;
@@ -1218,27 +1271,28 @@ export const PlayerHome2D: React.FC<PlayerHome2DProps> = ({
     if (groups.bed_frame_wooden) {
       groups.bed_frame_wooden.visible = hasWoodenBed;
     }
-    const hasOwnedSplitAc = ownedSet.has('split_ac');
+    const hasOwnedSplitAc = ownedSet.has('split_ac') && !unplacedSet.has('split_ac');
     extraAcUnitsRef.current.forEach((acUnit) => {
       acUnit.visible = hasOwnedSplitAc;
     });
     HOME_FURNITURE_CATALOG.forEach((item) => {
       if (item.id === 'mattress_foam' || item.id === 'bed_frame_wooden') return;
       if (groups[item.id]) {
-        groups[item.id].visible = ownedSet.has(item.id);
+        groups[item.id].visible = ownedSet.has(item.id) && !unplacedSet.has(item.id);
       }
     });
-  }, [furnitureIds]);
+  }, [furnitureIds, unplacedHomeItems]);
 
   useEffect(() => {
+    const unplacedSet = new Set(unplacedHomeItems);
     if (laptopGroupRef.current) {
-      laptopGroupRef.current.visible = Boolean(laptopOwned && !laptopInBag);
+      laptopGroupRef.current.visible = Boolean(laptopOwned && !laptopInBag && !unplacedSet.has('wire_laptop'));
     }
     if (laptopScreenMatRef.current) {
       laptopScreenMatRef.current.emissive.set(laptopBroken ? '#ef4444' : '#a855f7');
       laptopScreenMatRef.current.emissiveIntensity = laptopBroken ? 0.55 : 1.15;
     }
-  }, [laptopOwned, laptopInBag, laptopBroken]);
+  }, [laptopOwned, laptopInBag, laptopBroken, unplacedHomeItems]);
 
   // Apply persisted custom furniture & electronics layout across rooms
   const applyAllFurnitureLayouts = React.useCallback((layout: Record<string, HomeFurniturePlacement>) => {
@@ -1262,6 +1316,12 @@ export const PlayerHome2D: React.FC<PlayerHome2DProps> = ({
         if (key === 'wire_laptop') {
           const onDesk = Math.hypot(nextX - deskX, nextZ - deskZ) <= 0.85;
           nextY = onDesk ? 0.815 : 0.05;
+        } else if (key === 'split_ac') {
+          nextY = 2.38;
+        } else if (key === 'fiber_router') {
+          nextY = 0.85;
+        } else if (key === 'solar_mppt') {
+          nextY = 0;
         } else if (key.startsWith('storage_box_')) {
           nextY = 0.04;
         }
@@ -1269,6 +1329,50 @@ export const PlayerHome2D: React.FC<PlayerHome2DProps> = ({
       meta.obj.position.set(nextX, nextY, nextZ);
       meta.obj.rotation.y = nextRotY;
     });
+
+    // Position 3D Phone-on-Table mesh onto chosen placed table
+    const phoneGrp = phoneOnTableGroupRef.current;
+    if (phoneGrp) {
+      const ownedSet = new Set(furnitureIds);
+      const unplacedSet = new Set(unplacedHomeItemsRef.current || []);
+      const preferredKey = phoneTableKeyRef.current;
+      const resolvedKey =
+        preferredKey &&
+        entries[preferredKey] &&
+        (preferredKey === 'starter_side_table' || (ownedSet.has(preferredKey) && !unplacedSet.has(preferredKey)))
+          ? preferredKey
+          : ownedSet.has('desk_chair_set') && !unplacedSet.has('desk_chair_set')
+          ? 'desk_chair_set'
+          : ownedSet.has('dining_table_set') && !unplacedSet.has('dining_table_set')
+          ? 'dining_table_set'
+          : ownedSet.has('nightstand_lamp') && !unplacedSet.has('nightstand_lamp')
+          ? 'nightstand_lamp'
+          : 'starter_side_table';
+
+      const tableMeta = entries[resolvedKey] || entries.starter_side_table;
+      if (tableMeta) {
+        const tableSaved = layout[resolvedKey];
+        const tableRoomId = (tableSaved?.roomId as RoomId) || tableMeta.defaultRoomId;
+        const tableRoomGrp = roomGroupsRef.current[tableRoomId] || roomGroupsRef.current.bedroom_minor;
+        if (tableRoomGrp && phoneGrp.parent !== tableRoomGrp) {
+          tableRoomGrp.add(phoneGrp);
+        }
+        const tx = tableSaved ? tableSaved.x : tableMeta.defaultX;
+        const tz = tableSaved ? tableSaved.z : tableMeta.defaultZ;
+        const surfaceY =
+          resolvedKey === 'desk_chair_set'
+            ? 0.8
+            : resolvedKey === 'dining_table_set'
+            ? 0.8
+            : resolvedKey === 'nightstand_lamp'
+            ? 0.65
+            : 0.65;
+        const offX = resolvedKey === 'desk_chair_set' ? 0.32 : resolvedKey === 'nightstand_lamp' ? 0.18 : 0;
+        const offZ = resolvedKey === 'desk_chair_set' ? 0.12 : resolvedKey === 'nightstand_lamp' ? 0.18 : 0;
+        phoneGrp.position.set(tx + offX, surfaceY, tz + offZ);
+      }
+      phoneGrp.visible = Boolean(phoneLeftAtHomeRef.current);
+    }
 
     const ring = arrangeRingMeshRef.current;
     if (ring) {
@@ -1281,11 +1385,37 @@ export const PlayerHome2D: React.FC<PlayerHome2DProps> = ({
         ring.visible = false;
       }
     }
-  }, []);
+  }, [furnitureIds]);
 
   useEffect(() => {
     applyAllFurnitureLayouts(furnitureLayoutState);
-  }, [furnitureLayoutState, isArrangeMode, selectedFurnitureKey, unlockedTierIndex, showAllRoomsUnveiled, applyAllFurnitureLayouts]);
+  }, [
+    furnitureLayoutState,
+    isArrangeMode,
+    selectedFurnitureKey,
+    unlockedTierIndex,
+    showAllRoomsUnveiled,
+    unplacedHomeItems,
+    phoneLeftAtHome,
+    phoneChargingOnTable,
+    phoneTableKey,
+    applyAllFurnitureLayouts,
+  ]);
+
+  useEffect(() => {
+    if (phoneScreenMatRef.current && phonePlugLedMatRef.current) {
+      const portFault = Boolean(phoneIssues.chargingPort);
+      const chargingLive = Boolean(phoneLeftAtHome && phoneChargingOnTable && isPowerOnline && !portFault);
+      phoneScreenMatRef.current.emissive.set(
+        portFault ? '#ef4444' : chargingLive ? '#22c55e' : '#38bdf8'
+      );
+      phoneScreenMatRef.current.emissiveIntensity = chargingLive ? 1.55 : 0.75;
+      phonePlugLedMatRef.current.emissive.set(
+        portFault ? '#ef4444' : chargingLive ? '#22c55e' : '#f59e0b'
+      );
+      phonePlugLedMatRef.current.emissiveIntensity = chargingLive ? 2.0 : 0.65;
+    }
+  }, [phoneLeftAtHome, phoneChargingOnTable, isPowerOnline, phoneIssues.chargingPort]);
 
   // Sync physical 3D Home Storage Boxes (50 items/box, up to 6 boxes in bedroom_minor)
   useEffect(() => {
@@ -2067,19 +2197,46 @@ export const PlayerHome2D: React.FC<PlayerHome2DProps> = ({
     const tier2MoonlinkDishGroup = buildMoonlinkDish(-6.5, 4.78, -6.0);
     const fullMoonlinkDishGroup = buildMoonlinkDish(-6.3, 4.86, -3.5);
 
+    const moonlinkDishGroup = new THREE.Group();
+    moonlinkDishGroup.position.set(-10.1, 0.04, 5.45);
+    const mlBase = new THREE.Mesh(new THREE.CylinderGeometry(0.24, 0.34, 0.14, 12), flatMat('#334155', 0.5, 0.6));
+    mlBase.position.y = 0.07;
+    const mlMast = new THREE.Mesh(new THREE.CylinderGeometry(0.05, 0.07, 1.15, 8), flatMat('#475569', 0.4, 0.7));
+    mlMast.position.y = 0.68;
+    const mlDish = new THREE.Mesh(new THREE.BoxGeometry(0.76, 0.07, 0.56), flatMat('#f8fafc', 0.2, 0.25));
+    mlDish.position.set(0, 1.32, 0);
+    mlDish.rotation.set(0.38, 0, -0.2);
+    const mlLed = new THREE.Mesh(
+      new THREE.BoxGeometry(0.1, 0.05, 0.1),
+      new THREE.MeshStandardMaterial({ color: '#38bdf8', emissive: '#38bdf8', emissiveIntensity: 1.6 })
+    );
+    mlLed.position.set(0, 1.37, 0);
+    const mlHit = new THREE.Mesh(
+      new THREE.BoxGeometry(0.95, 1.6, 0.8),
+      new THREE.MeshBasicMaterial({ transparent: true, opacity: 0, depthWrite: false })
+    );
+    mlHit.position.y = 0.8;
+    moonlinkDishGroup.add(mlBase, mlMast, mlDish, mlLed, mlHit);
+    moonlinkDishGroup.visible = false;
+    roomGroups.bedroom_minor.add(moonlinkDishGroup);
+
     const fiberRouterGroup = new THREE.Group();
-    fiberRouterGroup.position.set(-10.55, 1.35, 6.9);
-    const routerBox = new THREE.Mesh(new THREE.BoxGeometry(0.18, 0.24, 0.42), flatMat('#0f172a', 0.35, 0.4));
+    fiberRouterGroup.position.set(-10.45, 1.35, 6.9);
+    const routerBox = new THREE.Mesh(new THREE.BoxGeometry(0.22, 0.24, 0.44), flatMat('#0f172a', 0.35, 0.4));
     const routerLed = new THREE.Mesh(
       new THREE.BoxGeometry(0.04, 0.06, 0.22),
       new THREE.MeshStandardMaterial({ color: '#22c55e', emissive: '#22c55e', emissiveIntensity: 1.8 })
     );
-    routerLed.position.set(0.09, 0.02, 0);
+    routerLed.position.set(0.11, 0.02, 0);
     const ant1 = new THREE.Mesh(new THREE.CylinderGeometry(0.015, 0.015, 0.28, 6), flatMat('#334155'));
     ant1.position.set(0, 0.24, -0.12);
     const ant2 = ant1.clone();
     ant2.position.set(0, 0.24, 0.12);
-    fiberRouterGroup.add(routerBox, routerLed, ant1, ant2);
+    const routerHit = new THREE.Mesh(
+      new THREE.BoxGeometry(0.5, 0.6, 0.6),
+      new THREE.MeshBasicMaterial({ transparent: true, opacity: 0, depthWrite: false })
+    );
+    fiberRouterGroup.add(routerBox, routerLed, ant1, ant2, routerHit);
     fiberRouterGroup.visible = false;
     roomGroups.bedroom_minor.add(fiberRouterGroup);
 
@@ -2204,6 +2361,7 @@ export const PlayerHome2D: React.FC<PlayerHome2DProps> = ({
       starterMoonlinkDishGroup,
       tier2MoonlinkDishGroup,
       fullMoonlinkDishGroup,
+      moonlinkDishGroup,
       fiberRouterGroup,
       extGenGroup,
       extGenTankMesh: genTank,
@@ -2257,6 +2415,10 @@ export const PlayerHome2D: React.FC<PlayerHome2DProps> = ({
     tagInteractive(starterSolarGroup, 'SOLAR');
     tagInteractive(tier2SolarGroup, 'SOLAR');
     tagInteractive(fullSolarGroup, 'SOLAR');
+    registerMovable(mpptGroup, 'solar_mppt', 'Solar MPPT Inverter', 'bedroom_minor');
+    registerMovable(batteryRackGroup, 'solar_battery_rack', 'Solar Battery Bank', 'bedroom_minor');
+    registerMovable(fiberRouterGroup, 'fiber_router', 'Home Broadband Router', 'bedroom_minor');
+    registerMovable(moonlinkDishGroup, 'moonlink_dish', 'Moonlink Satellite Dish', 'bedroom_minor');
 
     // 8. WALL-MOUNTED POINT LIGHT FIXTURES + LIGHT SWITCHES + SPLIT AC INDOOR UNITS
     const sceneGlobes: Array<{
@@ -3231,8 +3393,72 @@ export const PlayerHome2D: React.FC<PlayerHome2DProps> = ({
       });
       bistroGroup.add(bTop, bPole);
       bistroGroup.visible = ownedInit.has('dining_table_set');
+      tagInteractive(bistroGroup, 'PHONE_TABLE');
       roomGroups.bedroom_minor.add(bistroGroup);
       fMap.dining_table_set = bistroGroup;
+
+      // Starter Side Charging Table + 3D Phone-on-Table Mesh (Player drops phone here to charge)
+      const sideTableGroup = new THREE.Group();
+      sideTableGroup.position.set(-6.15, 0.04, 8.45);
+      const stTop = new THREE.Mesh(new THREE.BoxGeometry(0.66, 0.06, 0.56), flatMat('#92400e', 0.55));
+      stTop.position.y = 0.58;
+      stTop.castShadow = true;
+      const stShelf = new THREE.Mesh(new THREE.BoxGeometry(0.56, 0.04, 0.46), flatMat('#78350f', 0.65));
+      stShelf.position.y = 0.24;
+      [
+        [-0.26, -0.21],
+        [0.26, -0.21],
+        [-0.26, 0.21],
+        [0.26, 0.21],
+      ].forEach(([lx, lz]) => {
+        const leg = new THREE.Mesh(new THREE.BoxGeometry(0.06, 0.58, 0.06), flatMat('#451a03'));
+        leg.position.set(lx, 0.29, lz);
+        sideTableGroup.add(leg);
+      });
+      const socketBox = new THREE.Mesh(new THREE.BoxGeometry(0.16, 0.05, 0.1), flatMat('#f8fafc', 0.3));
+      socketBox.position.set(-0.2, 0.63, -0.16);
+      const stHit = new THREE.Mesh(
+        new THREE.BoxGeometry(0.85, 0.9, 0.78),
+        new THREE.MeshBasicMaterial({ transparent: true, opacity: 0, depthWrite: false })
+      );
+      stHit.position.y = 0.42;
+      sideTableGroup.add(stTop, stShelf, socketBox, stHit);
+      tagInteractive(sideTableGroup, 'PHONE_TABLE');
+      roomGroups.bedroom_minor.add(sideTableGroup);
+      registerMovable(sideTableGroup, 'starter_side_table', 'Side Charging Table', 'bedroom_minor');
+
+      const phoneOnTableGroup = new THREE.Group();
+      phoneOnTableGroup.position.set(-6.15, 0.65, 8.45);
+      const phoneBody = new THREE.Mesh(new THREE.BoxGeometry(0.14, 0.022, 0.26), flatMat('#09090b', 0.3, 0.4));
+      const phoneScreenMat = new THREE.MeshStandardMaterial({
+        color: '#0f172a',
+        emissive: '#22c55e',
+        emissiveIntensity: 1.2,
+      });
+      const phoneScreen = new THREE.Mesh(new THREE.BoxGeometry(0.115, 0.008, 0.22), phoneScreenMat);
+      phoneScreen.position.y = 0.013;
+      const phoneCable = new THREE.Mesh(new THREE.CylinderGeometry(0.01, 0.01, 0.22, 6), flatMat('#e2e8f0'));
+      phoneCable.rotation.x = Math.PI / 2;
+      phoneCable.position.set(0, 0.008, -0.22);
+      const phonePlugLedMat = new THREE.MeshStandardMaterial({
+        color: '#0f172a',
+        emissive: '#22c55e',
+        emissiveIntensity: 1.6,
+      });
+      const phonePlugLed = new THREE.Mesh(new THREE.BoxGeometry(0.04, 0.025, 0.04), phonePlugLedMat);
+      phonePlugLed.position.set(0, 0.018, -0.14);
+      const phoneHit = new THREE.Mesh(
+        new THREE.BoxGeometry(0.42, 0.35, 0.46),
+        new THREE.MeshBasicMaterial({ transparent: true, opacity: 0, depthWrite: false })
+      );
+      phoneHit.position.y = 0.12;
+      phoneOnTableGroup.add(phoneBody, phoneScreen, phoneCable, phonePlugLed, phoneHit);
+      phoneOnTableGroup.visible = Boolean(phoneLeftAtHomeRef.current);
+      tagInteractive(phoneOnTableGroup, 'PHONE_TABLE');
+      roomGroups.bedroom_minor.add(phoneOnTableGroup);
+      phoneOnTableGroupRef.current = phoneOnTableGroup;
+      phoneScreenMatRef.current = phoneScreenMat;
+      phonePlugLedMatRef.current = phonePlugLedMat;
 
       // (Q) PLUSH 2-SEATER VELVET SOFA (Purchasable ₦85,000)
       const velvetGroup = new THREE.Group();
@@ -3421,14 +3647,18 @@ export const PlayerHome2D: React.FC<PlayerHome2DProps> = ({
         sound_system: 'Home Theater Audio',
         gaming_console: 'Gaming Console',
         microwave_kettle: 'Microwave & Kettle',
+        split_ac: 'Split Inverter AC',
       };
       Object.entries(fMap).forEach(([k, obj]) => {
-        if (k === 'split_ac') return;
         registerMovable(obj, k, labelLookup[k] || k, 'bedroom_minor');
       });
       registerMovable(laptopGroup, 'wire_laptop', 'EkoBook Pro Laptop', 'bedroom_minor');
       laptopScreenMatRef.current = laptopScreenMat;
-      laptopGroup.visible = Boolean(laptopOwnedRef.current && !laptopInBagRef.current);
+      laptopGroup.visible = Boolean(
+        laptopOwnedRef.current &&
+          !laptopInBagRef.current &&
+          !(unplacedHomeItemsRef.current || []).includes('wire_laptop')
+      );
       if (laptopBrokenRef.current) {
         laptopScreenMat.emissive.set('#ef4444');
         laptopScreenMat.emissiveIntensity = 0.55;
@@ -3878,10 +4108,13 @@ export const PlayerHome2D: React.FC<PlayerHome2DProps> = ({
   const commitFurniturePlacement = React.useCallback((key: string, placement: HomeFurniturePlacement) => {
     setFurnitureLayoutState((prev) => {
       const next = { ...prev, [key]: placement };
-      onUpdateHomeState?.({ homeFurnitureLayout: next });
+      if (!onPlaceHomeItem) {
+        onUpdateHomeState?.({ homeFurnitureLayout: next });
+      }
       return next;
     });
-  }, [onUpdateHomeState]);
+    onPlaceHomeItem?.(key, placement);
+  }, [onPlaceHomeItem, onUpdateHomeState]);
 
   onArrangeUpdateRef.current = commitFurniturePlacement;
 
@@ -4204,6 +4437,36 @@ export const PlayerHome2D: React.FC<PlayerHome2DProps> = ({
         setStatusToast('🌑 Power Off! Turn on Generator, install Solar, or wait for NEPA light to boot your Laptop.');
       }
       onOpenLaptop?.();
+    } else if (action === 'PHONE_TABLE') {
+      soundEngine.playCoin();
+      setActiveDevicePrompt(null);
+      setDrawerTab('NONE');
+      setShowHouseTools(false);
+      if (phoneLeftAtHomeRef.current) {
+        const picked = onPickUpPhoneFromTable?.();
+        setStatusToast(
+          picked
+            ? `📱 Picked up your phone (${phoneBattery}%) from the table!`
+            : '📱 Picked up your phone.'
+        );
+      } else {
+        const chosenTable =
+          furnitureIds.includes('desk_chair_set') && !unplacedHomeItems.includes('desk_chair_set')
+            ? 'desk_chair_set'
+            : furnitureIds.includes('dining_table_set') && !unplacedHomeItems.includes('dining_table_set')
+              ? 'dining_table_set'
+              : furnitureIds.includes('nightstand_lamp') && !unplacedHomeItems.includes('nightstand_lamp')
+                ? 'nightstand_lamp'
+                : 'starter_side_table';
+        onDropPhoneOnTable?.(chosenTable);
+        setStatusToast(
+          phoneIssues.chargingPort
+            ? '🔌⚠️ Phone dropped on table, but Charging Port is damaged!'
+            : isPowerOnlineRef.current
+              ? '📱⚡ Phone dropped on table & charging! Pick it up before you leave home.'
+              : '📱 Phone placed on table (awaiting power to charge).'
+        );
+      }
     } else if (action === 'EXIT_DOOR') {
       soundEngine.playDoorOpenClose();
       if (onExitDoor) onExitDoor();
@@ -4259,9 +4522,13 @@ export const PlayerHome2D: React.FC<PlayerHome2DProps> = ({
     setFurnitureIds(nextOwned);
     onUpdateWalletAndCred(-item.priceNaira, credBonus);
     onUpdateHomeState?.({ ownedFurniture: nextOwned });
+    onQueueUnplacedHomeItem?.(item.id);
+    setDrawerTab('NONE');
+    setIsArrangeMode(true);
+    setSelectedFurnitureKey(item.id);
     soundEngine.playUpgradeChime();
     const wattHint = item.wattageUnits ? ` (+${item.wattageUnits} units/day power)` : '';
-    setStatusToast(`Placed ${item.name} in your room${wattHint}`);
+    setStatusToast(`📦 Bought ${item.name}! Tap any unlocked room floor to place it${wattHint}.`);
   };
 
   const resetIsoCamera = () => {
@@ -5204,37 +5471,66 @@ export const PlayerHome2D: React.FC<PlayerHome2DProps> = ({
             )}
           </div>
 
-          {/* Phone Battery & Power Bank Outlet */}
+          {/* Phone Battery, Table Charging & Power Bank Outlet */}
           <div className="p-3 rounded-xl bg-[#111836] border border-sky-400/30 space-y-2">
             <div className="flex items-center justify-between text-[11px]">
               <span className="font-bold text-sky-200 flex items-center gap-1.5">
-                {isPowerOnline ? (
+                {phoneLeftAtHome && phoneChargingOnTable && isPowerOnline && !phoneIssues.chargingPort ? (
                   <BatteryCharging className="w-3.5 h-3.5 text-emerald-400 shrink-0" />
                 ) : (
                   <Battery className="w-3.5 h-3.5 text-amber-300 shrink-0" />
                 )}
-                <span>Phone Battery</span>
+                <span>Phone Table Charger</span>
               </span>
               <span
                 className={`font-mono font-black tabular-nums ${
                   phoneBattery <= 5 ? 'text-rose-400' : phoneBattery <= 20 ? 'text-amber-300' : 'text-emerald-300'
                 }`}
               >
-                {phoneBattery}%{ownPowerBank ? ` · PowerBank ${pbPercent}%` : ''}
+                {phoneBattery}%{ownPowerBank ? ` · PB ${pbPercent}%` : ''}
               </span>
             </div>
+            {(phoneIssues.chargingPort || phoneIssues.battery) && (
+              <div className="text-[10px] text-rose-300 bg-rose-500/15 border border-rose-400/35 rounded-lg px-2 py-1">
+                {phoneIssues.chargingPort
+                  ? '⚠️ Charging Port damaged — cannot charge until repaired!'
+                  : '⚠️ Battery degraded — charging capped at 55% until replaced.'}
+              </div>
+            )}
             <div className="grid grid-cols-2 gap-1.5">
+              {phoneLeftAtHome ? (
+                <button
+                  type="button"
+                  onClick={() => {
+                    if (onPickUpPhoneFromTable?.()) {
+                      setStatusToast(`📱 Picked up your phone (${phoneBattery}%) from table.`);
+                    }
+                  }}
+                  className="min-h-[32px] px-2 rounded-lg bg-amber-400 hover:bg-amber-300 text-stone-950 text-[10.5px] font-black cursor-pointer"
+                >
+                  📱 Pick Up ({phoneBattery}%)
+                </button>
+              ) : (
+                <button
+                  type="button"
+                  onClick={() => {
+                    onDropPhoneOnTable?.();
+                    setStatusToast(
+                      phoneIssues.chargingPort
+                        ? '🔌⚠️ Placed on table, but Charging Port is damaged!'
+                        : isPowerOnline
+                          ? '📱⚡ Dropped phone on table to charge!'
+                          : '📱 Dropped phone on table (awaiting light/gen/solar).'
+                    );
+                  }}
+                  className="min-h-[32px] px-2 rounded-lg bg-emerald-500 hover:bg-emerald-400 text-stone-950 text-[10.5px] font-black cursor-pointer"
+                >
+                  🔌 Drop on Table
+                </button>
+              )}
               <button
                 type="button"
-                disabled={!isPowerOnline || phoneBattery >= 100 || !onChargePhone}
-                onClick={() => setShowPhonePlugMiniGame(true)}
-                className="min-h-[32px] px-2 rounded-lg bg-emerald-500 hover:bg-emerald-400 disabled:bg-stone-800 disabled:text-stone-500 text-stone-950 text-[10.5px] font-black cursor-pointer"
-              >
-                {isPowerOnline ? (phoneBattery >= 100 ? '✓ Phone 100%' : '⚡ Charge Phone') : '🌑 Outlet Dead'}
-              </button>
-              <button
-                type="button"
-                disabled={!ownPowerBank || pbPercent <= 0 || phoneBattery >= 100 || !onUsePowerBank}
+                disabled={!ownPowerBank || pbPercent <= 0 || phoneLeftAtHome || phoneIssues.chargingPort || phoneBattery >= (phoneIssues.battery ? 55 : 100) || !onUsePowerBank}
                 onClick={() => {
                   if (onUsePowerBank?.()) {
                     setStatusToast('🔋 Charged phone from 20,000mAh Power Bank!');
@@ -5242,7 +5538,7 @@ export const PlayerHome2D: React.FC<PlayerHome2DProps> = ({
                 }}
                 className="min-h-[32px] px-2 rounded-lg bg-sky-400 hover:bg-sky-300 disabled:bg-stone-800 disabled:text-stone-500 text-stone-950 text-[10.5px] font-black cursor-pointer"
               >
-                {ownPowerBank ? '🔋 Use Power Bank' : 'No Power Bank'}
+                {phoneLeftAtHome ? 'On Table' : ownPowerBank ? '🔋 Power Bank' : 'No Power Bank'}
               </button>
             </div>
           </div>
@@ -6254,56 +6550,99 @@ export const PlayerHome2D: React.FC<PlayerHome2DProps> = ({
         </div>
       </div>
 
-      {/* ARRANGE FURNITURE & ELECTRONICS FLOATING BAR */}
-      {isArrangeMode && (
-        <div className="absolute top-28 left-1/2 -translate-x-1/2 z-50 w-[min(25rem,calc(100vw-6.5rem))] bg-[#0F172A]/95 backdrop-blur-md border border-cyan-400/55 rounded-2xl p-2.5 shadow-2xl flex flex-col gap-2">
-          <div className="flex items-center justify-between gap-2 text-xs">
-            <span className="font-black text-cyan-300 flex items-center gap-1.5 truncate">
-              <Move className="w-3.5 h-3.5 shrink-0" />
-              <span className="truncate">
-                {selectedFurnitureKey
-                  ? `Editing: ${movableItemsRef.current[selectedFurnitureKey]?.label || selectedFurnitureKey}`
-                  : 'Tap any furniture or electronic item'}
-              </span>
-            </span>
-            <button
-              type="button"
-              onClick={() => {
-                setIsArrangeMode(false);
-                setSelectedFurnitureKey(null);
-              }}
-              className="px-2.5 py-1 rounded-lg bg-emerald-400 hover:bg-emerald-300 text-stone-950 font-black text-[11px] shrink-0 cursor-pointer"
-            >
-              ✓ Done
-            </button>
-          </div>
-          <div className="flex flex-wrap items-center gap-1.5">
-            <button
-              type="button"
-              disabled={!selectedFurnitureKey}
-              onClick={rotateSelectedFurniture}
-              className="flex-1 min-h-[30px] px-2.5 rounded-lg bg-cyan-500/20 hover:bg-cyan-500/30 disabled:opacity-40 border border-cyan-400/40 text-cyan-200 text-[11px] font-bold flex items-center justify-center gap-1 cursor-pointer"
-            >
-              <RotateCw className="w-3.5 h-3.5" />
-              <span>Rotate 90°</span>
-            </button>
-            <button
-              type="button"
-              disabled={!selectedFurnitureKey}
-              onClick={resetSelectedFurniture}
-              className="min-h-[30px] px-2.5 rounded-lg bg-white/10 hover:bg-white/20 disabled:opacity-40 text-sky-100 text-[11px] font-semibold cursor-pointer"
-            >
-              ↺ Reset Item
-            </button>
-            <button
-              type="button"
-              onClick={resetAllFurnitureLayout}
-              className="min-h-[30px] px-2.5 rounded-lg bg-rose-500/20 hover:bg-rose-500/30 border border-rose-400/35 text-rose-200 text-[11px] font-semibold flex items-center gap-1 cursor-pointer"
-            >
-              <Trash2 className="w-3 h-3" />
-              <span>Reset All</span>
-            </button>
-          </div>
+      {/* ARRANGE FURNITURE, SOLAR, INTERNET & UNPLACED ITEMS FLOATING BAR */}
+      {(isArrangeMode || unplacedHomeItems.length > 0) && (
+        <div className="absolute top-28 left-1/2 -translate-x-1/2 z-50 w-[min(27rem,calc(100vw-3rem))] bg-[#0F172A]/95 backdrop-blur-md border border-cyan-400/55 rounded-2xl p-2.5 shadow-2xl flex flex-col gap-2">
+          {unplacedHomeItems.length > 0 && (
+            <div className="space-y-1.5 border-b border-white/10 pb-2">
+              <div className="flex items-center justify-between text-[11px]">
+                <span className="font-black text-amber-300">
+                  📦 Unplaced Purchases ({unplacedHomeItems.length}) — Tap an item, then tap floor to place
+                </span>
+              </div>
+              <div className="flex flex-wrap gap-1.5">
+                {unplacedHomeItems.map((uKey) => {
+                  const label =
+                    movableItemsRef.current[uKey]?.label ||
+                    HOME_FURNITURE_CATALOG.find((f) => f.id === uKey)?.name ||
+                    uKey;
+                  const activeSel = isArrangeMode && selectedFurnitureKey === uKey;
+                  return (
+                    <button
+                      key={uKey}
+                      type="button"
+                      onClick={() => {
+                        setDrawerTab('NONE');
+                        setShowHouseTools(false);
+                        setIsArrangeMode(true);
+                        setSelectedFurnitureKey(uKey);
+                        setStatusToast(`📦 Selected ${label} — tap any unlocked room floor to place it!`);
+                      }}
+                      className={`px-2.5 py-1 rounded-lg text-[10.5px] font-bold border cursor-pointer transition-colors ${
+                        activeSel
+                          ? 'bg-amber-400 text-stone-950 border-amber-200'
+                          : 'bg-amber-500/18 hover:bg-amber-500/30 text-amber-200 border-amber-400/40'
+                      }`}
+                    >
+                      + Place {label}
+                    </button>
+                  );
+                })}
+              </div>
+            </div>
+          )}
+
+          {isArrangeMode && (
+            <>
+              <div className="flex items-center justify-between gap-2 text-xs">
+                <span className="font-black text-cyan-300 flex items-center gap-1.5 truncate">
+                  <Move className="w-3.5 h-3.5 shrink-0" />
+                  <span className="truncate">
+                    {selectedFurnitureKey
+                      ? `Placing: ${movableItemsRef.current[selectedFurnitureKey]?.label || selectedFurnitureKey}`
+                      : 'Tap any furniture, Solar, Router, or Laptop'}
+                  </span>
+                </span>
+                <button
+                  type="button"
+                  onClick={() => {
+                    setIsArrangeMode(false);
+                    setSelectedFurnitureKey(null);
+                  }}
+                  className="px-2.5 py-1 rounded-lg bg-emerald-400 hover:bg-emerald-300 text-stone-950 font-black text-[11px] shrink-0 cursor-pointer"
+                >
+                  ✓ Done
+                </button>
+              </div>
+              <div className="flex flex-wrap items-center gap-1.5">
+                <button
+                  type="button"
+                  disabled={!selectedFurnitureKey}
+                  onClick={rotateSelectedFurniture}
+                  className="flex-1 min-h-[30px] px-2.5 rounded-lg bg-cyan-500/20 hover:bg-cyan-500/30 disabled:opacity-40 border border-cyan-400/40 text-cyan-200 text-[11px] font-bold flex items-center justify-center gap-1 cursor-pointer"
+                >
+                  <RotateCw className="w-3.5 h-3.5" />
+                  <span>Rotate 90°</span>
+                </button>
+                <button
+                  type="button"
+                  disabled={!selectedFurnitureKey}
+                  onClick={resetSelectedFurniture}
+                  className="min-h-[30px] px-2.5 rounded-lg bg-white/10 hover:bg-white/20 disabled:opacity-40 text-sky-100 text-[11px] font-semibold cursor-pointer"
+                >
+                  ↺ Reset Item
+                </button>
+                <button
+                  type="button"
+                  onClick={resetAllFurnitureLayout}
+                  className="min-h-[30px] px-2.5 rounded-lg bg-rose-500/20 hover:bg-rose-500/30 border border-rose-400/35 text-rose-200 text-[11px] font-semibold flex items-center gap-1 cursor-pointer"
+                >
+                  <Trash2 className="w-3 h-3" />
+                  <span>Reset All</span>
+                </button>
+              </div>
+            </>
+          )}
         </div>
       )}
 
@@ -6676,6 +7015,55 @@ export const PlayerHome2D: React.FC<PlayerHome2DProps> = ({
                   </div>
                 )}
 
+                <button
+                  type="button"
+                  onClick={() => {
+                    if (phoneLeftAtHome) {
+                      onPickUpPhoneFromTable?.();
+                      setStatusToast(`📱 Picked up your phone (${phoneBattery}%).`);
+                    } else {
+                      const chosenTable =
+                        furnitureIds.includes('desk_chair_set') && !unplacedHomeItems.includes('desk_chair_set')
+                          ? 'desk_chair_set'
+                          : furnitureIds.includes('dining_table_set') && !unplacedHomeItems.includes('dining_table_set')
+                            ? 'dining_table_set'
+                            : furnitureIds.includes('nightstand_lamp') && !unplacedHomeItems.includes('nightstand_lamp')
+                              ? 'nightstand_lamp'
+                              : 'starter_side_table';
+                      onDropPhoneOnTable?.(chosenTable);
+                      setStatusToast(
+                        phoneIssues.chargingPort
+                          ? '🔌⚠️ Phone on table — Charging Port broken!'
+                          : isPowerOnline
+                            ? '📱⚡ Phone dropped on table & charging!'
+                            : '📱 Phone dropped on table (awaiting power).'
+                      );
+                    }
+                  }}
+                  className={`min-h-[36px] px-2.5 rounded-xl text-xs font-bold flex items-center gap-1.5 whitespace-nowrap active:scale-[0.98] transition-transform cursor-pointer ${
+                    phoneLeftAtHome
+                      ? 'bg-emerald-500 hover:bg-emerald-400 text-stone-950'
+                      : 'bg-[#1D2857] hover:bg-[#25336B] border border-sky-400/40 text-sky-200'
+                  }`}
+                >
+                  <Smartphone className="w-3.5 h-3.5 shrink-0" />
+                  <span>
+                    {phoneLeftAtHome
+                      ? `Pick Up Phone (${phoneBattery}%)`
+                      : 'Drop Phone on Table'}
+                  </span>
+                </button>
+
+                {tabletOwned && onOpenTablet && (
+                  <button
+                    type="button"
+                    onClick={onOpenTablet}
+                    className="min-h-[36px] px-2.5 rounded-xl bg-sky-600 hover:bg-sky-500 text-white text-xs font-bold flex items-center gap-1.5 whitespace-nowrap cursor-pointer"
+                  >
+                    <span>📲 EyePed Tablet</span>
+                  </button>
+                )}
+
                 {(hasExtraHidden || showAllRoomActions) && (
                   <button
                     type="button"
@@ -6761,7 +7149,11 @@ export const PlayerHome2D: React.FC<PlayerHome2DProps> = ({
               setShowTopStatsDropdown(false);
               onOpenPhone();
             }}
-            className="min-h-[46px] sm:min-h-[44px] px-1 sm:px-3 py-1 rounded-xl bg-[#1F2A5C] hover:bg-[#2A3878] border border-white/15 text-emerald-300 flex flex-col sm:flex-row items-center justify-center gap-0.5 sm:gap-1.5 text-[10px] sm:text-xs font-semibold leading-tight cursor-pointer transition-colors whitespace-nowrap min-w-0"
+            className={`min-h-[46px] sm:min-h-[44px] px-1 sm:px-3 py-1 rounded-xl border flex flex-col sm:flex-row items-center justify-center gap-0.5 sm:gap-1.5 text-[10px] sm:text-xs font-semibold leading-tight cursor-pointer transition-colors whitespace-nowrap min-w-0 ${
+              phoneLeftAtHome
+                ? 'bg-amber-950/80 hover:bg-amber-900 border-amber-400/50 text-amber-200'
+                : 'bg-[#1F2A5C] hover:bg-[#2A3878] border-white/15 text-emerald-300'
+            }`}
             aria-label="Open Phone"
           >
             <span className="relative inline-flex items-center justify-center shrink-0">
@@ -6772,7 +7164,9 @@ export const PlayerHome2D: React.FC<PlayerHome2DProps> = ({
                 </span>
               )}
             </span>
-            <span className="truncate">Phone</span>
+            <span className="truncate">
+              {phoneLeftAtHome ? `Table ${phoneBattery}%` : 'Phone'}
+            </span>
           </button>
         </nav>
       </div>

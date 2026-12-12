@@ -823,6 +823,7 @@ export interface DataSettingsViewProps {
   onBuyDataBundle: (bundleId: string, useBank: boolean) => { ok: boolean; error?: string; bonusMb?: number };
   onSubscribeBroadband: (provider: HomeBroadbandProvider, useBank: boolean) => { ok: boolean; error?: string };
   firstPrepaidPromoClaimed?: boolean;
+  isHomeBroadbandPlaced?: boolean;
 }
 
 export const DataSettingsView: React.FC<DataSettingsViewProps> = ({
@@ -840,6 +841,7 @@ export const DataSettingsView: React.FC<DataSettingsViewProps> = ({
   onBuyDataBundle,
   onSubscribeBroadband,
   firstPrepaidPromoClaimed = false,
+  isHomeBroadbandPlaced = true,
 }) => {
   const [useBank, setUseBank] = useState(() => bankBalanceNaira > walletNaira);
   const [notice, setNotice] = useState<{ text: string; tone: 'ok' | 'err' } | null>(null);
@@ -1033,11 +1035,13 @@ export const DataSettingsView: React.FC<DataSettingsViewProps> = ({
               />
             </div>
             <div className="text-[10.5px] text-slate-300">
-              {atHome
-                ? homeBroadband.provider === 'MOONLINK' || homePowerOnline
-                  ? 'Connected: House Laptop, Smart TV & Home Wi-Fi'
-                  : 'Waiting for Home Power/Inverter'
-                : 'Available at your Apartment (House Laptop, Smart TV & Home Wi-Fi)'}
+              {!isHomeBroadbandPlaced
+                ? '📦 Purchased! Go inside your House and tap the floor to place your Router/Dish.'
+                : atHome
+                  ? homeBroadband.provider === 'MOONLINK' || homePowerOnline
+                    ? 'Connected: Phone, Laptop, Tablet & Smart TV on Home Wi-Fi'
+                    : 'Waiting for Home Power / Solar / Generator'
+                  : 'Available at Home — outside uses Mobile SIM Data & Phone Hotspot'}
             </div>
           </div>
         )}

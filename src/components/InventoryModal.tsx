@@ -4,6 +4,9 @@ import {
   GameState,
   HomeStorageBox,
   InventoryItem,
+  PhoneHardwareHealth,
+  PhoneHardwareIssues,
+  PhoneHardwarePartKey,
   StoredItemRecord,
 } from '../types/game';
 import { SaveData } from '../hooks/useGameSave';
@@ -25,7 +28,18 @@ import {
 import { getFoodFreshnessInfo } from '../game/cookingData';
 import { soundEngine } from '../audio/soundEngine';
 import { useDanfoStore } from '../game/store/useDanfoStore';
-import { Box, Laptop, Lock, MapPin, Package, ShieldCheck, Wrench, X } from 'lucide-react';
+import {
+  Box,
+  Laptop,
+  Lock,
+  MapPin,
+  Package,
+  ShieldCheck,
+  Smartphone,
+  Tablet as TabletIcon,
+  Wrench,
+  X,
+} from 'lucide-react';
 
 interface InventoryModalProps {
   isOpen: boolean;
@@ -61,6 +75,18 @@ interface InventoryModalProps {
   cupboardCapacity?: number;
   currentDay?: number;
   atHome?: boolean;
+  phoneHealth?: PhoneHardwareHealth;
+  phoneIssues?: PhoneHardwareIssues;
+  phoneRepairTrained?: boolean;
+  laptopRepairTrained?: boolean;
+  phoneLeftAtHome?: boolean;
+  tabletOwned?: boolean;
+  tabletInBag?: boolean;
+  onToggleTabletInBag?: () => { ok: boolean; inBag: boolean; msg: string };
+  onDiyRepairPhonePart?: (part: PhoneHardwarePartKey) => { ok: boolean; msg: string };
+  onDiyRepairLaptop?: () => { ok: boolean; msg: string };
+  onOpenLaptop?: () => void;
+  onOpenTablet?: () => void;
 }
 
 export const InventoryModal: React.FC<InventoryModalProps> = ({
@@ -92,6 +118,18 @@ export const InventoryModal: React.FC<InventoryModalProps> = ({
   cupboardCapacity = 25,
   currentDay,
   atHome = false,
+  phoneHealth = { battery: 100, chargingPort: 100, screen: 100 },
+  phoneIssues = { battery: false, chargingPort: false, screen: false },
+  phoneRepairTrained = false,
+  laptopRepairTrained = false,
+  phoneLeftAtHome = false,
+  tabletOwned = false,
+  tabletInBag = false,
+  onToggleTabletInBag,
+  onDiyRepairPhonePart,
+  onDiyRepairLaptop,
+  onOpenLaptop,
+  onOpenTablet,
 }) => {
   const [selectedPieces, setSelectedPieces] = React.useState<Record<string, number>>({});
   const isPlayerOnFoot = useDanfoStore((s) => s.isPlayerOnFoot);
@@ -263,6 +301,24 @@ export const InventoryModal: React.FC<InventoryModalProps> = ({
       }));
       onUpdateSave?.({ bagInventory: nextInventory });
       addFeedMessage(`❄️ NEW AC COMPRESSOR INSTALLED: ${gameState.bus.name} AC restored to 100%!`);
+    } else if (item.id === 'phone_battery_part') {
+      const res = onDiyRepairPhonePart?.('battery');
+      if (res) addFeedMessage(res.msg);
+    } else if (item.id === 'phone_charging_port_part') {
+      const res = onDiyRepairPhonePart?.('chargingPort');
+      if (res) addFeedMessage(res.msg);
+    } else if (item.id === 'phone_screen_part') {
+      const res = onDiyRepairPhonePart?.('screen');
+      if (res) addFeedMessage(res.msg);
+    } else if (item.id === 'laptop_part_module') {
+      const res = onDiyRepairLaptop?.();
+      if (res) addFeedMessage(res.msg);
+    } else if (item.id === 'phone_repair_kit' || item.id === 'laptop_repair_kit') {
+      addFeedMessage(
+        item.id === 'phone_repair_kit'
+          ? '🧰 Phone Repair Toolkit ready! Use the DIY Repair controls at the top of your bag or at Computer Village with a spare battery, port, or screen.'
+          : '🛠️ Laptop BGA Toolkit ready! Pair with a Laptop Spare Module to rebuild your laptop once certified.'
+      );
     } else {
       soundEngine.playUpgradeChime();
       addFeedMessage(`✨ EQUIPPED ${item.name}: Swag active on Lagos road.`);
@@ -336,6 +392,85 @@ export const InventoryModal: React.FC<InventoryModalProps> = ({
         </div>
 
         <div className="max-h-[55vh] overflow-y-auto space-y-2.5">
+          {/* Smartphone Hardware & DIY Repair Card */}
+          {(phoneIssues.battery ||
+            phoneIssues.chargingPort ||
+            phoneIssues.screen ||
+            phoneHealth.battery < 95 ||
+            phoneHealth.chargingPort < 95 ||
+            phoneHealth.screen < 95 ||
+            phoneLeftAtHome ||
+            phoneRepairTrained) && (
+            <div
+              className={`p-3 rounded-2xl border space-y-2 ${
+                phoneIssues.battery || phoneIssues.chargingPort || phoneIssues.screen
+                  ? 'bg-rose-950/35 border-rose-500/50'
+                  : 'bg-stone-950 border-stone-800'
+              }`}
+            >
+              <div className="flex items-center justify-between gap-2">
+                <div className="flex items-center gap-2 min-w-0">
+                  <Smartphone className="w-4 h-4 text-violet-300 shrink-0" />
+                  <div className="min-w-0">
+                    <div className="text-xs font-black text-white truncate">
+                      📱 Smartphone Hardware {phoneLeftAtHome ? '(Left on Table at Home)' : ''}
+                    </div>
+                    <div className="text-[10px] font-mono text-stone-300">
+                      Bat {Math.round(phoneHealth.battery)}% · Port {Math.round(phoneHealth.chargingPort)}% · Screen {Math.round(phoneHealth.screen)}%
+                    </div>
+                  </div>
+                </div>
+                {phoneRepairTrained && (
+                  <span className="px-2 py-0.5 rounded bg-emerald-500/20 text-emerald-300 text-[9px] font-bold shrink-0">
+                    DIY Certified
+                  </span>
+                )}
+              </div>
+
+              {(
+                [
+                  { key: 'battery', label: 'Battery' },
+                  { key: 'chargingPort', label: 'Charging Port' },
+                  { key: 'screen', label: 'Screen' },
+                ] as const
+              )
+                .filter((p) => phoneIssues[p.key] || (phoneHealth[p.key] ?? 100) < 95)
+                .map((p) => (
+                  <div
+                    key={p.key}
+                    className="flex items-center justify-between gap-2 pt-1 border-t border-white/10 text-[10px]"
+                  >
+                    <span className="text-rose-200 font-bold">
+                      ⚠️ {p.label} Fault ({Math.round(phoneHealth[p.key] ?? 100)}%)
+                    </span>
+                    <div className="flex items-center gap-1.5 shrink-0">
+                      {onDiyRepairPhonePart && (
+                        <button
+                          type="button"
+                          onClick={() => {
+                            const res = onDiyRepairPhonePart(p.key);
+                            addFeedMessage(res.msg);
+                          }}
+                          className="px-2 py-1 rounded-lg bg-emerald-400 hover:bg-emerald-300 text-stone-950 font-black cursor-pointer"
+                        >
+                          DIY Fix {p.label}
+                        </button>
+                      )}
+                      {onPinComputerVillage && (
+                        <button
+                          type="button"
+                          onClick={onPinComputerVillage}
+                          className="px-2 py-1 rounded-lg bg-amber-400 hover:bg-amber-300 text-stone-950 font-black cursor-pointer"
+                        >
+                          Ikeja
+                        </button>
+                      )}
+                    </div>
+                  </div>
+                ))}
+            </div>
+          )}
+
           {/* EkoBook Laptop Carry & Repair Bag Card */}
           {laptopOwned && (
             <div
@@ -362,41 +497,120 @@ export const InventoryModal: React.FC<InventoryModalProps> = ({
                     </div>
                   </div>
                 </div>
-                {onToggleLaptopInBag && (
-                  <button
-                    type="button"
-                    onClick={() => {
-                      const res = onToggleLaptopInBag();
-                      addFeedMessage(res.msg);
-                    }}
-                    className={`px-2.5 py-1.5 rounded-xl text-[10px] font-black cursor-pointer shrink-0 ${
-                      laptopInBag
-                        ? 'bg-stone-800 hover:bg-stone-700 text-stone-200'
-                        : 'bg-sky-500 hover:bg-sky-400 text-stone-950'
-                    }`}
-                  >
-                    {laptopInBag ? 'Unpack to Desk' : 'Pack in Bag'}
-                  </button>
-                )}
+                <div className="flex items-center gap-1.5 shrink-0">
+                  {onOpenLaptop && (atHome || laptopInBag) && (
+                    <button
+                      type="button"
+                      onClick={onOpenLaptop}
+                      className="px-2.5 py-1.5 rounded-xl bg-emerald-400 hover:bg-emerald-300 text-stone-950 text-[10px] font-black cursor-pointer"
+                    >
+                      Open
+                    </button>
+                  )}
+                  {onToggleLaptopInBag && (
+                    <button
+                      type="button"
+                      onClick={() => {
+                        const res = onToggleLaptopInBag();
+                        addFeedMessage(res.msg);
+                      }}
+                      className={`px-2.5 py-1.5 rounded-xl text-[10px] font-black cursor-pointer shrink-0 ${
+                        laptopInBag
+                          ? 'bg-stone-800 hover:bg-stone-700 text-stone-200'
+                          : 'bg-sky-500 hover:bg-sky-400 text-stone-950'
+                      }`}
+                    >
+                      {laptopInBag ? 'Unpack to Desk' : 'Pack in Bag'}
+                    </button>
+                  )}
+                </div>
               </div>
               {(laptopBroken || laptopHealth < 100) && (
                 <div className="flex items-center justify-between gap-2 pt-1 border-t border-white/10 text-[10px]">
                   <span className="text-amber-300 flex items-center gap-1">
                     <Wrench className="w-3 h-3 shrink-0" />
-                    Take packed laptop in Bag to Ikeja Computer Village to repair.
+                    Repair at Ikeja Computer Village or DIY with Laptop Kit + Module.
                   </span>
-                  {onPinComputerVillage && (
+                  <div className="flex items-center gap-1.5 shrink-0">
+                    {laptopRepairTrained && onDiyRepairLaptop && (
+                      <button
+                        type="button"
+                        onClick={() => {
+                          const res = onDiyRepairLaptop();
+                          addFeedMessage(res.msg);
+                        }}
+                        className="px-2 py-1 rounded-lg bg-emerald-400 hover:bg-emerald-300 text-stone-950 font-black cursor-pointer"
+                      >
+                        DIY Fix
+                      </button>
+                    )}
+                    {onPinComputerVillage && (
+                      <button
+                        type="button"
+                        onClick={onPinComputerVillage}
+                        className="px-2 py-1 rounded-lg bg-amber-400 hover:bg-amber-300 text-stone-950 font-black flex items-center gap-1 shrink-0 cursor-pointer"
+                      >
+                        <MapPin className="w-3 h-3" />
+                        Pin Ikeja
+                      </button>
+                    )}
+                  </div>
+                </div>
+              )}
+            </div>
+          )}
+
+          {/* EyePed Pro Tablet Carry Card */}
+          {tabletOwned && (
+            <div
+              className={`p-3 rounded-2xl border space-y-2 ${
+                tabletInBag
+                  ? 'bg-indigo-950/35 border-indigo-400/45'
+                  : 'bg-stone-950 border-stone-800'
+              }`}
+            >
+              <div className="flex items-center justify-between gap-2">
+                <div className="flex items-center gap-2 min-w-0">
+                  <TabletIcon className="w-4 h-4 text-indigo-300 shrink-0" />
+                  <div className="min-w-0">
+                    <div className="text-xs font-black text-white truncate">
+                      📲 EyePed Pro Tablet
+                    </div>
+                    <div className="text-[10px] font-mono text-stone-300">
+                      <span className={tabletInBag ? 'text-indigo-300 font-bold' : 'text-stone-400'}>
+                        {tabletInBag ? 'Inside Bag (Tether via Phone Hotspot)' : 'At Home Desk (Home Wi-Fi)'}
+                      </span>
+                    </div>
+                  </div>
+                </div>
+                <div className="flex items-center gap-1.5 shrink-0">
+                  {onOpenTablet && (atHome || tabletInBag) && (
                     <button
                       type="button"
-                      onClick={onPinComputerVillage}
-                      className="px-2 py-1 rounded-lg bg-amber-400 hover:bg-amber-300 text-stone-950 font-black flex items-center gap-1 shrink-0 cursor-pointer"
+                      onClick={onOpenTablet}
+                      className="px-2.5 py-1.5 rounded-xl bg-indigo-400 hover:bg-indigo-300 text-stone-950 text-[10px] font-black cursor-pointer"
                     >
-                      <MapPin className="w-3 h-3" />
-                      Pin Ikeja
+                      Open
+                    </button>
+                  )}
+                  {onToggleTabletInBag && (
+                    <button
+                      type="button"
+                      onClick={() => {
+                        const res = onToggleTabletInBag();
+                        addFeedMessage(res.msg);
+                      }}
+                      className={`px-2.5 py-1.5 rounded-xl text-[10px] font-black cursor-pointer shrink-0 ${
+                        tabletInBag
+                          ? 'bg-stone-800 hover:bg-stone-700 text-stone-200'
+                          : 'bg-sky-500 hover:bg-sky-400 text-stone-950'
+                      }`}
+                    >
+                      {tabletInBag ? 'Leave Home' : 'Pack in Bag'}
                     </button>
                   )}
                 </div>
-              )}
+              </div>
             </div>
           )}
 
@@ -727,6 +941,13 @@ export const InventoryModal: React.FC<InventoryModalProps> = ({
                             : 'EAT'
                           : item.id === REPAIR_KIT_ITEM_ID
                           ? `USE (+${REPAIR_KIT_REPAIR_PERCENT}%)`
+                          : item.id === 'phone_battery_part' ||
+                            item.id === 'phone_charging_port_part' ||
+                            item.id === 'phone_screen_part' ||
+                            item.id === 'laptop_part_module'
+                          ? 'INSTALL DIY'
+                          : item.id === 'phone_repair_kit' || item.id === 'laptop_repair_kit'
+                          ? 'TOOLKIT'
                           : item.category === 'SPARE_PART'
                           ? 'USE'
                           : 'INSPECT'}

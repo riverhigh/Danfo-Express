@@ -976,16 +976,12 @@ export const CommercialInterior2D: React.FC<CommercialInterior2DProps> = ({
                   <div className="p-3.5 rounded-2xl bg-indigo-950/55 border border-indigo-400/50 space-y-2.5">
                     <div className="flex items-center gap-2 text-indigo-300 font-black text-xs">
                       <Wrench className="w-4 h-4" />
-                      <span>Laptop Repair &amp; Diagnostics</span>
+                      <span>Hardware Training, Parts &amp; Repair Clinic</span>
                     </div>
                     <p className="text-[11px] text-stone-300">
-                      {laptopOwned
-                        ? laptopBroken
-                          ? 'Your laptop has hardware damage. Service it here to restore full performance (courier pickup available even if left at home).'
-                          : 'Your laptop is currently healthy and running smoothly.'
-                        : 'Buy a Wire Laptop through the street tech contact before bringing it here for repairs.'}
+                      Learn Phone Repair (₦800k) or Laptop Repair (₦1.9M), buy DIY toolkits, replacement batteries/screens/ports, or an EyePed Pro Tablet, and fix damaged phones or laptops.
                     </p>
-                    {laptopOwned && onOpenLaptopRepair && (
+                    {onOpenLaptopRepair && (
                       <button
                         type="button"
                         onClick={() => {
@@ -993,7 +989,7 @@ export const CommercialInterior2D: React.FC<CommercialInterior2DProps> = ({
                         }}
                         className="w-full py-2 rounded-xl bg-indigo-400 hover:bg-indigo-300 text-stone-950 font-black text-xs cursor-pointer"
                       >
-                        🔧 Open Laptop Repair Bench
+                        🔧 Open Repair, Training &amp; Parts Desk
                       </button>
                     )}
                   </div>

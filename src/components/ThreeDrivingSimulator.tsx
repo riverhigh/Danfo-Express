@@ -62,6 +62,11 @@ import {
   CbcCompanyRecord,
   ImportedResaleVehicleUnit,
   DrivingControlMode,
+  InventoryItem,
+  PhoneHardwareHealth,
+  PhoneHardwareIssues,
+  PhoneHardwarePartKey,
+  DiyRepairSupplyId,
 } from '../types/game';
 import {
   DRIVING_CONTROL_EVENT,
@@ -244,6 +249,8 @@ import {
   Backpack,
   GraduationCap,
   MoreVertical,
+  Laptop,
+  Tablet as TabletIcon,
 } from 'lucide-react';
 import { NeedsPanel } from './NeedsPanel';
 import { formatWorldClock, isNightWorldMinutes, formatGameDate } from '../hooks/useGameSave';
@@ -660,6 +667,24 @@ interface ThreeDrivingSimulatorProps {
   ) => { ok: boolean; msg: string };
   requestedOffice2DId?: string | null;
   onConsumeRequestedOffice2D?: () => void;
+  phoneLeftAtHome?: boolean;
+  phoneHealth?: PhoneHardwareHealth;
+  phoneIssues?: PhoneHardwareIssues;
+  phoneRepairTrained?: boolean;
+  laptopRepairTrained?: boolean;
+  bagInventory?: InventoryItem[];
+  tabletOwned?: boolean;
+  tabletInBag?: boolean;
+  onDamagePhonePart?: (part: PhoneHardwarePartKey, damage: number) => void;
+  onTrainRepairSkill?: (skill: 'PHONE' | 'LAPTOP', payFrom?: 'WALLET' | 'BANK') => { ok: boolean; msg: string };
+  onBuyRepairSupply?: (supplyId: DiyRepairSupplyId, payFrom?: 'WALLET' | 'BANK') => { ok: boolean; msg: string };
+  onDiyRepairPhonePart?: (part: PhoneHardwarePartKey) => { ok: boolean; msg: string };
+  onDiyRepairLaptop?: () => { ok: boolean; msg: string };
+  onTechRepairPhonePart?: (part: PhoneHardwarePartKey, payFrom?: 'WALLET' | 'BANK') => { ok: boolean; msg: string };
+  onBuyTablet?: (payFrom?: 'WALLET' | 'BANK') => { ok: boolean; msg: string };
+  onToggleTabletInBag?: () => { ok: boolean; inBag: boolean; msg: string };
+  onOpenLaptop?: () => void;
+  onOpenTablet?: () => void;
 }
 
 export const ThreeDrivingSimulator: React.FC<ThreeDrivingSimulatorProps> = ({
@@ -876,6 +901,24 @@ export const ThreeDrivingSimulator: React.FC<ThreeDrivingSimulatorProps> = ({
   onRunAgencyBusinessSale,
   requestedOffice2DId = null,
   onConsumeRequestedOffice2D,
+  phoneLeftAtHome = false,
+  phoneHealth = { battery: 100, chargingPort: 100, screen: 100 },
+  phoneIssues = { battery: false, chargingPort: false, screen: false },
+  phoneRepairTrained = false,
+  laptopRepairTrained = false,
+  bagInventory = [],
+  tabletOwned = false,
+  tabletInBag = false,
+  onDamagePhonePart,
+  onTrainRepairSkill,
+  onBuyRepairSupply,
+  onDiyRepairPhonePart,
+  onDiyRepairLaptop,
+  onTechRepairPhonePart,
+  onBuyTablet,
+  onToggleTabletInBag: _onToggleTabletInBag,
+  onOpenLaptop,
+  onOpenTablet,
 }) => {
   const mountRef = useRef<HTMLDivElement | null>(null);
   const engineRef = useRef<ThreeDrivingEngine | null>(null);
@@ -1468,6 +1511,8 @@ export const ThreeDrivingSimulator: React.FC<ThreeDrivingSimulatorProps> = ({
     setHudMileageKm(Number((savedKm + mileageAccumRef.current).toFixed(1)));
   }, [gameState.bus.id, vehicleMaintenance]);
   const onUpdateAcCompressorHealthRef = useRef(onUpdateAcCompressorHealth);
+  const onDamagePhonePartRef = useRef(onDamagePhonePart);
+  const phoneLeftAtHomeRef = useRef(phoneLeftAtHome);
   const acWearAccumRef = useRef<number>(0);
   const acLiveHealthRef = useRef<Record<string, number>>({});
 
@@ -1616,6 +1661,8 @@ export const ThreeDrivingSimulator: React.FC<ThreeDrivingSimulatorProps> = ({
     onDegradeEngineHealthRef.current = onDegradeEngineHealth;
     onRecordVehicleMileageRef.current = onRecordVehicleMileage;
     onUpdateAcCompressorHealthRef.current = onUpdateAcCompressorHealth;
+    onDamagePhonePartRef.current = onDamagePhonePart;
+    phoneLeftAtHomeRef.current = phoneLeftAtHome;
     vehicleHiddenStorageRef.current = vehicleHiddenStorage;
     installedHiddenStorageVehiclesRef.current = installedHiddenStorageVehicles;
     vehicleStorageItemsRef.current = vehicleStorageItems;
@@ -9398,6 +9445,16 @@ export const ThreeDrivingSimulator: React.FC<ThreeDrivingSimulatorProps> = ({
                 }
               }
 
+              // Hard vehicle crashes can crack your carried phone screen or loosen its charging port
+              if (collisionKind !== 'CURB' && impactSpeedKmH >= 24 && !phoneLeftAtHomeRef.current) {
+                const crackChance = impactSpeedKmH >= 46 ? 0.52 : impactSpeedKmH >= 34 ? 0.28 : 0.14;
+                if (Math.random() < crackChance) {
+                  const targetPart: PhoneHardwarePartKey = Math.random() < 0.65 ? 'screen' : 'chargingPort';
+                  const partDmg = impactSpeedKmH >= 46 ? 34 : 20;
+                  onDamagePhonePartRef.current?.(targetPart, partDmg);
+                }
+              }
+
               setGameState((prev) => ({
                 ...prev,
                 bus: {
@@ -10264,17 +10321,65 @@ export const ThreeDrivingSimulator: React.FC<ThreeDrivingSimulatorProps> = ({
                     e.stopPropagation();
                     onOpenPhone();
                   }}
-                  className="relative h-7 px-1.5 sm:px-2 rounded-xl bg-violet-300 hover:bg-violet-200 text-stone-950 flex items-center gap-1 text-[10.5px] font-bold active:scale-95 transition-transform shrink-0 cursor-pointer"
-                  title="Open Lagos Smartphone & Bank App (P)"
+                  className={`relative h-7 px-1.5 sm:px-2 rounded-xl flex items-center gap-1 text-[10.5px] font-bold active:scale-95 transition-transform shrink-0 cursor-pointer ${
+                    phoneLeftAtHome
+                      ? 'bg-stone-800/95 hover:bg-stone-700 border border-amber-400/60 text-amber-200'
+                      : 'bg-violet-300 hover:bg-violet-200 text-stone-950'
+                  }`}
+                  title={
+                    phoneLeftAtHome
+                      ? 'Phone left on table at home — return home to pick it up'
+                      : 'Open Lagos Smartphone & Bank App (P)'
+                  }
                 >
                   <Smartphone className="w-3.5 h-3.5 stroke-[2.25] shrink-0" />
-                  <span className="hidden sm:inline whitespace-nowrap">Phone</span>
-                  {unreadMessagesCount > 0 && (
-                    <span className="absolute -top-0.5 -right-0.5 w-3.5 h-3.5 rounded-full bg-rose-500 text-white text-[8px] font-black flex items-center justify-center">
-                      {unreadMessagesCount}
+                  <span className="hidden sm:inline whitespace-nowrap">
+                    {phoneLeftAtHome ? 'Home' : 'Phone'}
+                  </span>
+                  {phoneLeftAtHome ? (
+                    <span className="px-1 rounded bg-amber-400/20 text-amber-300 text-[8px] font-black">
+                      @H
                     </span>
+                  ) : (
+                    unreadMessagesCount > 0 && (
+                      <span className="absolute -top-0.5 -right-0.5 w-3.5 h-3.5 rounded-full bg-rose-500 text-white text-[8px] font-black flex items-center justify-center">
+                        {unreadMessagesCount}
+                      </span>
+                    )
                   )}
                 </button>
+
+                {laptopOwned && laptopInBag && onOpenLaptop && (
+                  <button
+                    type="button"
+                    onClick={(e) => {
+                      e.stopPropagation();
+                      onOpenLaptop();
+                    }}
+                    className={`h-7 px-1.5 rounded-xl border flex items-center gap-1 text-[10px] font-bold active:scale-95 transition-transform shrink-0 cursor-pointer ${
+                      laptopBroken
+                        ? 'bg-rose-950/90 border-rose-400 text-rose-200'
+                        : 'bg-sky-500/20 hover:bg-sky-500/35 border-sky-400/50 text-sky-200'
+                    }`}
+                    title="Open EkoBook Pro Laptop (Requires Phone Hotspot)"
+                  >
+                    <Laptop className="w-3.5 h-3.5 shrink-0" />
+                  </button>
+                )}
+
+                {tabletOwned && tabletInBag && onOpenTablet && (
+                  <button
+                    type="button"
+                    onClick={(e) => {
+                      e.stopPropagation();
+                      onOpenTablet();
+                    }}
+                    className="h-7 px-1.5 rounded-xl border bg-indigo-500/20 hover:bg-indigo-500/35 border-indigo-400/50 text-indigo-200 flex items-center gap-1 text-[10px] font-bold active:scale-95 transition-transform shrink-0 cursor-pointer"
+                    title="Open EyePed Pro Tablet (Requires Phone Hotspot)"
+                  >
+                    <TabletIcon className="w-3.5 h-3.5 shrink-0" />
+                  </button>
+                )}
 
                 <button
                   type="button"
@@ -10289,7 +10394,9 @@ export const ThreeDrivingSimulator: React.FC<ThreeDrivingSimulatorProps> = ({
                   <Backpack className="w-3.5 h-3.5 shrink-0" />
                   <span className="hidden md:inline whitespace-nowrap">Bag</span>
                   <span className="px-1 rounded bg-black/35 text-[9px] font-mono tabular-nums">
-                    {getBagTotalItems(gameState.inventory, drugInventory, kushGrams) + (laptopInBag ? 1 : 0)}
+                    {getBagTotalItems(gameState.inventory, drugInventory, kushGrams) +
+                      (laptopInBag ? 1 : 0) +
+                      (tabletInBag ? 1 : 0)}
                   </span>
                 </button>
 
@@ -11823,19 +11930,17 @@ export const ThreeDrivingSimulator: React.FC<ThreeDrivingSimulatorProps> = ({
                           >
                             💻 Enter 2D Tech Hub
                           </button>
-                          {laptopOwned && (
-                            <button
-                              type="button"
-                              onClick={() => setIsComputerVillageRepairOpen(true)}
-                              className={`px-2.5 py-1 font-black text-[10px] rounded-lg cursor-pointer shrink-0 ${
-                                laptopBroken
-                                  ? 'bg-rose-500 hover:bg-rose-400 text-white animate-pulse'
-                                  : 'bg-amber-400 hover:bg-amber-300 text-stone-950'
-                              }`}
-                            >
-                              🔧 Repair Laptop
-                            </button>
-                          )}
+                          <button
+                            type="button"
+                            onClick={() => setIsComputerVillageRepairOpen(true)}
+                            className={`px-2.5 py-1 font-black text-[10px] rounded-lg cursor-pointer shrink-0 ${
+                              laptopBroken || phoneIssues.battery || phoneIssues.chargingPort || phoneIssues.screen
+                                ? 'bg-rose-500 hover:bg-rose-400 text-white animate-pulse'
+                                : 'bg-amber-400 hover:bg-amber-300 text-stone-950'
+                            }`}
+                          >
+                            🔧 Clinic, Training &amp; Kits
+                          </button>
                         </>
                       )}
                     </>
@@ -15457,8 +15562,8 @@ export const ThreeDrivingSimulator: React.FC<ThreeDrivingSimulatorProps> = ({
         />
       </ErrorBoundary>
 
-      {/* 🔧 COMPUTER VILLAGE IKEJA LAPTOP REPAIR DESK */}
-      <ErrorBoundary fallbackTitle="Laptop repair desk hiccup" onRecover={closeAllVenueModals}>
+      {/* 🔧 COMPUTER VILLAGE IKEJA HARDWARE CLINIC (REPAIRS, TRAINING, KITS & TABLET) */}
+      <ErrorBoundary fallbackTitle="Hardware clinic hiccup" onRecover={closeAllVenueModals}>
         <ComputerVillageRepairModal
           isOpen={isComputerVillageRepairOpen}
           onClose={closeAllVenueModals}
@@ -15471,6 +15576,19 @@ export const ThreeDrivingSimulator: React.FC<ThreeDrivingSimulatorProps> = ({
           onRepairLaptop={
             onRepairLaptopAtComputerVillage || (() => ({ ok: false, msg: 'Technician unavailable.' }))
           }
+          phoneLeftAtHome={phoneLeftAtHome}
+          phoneHealth={phoneHealth}
+          phoneIssues={phoneIssues}
+          phoneRepairTrained={phoneRepairTrained}
+          laptopRepairTrained={laptopRepairTrained}
+          bagInventory={bagInventory.length > 0 ? bagInventory : gameState.inventory}
+          tabletOwned={tabletOwned}
+          onTrainRepairSkill={onTrainRepairSkill}
+          onBuyRepairSupply={onBuyRepairSupply}
+          onDiyRepairPhonePart={onDiyRepairPhonePart}
+          onDiyRepairLaptop={onDiyRepairLaptop}
+          onTechRepairPhonePart={onTechRepairPhonePart}
+          onBuyTablet={onBuyTablet}
         />
       </ErrorBoundary>
 
