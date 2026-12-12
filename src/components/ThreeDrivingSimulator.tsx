@@ -6837,32 +6837,15 @@ export const ThreeDrivingSimulator: React.FC<ThreeDrivingSimulatorProps> = ({
           wasOnShortcutRef.current = currentlyOnShortcut;
           setIsOnShortcut(currentlyOnShortcut);
           if (currentlyOnShortcut && shortcutInfo) {
-            activeShortcutMetaRef.current = { bonusNaira: shortcutInfo.bonusNaira, name: shortcutInfo.name };
+            activeShortcutMetaRef.current = { bonusNaira: 0, name: shortcutInfo.name };
             setActiveShortcutMeta(shortcutInfo);
             soundEngine.playHorn(false);
             addFeedMessage(
               `🛣️ ${shortcutInfo.name.toUpperCase()}: Side street entered! (${shortcutInfo.speedMultiplier.toFixed(2)}x route progress${shortcutInfo.bypassesCheckpoint ? ' · Evades Highway Patrol' : ''})`
             );
           } else {
-            const exitBonus = activeShortcutMetaRef.current?.bonusNaira ?? 350;
-            const exitedName = activeShortcutMetaRef.current?.name ?? 'Side Street';
             activeShortcutMetaRef.current = null;
             setActiveShortcutMeta(null);
-            soundEngine.playCoin();
-            faresCollectedRef.current += exitBonus;
-            const nextWallet = currentGameState.walletNaira + exitBonus;
-            currentGameState.walletNaira = nextWallet;
-            onUpdateSave?.({ walletNaira: nextWallet });
-            setGameState((prev) => ({
-              ...prev,
-              walletNaira: prev.walletNaira + exitBonus,
-              conductor: {
-                ...prev.conductor,
-                collectedCash: prev.conductor.collectedCash + exitBonus,
-              },
-            }));
-            triggerCashToast(exitBonus, `+₦${exitBonus.toLocaleString()} ${exitedName} Bonus!`);
-            addFeedMessage(`↩ REJOINED MAIN EXPRESSWAY from ${exitedName}: +₦${exitBonus.toLocaleString()} Shortcut Bonus earned!`);
           }
         } else if (currentlyOnShortcut && shortcutInfo && !currentGameState.tutorialSafehouse?.active) {
           // Side-Street Commuter Street-Hail Pickups when cruising on side streets with open seats (unlocked after Story Mode)

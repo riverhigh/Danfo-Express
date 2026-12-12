@@ -1455,10 +1455,10 @@ export class ThreeDrivingEngine {
 
     hlXs.forEach((hx) => {
       if (!this.isAndroid && !this.isSoftwareGl) {
-        const spot = new THREE.SpotLight(0xfff9db, 0, 155, 0.44, 0.52, 0.92);
+        const spot = new THREE.SpotLight(0xfff9db, 0, 220, 0.56, 0.62, 0.72);
         spot.position.set(hx, hlY, hlZ);
         const target = new THREE.Object3D();
-        target.position.set(hx * 0.7, -0.45, 42);
+        target.position.set(hx * 0.75, -0.35, 62);
         this.busRoot.add(target);
         spot.target = target;
         this.busRoot.add(spot);
@@ -1469,7 +1469,7 @@ export class ThreeDrivingEngine {
       outerBeamMesh.position.set(hx, hlY, hlZ + 0.04);
       outerBeamMesh.rotation.x = beamTiltX;
       outerBeamMesh.visible = false;
-      outerBeamMesh.userData.nightOpacity = 0.34;
+      outerBeamMesh.userData.nightOpacity = 0.42;
       this.busRoot.add(outerBeamMesh);
       this.headLightBeams.push(outerBeamMesh);
 
@@ -1477,14 +1477,14 @@ export class ThreeDrivingEngine {
       innerBeamMesh.position.set(hx, hlY, hlZ + 0.04);
       innerBeamMesh.rotation.x = beamTiltX;
       innerBeamMesh.visible = false;
-      innerBeamMesh.userData.nightOpacity = 0.24;
+      innerBeamMesh.userData.nightOpacity = 0.30;
       this.busRoot.add(innerBeamMesh);
       this.headLightBeams.push(innerBeamMesh);
     });
 
-    // Soft forward road illumination fill light carried ahead of the bumper without creating glare hotspots
-    this.headLightRoadFill = new THREE.PointLight(0xfef3c7, 0, 42, 1.35);
-    this.headLightRoadFill.position.set(0, isKekeInit ? 0.95 : 1.7, isKekeInit ? 12.5 : 16.0);
+    // Wide forward road illumination fill light carried ahead of the bumper so lanes & obstacles stay crisp at night
+    this.headLightRoadFill = new THREE.PointLight(0xfff7d6, 0, 96, 0.85);
+    this.headLightRoadFill.position.set(0, isKekeInit ? 1.55 : 2.1, isKekeInit ? 16.0 : 22.0);
     this.busRoot.add(this.headLightRoadFill);
 
     // Cone-shaped ground light pool ahead of the vehicle at night (Canvas y=0 -> bumper, y=128 -> far ahead)
@@ -1513,16 +1513,16 @@ export class ThreeDrivingEngine {
         pCtx.restore();
       };
       if (isKekeInit) {
-        drawCone(64, 46, 0.95);
+        drawCone(64, 52, 0.98);
       } else {
-        drawCone(50, 38, 0.72);
-        drawCone(78, 38, 0.72);
+        drawCone(48, 44, 0.78);
+        drawCone(80, 44, 0.78);
       }
     }
     const poolTex = new THREE.CanvasTexture(poolCanvas);
     poolTex.colorSpace = THREE.SRGBColorSpace;
     this.headLightPoolTex = poolTex;
-    const poolGeo = new THREE.PlaneGeometry(isKekeInit ? 5.6 : 9.4, isKekeInit ? 22 : 28);
+    const poolGeo = new THREE.PlaneGeometry(isKekeInit ? 8.2 : 13.5, isKekeInit ? 34 : 46);
     poolGeo.rotateX(-Math.PI / 2);
     const poolMat = new THREE.MeshBasicMaterial({
       map: poolTex,
@@ -1532,7 +1532,7 @@ export class ThreeDrivingEngine {
       blending: THREE.AdditiveBlending,
     });
     this.headLightPoolMesh = new THREE.Mesh(poolGeo, poolMat);
-    this.headLightPoolMesh.position.set(0, -0.76, isKekeInit ? 12.0 : 17.0);
+    this.headLightPoolMesh.position.set(0, -0.76, isKekeInit ? 18.0 : 25.0);
     this.headLightPoolMesh.visible = false;
     this.busRoot.add(this.headLightPoolMesh);
 
@@ -4779,7 +4779,7 @@ export class ThreeDrivingEngine {
       side: 'RIGHT',
       laneCenterX: -32.5,
       speedMultiplier: 1.35,
-      bonusNaira: 450,
+      bonusNaira: 0,
       bypassesCheckpoint: false,
     },
     {
@@ -4793,7 +4793,7 @@ export class ThreeDrivingEngine {
       side: 'RIGHT',
       laneCenterX: -32.5,
       speedMultiplier: 1.38,
-      bonusNaira: 500,
+      bonusNaira: 0,
       bypassesCheckpoint: true,
     },
   ];
@@ -4825,7 +4825,7 @@ export class ThreeDrivingEngine {
         isDeadEnd: false,
         corridorType: 'EXPRESS_BYPASS',
         speedMultiplier: 1.25,
-        bonusNaira: 600,
+        bonusNaira: 0,
         bypassesCheckpoint: false,
         remainingMeters: Math.max(0, Math.round(Math.abs(-108 - x))),
         side: 'RIGHT',
@@ -4842,7 +4842,7 @@ export class ThreeDrivingEngine {
         isDeadEnd: smallStatus.isDeadEnd,
         corridorType: smallStatus.district.corridorType,
         speedMultiplier: smallStatus.district.speedMultiplier,
-        bonusNaira: smallStatus.district.bonusNaira,
+        bonusNaira: 0,
         bypassesCheckpoint: smallStatus.district.bypassesCheckpoint,
         remainingMeters: smallStatus.distToExitM,
         side: smallStatus.district.side,
@@ -4881,13 +4881,15 @@ export class ThreeDrivingEngine {
         ((sc.side === 'RIGHT' && x < -14.2) || (sc.side === 'LEFT' && x > 14.2))
     );
     if (!matched) {
+      // Do not trigger side-street alerts while cruising inside the right/left expressway service lanes (|x| <= 25m)
+      if (Math.abs(x) <= 25.0) return null;
       return {
         active: true,
         id: 'sc-side',
-        name: x < 0 ? 'Right Market Side Street' : 'Left Commercial Side Street',
+        name: x < 0 ? 'Right Side Street' : 'Left Side Street',
         corridorType: 'COMMERCIAL_LINK',
         speedMultiplier: 1.32,
-        bonusNaira: 300,
+        bonusNaira: 0,
         bypassesCheckpoint: true,
         remainingMeters: 80,
         side: x < 0 ? 'RIGHT' : 'LEFT',
@@ -4899,7 +4901,7 @@ export class ThreeDrivingEngine {
       name: matched.name,
       corridorType: matched.corridorType,
       speedMultiplier: matched.speedMultiplier,
-      bonusNaira: matched.bonusNaira,
+      bonusNaira: 0,
       bypassesCheckpoint: matched.bypassesCheckpoint,
       remainingMeters: Math.max(0, Math.round(matched.endZ - z)),
       side: matched.side,
@@ -5621,7 +5623,7 @@ export class ThreeDrivingEngine {
     this.streetLampPointLights = [];
     const lampPoolCount = this.isAndroid || this.isSoftwareGl ? 3 : 8;
     for (let i = 0; i < lampPoolCount; i++) {
-      const sl = new THREE.PointLight(0xffdca8, 0, 78, 0.86);
+      const sl = new THREE.PointLight(0xffdca8, 0, 96, 0.78);
       sl.position.set(0, 9.4, 0);
       this.scene.add(sl);
       this.streetLampPointLights.push(sl);
@@ -5629,7 +5631,7 @@ export class ThreeDrivingEngine {
     this.npcHeadPointLights = [];
     const npcLightCount = this.isAndroid || this.isSoftwareGl ? 1 : 4;
     for (let i = 0; i < npcLightCount; i++) {
-      const nl = new THREE.PointLight(0xfff6d1, 0, 34, 1.1);
+      const nl = new THREE.PointLight(0xfff6d1, 0, 48, 0.92);
       nl.position.set(0, 1.1, 0);
       this.scene.add(nl);
       this.npcHeadPointLights.push(nl);
@@ -5711,19 +5713,19 @@ export class ThreeDrivingEngine {
       const isLowQuality = this.graphicsQuality === 'LOW_24FPS';
       this.applyAtmosphereColors(true, this.currentRainIntensity);
       this.headLights.forEach((spot) => {
-        spot.intensity = isLowQuality ? 0 : 115;
+        spot.intensity = isLowQuality ? 0 : 240;
       });
       if (this.headLightRoadFill) {
-        this.headLightRoadFill.intensity = isLowQuality ? 0 : 1.65;
+        this.headLightRoadFill.intensity = isLowQuality || this.isAndroid || this.isSoftwareGl ? 28 : 54;
       }
       this.headLightBeams.forEach((beam) => {
         const mat = beam.material as THREE.MeshBasicMaterial;
-        mat.opacity = typeof beam.userData.nightOpacity === 'number' ? beam.userData.nightOpacity : 0.34;
+        mat.opacity = typeof beam.userData.nightOpacity === 'number' ? beam.userData.nightOpacity : 0.42;
         beam.visible = true;
       });
       if (this.headLightPoolMesh) {
         const pMat = this.headLightPoolMesh.material as THREE.MeshBasicMaterial;
-        pMat.opacity = 0.44;
+        pMat.opacity = 0.58;
         this.headLightPoolMesh.visible = true;
       }
       this.trafficNightGroups.forEach((g) => {
@@ -5930,16 +5932,16 @@ export class ThreeDrivingEngine {
   private applyAtmosphereColors(isNight: boolean, rainIntensity: number) {
     const r = Math.max(0, Math.min(1, rainIntensity));
     if (isNight) {
-      this._tmpColorA.setHex(0x02050e).lerp(this._tmpColorB.setHex(0x010308), r * 0.7);
+      this._tmpColorA.setHex(0x0a1326).lerp(this._tmpColorB.setHex(0x060c1a), r * 0.7);
       if (this.scene.background instanceof THREE.Color) {
         this.scene.background.copy(this._tmpColorA);
       } else {
         this.scene.background = this._tmpColorA.clone();
       }
       const isLowQuality = this.graphicsQuality === 'LOW_24FPS';
-      this._tmpColorA.setHex(0x040814).lerp(this._tmpColorB.setHex(0x02040a), r * 0.75);
-      const nightFogScale = isLowQuality ? 1.55 : 1.0;
-      const nightFogDensity = ((this.isAndroid ? 0.0052 : 0.0042) * nightFogScale) + r * 0.0024;
+      this._tmpColorA.setHex(0x0f1c36).lerp(this._tmpColorB.setHex(0x091122), r * 0.75);
+      const nightFogScale = isLowQuality ? 1.32 : 1.0;
+      const nightFogDensity = ((this.isAndroid ? 0.0024 : 0.0019) * nightFogScale) + r * 0.0018;
       if (this.scene.fog instanceof THREE.FogExp2) {
         this.scene.fog.color.copy(this._tmpColorA);
         this.scene.fog.density = nightFogDensity;
@@ -5947,30 +5949,30 @@ export class ThreeDrivingEngine {
         this.scene.fog = new THREE.FogExp2(this._tmpColorA.getHex(), nightFogDensity);
       }
       if (this.renderer) {
-        this.renderer.toneMappingExposure = 1.06 - r * 0.08;
+        this.renderer.toneMappingExposure = 1.24 - r * 0.08;
       }
       if (this.scene.environment) {
-        this.scene.environmentIntensity = 0.26 - r * 0.06;
+        this.scene.environmentIntensity = 0.48 - r * 0.08;
       }
       if (this.skyDomeMat) {
-        this.skyDomeMat.uniforms.uZenithColor.value.setHex(0x020612).lerp(this._tmpColorB.setHex(0x010308), r);
-        this.skyDomeMat.uniforms.uMidColor.value.setHex(0x061024).lerp(this._tmpColorB.setHex(0x030712), r);
-        this.skyDomeMat.uniforms.uHorizonColor.value.setHex(0x0f1d38).lerp(this._tmpColorB.setHex(0x081022), r);
+        this.skyDomeMat.uniforms.uZenithColor.value.setHex(0x071026).lerp(this._tmpColorB.setHex(0x040914), r);
+        this.skyDomeMat.uniforms.uMidColor.value.setHex(0x0e1d3d).lerp(this._tmpColorB.setHex(0x081124), r);
+        this.skyDomeMat.uniforms.uHorizonColor.value.setHex(0x1b3058).lerp(this._tmpColorB.setHex(0x101c34), r);
         this.skyDomeMat.uniforms.uSunColor.value.setHex(0xe2e8f0);
-        this.skyDomeMat.uniforms.uSunStrength.value = 0.22 * (1 - r * 0.75);
+        this.skyDomeMat.uniforms.uSunStrength.value = 0.28 * (1 - r * 0.7);
       }
       if (this.ambientLight) {
-        this.ambientLight.color.setHex(0x334155);
-        this.ambientLight.intensity = (isLowQuality ? 0.44 : 0.34) - r * 0.06;
+        this.ambientLight.color.setHex(0x64748b);
+        this.ambientLight.intensity = (isLowQuality ? 0.88 : 0.72) - r * 0.08;
       }
       if (this.sunLight) {
-        this.sunLight.color.setHex(0x94a3b8);
-        this.sunLight.intensity = 0.44 - r * 0.08;
+        this.sunLight.color.setHex(0xcbd5e1);
+        this.sunLight.intensity = 0.95 - r * 0.12;
       }
       if (this.skyLight) {
-        this.skyLight.color.setHex(0x1e293b);
-        this.skyLight.groundColor.setHex(0x0f172a);
-        this.skyLight.intensity = 0.38 - r * 0.06;
+        this.skyLight.color.setHex(0x475569);
+        this.skyLight.groundColor.setHex(0x334155);
+        this.skyLight.intensity = 0.78 - r * 0.10;
       }
     } else {
       this._tmpColorA.setHex(0x0ea5e9).lerp(this._tmpColorB.setHex(0x475569), r * 0.85);
@@ -17347,10 +17349,10 @@ export class ThreeDrivingEngine {
     }
     if (this.isNightMode) {
       this.headLights.forEach((spot) => {
-        spot.intensity = isLowQuality ? 0 : 115;
+        spot.intensity = isLowQuality ? 0 : 240;
       });
       if (this.headLightRoadFill) {
-        this.headLightRoadFill.intensity = isLowQuality ? 0 : 1.65;
+        this.headLightRoadFill.intensity = isLowQuality || this.isAndroid || this.isSoftwareGl ? 28 : 54;
       }
       if (isLowQuality) {
         for (let i = 0; i < this.streetLampPointLights.length; i++) {
@@ -32295,7 +32297,7 @@ export class ThreeDrivingEngine {
         const cand = this._lampCandidateScratch[i];
         if (cand) {
           pl.position.set(cand.x, Math.max(4.5, cand.y - 1.4), cand.z);
-          pl.intensity = 92;
+          pl.intensity = 135;
         } else {
           pl.intensity = 0;
         }
@@ -32338,7 +32340,7 @@ export class ThreeDrivingEngine {
         const cand = this._npcLightCandidateScratch[i];
         if (cand) {
           nl.position.set(cand.x, cand.y, cand.z);
-          nl.intensity = 10.5;
+          nl.intensity = 34;
         } else {
           nl.intensity = 0;
         }
