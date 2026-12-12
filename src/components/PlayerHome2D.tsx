@@ -936,6 +936,8 @@ export const PlayerHome2D: React.FC<PlayerHome2DProps> = ({
     batterySlots: [],
   });
   const rendererRef = useRef<THREE.WebGLRenderer | null>(null);
+  const sceneRef = useRef<THREE.Scene | null>(null);
+  const envTexRef = useRef<THREE.Texture | null>(null);
   const graphicsQualityRef = useRef<GraphicsQualityPreset>(graphicsQuality);
   graphicsQualityRef.current = graphicsQuality;
   const houseViewModeRef = useRef<HouseViewMode>(houseViewMode);
@@ -1080,12 +1082,20 @@ export const PlayerHome2D: React.FC<PlayerHome2DProps> = ({
     syncHouseViewAndPowerEquipment();
   }, [syncHouseViewAndPowerEquipment]);
 
-  // Apply pixelRatio when graphicsQuality changes
+  // Apply pixelRatio, shadows & environment map when graphicsQuality changes
   useEffect(() => {
     const renderer = rendererRef.current;
     if (!renderer) return;
     const cfg = GRAPHICS_QUALITY_PRESETS[graphicsQuality] || GRAPHICS_QUALITY_PRESETS.HIGH_45FPS;
+    const isLow = graphicsQuality === 'LOW_24FPS';
     renderer.setPixelRatio(Math.min(window.devicePixelRatio || 1, cfg.maxPixelRatio));
+    renderer.shadowMap.enabled = Boolean(cfg.shadowsEnabled && !isLow);
+    if (sceneRef.current) {
+      sceneRef.current.environment =
+        !isLow && (graphicsQuality === 'HIGH_45FPS' || graphicsQuality === 'ULTRA_60FPS')
+          ? envTexRef.current
+          : null;
+    }
   }, [graphicsQuality]);
 
   // Sync room visibility, dynamic compound lawn size/center, and camera framing cleanly when tier or preview changes
@@ -1462,6 +1472,7 @@ export const PlayerHome2D: React.FC<PlayerHome2DProps> = ({
     container.innerHTML = '';
     container.appendChild(renderer.domElement);
 
+    sceneRef.current = scene;
     // Procedural Studio Environment Map for crisp PBR highlights (High/Ultra desktop GPU only)
     let envRenderTarget: THREE.WebGLRenderTarget | null = null;
     if (
@@ -1473,6 +1484,7 @@ export const PlayerHome2D: React.FC<PlayerHome2DProps> = ({
         const pmremGenerator = new THREE.PMREMGenerator(renderer);
         const roomEnv = new RoomEnvironment();
         envRenderTarget = pmremGenerator.fromScene(roomEnv, 0.04);
+        envTexRef.current = envRenderTarget.texture;
         scene.environment = envRenderTarget.texture;
         scene.environmentIntensity = 0.65;
         roomEnv.dispose();
@@ -3427,7 +3439,7 @@ export const PlayerHome2D: React.FC<PlayerHome2DProps> = ({
         return;
       }
       lastRenderTime = now;
-      const dt = Math.min(0.05, (now - lastTime) / 1000);
+      const dt = Math.min(0.06, Math.max(0.001, (now - lastTime) / 1000));
       lastTime = now;
 
       // Smooth camera pan/zoom glide when zooming into a room or fitting house
@@ -3544,6 +3556,9 @@ export const PlayerHome2D: React.FC<PlayerHome2DProps> = ({
       });
       scene.environment = null;
       scene.background = null;
+      sceneRef.current = null;
+      envTexRef.current = null;
+      rendererRef.current = null;
       renderer.dispose();
       if (renderer.domElement.parentNode === container) {
         container.removeChild(renderer.domElement);

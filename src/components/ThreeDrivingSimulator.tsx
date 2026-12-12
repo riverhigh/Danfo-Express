@@ -5993,7 +5993,7 @@ export const ThreeDrivingSimulator: React.FC<ThreeDrivingSimulatorProps> = ({
       }
       const targetFps = (GRAPHICS_QUALITY_PRESETS[graphicsQualityRef.current] || GRAPHICS_QUALITY_PRESETS.MEDIUM_30FPS).targetFps;
       const frameBudgetMs = targetFps > 0 ? 1000 / targetFps : 1000 / 60;
-      if (nextRenderDueMs === 0) {
+      if (nextRenderDueMs === 0 || Math.abs(currTime - nextRenderDueMs) > 250) {
         nextRenderDueMs = currTime;
       }
       if (currTime + 2.0 < nextRenderDueMs) {
@@ -9346,8 +9346,10 @@ export const ThreeDrivingSimulator: React.FC<ThreeDrivingSimulatorProps> = ({
         }
       }
 
-      // 6. Decoupled UI Telemetry (throttled slightly further on Android for buttery FPS)
-      if (telemetryAcc >= (isAndroidDevice ? 0.34 : 0.22)) {
+      // 6. Decoupled UI Telemetry (throttled further on LOW_24FPS & Android for lag-free FPS)
+      const telemetryInterval =
+        graphicsQualityRef.current === 'LOW_24FPS' ? 0.38 : isAndroidDevice ? 0.34 : 0.22;
+      if (telemetryAcc >= telemetryInterval) {
         telemetryAcc = 0;
         const rSpeed = Math.round(sim.speed);
         const calcRPM = inp.isEngineRunning ? Math.round(800 + (sim.speed / 85) * 3500) : 0;

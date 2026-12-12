@@ -688,22 +688,25 @@ export const HotelShortLet2D: React.FC<HotelShortLet2DProps> = ({
       if (minFrameMs > 0 && now - lastFrameMs < minFrameMs * 0.92) {
         return;
       }
+      const dt = Math.min(0.06, Math.max(0.001, (now - lastFrameMs) / 1000));
       lastFrameMs = now;
-      t += 0.016;
+      t += dt;
       const dx = avatarTargetRef.current.x - human.position.x;
       const dz = avatarTargetRef.current.z - human.position.z;
       const dist = Math.hypot(dx, dz);
+      const moveLerp = 1 - Math.exp(-6.5 * dt);
       if (dist > 0.08) {
-        human.position.x += dx * 0.1;
-        human.position.z += dz * 0.1;
+        human.position.x += dx * moveLerp;
+        human.position.z += dz * moveLerp;
         human.rotation.y = Math.atan2(dx, dz);
         if (leftLeg && rightLeg) {
           leftLeg.rotation.x = Math.sin(t * 10) * 0.45;
           rightLeg.rotation.x = -Math.sin(t * 10) * 0.45;
         }
       } else if (leftLeg && rightLeg) {
-        leftLeg.rotation.x *= 0.85;
-        rightLeg.rotation.x *= 0.85;
+        const settle = Math.pow(0.85, dt * 60);
+        leftLeg.rotation.x *= settle;
+        rightLeg.rotation.x *= settle;
       }
       if (waterMesh) {
         waterMesh.position.y = 0.21 + Math.sin(t * 2.2) * 0.012;

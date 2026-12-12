@@ -85,6 +85,7 @@ export class RoadManager {
   private isAndroid: boolean = false;
   private frontSpawnDist: number = RoadManager.FRONT_SPAWN_DISTANCE;
   private mirrorBufferDist: number = RoadManager.MIRROR_BUFFER_DISTANCE;
+  private lowQualityMode: boolean = false;
   private updateTick: number = 0;
   private lastRaycastHit: boolean = true;
   private tiles: Map<string, RoadTileRecord> = new Map();
@@ -167,10 +168,10 @@ export class RoadManager {
     trafficLightAhead: null,
   };
 
-  constructor(scene: THREE.Scene, isAndroid: boolean = false, drawDistanceMeters?: number) {
+  constructor(scene: THREE.Scene, isAndroid: boolean = false, drawDistanceMeters?: number, lowQuality: boolean = false) {
     this.scene = scene;
     this.isAndroid = Boolean(isAndroid);
-    this.setDrawDistance(drawDistanceMeters);
+    this.setDrawDistance(drawDistanceMeters, lowQuality);
     this.trafficLights = new TrafficLightSystem(this.scene);
     // Persistent signalized junctions for Bridge Ramp, Mainland U-Turns & Street Exits, and VI/Island U-Turns & Street Turns
     this.trafficLights.registerJunction(
@@ -749,18 +750,21 @@ export class RoadManager {
     }
     const safeDt = Number.isFinite(dt) ? Math.min(Math.max(dt, 0), 0.1) : 0.016;
     // 0. Update 3D Traffic Light system & retrieve light telemetry ahead of player (scoped by corridor X)
-    this.trafficLights.update(safeDt, playerZ, Math.max(260, this.frontSpawnDist + 90));
+    const signalRange = this.lowQualityMode
+      ? Math.max(150, this.frontSpawnDist + 40)
+      : Math.max(260, this.frontSpawnDist + 90);
+    this.trafficLights.update(safeDt, playerZ, signalRange);
     const trafficLightAhead = this.trafficLights.getPlayerTelemetry(playerZ, playerHeadingFwd, playerX);
 
     const currentGridZ = Math.round(playerZ / RoadManager.TILE_SIZE);
     this.updateTick++;
 
-    // Calculate grid Z range: keep mirror buffer behind .. front spawner ahead (tighter on Android)
+    // Calculate grid Z range: keep mirror buffer behind .. front spawner ahead (tighter on Low / Android)
     const minGridZ = Math.floor((playerZ - this.mirrorBufferDist) / RoadManager.TILE_SIZE);
     const maxGridZ = Math.ceil((playerZ + this.frontSpawnDist) / RoadManager.TILE_SIZE);
 
     // 1. Spawn tiles ahead & within the mirror buffer (Mainland Expressway terminates cleanly at 5380m before Lagoon)
-    const maxBuildsThisFrame = this.updateTick <= 2 ? 999 : 2;
+    const maxBuildsThisFrame = this.updateTick <= 2 ? 999 : this.lowQualityMode ? 1 : 2;
     let builtThisFrame = 0;
 
     for (let gz = minGridZ; gz <= maxGridZ; gz++) {
@@ -844,7 +848,8 @@ export class RoadManager {
     // Downward Raycast check from vehicle chassis to active tile road surface (throttled to reduce CPU overhead)
     let raycastHit = this.lastRaycastHit;
     if (activeTile) {
-      if (this.updateTick % (this.isAndroid ? 6 : 4) === 0) {
+      const rayStride = this.lowQualityMode ? 10 : this.isAndroid ? 6 : 4;
+      if (this.updateTick % rayStride === 0) {
         this.rayOrigin.set(playerX, 4.0, playerZ);
         this.raycaster.set(this.rayOrigin, this.downVector);
         const hits = this.raycaster.intersectObject(activeTile.roadSurfaceMesh, false);
@@ -2054,10 +2059,14 @@ export class RoadManager {
     tile.lampPositions = [];
   }
 
-  public setDrawDistance(drawDistanceMeters?: number) {
+  public setDrawDistance(drawDistanceMeters?: number, lowQuality: boolean = false) {
+    this.lowQualityMode = Boolean(lowQuality);
     if (typeof drawDistanceMeters === 'number' && Number.isFinite(drawDistanceMeters)) {
-      const clampedFront = Math.max(125, Math.min(275, Math.round(drawDistanceMeters)));
-      const clampedMirror = Math.max(70, Math.min(160, Math.round(clampedFront * 0.56)));
+      const minFront = lowQuality ? 90 : 125;
+      const clampedFront = Math.max(minFront, Math.min(275, Math.round(drawDistanceMeters)));
+      const mirrorFactor = lowQuality ? 0.42 : 0.56;
+      const minMirror = lowQuality ? 42 : 70;
+      const clampedMirror = Math.max(minMirror, Math.min(160, Math.round(clampedFront * mirrorFactor)));
       this.frontSpawnDist = this.isAndroid ? Math.min(clampedFront, 185) : clampedFront;
       this.mirrorBufferDist = this.isAndroid ? Math.min(clampedMirror, 100) : clampedMirror;
     } else {

@@ -1246,7 +1246,9 @@ export class ThreeDrivingEngine {
       70,
       width / height,
       0.45,
-      Math.max(240, qCfgInit.drawDistanceMeters * 1.45)
+      this.graphicsQuality === 'LOW_24FPS'
+        ? Math.max(195, qCfgInit.drawDistanceMeters * 1.65)
+        : Math.max(240, qCfgInit.drawDistanceMeters * 1.45)
     );
     this.camera.layers.disable(1); // Layer 1 is exclusively for Mini-Map satellite markers
     this.leftMirrorCamera = new THREE.PerspectiveCamera(56, 220 / 130, 0.45, this.isAndroid ? 95 : 120);
@@ -1545,7 +1547,8 @@ export class ThreeDrivingEngine {
     this.roadManager = new RoadManager(
       this.scene,
       this.isAndroid || this.isSoftwareGl,
-      qCfgInit.drawDistanceMeters
+      qCfgInit.drawDistanceMeters,
+      this.graphicsQuality === 'LOW_24FPS'
     );
     this.setupGasStations();
     this.setupMechanicCompounds();
@@ -5705,12 +5708,13 @@ export class ThreeDrivingEngine {
     }
 
     if (isNight) {
+      const isLowQuality = this.graphicsQuality === 'LOW_24FPS';
       this.applyAtmosphereColors(true, this.currentRainIntensity);
       this.headLights.forEach((spot) => {
-        spot.intensity = 115;
+        spot.intensity = isLowQuality ? 0 : 115;
       });
       if (this.headLightRoadFill) {
-        this.headLightRoadFill.intensity = 1.65;
+        this.headLightRoadFill.intensity = isLowQuality ? 0 : 1.65;
       }
       this.headLightBeams.forEach((beam) => {
         const mat = beam.material as THREE.MeshBasicMaterial;
@@ -5892,11 +5896,17 @@ export class ThreeDrivingEngine {
     }
 
     const skyRadius = this.isAndroid ? 250 : 420;
-    const orbitDist = skyRadius * 0.88;
+    const skyScale = this.camera ? Math.min(1, (this.camera.far * 0.88) / skyRadius) : 1;
+    const orbitDist = skyRadius * skyScale * 0.84;
     const baseCam = this.skyDomeMesh ? this.skyDomeMesh.position : this.camera.position;
+
+    if (this.skyDomeMesh) {
+      this.skyDomeMesh.scale.setScalar(skyScale);
+    }
 
     if (this.sunGroup) {
       this.sunGroup.visible = !this.isNightMode && this.currentRainIntensity < 0.72;
+      this.sunGroup.scale.setScalar(skyScale);
       this.sunGroup.position.set(
         baseCam.x + this.celestialSunDir.x * orbitDist,
         baseCam.y + this.celestialSunDir.y * orbitDist,
@@ -5906,6 +5916,7 @@ export class ThreeDrivingEngine {
     }
     if (this.moonGroup) {
       this.moonGroup.visible = this.isNightMode && this.currentRainIntensity < 0.8;
+      this.moonGroup.scale.setScalar(skyScale);
       this.moonGroup.position.set(
         baseCam.x + this.celestialMoonDir.x * orbitDist,
         baseCam.y + this.celestialMoonDir.y * orbitDist,
@@ -5925,12 +5936,15 @@ export class ThreeDrivingEngine {
       } else {
         this.scene.background = this._tmpColorA.clone();
       }
+      const isLowQuality = this.graphicsQuality === 'LOW_24FPS';
       this._tmpColorA.setHex(0x040814).lerp(this._tmpColorB.setHex(0x02040a), r * 0.75);
+      const nightFogScale = isLowQuality ? 1.55 : 1.0;
+      const nightFogDensity = ((this.isAndroid ? 0.0052 : 0.0042) * nightFogScale) + r * 0.0024;
       if (this.scene.fog instanceof THREE.FogExp2) {
         this.scene.fog.color.copy(this._tmpColorA);
-        this.scene.fog.density = (this.isAndroid ? 0.0052 : 0.0042) + r * 0.0024;
+        this.scene.fog.density = nightFogDensity;
       } else {
-        this.scene.fog = new THREE.FogExp2(this._tmpColorA.getHex(), (this.isAndroid ? 0.0052 : 0.0042) + r * 0.0024);
+        this.scene.fog = new THREE.FogExp2(this._tmpColorA.getHex(), nightFogDensity);
       }
       if (this.renderer) {
         this.renderer.toneMappingExposure = 1.06 - r * 0.08;
@@ -5947,7 +5961,7 @@ export class ThreeDrivingEngine {
       }
       if (this.ambientLight) {
         this.ambientLight.color.setHex(0x334155);
-        this.ambientLight.intensity = 0.34 - r * 0.06;
+        this.ambientLight.intensity = (isLowQuality ? 0.44 : 0.34) - r * 0.06;
       }
       if (this.sunLight) {
         this.sunLight.color.setHex(0x94a3b8);
@@ -5968,7 +5982,7 @@ export class ThreeDrivingEngine {
       this._tmpColorA.setHex(0x7dd3fc).lerp(this._tmpColorB.setHex(0x64748b), r * 0.88);
       const qFogScale =
         this.graphicsQuality === 'LOW_24FPS'
-          ? 1.28
+          ? 1.75
           : this.graphicsQuality === 'ULTRA_60FPS'
             ? 0.82
             : this.graphicsQuality === 'HIGH_45FPS'
@@ -17284,8 +17298,9 @@ export class ThreeDrivingEngine {
 
   public setGraphicsQuality(preset: GraphicsQualityPreset) {
     this.graphicsQuality = preset;
+    const isLowQuality = preset === 'LOW_24FPS';
     const cfg = GRAPHICS_QUALITY_PRESETS[preset] || GRAPHICS_QUALITY_PRESETS.MEDIUM_30FPS;
-    this.rearMirrorQualityDisabled = preset === 'LOW_24FPS';
+    this.rearMirrorQualityDisabled = isLowQuality;
     if (this.rearMirrorQualityDisabled && this.rearMirrorTarget) {
       try {
         this.rearMirrorTarget.dispose();
@@ -17293,7 +17308,7 @@ export class ThreeDrivingEngine {
       this.rearMirrorTarget = null;
       this.rearMirrorPixelBuf = null;
     }
-    this.roadManager?.setDrawDistance(cfg.drawDistanceMeters);
+    this.roadManager?.setDrawDistance(cfg.drawDistanceMeters, isLowQuality);
     const shadowsActive = Boolean(cfg.shadowsEnabled && !this.isSoftwareGl);
     if (this.sunLight) {
       this.sunLight.castShadow = shadowsActive;
@@ -17304,6 +17319,13 @@ export class ThreeDrivingEngine {
           obj.castShadow = shadowsActive;
         }
       });
+    }
+    if (this.scene) {
+      if (isLowQuality) {
+        this.scene.environment = null;
+      } else if (this.envMapTarget && (preset === 'HIGH_45FPS' || preset === 'ULTRA_60FPS')) {
+        this.scene.environment = this.envMapTarget.texture;
+      }
     }
     if (this.renderer) {
       const targetPr = this.isSoftwareGl
@@ -17318,9 +17340,31 @@ export class ThreeDrivingEngine {
       this.onResize();
     }
     if (this.camera) {
-      this.camera.far = Math.max(240, cfg.drawDistanceMeters * 1.45);
+      this.camera.far = isLowQuality
+        ? Math.max(195, cfg.drawDistanceMeters * 1.65)
+        : Math.max(240, cfg.drawDistanceMeters * 1.45);
       this.camera.updateProjectionMatrix();
     }
+    if (this.isNightMode) {
+      this.headLights.forEach((spot) => {
+        spot.intensity = isLowQuality ? 0 : 115;
+      });
+      if (this.headLightRoadFill) {
+        this.headLightRoadFill.intensity = isLowQuality ? 0 : 1.65;
+      }
+      if (isLowQuality) {
+        for (let i = 0; i < this.streetLampPointLights.length; i++) {
+          this.streetLampPointLights[i].intensity = 0;
+        }
+        for (let i = 0; i < this.npcHeadPointLights.length; i++) {
+          this.npcHeadPointLights[i].intensity = 0;
+        }
+        for (let i = 0; i < this.bridgeBillboardWhiteLights.length; i++) {
+          this.bridgeBillboardWhiteLights[i].intensity = 0;
+        }
+      }
+    }
+    this.applyAtmosphereColors(this.isNightMode, this.currentRainIntensity);
   }
 
   public setHomePowerEquipment(params: {
@@ -27694,9 +27738,14 @@ export class ThreeDrivingEngine {
     }
 
     const oshodiBridgeIdx = this.pedestrianHighBridges.findIndex((hb) => hb.id === 'ped-bridge-oshodi');
+    const isLowQuality = this.graphicsQuality === 'LOW_24FPS';
 
     for (let i = 0; i < this.ambientPedestrians.length; i++) {
       const ped = this.ambientPedestrians[i];
+      if (isLowQuality && i % 2 === 1) {
+        ped.group.visible = false;
+        continue;
+      }
       const pos = ped.group.position;
       if (ped.bridgeCooldown && ped.bridgeCooldown > 0) {
         ped.bridgeCooldown = Math.max(0, ped.bridgeCooldown - dt);
@@ -27933,18 +27982,21 @@ export class ThreeDrivingEngine {
       const isVehicleApproachingFast =
         Math.abs(dzPlayer) < Math.max(24, speedMps * 2.4) && Math.abs(dxPlayer) < 6.5 && speedMps > 2.5;
 
-      for (let t = 0; t < this.trafficMeshes.length; t++) {
-        const veh = this.trafficMeshes[t];
-        if (!veh.visible) continue;
-        const vDz = pos.z - veh.position.z;
-        if (Math.abs(vDz) > 42) continue;
-        const vDx = pos.x - veh.position.x;
-        if (Math.abs(vDx) > 22) continue;
-        const d = Math.hypot(vDx, vDz);
-        if (d < closestThreatDist) {
-          closestThreatDist = d;
-          threatX = veh.position.x;
-          threatSpeed = veh.userData?.currentSpeed || 10;
+      const skipDistantTrafficScan = isLowQuality && Math.abs(dzPlayer) > 65;
+      if (!skipDistantTrafficScan) {
+        for (let t = 0; t < this.trafficMeshes.length; t++) {
+          const veh = this.trafficMeshes[t];
+          if (!veh.visible) continue;
+          const vDz = pos.z - veh.position.z;
+          if (Math.abs(vDz) > 42) continue;
+          const vDx = pos.x - veh.position.x;
+          if (Math.abs(vDx) > 22) continue;
+          const d = Math.hypot(vDx, vDz);
+          if (d < closestThreatDist) {
+            closestThreatDist = d;
+            threatX = veh.position.x;
+            threatSpeed = veh.userData?.currentSpeed || 10;
+          }
         }
       }
 
@@ -28004,18 +28056,20 @@ export class ThreeDrivingEngine {
         ped.group.rotation.y = ped.walkDirZ > 0 ? 0 : Math.PI;
 
         const stepDist = Math.hypot(pos.x - prevPedX, pos.z - prevPedZ);
-        if (stepDist > 0.002) {
-          ped.phase += stepDist * 3.1;
-          const walkSwing = Math.sin(ped.phase) * 0.42;
-          ped.legL.rotation.x = walkSwing;
-          ped.legR.rotation.x = -walkSwing;
-          ped.armL.rotation.x = -walkSwing * 0.7;
-          ped.armR.rotation.x = walkSwing * 0.7;
-        } else {
-          ped.legL.rotation.x = THREE.MathUtils.lerp(ped.legL.rotation.x, 0, Math.min(1, dt * 10));
-          ped.legR.rotation.x = THREE.MathUtils.lerp(ped.legR.rotation.x, 0, Math.min(1, dt * 10));
-          ped.armL.rotation.x = THREE.MathUtils.lerp(ped.armL.rotation.x, 0, Math.min(1, dt * 10));
-          ped.armR.rotation.x = THREE.MathUtils.lerp(ped.armR.rotation.x, 0, Math.min(1, dt * 10));
+        if (!isLowQuality || Math.abs(pos.z - streamZ) <= 55) {
+          if (stepDist > 0.002) {
+            ped.phase += stepDist * 3.1;
+            const walkSwing = Math.sin(ped.phase) * 0.42;
+            ped.legL.rotation.x = walkSwing;
+            ped.legR.rotation.x = -walkSwing;
+            ped.armL.rotation.x = -walkSwing * 0.7;
+            ped.armR.rotation.x = walkSwing * 0.7;
+          } else {
+            ped.legL.rotation.x = THREE.MathUtils.lerp(ped.legL.rotation.x, 0, Math.min(1, dt * 10));
+            ped.legR.rotation.x = THREE.MathUtils.lerp(ped.legR.rotation.x, 0, Math.min(1, dt * 10));
+            ped.armL.rotation.x = THREE.MathUtils.lerp(ped.armL.rotation.x, 0, Math.min(1, dt * 10));
+            ped.armR.rotation.x = THREE.MathUtils.lerp(ped.armR.rotation.x, 0, Math.min(1, dt * 10));
+          }
         }
         ped.armL.rotation.z = 0;
         ped.armR.rotation.z = 0;
@@ -28204,41 +28258,46 @@ export class ThreeDrivingEngine {
       const showRain = this.currentRainIntensity > 0.03;
       this.rainParticles.visible = showRain;
       if (showRain) {
+        const isLowQuality = this.graphicsQuality === 'LOW_24FPS';
         const focusX = isSteppedDown ? this.driverWalkPos.x : this.busRoot.position.x;
         const focusZ = isSteppedDown ? this.driverWalkPos.z : this.busRoot.position.z;
         const focusGroundY = this.getSurfaceHeightAt(focusX, focusZ);
         this.rainParticles.position.set(focusX, focusGroundY, focusZ + (isSteppedDown ? 0 : 8));
-        const rMat = this.rainParticles.material as THREE.LineBasicMaterial;
-        rMat.opacity = 0.12 + this.currentRainIntensity * 0.42;
-        const totalDrops = this.rainSpeeds.length;
-        const activeDrops = Math.max(40, Math.floor(totalDrops * (0.35 + this.currentRainIntensity * 0.65)));
-        const posAttr = this.rainParticles.geometry.attributes.position as THREE.BufferAttribute;
-        for (let i = 0; i < totalDrops; i++) {
-          const base = i * 6;
-          if (i >= activeDrops) {
-            this.rainPositions[base + 1] = -20;
-            this.rainPositions[base + 4] = -20;
-            continue;
+        if (!isLowQuality || this.mirrorRenderTick % 2 === 0) {
+          const rainStepDt = isLowQuality ? dt * 2 : dt;
+          const rMat = this.rainParticles.material as THREE.LineBasicMaterial;
+          rMat.opacity = 0.12 + this.currentRainIntensity * 0.42;
+          const totalDrops = this.rainSpeeds.length;
+          const rawActiveDrops = Math.max(40, Math.floor(totalDrops * (0.35 + this.currentRainIntensity * 0.65)));
+          const activeDrops = isLowQuality ? Math.min(rawActiveDrops, 85) : rawActiveDrops;
+          const posAttr = this.rainParticles.geometry.attributes.position as THREE.BufferAttribute;
+          for (let i = 0; i < totalDrops; i++) {
+            const base = i * 6;
+            if (i >= activeDrops) {
+              this.rainPositions[base + 1] = -20;
+              this.rainPositions[base + 4] = -20;
+              continue;
+            }
+            const fall = this.rainSpeeds[i] * rainStepDt;
+            const windX = -2.2 * rainStepDt;
+            let yBot = this.rainPositions[base + 4] - fall;
+            let xBot = this.rainPositions[base + 3] + windX;
+            let zBot = this.rainPositions[base + 5];
+            if (yBot < -0.5) {
+              yBot = 20 + Math.random() * 5;
+              xBot = (Math.random() - 0.5) * 44;
+              zBot = (Math.random() - 0.5) * 58;
+            }
+            const streakLen = 0.65 + this.currentRainIntensity * 0.5;
+            this.rainPositions[base + 3] = xBot;
+            this.rainPositions[base + 4] = yBot;
+            this.rainPositions[base + 5] = zBot;
+            this.rainPositions[base] = xBot + 0.09;
+            this.rainPositions[base + 1] = yBot + streakLen;
+            this.rainPositions[base + 2] = zBot - 0.04;
           }
-          const fall = this.rainSpeeds[i] * dt;
-          const windX = -2.2 * dt;
-          let yBot = this.rainPositions[base + 4] - fall;
-          let xBot = this.rainPositions[base + 3] + windX;
-          let zBot = this.rainPositions[base + 5];
-          if (yBot < -0.5) {
-            yBot = 20 + Math.random() * 5;
-            xBot = (Math.random() - 0.5) * 44;
-            zBot = (Math.random() - 0.5) * 58;
-          }
-          const streakLen = 0.65 + this.currentRainIntensity * 0.5;
-          this.rainPositions[base + 3] = xBot;
-          this.rainPositions[base + 4] = yBot;
-          this.rainPositions[base + 5] = zBot;
-          this.rainPositions[base] = xBot + 0.09;
-          this.rainPositions[base + 1] = yBot + streakLen;
-          this.rainPositions[base + 2] = zBot - 0.04;
+          posAttr.needsUpdate = true;
         }
-        posAttr.needsUpdate = true;
       }
     }
 
@@ -29841,15 +29900,16 @@ export class ThreeDrivingEngine {
     if (this.roadManager) {
       this.roadManager.update(streamX, streamZ, dt, playerHeadingFwd);
     }
+    const isLowQualityMode = this.graphicsQuality === 'LOW_24FPS';
+    const activeDrawDist = GRAPHICS_QUALITY_PRESETS[this.graphicsQuality]?.drawDistanceMeters || 210;
     if (Number.isFinite(streamZ)) {
-      const worldCullMargin = Math.max(
-        300,
-        (GRAPHICS_QUALITY_PRESETS[this.graphicsQuality]?.drawDistanceMeters || 210) + 120
-      );
+      const worldCullMargin = isLowQualityMode
+        ? Math.max(130, activeDrawDist + 25)
+        : Math.max(300, activeDrawDist + 120);
       this.updateWorldZBandCulling(streamZ, worldCullMargin);
     }
 
-    // Retain road & building segments up to 220m behind center (160m behind front edge!) so Side Mirrors never lose reflections!
+    // Retain road & building segments up to 220m behind center (tighter distance culling on LOW_24FPS)
     if (Number.isFinite(streamZ)) {
       if (streamZ > 5650) {
         for (let si = 0; si < this.roadSegments.length; si++) {
@@ -29865,7 +29925,7 @@ export class ThreeDrivingEngine {
             seg.position.z -= steps * 960;
           }
           const sz = seg.position.z;
-          seg.visible = sz <= 5410;
+          seg.visible = sz <= 5410 && (!isLowQualityMode || Math.abs(sz - streamZ) <= activeDrawDist + 85);
           if (!seg.visible) return;
           if (seg.userData?.gantryGroup) {
         const gantryWorldZ = sz - 24;
@@ -31083,10 +31143,11 @@ export class ThreeDrivingEngine {
       'SUPERCAR',
     ]);
 
-    const trafficCullDist = Math.min(
-      360,
-      Math.max(130, (GRAPHICS_QUALITY_PRESETS[this.graphicsQuality]?.drawDistanceMeters || 210) + 15)
-    );
+    const isLowTrafficQuality = this.graphicsQuality === 'LOW_24FPS';
+    const trafficDrawDist = GRAPHICS_QUALITY_PRESETS[this.graphicsQuality]?.drawDistanceMeters || 210;
+    const trafficCullDist = isLowTrafficQuality
+      ? Math.max(92, trafficDrawDist - 5)
+      : Math.min(360, Math.max(130, trafficDrawDist + 15));
     const inMainlandTrafficZone = streamZ <= 5650;
     const inBridgeTrafficZone = streamZ >= 1750 && streamZ <= 5850;
     const inMarinaTrafficZone = streamZ >= 5300 && streamZ <= 6700;
@@ -31100,8 +31161,17 @@ export class ThreeDrivingEngine {
 
       u.collisionRecoveryTimer = Math.max(0, (u.collisionRecoveryTimer || 0) - dt);
 
+      const lowQualityThinned =
+        isLowTrafficQuality &&
+        i % 3 === 2 &&
+        !u.isRivalBus &&
+        !u.isPoliceTraffic &&
+        !u.streetRoute &&
+        !u.oworoRampRoute &&
+        !u.uturnRoute;
+
       // Police cars only patrol at night during 50-50 active patrol nights; boarded AI transit hides original slot
-      const showVehicle = u.aiTransitBoarded
+      const showVehicle = lowQualityThinned || u.aiTransitBoarded
         ? false
         : u.isPoliceTraffic
         ? this.isNightMode && this.nightPoliceActive
@@ -31911,7 +31981,12 @@ export class ThreeDrivingEngine {
         t.position.y = 0;
         t.rotation.x = 0;
       }
-      if (Array.isArray(u.wheels) && u.wheels.length > 0 && (u.currentSpeed || 0) > 0.05) {
+      if (
+        (!isLowTrafficQuality || Math.abs(t.position.z - streamZ) <= 48) &&
+        Array.isArray(u.wheels) &&
+        u.wheels.length > 0 &&
+        (u.currentSpeed || 0) > 0.05
+      ) {
         const wRot = (u.currentSpeed * dt) / (u.wheelRadius || 0.38);
         for (let wi = 0; wi < u.wheels.length; wi++) {
           u.wheels[wi].rotation.x += wRot;
@@ -32167,8 +32242,8 @@ export class ThreeDrivingEngine {
       }
     }
 
-    // 15c. Dynamic Night PointLight Pool Update (throttled to every 3rd frame to save CPU sorting)
-    if (this.isNightMode && this.mirrorRenderTick % 3 === 0) {
+    // 15c. Dynamic Night PointLight Pool Update (skipped on LOW_24FPS; throttled to every 3rd frame otherwise)
+    if (this.isNightMode && this.graphicsQuality !== 'LOW_24FPS' && this.mirrorRenderTick % 3 === 0) {
       const focusX = this.camera ? this.camera.position.x : this.busRoot.position.x;
       const focusZ = this.camera ? this.camera.position.z : busZ;
       this.camera.getWorldDirection(this._tmpVecA);
@@ -32646,7 +32721,9 @@ export class ThreeDrivingEngine {
     }
 
     // 17b. Ultra-fast 2D Vector Mini-Map Pass (ZERO WebGL GPU-to-CPU readback stalls!)
-    if (this.miniMapCanvas && this.mirrorRenderTick % (this.isAndroid ? 8 : 5) === 0) {
+    const miniMapCadence =
+      this.graphicsQuality === 'LOW_24FPS' ? 12 : this.isAndroid ? 8 : 5;
+    if (this.miniMapCanvas && this.mirrorRenderTick % miniMapCadence === 0) {
       this.drawVectorMiniMap(
         junctions || [],
         params.isNightTrip,
@@ -32677,7 +32754,9 @@ export class ThreeDrivingEngine {
         this.camera.position.z
       );
     }
-    this.updateSkyCelestials(params.worldMinutes);
+    if (this.graphicsQuality !== 'LOW_24FPS' || this.mirrorRenderTick % 6 === 0) {
+      this.updateSkyCelestials(params.worldMinutes);
+    }
     if (this.sunLight && this.sunLight.castShadow && this.busRoot) {
       this.sunLight.target.position.set(this.busRoot.position.x, 0, this.busRoot.position.z);
       this.sunLight.position.set(

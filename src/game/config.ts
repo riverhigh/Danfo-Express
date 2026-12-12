@@ -4757,13 +4757,13 @@ export interface GraphicsQualityPresetConfig {
 export const GRAPHICS_QUALITY_PRESETS: Record<GraphicsQualityPreset, GraphicsQualityPresetConfig> = {
   LOW_24FPS: {
     id: 'LOW_24FPS',
-    label: '24 FPS · Eco',
-    phoneTier: 'Budget / Older Phone',
+    label: '24 FPS · Ultra Light',
+    phoneTier: 'Budget / Older Device',
     targetFps: 24,
-    maxPixelRatio: 0.85,
+    maxPixelRatio: 0.62,
     shadowsEnabled: false,
-    drawDistanceMeters: 155,
-    description: 'Maximum battery & lowest heat for older Android / iPhone devices.',
+    drawDistanceMeters: 115,
+    description: 'Ultra-light mode with minimal draw distance, zero shadows & zero lag.',
   },
   MEDIUM_30FPS: {
     id: 'MEDIUM_30FPS',
