@@ -260,7 +260,12 @@ type HomeInteractAction =
   | 'STORAGE'
   | 'PHONE_TABLE'
   | 'SIT_CHAIR'
-  | 'TABLE_LAPTOP';
+  | 'TABLE_LAPTOP'
+  | 'AIR_PURIFIER'
+  | 'ESPRESSO'
+  | 'CCTV_HUB'
+  | 'MASSAGE_CHAIR'
+  | 'AIR_FRYER';
 
 interface HomeSeatMeta {
   label: string;
@@ -3779,6 +3784,156 @@ export const PlayerHome2D: React.FC<PlayerHome2DProps> = ({
       roomGroups.bedroom_minor.add(mwStandGroup);
       fMap.microwave_kettle = mwStandGroup;
 
+      // (T1) HEPA SMART AIR PURIFIER (Purchasable ₦92,000, uses power)
+      const purifierGroup = new THREE.Group();
+      purifierGroup.position.set(-9.65, 0.04, 5.45);
+      const purBase = new THREE.Mesh(new THREE.CylinderGeometry(0.19, 0.21, 0.08, 16), flatMat('#1e293b', 0.4, 0.5));
+      purBase.position.y = 0.04;
+      purBase.castShadow = true;
+      const purIntake = new THREE.Mesh(new THREE.CylinderGeometry(0.17, 0.17, 0.26, 16), flatMat('#334155', 0.65, 0.25));
+      purIntake.position.y = 0.21;
+      const purTower = new THREE.Mesh(new THREE.CylinderGeometry(0.165, 0.17, 0.44, 16), flatMat('#f8fafc', 0.25, 0.12));
+      purTower.position.y = 0.56;
+      purTower.castShadow = true;
+      const purRingMat = new THREE.MeshStandardMaterial({
+        color: '#0f172a',
+        emissive: '#10b981',
+        emissiveIntensity: 1.45,
+      });
+      poweredScreens.push({ mat: purRingMat, baseEmissive: 1.45, kind: 'ELECTRONICS' });
+      const purRing = new THREE.Mesh(new THREE.CylinderGeometry(0.145, 0.155, 0.045, 16), purRingMat);
+      purRing.position.y = 0.80;
+      const purCap = new THREE.Mesh(new THREE.CylinderGeometry(0.12, 0.14, 0.03, 14), flatMat('#0f172a', 0.35, 0.4));
+      purCap.position.y = 0.835;
+      purifierGroup.add(purBase, purIntake, purTower, purRing, purCap);
+      purifierGroup.visible = ownedInit.has('air_purifier');
+      tagInteractive(purifierGroup, 'AIR_PURIFIER');
+      roomGroups.bedroom_minor.add(purifierGroup);
+      fMap.air_purifier = purifierGroup;
+
+      // (T2) ESPRESSO & CAPPUCCINO COFFEE BAR (Purchasable ₦115,000, uses power)
+      const espressoGroup = new THREE.Group();
+      espressoGroup.position.set(-4.52, 0.04, 4.75);
+      const espStand = new THREE.Mesh(new THREE.BoxGeometry(0.48, 0.72, 0.52), flatMat('#5c3a21', 0.65, 0.1));
+      espStand.position.y = 0.36;
+      espStand.castShadow = true;
+      const espBody = new THREE.Mesh(new THREE.BoxGeometry(0.32, 0.34, 0.32), flatMat('#cbd5e1', 0.22, 0.78));
+      espBody.position.set(0, 0.89, 0);
+      espBody.castShadow = true;
+      const espHopper = new THREE.Mesh(new THREE.CylinderGeometry(0.08, 0.05, 0.12, 10), flatMat('#0f172a', 0.25, 0.2));
+      espHopper.position.set(0, 1.12, -0.06);
+      const espCup = new THREE.Mesh(new THREE.CylinderGeometry(0.045, 0.035, 0.07, 10), flatMat('#fef3c7', 0.3, 0.1));
+      espCup.position.set(-0.1, 0.77, 0.09);
+      const espScreenMat = new THREE.MeshStandardMaterial({
+        color: '#0f172a',
+        emissive: '#f59e0b',
+        emissiveIntensity: 1.4,
+      });
+      poweredScreens.push({ mat: espScreenMat, baseEmissive: 1.4, kind: 'ELECTRONICS' });
+      const espDisplay = new THREE.Mesh(new THREE.BoxGeometry(0.03, 0.08, 0.16), espScreenMat);
+      espDisplay.position.set(-0.16, 0.99, 0);
+      espressoGroup.add(espStand, espBody, espHopper, espCup, espDisplay);
+      espressoGroup.visible = ownedInit.has('espresso_coffee_bar');
+      tagInteractive(espressoGroup, 'ESPRESSO');
+      roomGroups.bedroom_minor.add(espressoGroup);
+      fMap.espresso_coffee_bar = espressoGroup;
+
+      // (T3) SMART CCTV & SECURITY MONITOR HUB (Purchasable ₦135,000, uses power)
+      const cctvGroup = new THREE.Group();
+      cctvGroup.position.set(-7.18, 0.04, 3.72);
+      const cctvRack = new THREE.Mesh(new THREE.BoxGeometry(0.52, 0.68, 0.36), flatMat('#0f172a', 0.4, 0.45));
+      cctvRack.position.y = 0.34;
+      cctvRack.castShadow = true;
+      const cctvNvr = new THREE.Mesh(new THREE.BoxGeometry(0.42, 0.09, 0.26), flatMat('#1e293b', 0.35, 0.55));
+      cctvNvr.position.set(0, 0.725, -0.02);
+      const cctvAntL = new THREE.Mesh(new THREE.CylinderGeometry(0.012, 0.012, 0.16, 6), flatMat('#475569'));
+      cctvAntL.position.set(-0.16, 0.83, -0.1);
+      const cctvAntR = cctvAntL.clone();
+      cctvAntR.position.set(0.16, 0.83, -0.1);
+      const cctvScreenMat = new THREE.MeshStandardMaterial({
+        color: '#052e16',
+        emissive: '#22c55e',
+        emissiveIntensity: 1.35,
+      });
+      poweredScreens.push({ mat: cctvScreenMat, baseEmissive: 1.35, kind: 'ELECTRONICS' });
+      const cctvMonL = new THREE.Mesh(new THREE.BoxGeometry(0.24, 0.19, 0.03), cctvScreenMat);
+      cctvMonL.position.set(-0.13, 0.90, 0.02);
+      cctvMonL.rotation.y = 0.12;
+      const cctvMonR = new THREE.Mesh(new THREE.BoxGeometry(0.24, 0.19, 0.03), cctvScreenMat);
+      cctvMonR.position.set(0.13, 0.90, 0.02);
+      cctvMonR.rotation.y = -0.12;
+      cctvGroup.add(cctvRack, cctvNvr, cctvAntL, cctvAntR, cctvMonL, cctvMonR);
+      cctvGroup.visible = ownedInit.has('home_cctv_hub');
+      tagInteractive(cctvGroup, 'CCTV_HUB');
+      roomGroups.bedroom_minor.add(cctvGroup);
+      fMap.home_cctv_hub = cctvGroup;
+
+      // (T4) ZERO-GRAVITY ELECTRIC MASSAGE CHAIR (Purchasable ₦280,000, uses power)
+      const massageGroup = new THREE.Group();
+      massageGroup.position.set(-7.22, 0.04, 6.65);
+      const msgRail = new THREE.Mesh(new THREE.BoxGeometry(0.76, 0.12, 0.92), flatMat('#334155', 0.3, 0.65));
+      msgRail.position.y = 0.08;
+      msgRail.castShadow = true;
+      const msgSeat = new THREE.Mesh(new THREE.BoxGeometry(0.66, 0.20, 0.62), flatMat('#18181b', 0.72, 0.1));
+      msgSeat.position.set(0, 0.25, 0.06);
+      const msgBack = new THREE.Mesh(new THREE.BoxGeometry(0.64, 0.76, 0.20), flatMat('#27272a', 0.7, 0.12));
+      msgBack.position.set(0, 0.62, -0.28);
+      msgBack.rotation.x = -0.22;
+      const msgPillow = new THREE.Mesh(new THREE.BoxGeometry(0.42, 0.14, 0.14), flatMat('#d97706', 0.65, 0.15));
+      msgPillow.position.set(0, 0.92, -0.31);
+      const msgArmL = new THREE.Mesh(new THREE.BoxGeometry(0.12, 0.34, 0.68), flatMat('#09090b', 0.55, 0.2));
+      msgArmL.position.set(-0.34, 0.38, 0.02);
+      const msgArmR = msgArmL.clone();
+      msgArmR.position.set(0.34, 0.38, 0.02);
+      const msgPadMat = new THREE.MeshStandardMaterial({
+        color: '#0f172a',
+        emissive: '#38bdf8',
+        emissiveIntensity: 1.45,
+      });
+      poweredScreens.push({ mat: msgPadMat, baseEmissive: 1.45, kind: 'ELECTRONICS' });
+      const msgControl = new THREE.Mesh(new THREE.BoxGeometry(0.08, 0.04, 0.14), msgPadMat);
+      msgControl.position.set(0.35, 0.56, 0.22);
+      massageGroup.add(msgRail, msgSeat, msgBack, msgPillow, msgArmL, msgArmR, msgControl);
+      massageGroup.visible = ownedInit.has('smart_massage_chair');
+      tagInteractive(massageGroup, 'MASSAGE_CHAIR', {
+        label: 'Zero-Gravity Massage Chair',
+        pose: 'SIT_RELAX',
+        seatY: 0.46,
+        localX: 0,
+        localZ: 0.08,
+        localYaw: 0,
+        anchorObj: massageGroup,
+      });
+      roomGroups.bedroom_minor.add(massageGroup);
+      fMap.smart_massage_chair = massageGroup;
+
+      // (T5) DIGITAL AIR FRYER & SMOOTHIE BLENDER (Purchasable ₦78,000, uses power)
+      const airFryerGroup = new THREE.Group();
+      airFryerGroup.position.set(-10.48, 0.04, 5.15);
+      const afStand = new THREE.Mesh(new THREE.BoxGeometry(0.46, 0.66, 0.72), flatMat('#475569', 0.55, 0.25));
+      afStand.position.y = 0.33;
+      afStand.castShadow = true;
+      const afBarrel = new THREE.Mesh(new THREE.CylinderGeometry(0.15, 0.15, 0.30, 14), flatMat('#18181b', 0.3, 0.4));
+      afBarrel.position.set(0, 0.81, -0.15);
+      afBarrel.castShadow = true;
+      const afScreenMat = new THREE.MeshStandardMaterial({
+        color: '#0f172a',
+        emissive: '#fb923c',
+        emissiveIntensity: 1.4,
+      });
+      poweredScreens.push({ mat: afScreenMat, baseEmissive: 1.4, kind: 'ELECTRONICS' });
+      const afTouch = new THREE.Mesh(new THREE.BoxGeometry(0.04, 0.10, 0.14), afScreenMat);
+      afTouch.position.set(0.15, 0.87, -0.15);
+      const blBase = new THREE.Mesh(new THREE.CylinderGeometry(0.09, 0.11, 0.14, 12), flatMat('#e2e8f0', 0.25, 0.65));
+      blBase.position.set(0, 0.73, 0.18);
+      const blJar = new THREE.Mesh(new THREE.CylinderGeometry(0.085, 0.065, 0.24, 12), flatMat('#10b981', 0.2, 0.1));
+      blJar.position.set(0, 0.92, 0.18);
+      airFryerGroup.add(afStand, afBarrel, afTouch, blBase, blJar);
+      airFryerGroup.visible = ownedInit.has('air_fryer_blender');
+      tagInteractive(airFryerGroup, 'AIR_FRYER');
+      roomGroups.bedroom_minor.add(airFryerGroup);
+      fMap.air_fryer_blender = airFryerGroup;
+
       // (U) 6 CLICKABLE 3D HOME STORAGE BOXES (50 items each, placed visibly in North-West / Center-West bedroom_minor)
       const crateCoords: Array<[number, number, number]> = [
         [-10.44, 0.04, 3.06],
@@ -3880,6 +4035,11 @@ export const PlayerHome2D: React.FC<PlayerHome2DProps> = ({
         gaming_console: 'Gaming Console',
         microwave_kettle: 'Microwave & Kettle',
         split_ac: 'Split Inverter AC',
+        air_purifier: 'HEPA Smart Air Purifier',
+        espresso_coffee_bar: 'Espresso & Cappuccino Bar',
+        home_cctv_hub: 'Smart CCTV & Security Hub',
+        smart_massage_chair: 'Zero-Gravity Massage Chair',
+        air_fryer_blender: 'Air Fryer & Smoothie Blender',
       };
       Object.entries(fMap).forEach(([k, obj]) => {
         registerMovable(obj, k, labelLookup[k] || k, 'bedroom_minor');
@@ -4319,6 +4479,11 @@ export const PlayerHome2D: React.FC<PlayerHome2DProps> = ({
   const hasDesktopPc = furnitureIds.includes('desktop_pc_setup');
   const hasWaterDispenser = furnitureIds.includes('water_dispenser');
   const hasDiningTable = furnitureIds.includes('dining_table_set');
+  const hasAirPurifier = furnitureIds.includes('air_purifier');
+  const hasEspressoBar = furnitureIds.includes('espresso_coffee_bar');
+  const hasCctvHub = furnitureIds.includes('home_cctv_hub');
+  const hasMassageChair = furnitureIds.includes('smart_massage_chair');
+  const hasAirFryer = furnitureIds.includes('air_fryer_blender');
   const hasAnyElectronics =
     hasMiniCooker ||
     hasChestFreezer ||
@@ -4326,7 +4491,12 @@ export const PlayerHome2D: React.FC<PlayerHome2DProps> = ({
     hasSoundSystem ||
     hasWashingMachine ||
     hasDesktopPc ||
-    hasWaterDispenser;
+    hasWaterDispenser ||
+    hasAirPurifier ||
+    hasEspressoBar ||
+    hasCctvHub ||
+    hasMassageChair ||
+    hasAirFryer;
   const canCookHere = unlockedTierIndex >= 2 || hasMiniCooker || hasMicrowave;
   const canWatchTv = unlockedTierIndex >= 2 || hasRoomTv;
 
@@ -4633,6 +4803,127 @@ export const PlayerHome2D: React.FC<PlayerHome2DProps> = ({
     setStatusToast('🖥️ Streamed & worked on Dual-Monitor Workstation (+22 Fun · +2 Cred)');
   };
 
+  const triggerAirPurifierAction = () => {
+    if (!hasAirPurifier) return;
+    if (!isPowerOnline || !electronicsOn) {
+      setDrawerTab('POWER');
+      setStatusToast(
+        !isPowerOnline
+          ? '🌑 No Power! Restore NEPA, Gen, or Solar to run the HEPA Air Purifier.'
+          : '⚡ Home Electronics switch is OFF in Power drawer!'
+      );
+      return;
+    }
+    jumpToRoom('bedroom_minor');
+    onUpdateWalletAndCred(0, 0, Math.min(100, energy + 15));
+    onUpdateNeeds?.({ hygiene: Math.min(100, hygiene + 14) });
+    if (hasHeatFatigue) {
+      onSetSleepQuality?.({ heatFatigue: false });
+    }
+    onAdvanceTime?.(15, false, false);
+    soundEngine.playCoin();
+    setStatusToast('🌬️ Crisp HEPA-filtered air cleared the room (+15 Energy · +14 Hygiene)');
+  };
+
+  const triggerEspressoAction = () => {
+    if (!hasEspressoBar) return;
+    if (!isPowerOnline || !electronicsOn) {
+      setDrawerTab('POWER');
+      setStatusToast(
+        !isPowerOnline
+          ? '🌑 No Power! Espresso Machine needs electricity to brew.'
+          : '⚡ Home Electronics switch is OFF in Power drawer!'
+      );
+      return;
+    }
+    jumpToRoom('bedroom_minor');
+    onUpdateWalletAndCred(0, 0, Math.min(100, energy + 32));
+    onUpdateNeeds?.({ fun: Math.min(100, fun + 12) });
+    onAdvanceTime?.(10, false, false);
+    soundEngine.playCoin();
+    setStatusToast('☕ Pulled fresh double-shot Cappuccino (+32 Energy · +12 Fun)');
+  };
+
+  const triggerCctvHubAction = () => {
+    if (!hasCctvHub) return;
+    if (!isPowerOnline || !electronicsOn) {
+      setDrawerTab('POWER');
+      setStatusToast(
+        !isPowerOnline
+          ? '🌑 No Power! Smart CCTV & Security Hub requires electricity.'
+          : '⚡ Home Electronics switch is OFF in Power drawer!'
+      );
+      return;
+    }
+    jumpToRoom('bedroom_minor');
+    if (streetHeat > 0) {
+      onReduceStreetHeat?.(6, 'Home CCTV & Perimeter Security Sweep');
+    }
+    onUpdateWalletAndCred(0, 2);
+    onUpdateNeeds?.({ fun: Math.min(100, fun + 10) });
+    onAdvanceTime?.(15, false, false);
+    soundEngine.playCoin();
+    setStatusToast(
+      streetHeat > 0
+        ? '📹 Monitored street cameras & secured compound (-6 Street Heat · +2 Cred · +10 Fun)'
+        : '📹 Checked Smart CCTV perimeter feeds (+2 Cred · +10 Fun)'
+    );
+  };
+
+  const triggerMassageChairAction = (seatMeta?: HomeSeatMeta) => {
+    if (!hasMassageChair) return;
+    const resolved = resolveSeatTarget(seatMeta);
+    if (resolved) {
+      playerTargetRef.current = { x: resolved.x, z: resolved.z };
+      playerPoseRef.current = {
+        arrivePose: seatMeta?.pose || 'SIT_RELAX',
+        yaw: resolved.yaw,
+        seatY: seatMeta?.seatY ?? 0.46,
+      };
+    } else {
+      jumpToRoom('bedroom_minor');
+    }
+    if (!isPowerOnline || !electronicsOn) {
+      setDrawerTab('POWER');
+      setStatusToast(
+        !isPowerOnline
+          ? '🌑 No Power! Restore power to run the Zero-Gravity Massage motors.'
+          : '⚡ Home Electronics switch is OFF in Power drawer!'
+      );
+      return;
+    }
+    onUpdateWalletAndCred(0, 0, Math.min(100, energy + 35));
+    onUpdateNeeds?.({ fun: Math.min(100, fun + 28) });
+    if (hasHeatFatigue) {
+      onSetSleepQuality?.({ heatFatigue: false });
+    }
+    onAdvanceTime?.(25, false, false);
+    soundEngine.playCoin();
+    setStatusToast('💆 Zero-Gravity full-body massage session (+35 Energy · +28 Fun)');
+  };
+
+  const triggerAirFryerAction = () => {
+    if (!hasAirFryer) return;
+    if (!isPowerOnline || !electronicsOn) {
+      setDrawerTab('POWER');
+      setStatusToast(
+        !isPowerOnline
+          ? '🌑 No Power! Air Fryer & Blender needs electricity.'
+          : '⚡ Home Electronics switch is OFF in Power drawer!'
+      );
+      return;
+    }
+    jumpToRoom('bedroom_minor');
+    onUpdateWalletAndCred(0, 0, Math.min(100, energy + 18));
+    onUpdateNeeds?.({
+      hunger: Math.min(100, hunger + 26),
+      fun: Math.min(100, fun + 10),
+    });
+    onAdvanceTime?.(15, false, false);
+    soundEngine.playCoin();
+    setStatusToast('🍗 Air-fried crispy bites & blended smoothie (+26 Hunger · +18 Energy · +10 Fun)');
+  };
+
   const triggerTvAction = () => {
     if (!canWatchTv) {
       setDrawerTab('FURNITURE');
@@ -4782,6 +5073,26 @@ export const PlayerHome2D: React.FC<PlayerHome2DProps> = ({
       setActiveDevicePrompt(null);
       setTappedContext('DESK');
       triggerDesktopPcAction();
+    } else if (action === 'AIR_PURIFIER') {
+      setActiveDevicePrompt(null);
+      setTappedContext('BED');
+      triggerAirPurifierAction();
+    } else if (action === 'ESPRESSO') {
+      setActiveDevicePrompt(null);
+      setTappedContext('KITCHEN');
+      triggerEspressoAction();
+    } else if (action === 'CCTV_HUB') {
+      setActiveDevicePrompt(null);
+      setTappedContext('DESK');
+      triggerCctvHubAction();
+    } else if (action === 'MASSAGE_CHAIR') {
+      setActiveDevicePrompt(null);
+      setTappedContext('LOUNGE');
+      triggerMassageChairAction(seatMeta);
+    } else if (action === 'AIR_FRYER') {
+      setActiveDevicePrompt(null);
+      setTappedContext('KITCHEN');
+      triggerAirFryerAction();
     } else if (action === 'LAPTOP') {
       setActiveDevicePrompt(null);
       setTappedContext('DESK');
@@ -7139,6 +7450,30 @@ export const PlayerHome2D: React.FC<PlayerHome2DProps> = ({
                 </button>
               );
             }
+            if (hasEspressoBar) {
+              quickButtons.push(
+                <button
+                  key="q-espresso"
+                  type="button"
+                  onClick={triggerEspressoAction}
+                  className="h-8 px-2.5 rounded-xl bg-amber-600/85 hover:bg-amber-500 text-white text-[11px] font-semibold whitespace-nowrap shrink-0 cursor-pointer"
+                >
+                  ☕ Espresso
+                </button>
+              );
+            }
+            if (hasAirFryer) {
+              quickButtons.push(
+                <button
+                  key="q-airfryer"
+                  type="button"
+                  onClick={triggerAirFryerAction}
+                  className="h-8 px-2.5 rounded-xl bg-orange-600/85 hover:bg-orange-500 text-white text-[11px] font-semibold whitespace-nowrap shrink-0 cursor-pointer"
+                >
+                  🍗 Air Fryer
+                </button>
+              );
+            }
             if (hasWaterDispenser) {
               quickButtons.push(
                 <button
@@ -7216,6 +7551,18 @@ export const PlayerHome2D: React.FC<PlayerHome2DProps> = ({
                 </button>
               );
             }
+            if (hasMassageChair) {
+              quickButtons.push(
+                <button
+                  key="q-massage"
+                  type="button"
+                  onClick={() => triggerMassageChairAction()}
+                  className="h-8 px-2.5 rounded-xl bg-amber-500/85 hover:bg-amber-400 text-stone-950 text-[11px] font-bold whitespace-nowrap shrink-0 cursor-pointer"
+                >
+                  💆 Massage
+                </button>
+              );
+            }
             pushChill();
           } else if (effectiveRoomScope === 'FOYER') {
             quickButtons.push(
@@ -7244,6 +7591,18 @@ export const PlayerHome2D: React.FC<PlayerHome2DProps> = ({
                   className="h-8 px-2.5 rounded-xl bg-slate-700 hover:bg-slate-600 text-white text-[11px] font-semibold whitespace-nowrap shrink-0 cursor-pointer"
                 >
                   🖥️ Desk PC
+                </button>
+              );
+            }
+            if (hasCctvHub) {
+              quickButtons.push(
+                <button
+                  key="q-cctv"
+                  type="button"
+                  onClick={triggerCctvHubAction}
+                  className="h-8 px-2.5 rounded-xl bg-emerald-700 hover:bg-emerald-600 text-white text-[11px] font-semibold whitespace-nowrap shrink-0 cursor-pointer"
+                >
+                  📹 CCTV
                 </button>
               );
             }
@@ -7385,6 +7744,26 @@ export const PlayerHome2D: React.FC<PlayerHome2DProps> = ({
                           🔊 Audio
                         </button>
                       )}
+
+                      {hasMassageChair && (
+                        <button
+                          type="button"
+                          onClick={() => triggerMassageChairAction()}
+                          className="min-h-[36px] px-3 rounded-xl bg-amber-500 hover:bg-amber-400 text-stone-950 text-xs font-bold cursor-pointer"
+                        >
+                          💆 Massage Chair
+                        </button>
+                      )}
+
+                      {hasAirPurifier && (
+                        <button
+                          type="button"
+                          onClick={triggerAirPurifierAction}
+                          className="min-h-[36px] px-3 rounded-xl bg-emerald-600 hover:bg-emerald-500 text-white text-xs font-semibold cursor-pointer"
+                        >
+                          🌬️ Air Purifier
+                        </button>
+                      )}
                     </div>
                   </div>
 
@@ -7442,6 +7821,26 @@ export const PlayerHome2D: React.FC<PlayerHome2DProps> = ({
                         </button>
                       )}
 
+                      {hasEspressoBar && (
+                        <button
+                          type="button"
+                          onClick={triggerEspressoAction}
+                          className="min-h-[36px] px-3 rounded-xl bg-amber-700 hover:bg-amber-600 text-white text-xs font-semibold cursor-pointer"
+                        >
+                          ☕ Espresso Bar
+                        </button>
+                      )}
+
+                      {hasAirFryer && (
+                        <button
+                          type="button"
+                          onClick={triggerAirFryerAction}
+                          className="min-h-[36px] px-3 rounded-xl bg-orange-600 hover:bg-orange-500 text-white text-xs font-semibold cursor-pointer"
+                        >
+                          🍗 Air Fryer
+                        </button>
+                      )}
+
                       {hasWaterDispenser && (
                         <button
                           type="button"
@@ -7483,6 +7882,19 @@ export const PlayerHome2D: React.FC<PlayerHome2DProps> = ({
                           className="min-h-[36px] px-3 rounded-xl bg-slate-700 hover:bg-slate-600 text-white text-xs font-semibold cursor-pointer"
                         >
                           🖥️ Desk PC
+                        </button>
+                      )}
+
+                      {hasCctvHub && (
+                        <button
+                          type="button"
+                          onClick={() => {
+                            setShowActionsDrawer(false);
+                            triggerCctvHubAction();
+                          }}
+                          className="min-h-[36px] px-3 rounded-xl bg-emerald-700 hover:bg-emerald-600 text-white text-xs font-semibold cursor-pointer"
+                        >
+                          📹 Smart CCTV Hub
                         </button>
                       )}
 

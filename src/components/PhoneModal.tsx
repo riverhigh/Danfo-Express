@@ -147,6 +147,8 @@ import {
   getRareBnbBillingMode,
   AUTO_PART_IMPORT_CATALOG,
   AUTO_PART_IMPORT_MAP,
+  IMPORT_LICENSE_CONFIG,
+  getImportOrderPricing,
 } from '../game/economyData';
 import { 
   X, 
@@ -331,6 +333,7 @@ interface PhoneModalProps {
       costNaira: number;
       clearingFeeNaira: number;
       expectedProfitNaira?: number;
+      alreadyAgentPriced?: boolean;
     },
     payFrom: 'WALLET' | 'BANK'
   ) => boolean;
@@ -605,6 +608,8 @@ interface PhoneModalProps {
     payFrom: 'BANK' | 'COMPANY_BANK',
     companyId?: string
   ) => { ok: boolean; msg: string };
+  hasImportLicense?: boolean;
+  onBuyImportLicense?: (payFrom: 'BANK' | 'WALLET') => { ok: boolean; msg: string };
 }
 
 export type PhoneApp =
@@ -968,7 +973,10 @@ export const PhoneModal: React.FC<PhoneModalProps> = ({
   onDepositCompanyBank,
   businessTaxRecords = {},
   onFileBusinessTax,
+  hasImportLicense = false,
+  onBuyImportLicense,
 }) => {
+  const [importLicenseNotice, setImportLicenseNotice] = useState<{ ok: boolean; msg: string } | null>(null);
   const [careerShiftNotice, setCareerShiftNotice] = useState<{ ok: boolean; msg: string } | null>(null);
   const [outDriveRegFeedback, setOutDriveRegFeedback] = useState<string | null>(null);
   const [showPlugMiniGame, setShowPlugMiniGame] = useState<boolean>(false);
@@ -6997,6 +7005,51 @@ export const PhoneModal: React.FC<PhoneModalProps> = ({
                     <span className="text-emerald-400 font-black">₦{availBalance.toLocaleString()}</span>
                   </div>
 
+                  {/* ₦200M Federal Import Agent License Card */}
+                  <div
+                    className={`p-2.5 rounded-xl border space-y-1.5 text-[10px] ${
+                      hasImportLicense
+                        ? 'bg-emerald-950/35 border-emerald-500/45 text-emerald-200'
+                        : 'bg-indigo-950/40 border-indigo-400/45 text-indigo-100'
+                    }`}
+                  >
+                    <div className="flex items-center justify-between gap-2">
+                      <span className="font-black">
+                        {hasImportLicense
+                          ? 'Federal Import Agent License Active'
+                          : 'Federal Import Agent License · ₦200,000,000'}
+                      </span>
+                      {hasImportLicense ? (
+                        <span className="font-mono font-bold text-emerald-300">AGENT PRICE ON</span>
+                      ) : (
+                        onBuyImportLicense && (
+                          <button
+                            type="button"
+                            disabled={availBalance < IMPORT_LICENSE_CONFIG.costNaira}
+                            onClick={() => {
+                              const res = onBuyImportLicense(importPayFrom);
+                              setImportLicenseNotice(res);
+                              if (res.ok) soundEngine.playUpgradeChime();
+                            }}
+                            className="px-2.5 py-1 rounded-lg bg-amber-400 hover:bg-amber-300 disabled:bg-stone-800 disabled:text-stone-500 text-stone-950 font-black text-[9.5px] cursor-pointer shrink-0 tabular-nums"
+                          >
+                            Buy License · ₦200M
+                          </button>
+                        )
+                      )}
+                    </div>
+                    <div className="text-[9.5px] text-stone-300">
+                      {hasImportLicense
+                        ? 'Agent wholesale pricing active: -25% Cars/Parts/Engines, -28% Goods Containers, -25% Ramazon USD, -35% Customs Duty.'
+                        : 'Buy the ₦200M Import License to unlock Agent Price on Cars, Goods Containers, and Ramazon shipments.'}
+                    </div>
+                    {importLicenseNotice && (
+                      <div className={importLicenseNotice.ok ? 'text-emerald-300 font-bold' : 'text-rose-300 font-bold'}>
+                        {importLicenseNotice.msg}
+                      </div>
+                    )}
+                  </div>
+
                   {(portStoredVehicles.length > 0 || accidentRepairTasks.some((t) => t.status !== 'COMPLETED')) && (
                     <div className="p-2.5 rounded-xl bg-amber-950/40 border border-amber-400/45 text-[10px] text-amber-200 space-y-1">
                       {portStoredVehicles.length > 0 && (
@@ -7049,10 +7102,13 @@ export const PhoneModal: React.FC<PhoneModalProps> = ({
                       />
                       {importVehicles.slice(0, 35).map((v) => {
                         const isAcc = importConditionFilter === 'ACCIDENTED';
-                        const price = isAcc
+                        const basePrice = isAcc
                           ? v.accidentedPriceNaira || Math.round(v.price * 0.48)
                           : v.importPriceNaira || Math.round(v.price * 0.88);
-                        const clearing = Math.max(85000, Math.round(price * 0.08));
+                        const baseClearing = Math.max(85000, Math.round(basePrice * 0.08));
+                        const pricing = getImportOrderPricing(basePrice, baseClearing, 'VEHICLE', hasImportLicense);
+                        const price = pricing.finalCostNaira;
+                        const clearing = pricing.finalClearingNaira;
                         const parts = isAcc ? v.requiredRepairParts || ['BUMPER_FRAME', 'WINDSHIELD_GLASS', 'RADIATOR'] : [];
                         const owned = ownedVehicles.includes(v.id);
                         const canAfford = availBalance >= price;
@@ -7075,6 +7131,9 @@ export const PhoneModal: React.FC<PhoneModalProps> = ({
                               </div>
                               <div className="text-right font-mono shrink-0">
                                 <div className="text-xs font-black text-amber-300">₦{price.toLocaleString()}</div>
+                                {pricing.isAgentPrice && (
+                                  <div className="text-[9px] text-emerald-300 line-through">₦{basePrice.toLocaleString()}</div>
+                                )}
                               </div>
                             </div>
                             {isAcc && (
@@ -7097,6 +7156,7 @@ export const PhoneModal: React.FC<PhoneModalProps> = ({
                                     damagedParts: parts,
                                     costNaira: price,
                                     clearingFeeNaira: clearing,
+                                    alreadyAgentPriced: pricing.isAgentPrice,
                                   },
                                   importPayFrom
                                 );
@@ -7133,7 +7193,10 @@ export const PhoneModal: React.FC<PhoneModalProps> = ({
                         const neededByTasks = accidentRepairTasks.filter(
                           (t) => t.status !== 'COMPLETED' && t.missingParts.includes(part.id)
                         ).length;
-                        const canAfford = availBalance >= part.importCostNaira;
+                        const pricing = getImportOrderPricing(part.importCostNaira, part.importClearingFeeNaira, 'PART', hasImportLicense);
+                        const partCost = pricing.finalCostNaira;
+                        const partClear = pricing.finalClearingNaira;
+                        const canAfford = availBalance >= partCost;
                         return (
                           <div
                             key={part.id}
@@ -7162,13 +7225,16 @@ export const PhoneModal: React.FC<PhoneModalProps> = ({
                                 </div>
                                 <div className="text-[10px] text-stone-400 mt-0.5">{part.desc}</div>
                                 <div className="text-[9.5px] font-mono text-stone-400 mt-0.5">
-                                  Port Clearing: ₦{part.importClearingFeeNaira.toLocaleString()} · Local Shop Price: ₦{part.localPriceNaira.toLocaleString()}
+                                  Port Clearing: ₦{partClear.toLocaleString()} · Local Shop Price: ₦{part.localPriceNaira.toLocaleString()}
                                 </div>
                               </div>
                               <div className="text-right font-mono shrink-0">
                                 <div className="text-xs font-black text-cyan-300">
-                                  ₦{part.importCostNaira.toLocaleString()}
+                                  ₦{partCost.toLocaleString()}
                                 </div>
+                                {pricing.isAgentPrice && (
+                                  <div className="text-[9px] text-emerald-300 line-through">₦{part.importCostNaira.toLocaleString()}</div>
+                                )}
                               </div>
                             </div>
                             <button
@@ -7182,8 +7248,9 @@ export const PhoneModal: React.FC<PhoneModalProps> = ({
                                     partId: part.id,
                                     partQty: 1,
                                     title: `${part.name} (Import Part)`,
-                                    costNaira: part.importCostNaira,
-                                    clearingFeeNaira: part.importClearingFeeNaira,
+                                    costNaira: partCost,
+                                    clearingFeeNaira: partClear,
+                                    alreadyAgentPriced: pricing.isAgentPrice,
                                   },
                                   importPayFrom
                                 );
@@ -7198,7 +7265,7 @@ export const PhoneModal: React.FC<PhoneModalProps> = ({
                                   : 'bg-stone-800 text-stone-500 cursor-not-allowed'
                               }`}
                             >
-                              IMPORT TO APAPA PORT · ₦{part.importCostNaira.toLocaleString()}
+                              IMPORT TO APAPA PORT · ₦{partCost.toLocaleString()}
                             </button>
                           </div>
                         );
@@ -7208,7 +7275,10 @@ export const PhoneModal: React.FC<PhoneModalProps> = ({
 
                   {importTab === 'GOODS' &&
                     IMPORT_GOODS_PACKAGES.map((pkg) => {
-                      const canAfford = availBalance >= pkg.costNaira;
+                      const pricing = getImportOrderPricing(pkg.costNaira, pkg.clearingFeeNaira, 'GOODS', hasImportLicense);
+                      const goodsCost = pricing.finalCostNaira;
+                      const goodsClear = pricing.finalClearingNaira;
+                      const canAfford = availBalance >= goodsCost;
                       return (
                         <div key={pkg.id} className="p-3 bg-stone-900 border border-stone-800 rounded-xl space-y-2">
                           <div className="flex items-start justify-between gap-2">
@@ -7219,7 +7289,10 @@ export const PhoneModal: React.FC<PhoneModalProps> = ({
                             <Package className="w-5 h-5 text-emerald-400 shrink-0" />
                           </div>
                           <div className="flex justify-between text-[10px] font-mono">
-                            <span className="text-stone-400">Container: ₦{pkg.costNaira.toLocaleString()}</span>
+                            <span className="text-stone-400">
+                              Container: ₦{goodsCost.toLocaleString()}{' '}
+                              {pricing.isAgentPrice && <span className="line-through text-stone-600">₦{pkg.costNaira.toLocaleString()}</span>}
+                            </span>
                             <span className="text-emerald-400 font-bold">
                               Clear Payout: +₦{pkg.expectedProfitNaira.toLocaleString()}
                             </span>
@@ -7233,9 +7306,10 @@ export const PhoneModal: React.FC<PhoneModalProps> = ({
                                 {
                                   kind: 'GOODS',
                                   title: pkg.name,
-                                  costNaira: pkg.costNaira,
-                                  clearingFeeNaira: pkg.clearingFeeNaira,
+                                  costNaira: goodsCost,
+                                  clearingFeeNaira: goodsClear,
                                   expectedProfitNaira: pkg.expectedProfitNaira,
+                                  alreadyAgentPriced: pricing.isAgentPrice,
                                 },
                                 importPayFrom
                               );
@@ -7248,7 +7322,7 @@ export const PhoneModal: React.FC<PhoneModalProps> = ({
                               canAfford ? 'bg-emerald-400 text-stone-950' : 'bg-stone-800 text-stone-500 cursor-not-allowed'
                             }`}
                           >
-                            ORDER CONTAINER · ₦{pkg.costNaira.toLocaleString()}
+                            ORDER CONTAINER · ₦{goodsCost.toLocaleString()}
                           </button>
                         </div>
                       );
@@ -7256,8 +7330,11 @@ export const PhoneModal: React.FC<PhoneModalProps> = ({
 
                   {importTab === 'ENGINES' &&
                     engineImportVehicles.slice(0, 25).map((v) => {
-                      const engPrice = v.enginePriceNaira ?? 350000;
-                      const clearFee = Math.round(engPrice * 0.12);
+                      const baseEngPrice = v.enginePriceNaira ?? 350000;
+                      const baseClearFee = Math.round(baseEngPrice * 0.12);
+                      const pricing = getImportOrderPricing(baseEngPrice, baseClearFee, 'ENGINE', hasImportLicense);
+                      const engPrice = pricing.finalCostNaira;
+                      const clearFee = pricing.finalClearingNaira;
                       const canAfford = availBalance >= engPrice;
                       return (
                         <div key={v.id} className="p-3 bg-stone-900 border border-stone-800 rounded-xl space-y-2">
@@ -7268,7 +7345,12 @@ export const PhoneModal: React.FC<PhoneModalProps> = ({
                                 {vehicleMaintenance[v.id]?.engineKnocked ? '⚠️ YOUR ENGINE KNOCKED OUT' : 'Rare Import Block'}
                               </div>
                             </div>
-                            <span className="text-xs font-mono font-black text-sky-300">₦{engPrice.toLocaleString()}</span>
+                            <div className="text-right font-mono">
+                              <span className="text-xs font-black text-sky-300">₦{engPrice.toLocaleString()}</span>
+                              {pricing.isAgentPrice && (
+                                <div className="text-[9px] text-emerald-300 line-through">₦{baseEngPrice.toLocaleString()}</div>
+                              )}
+                            </div>
                           </div>
                           <button
                             type="button"
@@ -7282,6 +7364,7 @@ export const PhoneModal: React.FC<PhoneModalProps> = ({
                                   title: `${v.name} Complete Engine Block`,
                                   costNaira: engPrice,
                                   clearingFeeNaira: clearFee,
+                                  alreadyAgentPriced: pricing.isAgentPrice,
                                 },
                                 importPayFrom
                               );
@@ -9497,6 +9580,8 @@ export const PhoneModal: React.FC<PhoneModalProps> = ({
                         onClose();
                       }}
                       onOpenDataTopUp={() => setActiveApp('DATA_SETTINGS')}
+                      hasImportLicense={hasImportLicense}
+                      onBuyImportLicense={onBuyImportLicense}
                       compact
                     />
                   )}

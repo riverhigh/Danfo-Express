@@ -27,6 +27,7 @@ import {
 import {
   APAPA_PORT_TERMINAL,
   AUTO_PART_IMPORT_MAP,
+  IMPORT_LICENSE_CONFIG,
   ISLAND_CAR_DEALERSHIP_CONFIG,
   REPAIR_PART_MAP,
 } from '../game/economyData';
@@ -79,6 +80,8 @@ interface ApapaPortModalProps {
     shipmentId: string,
     destination?: 'VEHICLE' | 'BAG'
   ) => { ok: boolean; msg: string };
+  hasImportLicense?: boolean;
+  onBuyImportLicense?: (payFrom: 'BANK' | 'WALLET') => { ok: boolean; msg: string };
 }
 
 type PortTab = 'CUSTOMS_CLEAR' | 'PORT_YARD' | 'CARGO_HISTORY';
@@ -107,6 +110,8 @@ export const ApapaPortModal: React.FC<ApapaPortModalProps> = ({
   usdtNairaPrice,
   onClearRamazonAtPort,
   onClaimRamazonShipment,
+  hasImportLicense = false,
+  onBuyImportLicense,
 }) => {
   const [payFrom, setPayFrom] = React.useState<'WALLET' | 'BANK'>('BANK');
   const [activeTab, setActiveTab] = React.useState<PortTab>('CUSTOMS_CLEAR');
@@ -262,6 +267,35 @@ export const ApapaPortModal: React.FC<ApapaPortModalProps> = ({
           {/* TAB 1: CUSTOMS CLEARANCE */}
           {activeTab === 'CUSTOMS_CLEAR' && (
             <>
+              <div className="p-3 rounded-2xl bg-stone-950 border border-cyan-500/40 flex flex-wrap items-center justify-between gap-2 text-xs">
+                <div>
+                  <div className="font-black text-cyan-300">
+                    {hasImportLicense
+                      ? 'Federal Import Agent License Active'
+                      : `Federal Import Agent License · ₦${IMPORT_LICENSE_CONFIG.costNaira.toLocaleString()}`}
+                  </div>
+                  <div className="text-[11px] text-stone-400">
+                    {hasImportLicense
+                      ? 'Agent wholesale pricing active on Cars (-25%), Goods (-28%), Ramazon (-25% USD), and Port Clearing (-35%).'
+                      : 'Unlock Agent Price on Cars, Goods, Ramazon, and 35% off Apapa Port clearing fees.'}
+                  </div>
+                </div>
+                {!hasImportLicense && onBuyImportLicense && (
+                  <button
+                    type="button"
+                    disabled={availFunds < IMPORT_LICENSE_CONFIG.costNaira}
+                    onClick={() => {
+                      const res = onBuyImportLicense(payFrom);
+                      setRamazonNotice({ text: res.msg, ok: res.ok });
+                      if (res.ok) soundEngine.playUpgradeChime();
+                    }}
+                    className="px-3 py-1.5 rounded-xl bg-cyan-400 hover:bg-cyan-300 disabled:bg-stone-800 disabled:text-stone-500 text-stone-950 font-black text-[10px] shrink-0 cursor-pointer tabular-nums"
+                  >
+                    Buy License · ₦200M
+                  </button>
+                )}
+              </div>
+
               {portStoredVehicles.length > 0 && (
                 <div className="p-3 rounded-2xl bg-amber-950/35 border border-amber-400/50 flex items-center justify-between gap-2 text-xs">
                   <div className="text-amber-200">
@@ -716,7 +750,7 @@ export const ApapaPortModal: React.FC<ApapaPortModalProps> = ({
                             className="py-2 px-2 rounded-xl bg-purple-400 hover:bg-purple-300 text-stone-950 font-black text-[10px] flex items-center justify-center gap-1 cursor-pointer"
                           >
                             <Coins className="w-3.5 h-3.5 shrink-0" />
-                            <span>Sell @ Port</span>
+                            <span>Sell @ Port · ₦{(portResalePrice / 1_000_000).toFixed(1)}M</span>
                           </button>
                         )}
                       </div>

@@ -5046,7 +5046,12 @@ export function computeHomePowerSummary(params: {
         item.id === 'sound_system' ||
         item.id === 'washing_machine' ||
         item.id === 'desktop_pc_setup' ||
-        item.id === 'water_dispenser') &&
+        item.id === 'water_dispenser' ||
+        item.id === 'air_purifier' ||
+        item.id === 'espresso_coffee_bar' ||
+        item.id === 'home_cctv_hub' ||
+        item.id === 'smart_massage_chair' ||
+        item.id === 'air_fryer_blender') &&
       !electronicsOn
     ) {
       return sum;

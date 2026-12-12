@@ -187,6 +187,8 @@ interface LaptopOSModalProps {
   onConnectHotspot?: () => boolean;
   atHotelOrOffice?: boolean;
   hotelOrOfficeLabel?: string;
+  hasImportLicense?: boolean;
+  onBuyImportLicense?: (payFrom: 'BANK' | 'WALLET') => { ok: boolean; msg: string };
 }
 
 type DesktopAppId = 'FRAUD' | 'STORE' | 'DARKWEB' | 'RAMAZON' | 'COVER' | 'WALLET';
@@ -291,6 +293,8 @@ export const LaptopOSModal: React.FC<LaptopOSModalProps> = ({
   onConnectHotspot,
   atHotelOrOffice = false,
   hotelOrOfficeLabel,
+  hasImportLicense = false,
+  onBuyImportLicense,
 }) => {
   const isHackedRig = laptopTier === 'HACKED_RIG';
   const activeBurnRatePerMin = isHackedRig
@@ -2003,6 +2007,8 @@ export const LaptopOSModal: React.FC<LaptopOSModalProps> = ({
                           }
                         : undefined
                     }
+                    hasImportLicense={hasImportLicense}
+                    onBuyImportLicense={onBuyImportLicense}
                   />
                 )}
 

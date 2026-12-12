@@ -1180,10 +1180,24 @@ export function getRamazonShippingDays(qty: number): number {
   return Math.max(1, Math.round(qty)) >= 50 ? RAMAZON_BULK50_SHIPPING_DAYS : RAMAZON_STANDARD_SHIPPING_DAYS;
 }
 
-export function getRamazonCustomsDutyNaira(totalUsdCost: number, liveUsdNgnRate: number): number {
+export const RAMAZON_AGENT_PRICE_DISCOUNT = 0.25; // 25% Agent Price discount with ₦200M Import License
+export const RAMAZON_AGENT_DUTY_DISCOUNT = 0.35; // 35% Apapa Customs Duty discount with ₦200M Import License
+
+export function getRamazonCustomsDutyNaira(
+  totalUsdCost: number,
+  liveUsdNgnRate: number,
+  hasImportLicense = false
+): number {
+  const dutyMultiplier = hasImportLicense ? 1 - RAMAZON_AGENT_DUTY_DISCOUNT : 1;
   return Math.max(
     15_000,
-    Math.round((Math.max(0, totalUsdCost) * Math.max(1_000, liveUsdNairaFallback(liveUsdNgnRate)) * RAMAZON_CUSTOMS_DUTY_RATE) / 1_000) * 1_000
+    Math.round(
+      (Math.max(0, totalUsdCost) *
+        Math.max(1_000, liveUsdNairaFallback(liveUsdNgnRate)) *
+        RAMAZON_CUSTOMS_DUTY_RATE *
+        dutyMultiplier) /
+        1_000
+    ) * 1_000
   );
 }
 
@@ -1374,28 +1388,36 @@ export const RAMAZON_PRODUCT_MAP: Record<RamazonItemId, RamazonProductSpec> = Ob
   RAMAZON_CATALOG.map((item) => [item.id, item])
 ) as Record<RamazonItemId, RamazonProductSpec>;
 
-export function getRamazonBulkUnitUsd(itemId: RamazonItemId, qty: number): number {
+export function getRamazonBulkUnitUsd(
+  itemId: RamazonItemId,
+  qty: number,
+  hasImportLicense = false
+): number {
   const spec = RAMAZON_PRODUCT_MAP[itemId];
   if (!spec) return 0;
   const cleanQty = Math.max(1, Math.round(qty));
+  let baseUnit = spec.buyCostUsd;
   if (itemId === 'eyefon_18_ultra') {
-    if (cleanQty >= 50) return 750;
-    if (cleanQty >= 10) return 890;
-    return 950;
+    if (cleanQty >= 50) baseUnit = 750;
+    else if (cleanQty >= 10) baseUnit = 890;
+    else baseUnit = 950;
+  } else if (cleanQty >= 50) {
+    baseUnit = Math.max(1, Math.round(spec.buyCostUsd * (750 / 950)));
+  } else if (cleanQty >= 10) {
+    baseUnit = Math.max(1, Math.round(spec.buyCostUsd * (890 / 950)));
   }
-  if (cleanQty >= 50) {
-    return Math.max(1, Math.round(spec.buyCostUsd * (750 / 950)));
-  }
-  if (cleanQty >= 10) {
-    return Math.max(1, Math.round(spec.buyCostUsd * (890 / 950)));
-  }
-  return spec.buyCostUsd;
+  if (!hasImportLicense) return baseUnit;
+  return Math.max(1, Math.round(baseUnit * (1 - RAMAZON_AGENT_PRICE_DISCOUNT)));
 }
 
-export function getRamazonBulkDiscountPercent(itemId: RamazonItemId, qty: number): number {
+export function getRamazonBulkDiscountPercent(
+  itemId: RamazonItemId,
+  qty: number,
+  hasImportLicense = false
+): number {
   const spec = RAMAZON_PRODUCT_MAP[itemId];
   if (!spec || spec.buyCostUsd <= 0) return 0;
-  const unit = getRamazonBulkUnitUsd(itemId, qty);
+  const unit = getRamazonBulkUnitUsd(itemId, qty, hasImportLicense);
   return Math.max(0, Math.round((1 - unit / spec.buyCostUsd) * 100));
 }
 

@@ -543,6 +543,8 @@ interface ThreeDrivingSimulatorProps {
   ) => boolean;
   hasValidIslandWorkPass?: boolean;
   onQuickBuyIslandWorkPass?: (payFrom?: 'WALLET' | 'BANK') => boolean;
+  hasImportLicense?: boolean;
+  onBuyImportLicense?: (payFrom: 'BANK' | 'WALLET') => { ok: boolean; msg: string };
   activeMissionMeta?: MissionGoal | null;
   activeNamedNpcTask?: ActiveNamedNpcTask | null;
   onStartNamedNpcTask?: (npc: NamedMapNpc, alreadyAtNpc?: boolean) => boolean;
@@ -1063,6 +1065,8 @@ export const ThreeDrivingSimulator: React.FC<ThreeDrivingSimulatorProps> = ({
   onBuyAutoPartLocal,
   onStartMechanicWeekRepair,
   onClaimMechanicVehicle,
+  hasImportLicense = false,
+  onBuyImportLicense,
 }) => {
   const mountRef = useRef<HTMLDivElement | null>(null);
   const engineRef = useRef<ThreeDrivingEngine | null>(null);
@@ -15653,6 +15657,8 @@ export const ThreeDrivingSimulator: React.FC<ThreeDrivingSimulatorProps> = ({
           }
           streetHeat={streetHeat}
           onClearRecordAtRegistry={onClearRecordAtRegistry}
+          hasImportLicense={hasImportLicense}
+          onBuyImportLicense={onBuyImportLicense}
         />
       </ErrorBoundary>
 
@@ -15683,6 +15689,8 @@ export const ThreeDrivingSimulator: React.FC<ThreeDrivingSimulatorProps> = ({
         onDrivePortVehicle={onDrivePortVehicle}
         onTowPortVehicle={onTowPortVehicle}
         onSellPortVehicle={onSellPortVehicle}
+        hasImportLicense={hasImportLicense}
+        onBuyImportLicense={onBuyImportLicense}
       />
 
       {/* ✈️ IKEJA NACHO BUS STOP — NAHCO EXPORT BUSINESS TERMINAL */}

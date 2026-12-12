@@ -315,6 +315,8 @@ export interface SaveData {
   lastGlobalRolloverProcessedDay?: number;
   uninstalledPhoneApps?: string[];
   businessTaxRecords?: Record<string, BusinessTaxYearRecord>;
+  hasImportLicense?: boolean;
+  importLicensePurchasedDay?: number;
 }
 
 export const MONTHLY_BILL_CYCLE_DAYS = 30;
@@ -647,6 +649,8 @@ export const DEFAULT_SAVE: SaveData = {
   lastGlobalRolloverProcessedDay: 1,
   uninstalledPhoneApps: [],
   businessTaxRecords: {},
+  hasImportLicense: false,
+  importLicensePurchasedDay: undefined,
 };
 
 const SLOTS_KEY = 'danfo_express_slots_v2';
@@ -1286,6 +1290,11 @@ function normalizeSave(raw: any): SaveData {
     uninstalledPhoneApps: Array.isArray(parsed.uninstalledPhoneApps)
       ? Array.from(new Set(parsed.uninstalledPhoneApps.filter((id: unknown): id is string => typeof id === 'string' && id.trim().length > 0)))
       : [],
+    hasImportLicense: Boolean(parsed.hasImportLicense),
+    importLicensePurchasedDay:
+      typeof parsed.importLicensePurchasedDay === 'number' && Number.isFinite(parsed.importLicensePurchasedDay)
+        ? Math.max(1, Math.round(parsed.importLicensePurchasedDay))
+        : undefined,
     businessTaxRecords:
       parsed.businessTaxRecords && typeof parsed.businessTaxRecords === 'object'
         ? parsed.businessTaxRecords

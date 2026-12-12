@@ -1530,5 +1530,61 @@ export const NPC_IMPORT_BUYER_POOL = [
   { name: 'Dr. Chinedu "VI Clinic" Nwosu', role: 'Private Surgeon', avatar: '🩺', isHighSpender: true, toleranceMin: 1.17, toleranceMax: 1.30 },
 ] as const;
 
+export const IMPORT_LICENSE_CONFIG = {
+  costNaira: 200_000_000,
+  title: 'Federal Import Agent License',
+  badge: 'LICENSED AGENT',
+  carDiscountRate: 0.25, // 25% off Cars, Salvage, Parts, and Engines
+  goodsDiscountRate: 0.28, // 28% off Goods Containers
+  clearingFeeDiscountRate: 0.35, // 35% off Apapa Port Customs Clearing Fees
+  ramazonAgentDiscountRate: 0.25, // 25% off Ramazon USD wholesale prices
+} as const;
+
+export function getImportOrderPricing(
+  baseCostNaira: number,
+  baseClearingNaira: number,
+  kind: 'VEHICLE' | 'GOODS' | 'ENGINE' | 'PART',
+  hasImportLicense: boolean
+): {
+  finalCostNaira: number;
+  finalClearingNaira: number;
+  savedNaira: number;
+  discountPercent: number;
+  isAgentPrice: boolean;
+} {
+  const safeBaseCost = Math.max(0, Math.round(baseCostNaira));
+  const safeBaseClear = Math.max(0, Math.round(baseClearingNaira));
+  if (!hasImportLicense) {
+    return {
+      finalCostNaira: safeBaseCost,
+      finalClearingNaira: safeBaseClear,
+      savedNaira: 0,
+      discountPercent: 0,
+      isAgentPrice: false,
+    };
+  }
+  const rate =
+    kind === 'GOODS'
+      ? IMPORT_LICENSE_CONFIG.goodsDiscountRate
+      : IMPORT_LICENSE_CONFIG.carDiscountRate;
+  const finalCostNaira = Math.max(
+    10_000,
+    Math.round((safeBaseCost * (1 - rate)) / 5_000) * 5_000
+  );
+  const finalClearingNaira = Math.max(
+    10_000,
+    Math.round((safeBaseClear * (1 - IMPORT_LICENSE_CONFIG.clearingFeeDiscountRate)) / 5_000) * 5_000
+  );
+  const savedNaira = Math.max(0, safeBaseCost - finalCostNaira + (safeBaseClear - finalClearingNaira));
+  return {
+    finalCostNaira,
+    finalClearingNaira,
+    savedNaira,
+    discountPercent: Math.round(rate * 100),
+    isAgentPrice: true,
+  };
+}
+
+
 
 

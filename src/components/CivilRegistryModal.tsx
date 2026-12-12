@@ -16,6 +16,7 @@ import {
   CivilRegistryState,
   DocumentValidityYears,
 } from '../types/game';
+import { IMPORT_LICENSE_CONFIG } from '../game/economyData';
 import { formatGameDate } from '../hooks/useGameSave';
 import { soundEngine } from '../audio/soundEngine';
 
@@ -36,6 +37,8 @@ interface CivilRegistryModalProps {
   ) => boolean;
   streetHeat?: number;
   onClearRecordAtRegistry?: (payFrom?: 'WALLET' | 'BANK') => { ok: boolean; msg: string };
+  hasImportLicense?: boolean;
+  onBuyImportLicense?: (payFrom: 'BANK' | 'WALLET') => { ok: boolean; msg: string };
 }
 
 export const CivilRegistryModal: React.FC<CivilRegistryModalProps> = ({
@@ -50,6 +53,8 @@ export const CivilRegistryModal: React.FC<CivilRegistryModalProps> = ({
   onRegisterDocument,
   streetHeat = 0,
   onClearRecordAtRegistry,
+  hasImportLicense = false,
+  onBuyImportLicense,
 }) => {
   const [payFrom, setPayFrom] = useState<'WALLET' | 'BANK'>(
     walletNaira >= 15000 ? 'WALLET' : bankBalanceNaira >= 15000 ? 'BANK' : 'WALLET'
@@ -514,6 +519,43 @@ export const CivilRegistryModal: React.FC<CivilRegistryModalProps> = ({
               </button>
             </div>
           )}
+
+          {/* 7. Federal Import Agent License (₦200M) */}
+          <div className="sm:col-span-2 bg-stone-950 border border-cyan-500/45 rounded-2xl p-3.5 flex flex-col sm:flex-row sm:items-center justify-between gap-3">
+            <div className="space-y-1 flex-1">
+              <div className="flex items-center justify-between gap-2">
+                <div className="flex items-center gap-2">
+                  <Globe2 className="w-4 h-4 text-cyan-300 shrink-0" />
+                  <h3 className="text-sm font-black text-white">{IMPORT_LICENSE_CONFIG.title}</h3>
+                </div>
+                <span className="text-[10px] font-mono font-bold text-cyan-300 tabular-nums">
+                  ₦{IMPORT_LICENSE_CONFIG.costNaira.toLocaleString()}
+                </span>
+              </div>
+              <p className="text-[11px] text-stone-400">
+                Lifetime import clearance granting Agent Price on Cars (-25%), Goods (-28%), Ramazon (-25% USD), and Apapa Customs Duty (-35%).
+              </p>
+            </div>
+            {hasImportLicense ? (
+              <span className="px-3.5 py-2 rounded-xl bg-emerald-500/15 border border-emerald-400/50 text-emerald-300 font-black text-xs shrink-0">
+                Active · Agent Price Unlocked
+              </span>
+            ) : (
+              <button
+                type="button"
+                disabled={!onBuyImportLicense || availableFunds < IMPORT_LICENSE_CONFIG.costNaira}
+                onClick={() => {
+                  if (!onBuyImportLicense) return;
+                  const res = onBuyImportLicense(payFrom);
+                  if (res.ok) soundEngine.playCoin();
+                  setFeedback({ text: res.msg, ok: res.ok });
+                }}
+                className="px-4 py-2.5 rounded-xl bg-cyan-400 hover:bg-cyan-300 disabled:opacity-35 disabled:cursor-not-allowed text-stone-950 font-black text-xs cursor-pointer transition shrink-0 tabular-nums"
+              >
+                Buy Import License · ₦200,000,000
+              </button>
+            )}
+          </div>
         </div>
 
         {/* Footer */}

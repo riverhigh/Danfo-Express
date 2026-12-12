@@ -389,6 +389,8 @@ import {
   BUSINESS_ANNUAL_TAX_MIN_NAIRA,
   PHONE_MESSAGE_EXPIRY_DAYS,
   getGameYearFromDay,
+  IMPORT_LICENSE_CONFIG,
+  getImportOrderPricing,
 } from './game/economyData';
 import {
   Trophy,
@@ -7116,18 +7118,30 @@ export default function App() {
         costNaira: number;
         clearingFeeNaira: number;
         expectedProfitNaira?: number;
+        alreadyAgentPriced?: boolean;
       },
       payFrom: 'WALLET' | 'BANK'
     ): boolean => {
+      const hasAgentLicense = Boolean(saveData.hasImportLicense);
+      const effectivePricing =
+        hasAgentLicense && !order.alreadyAgentPriced
+          ? getImportOrderPricing(order.costNaira, order.clearingFeeNaira, order.kind, true)
+          : {
+              finalCostNaira: order.costNaira,
+              finalClearingNaira: order.clearingFeeNaira,
+              isAgentPrice: Boolean(order.alreadyAgentPriced && hasAgentLicense),
+            };
+      const finalCostNaira = effectivePricing.finalCostNaira;
+      const finalClearingFeeNaira = effectivePricing.finalClearingNaira;
       const avail = payFrom === 'BANK' ? bankBalanceNaira : walletNaira;
-      if (avail < order.costNaira) {
+      if (avail < finalCostNaira) {
         addFeedMessage(
-          `❌ Insufficient ${payFrom === 'BANK' ? 'Bank' : 'Wallet'} funds for import order (₦${order.costNaira.toLocaleString()})!`
+          `❌ Insufficient ${payFrom === 'BANK' ? 'Bank' : 'Wallet'} funds for import order (₦${finalCostNaira.toLocaleString()})!`
         );
         return false;
       }
-      const nextWallet = payFrom === 'WALLET' ? walletNaira - order.costNaira : walletNaira;
-      const nextBank = payFrom === 'BANK' ? bankBalanceNaira - order.costNaira : bankBalanceNaira;
+      const nextWallet = payFrom === 'WALLET' ? walletNaira - finalCostNaira : walletNaira;
+      const nextBank = payFrom === 'BANK' ? bankBalanceNaira - finalCostNaira : bankBalanceNaira;
       const currentDay = saveData.dayNumber || gameState.dayNumber || 1;
       const isResaleFlag =
         Boolean(order.forResale) ||
@@ -7142,8 +7156,8 @@ export default function App() {
         title: order.title,
         isAccidented: Boolean(order.isAccidented),
         damagedParts: order.damagedParts || [],
-        costPaidNaira: order.costNaira,
-        clearingFeeNaira: order.clearingFeeNaira,
+        costPaidNaira: finalCostNaira,
+        clearingFeeNaira: finalClearingFeeNaira,
         expectedProfitNaira: order.expectedProfitNaira,
         orderedDay: currentDay,
         arrivalDay: currentDay + 1,
@@ -7151,8 +7165,8 @@ export default function App() {
       };
       const logEntry: FinanceLogEntry = {
         id: `fin-imp-${Date.now()}`,
-        title: `Apapa Import Order${isResaleFlag ? ' (Resell Stock)' : ''}: ${order.title}`,
-        amount: order.costNaira,
+        title: `Apapa Import Order${effectivePricing.isAgentPrice ? ' [Agent Price]' : ''}${isResaleFlag ? ' (Resell Stock)' : ''}: ${order.title}`,
+        amount: finalCostNaira,
         kind: 'DEBIT',
         category: 'IMPORT',
         time: gameStateRef.current.shiftClockDisplay || '08:00 AM',
@@ -7184,6 +7198,7 @@ export default function App() {
       saveData.financeLogs,
       saveData.importOrders,
       saveData.ownedVehicles,
+      saveData.hasImportLicense,
       gameState.dayNumber,
       updateSave,
       addFeedMessage,
@@ -15066,6 +15081,69 @@ export default function App() {
     ]
   );
 
+  const handleBuyImportLicense = useCallback(
+    (payFrom: 'BANK' | 'WALLET' = 'BANK'): { ok: boolean; msg: string } => {
+      if (saveData.hasImportLicense) {
+        return { ok: false, msg: 'You already hold the Federal Import Agent License (Agent Price active)!' };
+      }
+      const fee = IMPORT_LICENSE_CONFIG.costNaira;
+      const avail = payFrom === 'BANK' ? bankBalanceNaira : walletNaira;
+      if (avail < fee) {
+        return {
+          ok: false,
+          msg: `Need ₦${fee.toLocaleString()} in ${payFrom === 'BANK' ? 'Bank' : 'Cash'} to register the Import Agent License.`,
+        };
+      }
+      const currentDay = saveData.dayNumber || gameState.dayNumber || 1;
+      const nextWallet = payFrom === 'WALLET' ? walletNaira - fee : walletNaira;
+      const nextBank = payFrom === 'BANK' ? bankBalanceNaira - fee : bankBalanceNaira;
+      const nextCred = (saveData.streetCred ?? gameState.streetCred ?? 0) + 15;
+      const logEntry: FinanceLogEntry = {
+        id: `fin-import-license-${Date.now()}`,
+        title: `${IMPORT_LICENSE_CONFIG.title} (₦200M Lifetime)`,
+        amount: fee,
+        kind: 'DEBIT',
+        category: 'IMPORT',
+        time: gameStateRef.current.shiftClockDisplay || '08:00 AM',
+        dayNumber: currentDay,
+      };
+      const nextLogs = [logEntry, ...(saveData.financeLogs || gameStateRef.current.financeLogs || [])].slice(0, 40);
+      updateSave({
+        hasImportLicense: true,
+        importLicensePurchasedDay: currentDay,
+        walletNaira: nextWallet,
+        bankBalanceNaira: nextBank,
+        streetCred: nextCred,
+        financeLogs: nextLogs,
+      });
+      setGameState((prev) => ({
+        ...prev,
+        walletNaira: nextWallet,
+        bankBalanceNaira: nextBank,
+        streetCred: nextCred,
+        financeLogs: nextLogs,
+      }));
+      soundEngine.playBankTellerStamp();
+      soundEngine.playUpgradeChime();
+      const msg =
+        'Federal Import Agent License issued! Agent Price unlocked (-25% Cars/Parts/Engines, -28% Goods, -25% Ramazon USD, -35% Customs Duty).';
+      addFeedMessage(`📜🚢 ${msg}`);
+      return { ok: true, msg };
+    },
+    [
+      saveData.hasImportLicense,
+      saveData.dayNumber,
+      saveData.streetCred,
+      saveData.financeLogs,
+      bankBalanceNaira,
+      walletNaira,
+      gameState.dayNumber,
+      gameState.streetCred,
+      updateSave,
+      addFeedMessage,
+    ]
+  );
+
   const handleEnrollUnilagDegree = useCallback(
     (degreeId: UnilagDegreeId, payFrom: 'WALLET' | 'BANK' = 'BANK'): { ok: boolean; msg: string } => {
       const spec = UNILAG_DEGREE_MAP[degreeId];
@@ -15659,7 +15737,8 @@ export default function App() {
       if (!netCheck.ok) {
         return { ok: false, msg: netCheck.error || 'Active internet connection required.' };
       }
-      const unitUsd = getRamazonBulkUnitUsd(itemId, cleanQty);
+      const hasAgentLicense = Boolean(saveData.hasImportLicense);
+      const unitUsd = getRamazonBulkUnitUsd(itemId, cleanQty, hasAgentLicense);
       const totalUsdCost = unitUsd * cleanQty;
       const btcCost = usdToBtc(totalUsdCost);
       const curBtc = saveData.laptopBtcBalance ?? 0;
@@ -15672,7 +15751,7 @@ export default function App() {
       const shippingDays = getRamazonShippingDays(cleanQty);
       const arrivalDay = currentDay + shippingDays;
       const liveRate = getLiveUsdNgnRate(saveData.naijaVest?.marketPricesNaira?.USDT);
-      const customsDutyNaira = getRamazonCustomsDutyNaira(totalUsdCost, liveRate);
+      const customsDutyNaira = getRamazonCustomsDutyNaira(totalUsdCost, liveRate, hasAgentLicense);
       const nextBtc = Number(Math.max(0, curBtc - Math.min(curBtc, btcCost)).toFixed(6));
       const shipment: RamazonShipmentRecord = {
         id: `ramazon-${itemId}-${Date.now()}`,
@@ -15700,12 +15779,14 @@ export default function App() {
         ramazonMonthlyDeals: nextRamDeals,
       });
       const etaLabel = shippingDays >= 60 ? '2 months (60d)' : '2 weeks (14d)';
-      const msg = `Ordered ${spec.name} × ${cleanQty} @ $${unitUsd}/unit ($${totalUsdCost.toLocaleString()} · ${btcCost.toFixed(4)} BTC) · ETA Day ${arrivalDay} (${etaLabel}) · Apapa Customs Duty ~₦${customsDutyNaira.toLocaleString()} on arrival.`;
+      const agentTag = hasAgentLicense ? ' [Agent Price]' : '';
+      const msg = `Ordered ${spec.name} × ${cleanQty}${agentTag} @ $${unitUsd}/unit ($${totalUsdCost.toLocaleString()} · ${btcCost.toFixed(4)} BTC) · ETA Day ${arrivalDay} (${etaLabel}) · Apapa Customs Duty ~₦${customsDutyNaira.toLocaleString()} on arrival.`;
       addFeedMessage(`📦 RAMAZON ORDER: ${msg}`);
       return { ok: true, msg };
     },
     [
       consumeMobileOrHomeWifiMb,
+      saveData.hasImportLicense,
       saveData.laptopBtcBalance,
       saveData.dayNumber,
       saveData.naijaVest,
@@ -17719,6 +17800,8 @@ export default function App() {
     portStoredVehicles: saveData.portStoredVehicles || [],
     accidentRepairTasks: saveData.accidentRepairTasks || [],
     ownedAutoParts: saveData.ownedAutoParts || {},
+    hasImportLicense: Boolean(saveData.hasImportLicense),
+    onBuyImportLicense: handleBuyImportLicense,
   };
 
   const homeEcosystemProps = {
@@ -17817,6 +17900,8 @@ export default function App() {
       setIsLaptopOpen(false);
       openPhoneWithCheck('MY_BIZ');
     },
+    hasImportLicense: Boolean(saveData.hasImportLicense),
+    onBuyImportLicense: handleBuyImportLicense,
     atHome: isHome2DOpen,
     atHotelOrOffice: Boolean(isHotel2DOpen || (requestedOffice2DId && gameState.screen !== 'SHIFT_ACTIVE')),
     hotelOrOfficeLabel: isHotel2DOpen
@@ -18388,6 +18473,9 @@ export default function App() {
               onWithdrawDealershipBank={handleWithdrawDealershipBank}
               onSpawnNpcImportInquiry={handleSpawnNpcImportInquiry}
               onNegotiateNpcOrder={handleNegotiateNpcOrder}
+              onLaunchBusinessWeeklyAd={handleLaunchBusinessWeeklyAd}
+              hasImportLicense={Boolean(saveData.hasImportLicense)}
+              onBuyImportLicense={handleBuyImportLicense}
             />
           </Suspense>
           </ErrorBoundary>
@@ -20142,6 +20230,8 @@ export default function App() {
             onBuyAutoPartLocal={handleBuyAutoPartLocal}
             onStartMechanicWeekRepair={handleStartMechanicWeekRepair}
             onClaimMechanicVehicle={handleClaimMechanicVehicle}
+            hasImportLicense={Boolean(saveData.hasImportLicense)}
+            onBuyImportLicense={handleBuyImportLicense}
           />
           </Suspense>
           </ErrorBoundary>
@@ -21000,6 +21090,9 @@ export default function App() {
             onWithdrawDealershipBank={handleWithdrawDealershipBank}
             onSpawnNpcImportInquiry={handleSpawnNpcImportInquiry}
             onNegotiateNpcOrder={handleNegotiateNpcOrder}
+            onLaunchBusinessWeeklyAd={handleLaunchBusinessWeeklyAd}
+            hasImportLicense={Boolean(saveData.hasImportLicense)}
+            onBuyImportLicense={handleBuyImportLicense}
           />
         </Suspense>
         </ErrorBoundary>

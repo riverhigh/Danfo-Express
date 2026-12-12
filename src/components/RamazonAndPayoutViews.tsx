@@ -149,6 +149,8 @@ export interface RamazonStoreViewProps {
   onSendToHomeStorage?: (source: 'VEHICLE' | 'BAG', itemId: RamazonItemId, qty: number) => { ok: boolean; msg: string };
   onNavigateToBuyer?: (hubId: RamazonBuyerHubId) => void;
   onOpenDataTopUp?: () => void;
+  hasImportLicense?: boolean;
+  onBuyImportLicense?: (payFrom: 'BANK' | 'WALLET') => { ok: boolean; msg: string };
   compact?: boolean;
 }
 
@@ -170,6 +172,8 @@ export const RamazonStoreView: React.FC<RamazonStoreViewProps> = ({
   onSendToHomeStorage,
   onNavigateToBuyer,
   onOpenDataTopUp,
+  hasImportLicense = false,
+  onBuyImportLicense,
   compact = false,
 }) => {
   const [qtys, setQtys] = useState<Partial<Record<RamazonItemId, number>>>({});
@@ -246,6 +250,33 @@ export const RamazonStoreView: React.FC<RamazonStoreViewProps> = ({
           <span className={monthlyDealCapHit ? 'text-rose-300 font-black' : 'text-amber-300 font-bold'}>
             Deals: {ramazonMonthlyDealsUsed}/{RAMAZON_MONTHLY_DEAL_LIMIT}/mo
           </span>
+        </div>
+
+        <div className="pt-1.5 border-t border-white/10 flex flex-wrap items-center justify-between gap-2 text-[10.5px]">
+          {hasImportLicense ? (
+            <span className="text-emerald-300 font-bold flex items-center gap-1">
+              <ShieldCheck className="w-3.5 h-3.5 shrink-0" />
+              Agent Import License Active (-25% Ramazon USD · -35% Port Duty)
+            </span>
+          ) : (
+            <>
+              <span className="text-stone-300">
+                Standard Retail Rate · Buy <strong className="text-amber-300">₦200M Import License</strong> for -25% Agent Price
+              </span>
+              {onBuyImportLicense && (
+                <button
+                  type="button"
+                  onClick={() => {
+                    const res = onBuyImportLicense('BANK');
+                    setNotice({ text: res.msg, ok: res.ok });
+                  }}
+                  className="px-2.5 py-1 rounded-lg bg-amber-400 hover:bg-amber-300 text-slate-950 font-black text-[10px] cursor-pointer shrink-0"
+                >
+                  Buy License (₦200M Bank)
+                </button>
+              )}
+            </>
+          )}
         </div>
       </div>
 
@@ -497,16 +528,17 @@ export const RamazonStoreView: React.FC<RamazonStoreViewProps> = ({
       <div className={`grid gap-2.5 ${compact ? 'grid-cols-1' : 'grid-cols-1 sm:grid-cols-2'}`}>
         {RAMAZON_CATALOG.map((item) => {
           const qty = Math.max(1, qtys[item.id] ?? 1);
-          const unitUsd = getRamazonBulkUnitUsd(item.id, qty);
-          const discountPct = getRamazonBulkDiscountPercent(item.id, qty);
+          const stdUnitUsd = getRamazonBulkUnitUsd(item.id, qty, false);
+          const unitUsd = getRamazonBulkUnitUsd(item.id, qty, hasImportLicense);
+          const discountPct = getRamazonBulkDiscountPercent(item.id, qty, hasImportLicense);
           const shippingDays = getRamazonShippingDays(qty);
           const totalUsd = unitUsd * qty;
           const totalBtc = usdToBtc(totalUsd);
-          const estDutyNaira = getRamazonCustomsDutyNaira(totalUsd, liveRate);
+          const estDutyNaira = getRamazonCustomsDutyNaira(totalUsd, liveRate, hasImportLicense);
           const totalNpcNaira = item.resellPriceNaira * qty;
           const unitOfficePrice = getRamazonOfficeResellNaira(item.id);
-          const tier10Usd = getRamazonBulkUnitUsd(item.id, 10);
-          const tier50Usd = getRamazonBulkUnitUsd(item.id, 50);
+          const tier10Usd = getRamazonBulkUnitUsd(item.id, 10, hasImportLicense);
+          const tier50Usd = getRamazonBulkUnitUsd(item.id, 50, hasImportLicense);
           const soldThisMonth = ramazonMonthlySales[`${item.id}_${monthKey}`] || 0;
           const hub = RAMAZON_BUYER_HUBS[item.buyerHubId];
           const canAfford = btcUsdBalance + 0.5 >= totalUsd;
@@ -535,9 +567,15 @@ export const RamazonStoreView: React.FC<RamazonStoreViewProps> = ({
                 <div className="grid grid-cols-3 gap-1.5 pt-1 text-[10px] font-mono">
                   <div className="rounded-lg bg-slate-900 px-2 py-1">
                     <div className="text-[9px] text-slate-400">
-                      Unit BTC {discountPct > 0 ? <span className="text-emerald-300">(-{discountPct}%)</span> : null}
+                      {hasImportLicense ? 'Agent USD' : 'Unit BTC'}{' '}
+                      {discountPct > 0 ? <span className="text-emerald-300">(-{discountPct}%)</span> : null}
                     </div>
-                    <div className="text-amber-300 font-black tabular-nums">${unitUsd.toLocaleString()}/u</div>
+                    <div className="text-amber-300 font-black tabular-nums">
+                      ${unitUsd.toLocaleString()}/u{' '}
+                      {hasImportLicense && stdUnitUsd > unitUsd && (
+                        <span className="text-[9px] text-slate-500 line-through">${stdUnitUsd}</span>
+                      )}
+                    </div>
                   </div>
                   <div className="rounded-lg bg-slate-900 px-2 py-1">
                     <div className="text-[9px] text-slate-400">NPC Bulk</div>
