@@ -116,10 +116,10 @@ export const ComputerVillageRepairModal: React.FC<ComputerVillageRepairModalProp
               </div>
 
               {!laptopInBag && needsRepair && (
-                <div className="rounded-xl bg-rose-950/60 border border-rose-500/40 p-3 flex items-start gap-2 text-xs text-rose-200">
-                  <AlertTriangle className="w-4 h-4 text-rose-400 shrink-0 mt-0.5" />
+                <div className="rounded-xl bg-sky-950/60 border border-sky-500/40 p-3 flex items-start gap-2 text-xs text-sky-200">
+                  <AlertTriangle className="w-4 h-4 text-sky-400 shrink-0 mt-0.5" />
                   <div>
-                    Your laptop is not inside your Bag! Open your <strong>Bag</strong> button (or Home desk) to pack your laptop into your Bag before bringing it to Ikeja Computer Village.
+                    Express Courier Intake: Technicians will diagnose and repair your laptop directly at the Ikeja bench even if you left it at home.
                   </div>
                 </div>
               )}
@@ -170,7 +170,6 @@ export const ComputerVillageRepairModal: React.FC<ComputerVillageRepairModalProp
 
                   <button
                     type="button"
-                    disabled={!laptopInBag}
                     onClick={() => setResultMsg(onRepairLaptop(payFrom))}
                     className="w-full py-2.5 rounded-xl bg-amber-500 hover:bg-amber-400 disabled:bg-slate-800 disabled:text-slate-500 text-slate-950 text-xs font-black flex items-center justify-center gap-1.5"
                   >

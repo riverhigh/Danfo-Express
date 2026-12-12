@@ -129,6 +129,10 @@ interface LaptopOSModalProps {
   ramazonShipments?: RamazonShipmentRecord[];
   ramazonCargoInventory?: Partial<Record<RamazonItemId, number>>;
   ramazonMonthlySales?: Record<string, number>;
+  ramazonMonthlyDealsUsed?: number;
+  wireColeMonthlyDealsUsed?: number;
+  weeklyFraudHacksUsed?: number;
+  onStartFraudTry?: () => { ok: boolean; msg: string };
   onOrderRamazonItem?: (itemId: RamazonItemId, qty: number) => { ok: boolean; msg: string };
   onClaimRamazonShipment?: (shipmentId: string) => { ok: boolean; msg: string };
   onNavigateToRamazonBuyer?: (hubId: RamazonBuyerHubId) => void;
@@ -193,6 +197,10 @@ export const LaptopOSModal: React.FC<LaptopOSModalProps> = ({
   ramazonShipments = [],
   ramazonCargoInventory = {},
   ramazonMonthlySales = {},
+  ramazonMonthlyDealsUsed = 0,
+  wireColeMonthlyDealsUsed = 0,
+  weeklyFraudHacksUsed = 0,
+  onStartFraudTry,
   onOrderRamazonItem,
   onClaimRamazonShipment,
   onNavigateToRamazonBuyer,
@@ -616,7 +624,7 @@ export const LaptopOSModal: React.FC<LaptopOSModalProps> = ({
             <main className="flex-1 overflow-y-auto bg-slate-900/45 p-4 sm:p-5 space-y-4">
               {!hasInternet && section !== 'COVER' && section !== 'STORE' && (
                 <NoDataPromptBanner
-                  title="No Data — Online Workstation Session Paused (2.5 MB/min)"
+                  title={`No Data — Online Workstation Session Paused (${DATA_BURN_RATES_MB.LAPTOP_FRAUD_AND_RAMAZON_PER_MIN} MB/min)`}
                   onTopUp={
                     onOpenDataTopUp
                       ? () => {
@@ -657,12 +665,12 @@ export const LaptopOSModal: React.FC<LaptopOSModalProps> = ({
                     </div>
 
                     <div className="p-3.5 rounded-xl bg-slate-950 border border-slate-800">
-                      <div className="text-[11px] text-slate-400">Operations Completed</div>
-                      <div className="mt-1 text-sm font-bold font-mono text-white tabular-nums">
-                        {laptopFraudRunsCompleted} runs · {LAPTOP_FRAUD_SCENARIOS.length} contracts
+                      <div className="text-[11px] text-slate-400">Weekly Hacks (7 GB/try)</div>
+                      <div className={`mt-1 text-sm font-bold font-mono tabular-nums ${weeklyFraudHacksUsed >= 2 ? 'text-rose-400' : 'text-white'}`}>
+                        {weeklyFraudHacksUsed}/2 this week · {laptopFraudRunsCompleted} runs
                       </div>
                       <div className="mt-0.5 text-[11px] text-slate-400">
-                        Higher risk unlocks up to $6,800 BTC
+                        Max 2 hacks/week · 7 GB data per launch
                       </div>
                     </div>
 
@@ -963,9 +971,17 @@ export const LaptopOSModal: React.FC<LaptopOSModalProps> = ({
                                     ) : (
                                       <button
                                         type="button"
-                                        disabled={!hasInternet}
+                                        disabled={!hasInternet || weeklyFraudHacksUsed >= 2}
                                         onClick={() => {
                                           setFeedback(null);
+                                          if (onStartFraudTry) {
+                                            const startRes = onStartFraudTry();
+                                            if (!startRes.ok) {
+                                              setFeedback({ text: startRes.msg, kind: 'err' });
+                                              return;
+                                            }
+                                            setFeedback({ text: startRes.msg, kind: 'ok' });
+                                          }
                                           setActiveScenario(sc);
                                           setMiniStage(1);
                                           setSuspicion(6);
@@ -973,7 +989,9 @@ export const LaptopOSModal: React.FC<LaptopOSModalProps> = ({
                                         }}
                                         className="w-full py-2 rounded-lg bg-amber-400 hover:bg-amber-300 disabled:bg-slate-800 disabled:text-slate-500 text-slate-950 font-bold text-xs cursor-pointer"
                                       >
-                                        Launch Spoof Op
+                                        {weeklyFraudHacksUsed >= 2
+                                          ? 'Weekly Hack Cap Reached (2/2)'
+                                          : 'Launch Spoof Op (-7 GB)'}
                                       </button>
                                     )}
                                   </div>
@@ -992,7 +1010,7 @@ export const LaptopOSModal: React.FC<LaptopOSModalProps> = ({
                             <div>
                               <div className="text-xs font-bold text-white">Wire Cole OTC Exchange</div>
                               <div className="text-[11px] text-slate-400 tabular-nums">
-                                10% fee · ₦{liveUsdNgnRate.toLocaleString()}/$ · ₦2M / 3-day cap
+                                10% fee · ₦{liveUsdNgnRate.toLocaleString()}/$ · Deals {wireColeMonthlyDealsUsed}/20/mo
                               </div>
                             </div>
                           </div>
@@ -1062,6 +1080,7 @@ export const LaptopOSModal: React.FC<LaptopOSModalProps> = ({
                           disabled={
                             !hasInternet ||
                             !onWireColeCashout ||
+                            wireColeMonthlyDealsUsed >= 20 ||
                             parsedCashoutUsd < WIRE_COLE_MIN_CASHOUT_USD ||
                             laptopUsdValue + 0.5 < parsedCashoutUsd
                           }
@@ -1075,11 +1094,13 @@ export const LaptopOSModal: React.FC<LaptopOSModalProps> = ({
                         >
                           {!hasInternet
                             ? 'Offline — Top Up Data'
-                            : parsedCashoutUsd < WIRE_COLE_MIN_CASHOUT_USD
-                              ? `Min Cashout $${WIRE_COLE_MIN_CASHOUT_USD}`
-                              : laptopUsdValue + 0.5 < parsedCashoutUsd
-                                ? `Need $${parsedCashoutUsd.toLocaleString()} BTC`
-                                : `Cash Out $${parsedCashoutUsd.toLocaleString()} (+₦${otcNairaPreview.toLocaleString()})`}
+                            : wireColeMonthlyDealsUsed >= 20
+                              ? 'Monthly Limit Reached (20/20)'
+                              : parsedCashoutUsd < WIRE_COLE_MIN_CASHOUT_USD
+                                ? `Min Cashout $${WIRE_COLE_MIN_CASHOUT_USD}`
+                                : laptopUsdValue + 0.5 < parsedCashoutUsd
+                                  ? `Need $${parsedCashoutUsd.toLocaleString()} BTC`
+                                  : `Cash Out $${parsedCashoutUsd.toLocaleString()} BTC (+₦${otcNairaPreview.toLocaleString()})`}
                         </button>
 
                         <WireColePayoutTrackerCard
@@ -1343,6 +1364,7 @@ export const LaptopOSModal: React.FC<LaptopOSModalProps> = ({
                   ramazonShipments={ramazonShipments}
                   ramazonCargoInventory={ramazonCargoInventory}
                   ramazonMonthlySales={ramazonMonthlySales}
+                  ramazonMonthlyDealsUsed={ramazonMonthlyDealsUsed}
                   onOrderItem={onOrderRamazonItem}
                   onClaimShipment={onClaimRamazonShipment}
                   onNavigateToBuyer={(hubId) => {

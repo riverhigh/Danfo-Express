@@ -89,6 +89,8 @@ export interface QcashActiveLoan {
   overdueShameSent: boolean;
 }
 
+export const QCASH_MONTHLY_LOAN_LIMIT = 2;
+
 export interface QcashState {
   verifiedNumber: string | null;
   unlockedTier: 1 | 2 | 3 | 4 | 5 | 6;
@@ -96,6 +98,8 @@ export interface QcashState {
   creditFrozen: boolean;
   defaultCount: number;
   activeLoan: QcashActiveLoan | null;
+  loanMonthKey?: number;
+  monthlyLoansTaken?: number;
 }
 
 export interface DirectPhoneChatMessage {
@@ -118,14 +122,15 @@ export interface NpcPhoneContact {
 }
 
 export const DATA_BURN_RATES_MB = {
-  INDRIVE_ACTIVE_PER_MIN: 1.5,
-  NT5_CHART_AND_TRADES_PER_MIN: 2.0,
-  LAPTOP_FRAUD_AND_RAMAZON_PER_MIN: 2.5,
-  ADS_BANK_QCASH_ACTION: 1.0,
-  CHAT_AND_CALLS_PER_MIN: 0.8,
-  YTUBE_STREAM_PER_MIN: 6.0,
-  HEXFLIX_TV_PER_MIN: 8.5,
-  LAGOS_SPACES_LIVE_AUDIO_PER_MIN: 3.5,
+  INDRIVE_ACTIVE_PER_MIN: 12.0,
+  NT5_CHART_AND_TRADES_PER_MIN: 15.0,
+  LAPTOP_FRAUD_AND_RAMAZON_PER_MIN: 18.0,
+  ADS_BANK_QCASH_ACTION: 25.0,
+  CHAT_AND_CALLS_PER_MIN: 10.0,
+  YTUBE_STREAM_PER_MIN: 100.0,
+  HEXFLIX_TV_PER_MIN: 100.0,
+  LAGOS_SPACES_LIVE_AUDIO_PER_MIN: 25.0,
+  FRAUD_TRY_MB: 7168,
 } as const;
 
 export const STARTER_PROMO_CARRIERS: MobileCarrierId[] = ['CLO', '8MOBILE'];
@@ -289,9 +294,9 @@ export const APP_MARKET_CATALOG: AppMarketItem[] = [
     name: 'YTUBE',
     category: 'Media Stream',
     sizeMb: 65,
-    description: 'Watch Lagos Afrobeat mixes, street skits & danfo highlights (6.0 MB/min · +Fun).',
+    description: 'Watch Lagos Afrobeat mixes, street skits & danfo highlights (100 MB/min · +Fun).',
     accent: 'from-rose-600 to-red-700',
-    badge: '6.0 MB/MIN',
+    badge: '100 MB/MIN',
   },
 ];
 
@@ -452,6 +457,8 @@ export function createDefaultQcashState(): QcashState {
     creditFrozen: false,
     defaultCount: 0,
     activeLoan: null,
+    loanMonthKey: 0,
+    monthlyLoansTaken: 0,
   };
 }
 

@@ -21,12 +21,13 @@ import {
 import {
   MAX_CBC_COMPANIES,
   CBC_REGISTRATION_FEE_NAIRA,
+  CBC_MONTHLY_WASH_LIMIT,
   COMPANY_BANK_ACCOUNT_FEE_NAIRA,
   CBC_STORE_CATALOG,
   OFFICE_SPACES_FOR_RENT,
   OFFICE_NPC_CANDIDATES,
 } from '../game/economyData';
-import { btcToUsd } from '../game/naijaVestAndUnderground';
+import { btcToUsd, getRamazonMonthKey } from '../game/naijaVestAndUnderground';
 
 interface MyBizAppViewProps {
   walletNaira: number;
@@ -74,6 +75,8 @@ interface MyBizAppViewProps {
     companyId?: string | null
   ) => { ok: boolean; msg: string };
   onPinMapLandmark?: (landmarkId: string) => void;
+  dayNumber?: number;
+  onEnterOffice2D?: (officeId: string) => void;
 }
 
 type MyBizTab = 'CBC' | 'STORE' | 'OFFICES' | 'HR';
@@ -95,6 +98,8 @@ export const MyBizAppView: React.FC<MyBizAppViewProps> = ({
   onHireOfficeNpc,
   onManageOfficeNpc,
   onPinMapLandmark,
+  dayNumber = 1,
+  onEnterOffice2D,
 }) => {
   const [tab, setTab] = useState<MyBizTab>('CBC');
   const [newName, setNewName] = useState('');
@@ -513,90 +518,153 @@ export const MyBizAppView: React.FC<MyBizAppViewProps> = ({
                         </div>
                       </div>
 
-                      {/* Catalog for company category */}
-                      <div className="space-y-2">
-                        <div className="text-[11px] font-bold text-slate-300 uppercase tracking-wider">
-                          {activeCompany.category === 'PHONES_GADGETS'
-                            ? '📱 Wholesale & Retail Phones / Gadgets'
-                            : '🛋️ Wholesale & Retail Furniture'}
-                        </div>
-                        {CBC_STORE_CATALOG.filter(
-                          (item) => item.category === activeCompany.category
-                        ).map((item) => {
-                          const stockQty = activeCompany.storeInventory?.[item.id] ?? 0;
-                          return (
+                      {/* Office, NPC & Monthly Wash Readiness Banner */}
+                      {(() => {
+                        const hasOffice = Boolean(
+                          activeCompany.assignedOfficeId &&
+                            leasedOffices.some((o) => o.officeId === activeCompany.assignedOfficeId)
+                        );
+                        const staffCount = officeEmployees.filter((e) => e.companyId === activeCompany.id).length;
+                        const curMonth = getRamazonMonthKey(dayNumber);
+                        const washesUsed =
+                          activeCompany.washMonthKey === curMonth
+                            ? activeCompany.monthlyWashCount ?? 0
+                            : 0;
+                        const washCapHit = washesUsed >= CBC_MONTHLY_WASH_LIMIT;
+                        const canOperateSales = hasOffice && staffCount > 0;
+                        return (
+                          <div className="space-y-2">
                             <div
-                              key={item.id}
-                              className="rounded-xl bg-slate-900 border border-white/10 p-2.5 space-y-2"
+                              className={`rounded-xl border p-2.5 text-[10.5px] space-y-1 ${
+                                canOperateSales
+                                  ? 'bg-emerald-950/35 border-emerald-500/35 text-emerald-200'
+                                  : 'bg-amber-950/45 border-amber-500/45 text-amber-200'
+                              }`}
                             >
-                              <div className="flex items-start justify-between gap-2">
-                                <div>
-                                  <div className="text-xs font-black text-white">
-                                    {item.icon} {item.name}
-                                  </div>
-                                  <div className="text-[10px] text-slate-400">{item.description}</div>
+                              <div className="flex items-center justify-between font-bold">
+                                <span>
+                                  {canOperateSales
+                                    ? `✓ Office + ${staffCount} NPC Staff Ready for Sales & Washing`
+                                    : '⚠️ Office & NPC Staff Required Before Sales/Washing'}
+                                </span>
+                                <span className={washCapHit ? 'text-rose-300 font-mono' : 'text-amber-300 font-mono'}>
+                                  Wash: {washesUsed}/{CBC_MONTHLY_WASH_LIMIT}/mo
+                                </span>
+                              </div>
+                              <div className="text-[10px] opacity-90">
+                                Profit is earned strictly on completed sales executed by your hired office NPCs.
+                              </div>
+                              {!canOperateSales && (
+                                <div className="flex gap-1.5 pt-1">
+                                  {!hasOffice && (
+                                    <button
+                                      type="button"
+                                      onClick={() => setTab(leasedOffices.length === 0 ? 'OFFICES' : 'CBC')}
+                                      className="px-2 py-1 rounded bg-amber-400 text-slate-950 font-black text-[10px]"
+                                    >
+                                      {leasedOffices.length === 0 ? 'Rent Office' : 'Link Office in CBC'}
+                                    </button>
+                                  )}
+                                  {staffCount === 0 && (
+                                    <button
+                                      type="button"
+                                      onClick={() => setTab('HR')}
+                                      className="px-2 py-1 rounded bg-indigo-500 text-white font-black text-[10px]"
+                                    >
+                                      Hire NPC Staff
+                                    </button>
+                                  )}
                                 </div>
-                                <span className="px-2 py-0.5 rounded bg-slate-800 text-[10px] font-bold text-sky-300 shrink-0">
-                                  In Store: {stockQty}
-                                </span>
-                              </div>
-
-                              <div className="flex items-center justify-between text-[10px] text-slate-300">
-                                <span>Wholesale: ₦{item.wholesaleNaira.toLocaleString()}</span>
-                                <span className="text-emerald-300 font-bold">
-                                  Resell: ₦{item.retailNaira.toLocaleString()}
-                                </span>
-                                <span className="text-amber-300">
-                                  Wash Cap: ${item.washCapacityUsd}
-                                </span>
-                              </div>
-
-                              <div className="grid grid-cols-3 gap-1.5">
-                                <button
-                                  type="button"
-                                  onClick={() =>
-                                    showResult(
-                                      onBuyWholesaleStoreStock(
-                                        activeCompany.id,
-                                        item.id,
-                                        1,
-                                        'PERSONAL_BANK'
-                                      )
-                                    )
-                                  }
-                                  className="py-1.5 rounded bg-slate-800 hover:bg-slate-700 text-[10px] font-bold text-white"
-                                >
-                                  Buy 1 (Bank)
-                                </button>
-                                <button
-                                  type="button"
-                                  disabled={stockQty < 1}
-                                  onClick={() =>
-                                    showResult(
-                                      onResellStoreStock(activeCompany.id, item.id, 1, false)
-                                    )
-                                  }
-                                  className="py-1.5 rounded bg-emerald-600 hover:bg-emerald-500 disabled:bg-slate-800 disabled:text-slate-500 text-[10px] font-black text-white"
-                                >
-                                  Resell 1 (Clean)
-                                </button>
-                                <button
-                                  type="button"
-                                  disabled={stockQty < 1 || laptopBtcUsd < 20}
-                                  onClick={() =>
-                                    showResult(
-                                      onResellStoreStock(activeCompany.id, item.id, 1, true)
-                                    )
-                                  }
-                                  className="py-1.5 rounded bg-amber-500 hover:bg-amber-400 disabled:bg-slate-800 disabled:text-slate-500 text-[10px] font-black text-slate-950"
-                                >
-                                  Wash BTC + Sell
-                                </button>
-                              </div>
+                              )}
                             </div>
-                          );
-                        })}
-                      </div>
+
+                            {/* Catalog for company category */}
+                            <div className="space-y-2">
+                              <div className="text-[11px] font-bold text-slate-300 uppercase tracking-wider">
+                                {activeCompany.category === 'PHONES_GADGETS'
+                                  ? '📱 Wholesale & Retail Phones / Gadgets'
+                                  : '🛋️ Wholesale & Retail Furniture'}
+                              </div>
+                              {CBC_STORE_CATALOG.filter(
+                                (item) => item.category === activeCompany.category
+                              ).map((item) => {
+                                const stockQty = activeCompany.storeInventory?.[item.id] ?? 0;
+                                return (
+                                  <div
+                                    key={item.id}
+                                    className="rounded-xl bg-slate-900 border border-white/10 p-2.5 space-y-2"
+                                  >
+                                    <div className="flex items-start justify-between gap-2">
+                                      <div>
+                                        <div className="text-xs font-black text-white">
+                                          {item.icon} {item.name}
+                                        </div>
+                                        <div className="text-[10px] text-slate-400">{item.description}</div>
+                                      </div>
+                                      <span className="px-2 py-0.5 rounded bg-slate-800 text-[10px] font-bold text-sky-300 shrink-0">
+                                        In Store: {stockQty}
+                                      </span>
+                                    </div>
+
+                                    <div className="flex items-center justify-between text-[10px] text-slate-300">
+                                      <span>Wholesale: ₦{item.wholesaleNaira.toLocaleString()}</span>
+                                      <span className="text-emerald-300 font-bold">
+                                        Resell: ₦{item.retailNaira.toLocaleString()}
+                                      </span>
+                                      <span className="text-amber-300">
+                                        Wash Cap: ${item.washCapacityUsd}
+                                      </span>
+                                    </div>
+
+                                    <div className="grid grid-cols-3 gap-1.5">
+                                      <button
+                                        type="button"
+                                        onClick={() =>
+                                          showResult(
+                                            onBuyWholesaleStoreStock(
+                                              activeCompany.id,
+                                              item.id,
+                                              1,
+                                              'PERSONAL_BANK'
+                                            )
+                                          )
+                                        }
+                                        className="py-1.5 rounded bg-slate-800 hover:bg-slate-700 text-[10px] font-bold text-white"
+                                      >
+                                        Buy 1 (Bank)
+                                      </button>
+                                      <button
+                                        type="button"
+                                        disabled={stockQty < 1 || !canOperateSales}
+                                        onClick={() =>
+                                          showResult(
+                                            onResellStoreStock(activeCompany.id, item.id, 1, false)
+                                          )
+                                        }
+                                        className="py-1.5 rounded bg-emerald-600 hover:bg-emerald-500 disabled:bg-slate-800 disabled:text-slate-500 text-[10px] font-black text-white"
+                                      >
+                                        Resell 1 (Clean)
+                                      </button>
+                                      <button
+                                        type="button"
+                                        disabled={stockQty < 1 || laptopBtcUsd < 20 || !canOperateSales || washCapHit}
+                                        onClick={() =>
+                                          showResult(
+                                            onResellStoreStock(activeCompany.id, item.id, 1, true)
+                                          )
+                                        }
+                                        className="py-1.5 rounded bg-amber-500 hover:bg-amber-400 disabled:bg-slate-800 disabled:text-slate-500 text-[10px] font-black text-slate-950"
+                                      >
+                                        {washCapHit ? `Wash ${CBC_MONTHLY_WASH_LIMIT}/${CBC_MONTHLY_WASH_LIMIT}` : `Wash BTC (${washesUsed}/${CBC_MONTHLY_WASH_LIMIT})`}
+                                      </button>
+                                    </div>
+                                  </div>
+                                );
+                              })}
+                            </div>
+                          </div>
+                        );
+                      })()}
                     </>
                   )
                 )}
@@ -686,17 +754,28 @@ export const MyBizAppView: React.FC<MyBizAppViewProps> = ({
                             Rent Office
                           </button>
                         ) : (
-                          <button
-                            type="button"
-                            onClick={() => {
-                              setSelectedOfficeId(office.id);
-                              setTab('HR');
-                            }}
-                            className="px-2.5 py-1 rounded bg-indigo-500 text-white font-black flex items-center gap-1"
-                          >
-                            <CheckCircle2 className="w-3 h-3" />
-                            Hire Staff ➔
-                          </button>
+                          <>
+                            {onEnterOffice2D && (
+                              <button
+                                type="button"
+                                onClick={() => onEnterOffice2D(office.id)}
+                                className="px-2.5 py-1 rounded bg-amber-400 hover:bg-amber-300 text-slate-950 font-black"
+                              >
+                                🚶 Walk Inside
+                              </button>
+                            )}
+                            <button
+                              type="button"
+                              onClick={() => {
+                                setSelectedOfficeId(office.id);
+                                setTab('HR');
+                              }}
+                              className="px-2.5 py-1 rounded bg-indigo-500 text-white font-black flex items-center gap-1"
+                            >
+                              <CheckCircle2 className="w-3 h-3" />
+                              Hire Staff ➔
+                            </button>
+                          </>
                         )}
                       </div>
                     </div>
@@ -766,7 +845,7 @@ export const MyBizAppView: React.FC<MyBizAppViewProps> = ({
                   </div>
                   {officeEmployees.length === 0 ? (
                     <div className="text-xs text-slate-400 bg-slate-900/50 rounded-lg p-3">
-                      No staff hired yet. Pick candidates below to boost daily corporate revenue & BTC washing yields.
+                      No staff hired yet. Hire NPC specialists below so your business can execute sales &amp; wash stolen BTC (profit only after sale).
                     </div>
                   ) : (
                     officeEmployees.map((emp) => {
@@ -843,7 +922,7 @@ export const MyBizAppView: React.FC<MyBizAppViewProps> = ({
                         <div className="text-[10px] text-slate-300 flex items-center justify-between">
                           <span>Pay: ₦{cand.dailySalaryNaira.toLocaleString()}/day</span>
                           <span className="text-emerald-300 font-bold">
-                            Rev: +₦{cand.dailyRevenueBoostNaira.toLocaleString()}/day
+                            Sale Skill: +₦{cand.dailyRevenueBoostNaira.toLocaleString()}/sale
                           </span>
                           <span className="text-amber-300">+${cand.dailyWashBonusUsd} wash</span>
                         </div>

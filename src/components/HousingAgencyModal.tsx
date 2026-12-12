@@ -39,6 +39,14 @@ interface HousingAgencyModalProps {
   rentedCommercial?: RentedCommercialProperty[];
   onBuyBusiness?: (bizId: string, payFrom: 'WALLET' | 'BANK') => boolean;
   onRentCommercial?: (propId: string, payFrom: 'WALLET' | 'BANK') => boolean;
+  onEnterBusiness2D?: (biz: {
+    id: string;
+    name: string;
+    location: string;
+    icon: string;
+    kind: 'OWNED_BIZ' | 'COMMERCIAL';
+    dailyIncomeNaira: number;
+  }) => void;
 }
 
 const PropertyElevationArt: React.FC<{
@@ -167,6 +175,7 @@ export const HousingAgencyModal: React.FC<HousingAgencyModalProps> = ({
   rentedCommercial = [],
   onBuyBusiness,
   onRentCommercial,
+  onEnterBusiness2D,
 }) => {
   const [activeTab, setActiveTab] = useState<'HOMES' | 'BUSINESSES' | 'COMMERCIAL'>('HOMES');
   const [areaFilter, setAreaFilter] = useState<'ALL' | 'ISLAND' | 'MAINLAND'>('ALL');
@@ -592,7 +601,7 @@ export const HousingAgencyModal: React.FC<HousingAgencyModalProps> = ({
           {activeTab === 'BUSINESSES' && (
             <>
               <div className="max-w-xl mx-auto p-2.5 rounded-xl bg-stone-950 border border-emerald-500/30 text-center text-[11px] text-stone-300">
-                Buy Lagos businesses outright — net monthly profit deposits straight into your bank every 30-day cycle.
+                Buy Lagos businesses outright — rent an office &amp; hire NPC staff, then walk inside to run sales &amp; earn profit per sale (no passive payouts).
               </div>
               <div className="grid grid-cols-1 md:grid-cols-2 gap-3">
                 {AGENCY_BUSINESS_LISTINGS.map((biz) => {
@@ -619,17 +628,40 @@ export const HousingAgencyModal: React.FC<HousingAgencyModalProps> = ({
                             <div className="text-xs font-black text-amber-300">₦{biz.purchasePriceNaira.toLocaleString()}</div>
                           </div>
                           <div>
-                            <div className="text-[9px] text-stone-400 uppercase">Monthly Profit</div>
-                            <div className="text-xs font-black text-emerald-400">+₦{monthlyBizIncome.toLocaleString()}/mo</div>
+                            <div className="text-[9px] text-stone-400 uppercase">Est. Sale Profit</div>
+                            <div className="text-xs font-black text-emerald-400">+₦{Math.round(Math.max(20_000, biz.dailyIncomeNaira * 0.7)).toLocaleString()}/sale</div>
                           </div>
+                        </div>
+                        <div className="text-[9.5px] font-mono text-amber-300/90">
+                          Requires Office + NPC Staff · 5 BTC washes/mo max
                         </div>
                       </div>
 
-                      <div className="flex justify-center pt-2 border-t border-stone-800/80">
+                      <div className="flex items-center justify-center gap-2 pt-2 border-t border-stone-800/80">
                         {isOwned ? (
-                          <span className="px-3 py-1.5 rounded-xl bg-emerald-500/20 border border-emerald-400/40 text-emerald-300 text-[10px] font-mono font-black">
-                            OWNED ✓
-                          </span>
+                          <>
+                            <span className="px-2.5 py-1.5 rounded-xl bg-emerald-500/20 border border-emerald-400/40 text-emerald-300 text-[10px] font-mono font-black">
+                              OWNED ✓
+                            </span>
+                            {onEnterBusiness2D && (
+                              <button
+                                type="button"
+                                onClick={() =>
+                                  onEnterBusiness2D({
+                                    id: biz.id,
+                                    name: biz.name,
+                                    location: biz.location,
+                                    icon: biz.icon,
+                                    kind: 'OWNED_BIZ',
+                                    dailyIncomeNaira: biz.dailyIncomeNaira,
+                                  })
+                                }
+                                className="flex-1 py-1.5 px-3 rounded-xl bg-amber-400 hover:bg-amber-300 text-stone-950 font-['Bungee'] text-[10px] cursor-pointer"
+                              >
+                                🚶 Walk Inside 2D
+                              </button>
+                            )}
+                          </>
                         ) : (
                           <button
                             type="button"
@@ -662,7 +694,7 @@ export const HousingAgencyModal: React.FC<HousingAgencyModalProps> = ({
           {activeTab === 'COMMERCIAL' && (
             <>
               <div className="max-w-xl mx-auto p-2.5 rounded-xl bg-stone-950 border border-sky-500/30 text-center text-[11px] text-stone-300">
-                Lease shops &amp; serviced offices on a 30-day cycle and collect monthly sublet &amp; trading profit.
+                Lease shops &amp; commercial suites (30-day cycle) — pair with an office &amp; NPC staff, then walk inside to execute sales &amp; wash funds.
               </div>
               <div className="grid grid-cols-1 md:grid-cols-2 gap-3">
                 {AGENCY_RENTAL_LISTINGS.map((prop) => {
@@ -690,17 +722,40 @@ export const HousingAgencyModal: React.FC<HousingAgencyModalProps> = ({
                             <div className="text-xs font-black text-sky-300">₦{prop.monthlyRentNaira.toLocaleString()}/mo</div>
                           </div>
                           <div>
-                            <div className="text-[9px] text-stone-400 uppercase">Monthly Return</div>
-                            <div className="text-xs font-black text-emerald-400">+₦{monthlyCommIncome.toLocaleString()}/mo</div>
+                            <div className="text-[9px] text-stone-400 uppercase">Est. Sale Profit</div>
+                            <div className="text-xs font-black text-emerald-400">+₦{Math.round(Math.max(20_000, prop.dailyIncomeNaira * 0.7)).toLocaleString()}/sale</div>
                           </div>
+                        </div>
+                        <div className="text-[9.5px] font-mono text-amber-300/90">
+                          Requires Office + NPC Staff · 5 BTC washes/mo max
                         </div>
                       </div>
 
-                      <div className="flex justify-center pt-2 border-t border-stone-800/80">
+                      <div className="flex items-center justify-center gap-2 pt-2 border-t border-stone-800/80">
                         {isRented ? (
-                          <span className="px-3 py-1.5 rounded-xl bg-sky-500/20 border border-sky-400/40 text-sky-300 text-[10px] font-mono font-black">
-                            ACTIVE LEASE ✓
-                          </span>
+                          <>
+                            <span className="px-2.5 py-1.5 rounded-xl bg-sky-500/20 border border-sky-400/40 text-sky-300 text-[10px] font-mono font-black">
+                              ACTIVE LEASE ✓
+                            </span>
+                            {onEnterBusiness2D && (
+                              <button
+                                type="button"
+                                onClick={() =>
+                                  onEnterBusiness2D({
+                                    id: prop.id,
+                                    name: prop.name,
+                                    location: prop.location,
+                                    icon: prop.icon,
+                                    kind: 'COMMERCIAL',
+                                    dailyIncomeNaira: prop.dailyIncomeNaira,
+                                  })
+                                }
+                                className="flex-1 py-1.5 px-3 rounded-xl bg-amber-400 hover:bg-amber-300 text-stone-950 font-['Bungee'] text-[10px] cursor-pointer"
+                              >
+                                🚶 Walk Inside 2D
+                              </button>
+                            )}
+                          </>
                         ) : (
                           <button
                             type="button"

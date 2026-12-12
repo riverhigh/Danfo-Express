@@ -121,7 +121,7 @@ import { HotelShortLet2D } from './HotelShortLet2D';
 import { NdleaCheckpointModal } from './NdleaCheckpointModal';
 import { UnilagCampusModal } from './UnilagCampusModal';
 import { ComputerVillageRepairModal } from './ComputerVillageRepairModal';
-import { CommercialInterior2D, CommercialInteriorTarget } from './CommercialInterior2D';
+import { CommercialInterior2D, CommercialInteriorTarget, WalkableBusinessSpec } from './CommercialInterior2D';
 import { MultiplayerLiveHud } from './MultiplayerLiveHud';
 import { CoopRaceHud } from './CoopRaceHud';
 import { useMultiplayerStore } from '../game/multiplayer/socketClient';
@@ -623,6 +623,29 @@ interface ThreeDrivingSimulatorProps {
   onSellBulkToAhmeda?: (payoutTarget?: 'BANK' | 'WALLET') => boolean;
   ahmedaTotalBulkSoldNaira?: number;
   onOpenMyBiz?: () => void;
+  businessMonthlyWashes?: Record<string, { monthKey: number; count: number }>;
+  laptopBtcBalance?: number;
+  dayNumber?: number;
+  onBuyWholesaleStoreStock?: (
+    companyId: string,
+    productId: string,
+    qty: number,
+    payFrom: 'PERSONAL_BANK' | 'COMPANY_BANK' | 'WALLET'
+  ) => { ok: boolean; msg: string };
+  onResellStoreStock?: (
+    companyId: string,
+    productId: string,
+    qty: number,
+    useStolenBtcWash: boolean
+  ) => { ok: boolean; msg: string };
+  onRunAgencyBusinessSale?: (
+    businessId: string,
+    businessName: string,
+    estimatedSaleProfitNaira: number,
+    useStolenBtcWash: boolean
+  ) => { ok: boolean; msg: string };
+  requestedOffice2DId?: string | null;
+  onConsumeRequestedOffice2D?: () => void;
 }
 
 export const ThreeDrivingSimulator: React.FC<ThreeDrivingSimulatorProps> = ({
@@ -829,6 +852,14 @@ export const ThreeDrivingSimulator: React.FC<ThreeDrivingSimulatorProps> = ({
   onSellBulkToAhmeda,
   ahmedaTotalBulkSoldNaira = 0,
   onOpenMyBiz,
+  businessMonthlyWashes = {},
+  laptopBtcBalance = 0,
+  dayNumber = 1,
+  onBuyWholesaleStoreStock,
+  onResellStoreStock,
+  onRunAgencyBusinessSale,
+  requestedOffice2DId = null,
+  onConsumeRequestedOffice2D,
 }) => {
   const mountRef = useRef<HTMLDivElement | null>(null);
   const engineRef = useRef<ThreeDrivingEngine | null>(null);
@@ -1789,6 +1820,7 @@ export const ThreeDrivingSimulator: React.FC<ThreeDrivingSimulatorProps> = ({
   }, [isPoliceModalOpen]);
   const [selectedShopModal, setSelectedShopModal] = useState<RoadsideShop | null>(null);
   const [activeOffice2DModal, setActiveOffice2DModal] = useState<OfficeSpaceSpec | null>(null);
+  const [activeBusiness2DModal, setActiveBusiness2DModal] = useState<WalkableBusinessSpec | null>(null);
   const [activeTrainStation, setActiveTrainStation] = useState<{
     id: string;
     name: string;
@@ -2348,6 +2380,7 @@ export const ThreeDrivingSimulator: React.FC<ThreeDrivingSimulatorProps> = ({
       isComputerVillageRepairOpen ||
       selectedShopModal ||
       activeOffice2DModal ||
+      activeBusiness2DModal ||
       activeNpc ||
       activeNamedNpc ||
       activeCheckpointBribe ||
@@ -3178,6 +3211,17 @@ export const ThreeDrivingSimulator: React.FC<ThreeDrivingSimulatorProps> = ({
     );
     onConsumeOutDriveStop?.();
   }, [pendingOutDriveStop, onConsumeOutDriveStop, triggerCashToast, addFeedMessage]);
+
+  useEffect(() => {
+    if (!requestedOffice2DId) return;
+    const spec = OFFICE_SPACES_FOR_RENT.find((o) => o.id === requestedOffice2DId);
+    if (spec) {
+      setSelectedShopModal(null);
+      setActiveBusiness2DModal(null);
+      setActiveOffice2DModal(spec);
+    }
+    onConsumeRequestedOffice2D?.();
+  }, [requestedOffice2DId, onConsumeRequestedOffice2D]);
 
   // Keep custom paint & equipped outfit synced cleanly
   useEffect(() => {
@@ -5475,6 +5519,7 @@ export const ThreeDrivingSimulator: React.FC<ThreeDrivingSimulatorProps> = ({
     setIsBrakePressed(false);
     setSelectedShopModal(null);
     setActiveOffice2DModal(null);
+    setActiveBusiness2DModal(null);
     setActiveMarketVendor(null);
     setActiveBlackMarketVendor(null);
     setActiveNpc(null);
@@ -14865,6 +14910,10 @@ export const ThreeDrivingSimulator: React.FC<ThreeDrivingSimulatorProps> = ({
           rentedCommercial={rentedCommercial}
           onBuyBusiness={onBuyBusiness}
           onRentCommercial={onRentCommercial}
+          onEnterBusiness2D={(biz) => {
+            closeAllVenueModals();
+            setActiveBusiness2DModal(biz);
+          }}
         />
       </ErrorBoundary>
 
@@ -14967,19 +15016,21 @@ export const ThreeDrivingSimulator: React.FC<ThreeDrivingSimulatorProps> = ({
       />
 
       {/* 🔧 COMPUTER VILLAGE IKEJA LAPTOP REPAIR DESK */}
-      <ComputerVillageRepairModal
-        isOpen={isComputerVillageRepairOpen}
-        onClose={closeAllVenueModals}
-        laptopOwned={Boolean(laptopOwned)}
-        laptopHealth={laptopHealth}
-        laptopBroken={Boolean(laptopBroken)}
-        laptopInBag={Boolean(laptopInBag)}
-        walletNaira={gameState.walletNaira}
-        bankBalanceNaira={gameState.bankBalanceNaira ?? 0}
-        onRepairLaptop={
-          onRepairLaptopAtComputerVillage || (() => ({ ok: false, msg: 'Technician unavailable.' }))
-        }
-      />
+      <ErrorBoundary fallbackTitle="Laptop repair desk hiccup" onRecover={closeAllVenueModals}>
+        <ComputerVillageRepairModal
+          isOpen={isComputerVillageRepairOpen}
+          onClose={closeAllVenueModals}
+          laptopOwned={Boolean(laptopOwned)}
+          laptopHealth={laptopHealth}
+          laptopBroken={Boolean(laptopBroken)}
+          laptopInBag={Boolean(laptopInBag)}
+          walletNaira={gameState.walletNaira}
+          bankBalanceNaira={gameState.bankBalanceNaira ?? 0}
+          onRepairLaptop={
+            onRepairLaptopAtComputerVillage || (() => ({ ok: false, msg: 'Technician unavailable.' }))
+          }
+        />
+      </ErrorBoundary>
 
       {/* 🏪 ALABA MARKET WHOLESALE LOADING & BUYER HUB OFFLOAD MODAL */}
       <AlabaMarketModal
@@ -15948,12 +15999,14 @@ export const ThreeDrivingSimulator: React.FC<ThreeDrivingSimulatorProps> = ({
         );
       })()}
 
-      {/* 🛒 & 🏢 Walkable 2D Commercial Interiors (Bokuaa, Yokoya, Shops, Computer Village Tech Hub & All 5 Offices) */}
-      {(selectedShopModal || activeOffice2DModal) && (() => {
+      {/* 🛒 & 🏢 Walkable 2D Commercial Interiors (Bokuaa, Yokoya, Shops, Computer Village Tech Hub, Businesses & Offices) */}
+      {(selectedShopModal || activeOffice2DModal || activeBusiness2DModal) && (() => {
         const interiorTarget: CommercialInteriorTarget | null = selectedShopModal
           ? { kind: 'STORE', shop: selectedShopModal }
           : activeOffice2DModal
           ? { kind: 'OFFICE', office: activeOffice2DModal }
+          : activeBusiness2DModal
+          ? { kind: 'BUSINESS', biz: activeBusiness2DModal }
           : null;
         return (
           <ErrorBoundary fallbackTitle="Interior view hiccup" onRecover={closeAllVenueModals}>
@@ -15964,6 +16017,11 @@ export const ThreeDrivingSimulator: React.FC<ThreeDrivingSimulatorProps> = ({
               playerName={gameState.conductor?.name || 'Driver'}
               playerGender={playerGender}
               hygienePercent={gameState.needs?.hygiene ?? 100}
+              dayNumber={dayNumber || gameState.dayNumber || 1}
+              laptopBtcBalance={laptopBtcBalance}
+              businessMonthlyWashes={businessMonthlyWashes}
+              ownedBusinesses={ownedBusinesses}
+              rentedCommercial={rentedCommercial}
               onClose={closeAllVenueModals}
               onBuyShopItem={(item, eatNow) => handleBuyShopItem(item, eatNow)}
               onWashHandsFree={() => {
@@ -15990,11 +16048,17 @@ export const ThreeDrivingSimulator: React.FC<ThreeDrivingSimulatorProps> = ({
               }
               laptopOwned={laptopOwned}
               laptopBroken={laptopBroken}
-              onOpenLaptopRepair={() => setIsComputerVillageRepairOpen(true)}
+              onOpenLaptopRepair={() => {
+                setSelectedShopModal(null);
+                setIsComputerVillageRepairOpen(true);
+              }}
               leasedOffices={leasedOffices}
               officeEmployees={officeEmployees}
               cbcCompanies={cbcCompanies}
               onLeaseOffice={onLeaseOfficeSpace}
+              onBuyWholesaleStoreStock={onBuyWholesaleStoreStock}
+              onResellStoreStock={onResellStoreStock}
+              onRunAgencyBusinessSale={onRunAgencyBusinessSale}
               onOpenMyBiz={onOpenMyBiz}
             />
           </ErrorBoundary>

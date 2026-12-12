@@ -32,7 +32,7 @@ export const AGENCY_BUSINESS_LISTINGS: AgencyBusinessListing[] = [
     dailyIncomeNaira: 45_000,
     monthlyIncomeNaira: 1_350_000,
     icon: '💧',
-    description: 'High-demand sachet & bottled water bagging plant supplying Mainland traffic hawkers (pays monthly).',
+    description: 'Sachet & bottled water bagging plant. Walk inside, link a leased office & NPC staff to run sales and earn profit.',
   },
   {
     id: 'biz-bukka-chain',
@@ -42,7 +42,7 @@ export const AGENCY_BUSINESS_LISTINGS: AgencyBusinessListing[] = [
     dailyIncomeNaira: 92_000,
     monthlyIncomeNaira: 2_760_000,
     icon: '🍲',
-    description: 'Bustling drivers’ canteen packed every breakfast and lunch shift (pays monthly).',
+    description: 'Bustling drivers’ canteen packed every shift. Profit is earned only when your NPC staff complete sales inside.',
   },
   {
     id: 'biz-viewing-lounge',
@@ -52,7 +52,7 @@ export const AGENCY_BUSINESS_LISTINGS: AgencyBusinessListing[] = [
     dailyIncomeNaira: 175_000,
     monthlyIncomeNaira: 5_250_000,
     icon: '📺',
-    description: 'Matchday suya grill, drinks bar & Champions League viewing center (pays monthly).',
+    description: 'Matchday suya grill, drinks bar & viewing center. Walk in, staff your office, and close sales for profit.',
   },
   {
     id: 'biz-dispatch-hub',
@@ -62,7 +62,7 @@ export const AGENCY_BUSINESS_LISTINGS: AgencyBusinessListing[] = [
     dailyIncomeNaira: 310_000,
     monthlyIncomeNaira: 9_300_000,
     icon: '🏍️',
-    description: '12-bike courier depot running same-day Mainland-to-Island deliveries (pays monthly).',
+    description: '12-bike courier depot. Requires a leased office & hired NPCs to process sales and fund washing.',
   },
   {
     id: 'biz-lekki-lounge',
@@ -72,7 +72,7 @@ export const AGENCY_BUSINESS_LISTINGS: AgencyBusinessListing[] = [
     dailyIncomeNaira: 680_000,
     monthlyIncomeNaira: 20_400_000,
     icon: '🍸',
-    description: 'VIP detailing bay + upscale Island lounge printing strong monthly net returns.',
+    description: 'VIP detailing bay + upscale Island lounge. Walk inside 2D floor & let hired NPCs drive sales.',
   },
 ];
 
@@ -86,7 +86,7 @@ export const AGENCY_RENTAL_LISTINGS: AgencyRentalListing[] = [
     dailyIncomeNaira: 18_000,
     monthlyIncomeNaira: 540_000,
     icon: '🛍️',
-    description: 'Sublet wholesale clothing & accessories stall in high-footfall Balogun (monthly settlement).',
+    description: 'Wholesale clothing & accessories stall in Balogun. Profit settles only after stock sales.',
   },
   {
     id: 'rent-cvillage-tech',
@@ -97,7 +97,7 @@ export const AGENCY_RENTAL_LISTINGS: AgencyRentalListing[] = [
     dailyIncomeNaira: 34_000,
     monthlyIncomeNaira: 1_020_000,
     icon: '📱',
-    description: 'Fast-turnover phone repair & accessories booth near Ikeja Underbridge (monthly settlement).',
+    description: 'Fast-turnover phone repair & accessories booth near Ikeja Underbridge. Profit earned on sales.',
   },
   {
     id: 'rent-allen-office',
@@ -108,7 +108,7 @@ export const AGENCY_RENTAL_LISTINGS: AgencyRentalListing[] = [
     dailyIncomeNaira: 72_000,
     monthlyIncomeNaira: 2_160_000,
     icon: '🏢',
-    description: 'Serviced glass office suite rented out to logistics & travel agents (monthly settlement).',
+    description: 'Serviced glass office suite in Ikeja. Walk inside and staff NPCs to run business sales.',
   },
   {
     id: 'rent-vi-cowork',
@@ -119,7 +119,7 @@ export const AGENCY_RENTAL_LISTINGS: AgencyRentalListing[] = [
     dailyIncomeNaira: 155_000,
     monthlyIncomeNaira: 4_650_000,
     icon: '🏙️',
-    description: 'Premium Island corporate desks leased by oil, tech & finance consultants (monthly settlement).',
+    description: 'Premium Island corporate desks in VI. Walk inside and assign NPC workers for sales.',
   },
 ];
 
@@ -770,6 +770,7 @@ import type {
 } from '../types/game';
 
 export const MAX_CBC_COMPANIES = 5;
+export const CBC_MONTHLY_WASH_LIMIT = 5;
 export const CBC_REGISTRATION_FEE_NAIRA = 150_000;
 export const COMPANY_BANK_ACCOUNT_FEE_NAIRA = 75_000;
 export const LAPTOP_REPAIR_MIN_FEE_NAIRA = 18_000;

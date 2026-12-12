@@ -38,6 +38,7 @@ import {
   MobileCarrierId,
   normalizePhoneDigits,
   NPC_PHONEBOOK,
+  QCASH_MONTHLY_LOAN_LIMIT,
   QCASH_TIERS,
   QcashState,
   STARTER_PROMO_BONUS_MB,
@@ -48,8 +49,10 @@ import {
   WIRE_COLE_FEE_RATE,
   WIRE_COLE_MILESTONE_USD,
   WIRE_COLE_MIN_CASHOUT_USD,
+  WIRE_COLE_MONTHLY_DEAL_LIMIT,
   btcToUsd,
   getLiveUsdNgnRate,
+  getRamazonMonthKey,
 } from '../game/naijaVestAndUnderground';
 import type { WireColePayoutTicket } from '../types/game';
 import { WireColePayoutTrackerCard } from './RamazonAndPayoutViews';
@@ -249,6 +252,7 @@ export interface DialerKeypadViewProps {
     targetAccount: 'BANK' | 'WALLET'
   ) => { ok: boolean; nairaNet: number; feeUsd: number; milestoneTriggered?: boolean; msg: string };
   wireColePayoutTickets?: WireColePayoutTicket[];
+  wireColeMonthlyDealsUsed?: number;
   dayNumber?: number;
   onBurnDataMb?: (mb: number, opts?: { silentZero?: boolean }) => { ok: boolean; error?: string };
   onGoToDataSettings?: () => void;
@@ -272,6 +276,7 @@ export const DialerKeypadView: React.FC<DialerKeypadViewProps> = ({
   usdtNairaPrice,
   onWireColeCashout,
   wireColePayoutTickets = [],
+  wireColeMonthlyDealsUsed = 0,
   dayNumber = 1,
   onBurnDataMb,
   onGoToDataSettings,
@@ -365,7 +370,7 @@ export const DialerKeypadView: React.FC<DialerKeypadViewProps> = ({
       }
     }
     if (npcMatch) {
-      setCallStatus(`📞 Connected to ${npcMatch.name} (0.8 MB/min): "${npcMatch.callReply}"`);
+      setCallStatus(`📞 Connected to ${npcMatch.name} (${DATA_BURN_RATES_MB.CHAT_AND_CALLS_PER_MIN} MB/min): "${npcMatch.callReply}"`);
       setChatPeerPhone(npcMatch.phoneNumber);
       setChatPeerName(npcMatch.name);
       return;
@@ -432,7 +437,7 @@ export const DialerKeypadView: React.FC<DialerKeypadViewProps> = ({
       {!hasDataNow && (
         <NoDataPromptBanner
           compact
-          description="0 MB left — calls & chat (0.8 MB/min) are paused until you top up."
+          description={`0 MB left — calls & chat (${DATA_BURN_RATES_MB.CHAT_AND_CALLS_PER_MIN} MB/min) are paused until you top up.`}
           onTopUp={onGoToDataSettings}
         />
       )}
@@ -525,7 +530,8 @@ export const DialerKeypadView: React.FC<DialerKeypadViewProps> = ({
             const feeUsd = Math.round(reqUsd * WIRE_COLE_FEE_RATE);
             const netUsd = Math.max(0, reqUsd - feeUsd);
             const netNaira = Math.round(netUsd * liveRate);
-            const canSell = reqUsd >= WIRE_COLE_MIN_CASHOUT_USD && heldUsd + 0.5 >= reqUsd;
+            const wireCapHit = wireColeMonthlyDealsUsed >= WIRE_COLE_MONTHLY_DEAL_LIMIT;
+            const canSell = !wireCapHit && reqUsd >= WIRE_COLE_MIN_CASHOUT_USD && heldUsd + 0.5 >= reqUsd;
             return (
               <div className="rounded-2xl bg-purple-950/45 border border-purple-400/50 p-3 space-y-2">
                 <div className="flex items-center justify-between gap-2">
@@ -535,11 +541,22 @@ export const DialerKeypadView: React.FC<DialerKeypadViewProps> = ({
                       Wallet: ${heldUsd.toLocaleString()} BTC · Total Traded: ${Math.round(wireColeTotalUsdTraded).toLocaleString()} / ${WIRE_COLE_MILESTONE_USD.toLocaleString()}
                     </div>
                   </div>
-                  {(muilox10kInviteUnlocked || wireColeTotalUsdTraded >= WIRE_COLE_MILESTONE_USD) && (
-                    <span className="px-2 py-0.5 rounded bg-fuchsia-500/25 border border-fuchsia-400/50 text-[9px] font-mono font-black text-fuchsia-200">
-                      MUILOX VIP
+                  <div className="flex flex-col items-end gap-1">
+                    <span
+                      className={`px-2 py-0.5 rounded border text-[9px] font-mono font-black ${
+                        wireCapHit
+                          ? 'bg-rose-500/25 border-rose-400/50 text-rose-200'
+                          : 'bg-slate-800/90 border-white/15 text-purple-200'
+                      }`}
+                    >
+                      Deals: {wireColeMonthlyDealsUsed}/{WIRE_COLE_MONTHLY_DEAL_LIMIT}/mo
                     </span>
-                  )}
+                    {(muilox10kInviteUnlocked || wireColeTotalUsdTraded >= WIRE_COLE_MILESTONE_USD) && (
+                      <span className="px-2 py-0.5 rounded bg-fuchsia-500/25 border border-fuchsia-400/50 text-[9px] font-mono font-black text-fuchsia-200">
+                        MUILOX VIP
+                      </span>
+                    )}
+                  </div>
                 </div>
                 <div className="flex flex-wrap items-center gap-1.5">
                   <input
@@ -586,7 +603,9 @@ export const DialerKeypadView: React.FC<DialerKeypadViewProps> = ({
                   }}
                   className="w-full py-2 rounded-xl bg-purple-600 hover:bg-purple-500 disabled:bg-slate-800 disabled:text-slate-500 text-white text-xs font-black cursor-pointer"
                 >
-                  {reqUsd < WIRE_COLE_MIN_CASHOUT_USD
+                  {wireCapHit
+                    ? `MONTHLY LIMIT REACHED (${WIRE_COLE_MONTHLY_DEAL_LIMIT}/${WIRE_COLE_MONTHLY_DEAL_LIMIT})`
+                    : reqUsd < WIRE_COLE_MIN_CASHOUT_USD
                     ? `MIN TRADE $${WIRE_COLE_MIN_CASHOUT_USD}`
                     : `CASHOUT $${reqUsd.toLocaleString()} BTC (+₦${netNaira.toLocaleString()})`}
                 </button>
@@ -761,7 +780,7 @@ export const DialerKeypadView: React.FC<DialerKeypadViewProps> = ({
           {!hasDataNow ? (
             <NoDataPromptBanner
               compact
-              description="No active data to send SMS or chat (0.8 MB/min)."
+              description={`No active data to send SMS or chat (${DATA_BURN_RATES_MB.CHAT_AND_CALLS_PER_MIN} MB/min).`}
               onTopUp={onGoToDataSettings}
             />
           ) : (
@@ -770,7 +789,7 @@ export const DialerKeypadView: React.FC<DialerKeypadViewProps> = ({
                 type="text"
                 value={smsText}
                 onChange={(e) => setSmsText(e.target.value)}
-                placeholder="Write SMS (0.8 MB)..."
+                placeholder={`Write SMS (${DATA_BURN_RATES_MB.CHAT_AND_CALLS_PER_MIN} MB)...`}
                 className="flex-1 rounded-xl bg-slate-900 border border-white/15 px-3 py-2 text-xs text-white"
               />
               <button
@@ -1114,7 +1133,7 @@ export const QcashAppView: React.FC<QcashAppViewProps> = ({
     return (
       <NoDataPromptBanner
         title="No Data — Top Up Bundle"
-        description="Qcash requires an active NTM, 8mobile, Ytel, or Clo data bundle (1.0 MB/action) or Home Wi-Fi."
+        description={`Qcash requires an active NTM, 8mobile, Ytel, or Clo data bundle (${DATA_BURN_RATES_MB.ADS_BANK_QCASH_ACTION} MB/action) or Home Wi-Fi.`}
         onTopUp={onGoToDataSettings}
       />
     );
@@ -1123,18 +1142,27 @@ export const QcashAppView: React.FC<QcashAppViewProps> = ({
   const active = qcashState.activeLoan;
   const remainingDue = active ? Math.max(0, active.totalDueNaira - active.paidNaira) : 0;
   const daysLeft = active ? active.dueDay - dayNumber : 0;
+  const monthKey = getRamazonMonthKey(dayNumber);
+  const loansThisMonth =
+    qcashState.loanMonthKey === monthKey ? qcashState.monthlyLoansTaken ?? 0 : 0;
+  const qcashCapHit = loansThisMonth >= QCASH_MONTHLY_LOAN_LIMIT;
 
   return (
     <div className="space-y-3 text-white pb-6">
       <div className="rounded-2xl bg-gradient-to-br from-rose-900 via-orange-950 to-slate-950 border border-rose-400/40 p-3">
-        <div className="flex items-center justify-between">
+        <div className="flex items-center justify-between gap-2">
           <div>
             <div className="text-[10px] font-black uppercase tracking-widest text-rose-300">Qcash Instant Credit</div>
             <div className="text-base font-black text-white">50% Weekly Interest Ladder</div>
           </div>
-          <span className="px-2 py-1 rounded-lg bg-black/40 border border-white/10 text-[10px] font-black text-amber-300">
-            Tier {qcashState.unlockedTier}/6
-          </span>
+          <div className="flex flex-col items-end gap-1">
+            <span className="px-2 py-0.5 rounded-lg bg-black/40 border border-white/10 text-[10px] font-black text-amber-300">
+              Tier {qcashState.unlockedTier}/6
+            </span>
+            <span className={`px-2 py-0.5 rounded-lg bg-black/40 border border-white/10 text-[9.5px] font-mono font-bold ${qcashCapHit ? 'text-rose-300' : 'text-emerald-300'}`}>
+              Loans: {loansThisMonth}/{QCASH_MONTHLY_LOAN_LIMIT}/mo
+            </span>
+          </div>
         </div>
         {qcashState.creditFrozen && (
           <div className="mt-2 rounded-xl bg-rose-600/30 border border-rose-400 px-2.5 py-1.5 text-[11px] font-bold text-rose-100 flex items-center gap-1.5">
@@ -1226,7 +1254,7 @@ export const QcashAppView: React.FC<QcashAppViewProps> = ({
         <div className="text-[10px] font-black uppercase tracking-wider text-slate-400">Credit Ladder (7-Day Term)</div>
         {QCASH_TIERS.map((spec) => {
           const unlocked = Boolean(qcashState.verifiedNumber) && qcashState.unlockedTier >= spec.tier;
-          const canBorrow = unlocked && !active && !qcashState.creditFrozen;
+          const canBorrow = unlocked && !active && !qcashState.creditFrozen && !qcashCapHit;
           return (
             <div
               key={spec.tier}
@@ -1257,7 +1285,7 @@ export const QcashAppView: React.FC<QcashAppViewProps> = ({
                 }}
                 className="shrink-0 px-3 py-2 rounded-xl bg-rose-600 hover:bg-rose-500 disabled:bg-slate-800 disabled:text-slate-500 text-white text-[11px] font-black cursor-pointer"
               >
-                {active?.tier === spec.tier ? 'Active' : unlocked ? 'Borrow' : 'Locked'}
+                {active?.tier === spec.tier ? 'Active' : qcashCapHit ? `Limit ${QCASH_MONTHLY_LOAN_LIMIT}/${QCASH_MONTHLY_LOAN_LIMIT}` : unlocked ? 'Borrow' : 'Locked'}
               </button>
             </div>
           );

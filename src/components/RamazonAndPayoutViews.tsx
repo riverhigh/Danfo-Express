@@ -19,6 +19,7 @@ import {
 import {
   RAMAZON_BUYER_HUBS,
   RAMAZON_CATALOG,
+  RAMAZON_MONTHLY_DEAL_LIMIT,
   RAMAZON_PRODUCT_MAP,
   WIRE_COLE_TRANCHE_CAP_NGN,
   WIRE_COLE_TRANCHE_INTERVAL_DAYS,
@@ -27,6 +28,7 @@ import {
   getRamazonTrunkCapacity,
   usdToBtc,
 } from '../game/naijaVestAndUnderground';
+import { DATA_BURN_RATES_MB } from '../game/digitalEcosystem';
 import { BUS_PRESETS } from '../game/config';
 import { soundEngine } from '../audio/soundEngine';
 import { NoDataPromptBanner } from './PhoneEcosystemApps';
@@ -118,6 +120,7 @@ export interface RamazonStoreViewProps {
   ramazonShipments: RamazonShipmentRecord[];
   ramazonCargoInventory: Partial<Record<RamazonItemId, number>>;
   ramazonMonthlySales: Record<string, number>;
+  ramazonMonthlyDealsUsed?: number;
   onOrderItem?: (itemId: RamazonItemId, qty: number) => { ok: boolean; msg: string };
   onClaimShipment?: (shipmentId: string) => { ok: boolean; msg: string };
   onNavigateToBuyer?: (hubId: RamazonBuyerHubId) => void;
@@ -133,6 +136,7 @@ export const RamazonStoreView: React.FC<RamazonStoreViewProps> = ({
   ramazonShipments,
   ramazonCargoInventory,
   ramazonMonthlySales,
+  ramazonMonthlyDealsUsed = 0,
   onOrderItem,
   onClaimShipment,
   onNavigateToBuyer,
@@ -152,12 +156,13 @@ export const RamazonStoreView: React.FC<RamazonStoreViewProps> = ({
   const monthKey = getRamazonMonthKey(dayNumber);
   const pendingShipments = ramazonShipments.filter((s) => s.claimedQty < s.qty);
   const btcUsdBalance = btcToUsd(laptopBtcBalance);
+  const monthlyDealCapHit = ramazonMonthlyDealsUsed >= RAMAZON_MONTHLY_DEAL_LIMIT;
 
   if (!hasInternet) {
     return (
       <NoDataPromptBanner
         title="No Data — Top Up Bundle"
-        description="Ramazon Global Import (2.5 MB/min) requires an active data bundle or Fiber2 / Moonlink Wi-Fi."
+        description={`Ramazon Global Import (${DATA_BURN_RATES_MB.LAPTOP_FRAUD_AND_RAMAZON_PER_MIN} MB/min) requires an active data bundle or Fiber2 / Moonlink Wi-Fi.`}
         onTopUp={onOpenDataTopUp}
         topUpLabel="Top Up Data / Connect Wi-Fi"
       />
@@ -192,7 +197,9 @@ export const RamazonStoreView: React.FC<RamazonStoreViewProps> = ({
             <Truck className="w-3.5 h-3.5 text-cyan-300" />
             Trunk ({vehicleName}): <strong>{usedTrunkUnits}/{trunkCapacity}</strong> units ({freeTrunkSlots} free)
           </span>
-          <span className="text-emerald-300">Legit Wholesale Invoices Cool LFCC Trace</span>
+          <span className={monthlyDealCapHit ? 'text-rose-300 font-black' : 'text-amber-300 font-bold'}>
+            Deals: {ramazonMonthlyDealsUsed}/{RAMAZON_MONTHLY_DEAL_LIMIT}/mo
+          </span>
         </div>
       </div>
 
@@ -387,7 +394,7 @@ export const RamazonStoreView: React.FC<RamazonStoreViewProps> = ({
 
                 <button
                   type="button"
-                  disabled={!onOrderItem || !canAfford}
+                  disabled={!onOrderItem || !canAfford || monthlyDealCapHit}
                   onClick={() => {
                     if (!onOrderItem) return;
                     const res = onOrderItem(item.id, qty);
@@ -398,9 +405,11 @@ export const RamazonStoreView: React.FC<RamazonStoreViewProps> = ({
                 >
                   <Bitcoin className="w-3.5 h-3.5" />
                   <span>
-                    {canAfford
-                      ? `BUY ×${qty} (${totalBtc.toFixed(4)} BTC / $${totalUsd.toLocaleString()}) → +₦${totalNairaResell.toLocaleString()}`
-                      : `NEED $${totalUsd.toLocaleString()} BTC IN WALLET`}
+                    {monthlyDealCapHit
+                      ? `MONTHLY LIMIT REACHED (${RAMAZON_MONTHLY_DEAL_LIMIT}/${RAMAZON_MONTHLY_DEAL_LIMIT})`
+                      : canAfford
+                        ? `BUY ×${qty} (${totalBtc.toFixed(4)} BTC / $${totalUsd.toLocaleString()}) → +₦${totalNairaResell.toLocaleString()}`
+                        : `NEED $${totalUsd.toLocaleString()} BTC IN WALLET`}
                   </span>
                 </button>
               </div>

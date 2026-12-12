@@ -24,15 +24,32 @@ import {
   LeasedOfficeRecord,
   OfficeNpcEmployeeRecord,
   OfficeSpaceSpec,
+  OwnedBusinessRecord,
+  RentedCommercialProperty,
   RoadsideShop,
   RoadsideShopItem,
 } from '../types/game';
-import { PHONE_ROOT_COST_NAIRA } from '../game/economyData';
+import {
+  CBC_MONTHLY_WASH_LIMIT,
+  CBC_STORE_CATALOG,
+  PHONE_ROOT_COST_NAIRA,
+} from '../game/economyData';
+import { btcToUsd, getRamazonMonthKey } from '../game/naijaVestAndUnderground';
 import { soundEngine } from '../audio/soundEngine';
+
+export interface WalkableBusinessSpec {
+  id: string;
+  name: string;
+  location: string;
+  icon: string;
+  kind: 'OWNED_BIZ' | 'COMMERCIAL';
+  dailyIncomeNaira: number;
+}
 
 export type CommercialInteriorTarget =
   | { kind: 'STORE'; shop: RoadsideShop }
-  | { kind: 'OFFICE'; office: OfficeSpaceSpec };
+  | { kind: 'OFFICE'; office: OfficeSpaceSpec }
+  | { kind: 'BUSINESS'; biz: WalkableBusinessSpec };
 
 interface CommercialInterior2DProps {
   target: CommercialInteriorTarget | null;
@@ -41,6 +58,11 @@ interface CommercialInterior2DProps {
   playerName: string;
   playerGender?: 'MALE' | 'FEMALE';
   hygienePercent?: number;
+  dayNumber?: number;
+  laptopBtcBalance?: number;
+  businessMonthlyWashes?: Record<string, { monthKey: number; count: number }>;
+  ownedBusinesses?: OwnedBusinessRecord[];
+  rentedCommercial?: RentedCommercialProperty[];
   onClose: () => void;
   // Store callbacks
   onBuyShopItem: (item: RoadsideShopItem, consumeImmediately?: boolean) => void;
@@ -51,11 +73,29 @@ interface CommercialInterior2DProps {
   laptopOwned?: boolean;
   laptopBroken?: boolean;
   onOpenLaptopRepair?: () => void;
-  // Office callbacks
+  // Office & Business callbacks
   leasedOffices?: LeasedOfficeRecord[];
   officeEmployees?: OfficeNpcEmployeeRecord[];
   cbcCompanies?: CbcCompanyRecord[];
   onLeaseOffice?: (officeId: string, payFrom: 'WALLET' | 'BANK') => { ok: boolean; msg: string };
+  onBuyWholesaleStoreStock?: (
+    companyId: string,
+    productId: string,
+    qty: number,
+    payFrom: 'PERSONAL_BANK' | 'COMPANY_BANK' | 'WALLET'
+  ) => { ok: boolean; msg: string };
+  onResellStoreStock?: (
+    companyId: string,
+    productId: string,
+    qty: number,
+    useStolenBtcWash: boolean
+  ) => { ok: boolean; msg: string };
+  onRunAgencyBusinessSale?: (
+    businessId: string,
+    businessName: string,
+    estimatedSaleProfitNaira: number,
+    useStolenBtcWash: boolean
+  ) => { ok: boolean; msg: string };
   onOpenMyBiz?: () => void;
 }
 
@@ -66,7 +106,17 @@ interface FloorStation {
   icon: string;
   x: number; // percentage 10..90
   y: number; // percentage 15..88
-  role: 'EXIT' | 'CATALOG' | 'DINING' | 'CHECKOUT' | 'WASH' | 'ROOT_DESK' | 'LAPTOP_DESK' | 'EXEC_DESK' | 'STAFF_DESK';
+  role:
+    | 'EXIT'
+    | 'CATALOG'
+    | 'DINING'
+    | 'CHECKOUT'
+    | 'WASH'
+    | 'ROOT_DESK'
+    | 'LAPTOP_DESK'
+    | 'EXEC_DESK'
+    | 'STAFF_DESK'
+    | 'SALES_COUNTER';
   deskIdx?: number;
   staff?: OfficeNpcEmployeeRecord | null;
 }
@@ -78,6 +128,11 @@ export const CommercialInterior2D: React.FC<CommercialInterior2DProps> = ({
   playerName,
   playerGender = 'MALE',
   hygienePercent = 100,
+  dayNumber = 1,
+  laptopBtcBalance = 0,
+  businessMonthlyWashes = {},
+  ownedBusinesses = [],
+  rentedCommercial = [],
   onClose,
   onBuyShopItem,
   onWashHandsFree,
@@ -90,6 +145,9 @@ export const CommercialInterior2D: React.FC<CommercialInterior2DProps> = ({
   officeEmployees = [],
   cbcCompanies = [],
   onLeaseOffice,
+  onBuyWholesaleStoreStock,
+  onResellStoreStock,
+  onRunAgencyBusinessSale,
   onOpenMyBiz,
 }) => {
   const [avatarPos, setAvatarPos] = useState<{ x: number; y: number }>({ x: 50, y: 80 });
@@ -103,6 +161,7 @@ export const CommercialInterior2D: React.FC<CommercialInterior2DProps> = ({
   const isStore = target?.kind === 'STORE';
   const shop = target?.kind === 'STORE' ? target.shop : null;
   const office = target?.kind === 'OFFICE' ? target.office : null;
+  const biz = target?.kind === 'BUSINESS' ? target.biz : null;
 
   const isBokuaa = Boolean(shop && shop.brand === 'BOKUAA');
   const isYokoya = Boolean(shop && (shop.brand === 'YOKOYA' || shop.category === 'BUKKA'));
@@ -328,13 +387,27 @@ export const CommercialInterior2D: React.FC<CommercialInterior2DProps> = ({
           role: 'EXEC_DESK',
         },
       ];
+      if (currentLease && companiesAtOffice.length > 0) {
+        list.push({
+          id: 'sales-counter',
+          label: 'Client Sales & Wash Counter',
+          sublabel:
+            staffAtOffice.length > 0
+              ? `${staffAtOffice.length} NPC(s) ready for sales & BTC wash`
+              : 'Hire NPC staff to run sales',
+          icon: '💸',
+          x: 76,
+          y: 56,
+          role: 'SALES_COUNTER',
+        });
+      }
       for (let i = 0; i < deskCap; i++) {
         const emp = staffAtOffice[i] || null;
         const pos = deskCoords[i] || { x: 30, y: 50 };
         list.push({
           id: `staff-desk-${i}`,
           label: emp ? emp.name : `Workstation #${i + 1}`,
-          sublabel: emp ? `${emp.role} · +₦${emp.dailyRevenueBoostNaira.toLocaleString()}/d` : 'Empty desk (hire in MyBiz)',
+          sublabel: emp ? `${emp.role} · Executes sales & washes` : 'Empty desk (hire in MyBiz)',
           icon: emp ? emp.avatar : '🖥️',
           x: pos.x,
           y: pos.y,
@@ -355,8 +428,80 @@ export const CommercialInterior2D: React.FC<CommercialInterior2DProps> = ({
       return list;
     }
 
+    if (biz) {
+      const hasOfficeAndStaff = leasedOffices.length > 0 && officeEmployees.length > 0;
+      const list: FloorStation[] = [
+        {
+          id: 'sales-counter',
+          label: 'Sales & BTC Wash Counter',
+          sublabel: hasOfficeAndStaff
+            ? `${officeEmployees[0].name} ready · Profit after sale`
+            : 'Rent Office + Hire NPC Staff first',
+          icon: '💸',
+          x: 74,
+          y: 30,
+          role: 'SALES_COUNTER',
+        },
+        {
+          id: 'main-catalog',
+          label: 'Dispatch & Operations Desk',
+          sublabel: `${biz.location} · Margin & Wash Quota`,
+          icon: biz.icon || '🏪',
+          x: 26,
+          y: 30,
+          role: 'CATALOG',
+        },
+      ];
+      const staffCoords = [
+        { x: 24, y: 58 },
+        { x: 50, y: 58 },
+        { x: 76, y: 58 },
+      ];
+      for (let i = 0; i < 3; i++) {
+        const emp = officeEmployees[i] || null;
+        const pos = staffCoords[i];
+        list.push({
+          id: `staff-desk-${i}`,
+          label: emp ? emp.name : `NPC Desk #${i + 1}`,
+          sublabel: emp ? `${emp.role} · Active Clerk` : 'Unstaffed (hire in MyBiz)',
+          icon: emp ? emp.avatar : '🪑',
+          x: pos.x,
+          y: pos.y,
+          role: 'STAFF_DESK',
+          deskIdx: i,
+          staff: emp,
+        });
+      }
+      list.push({
+        id: 'exit-door',
+        label: 'Shopfront Exit',
+        sublabel: 'Step back outside',
+        icon: '🚪',
+        x: 50,
+        y: 88,
+        role: 'EXIT',
+      });
+      return list;
+    }
+
     return [];
-  }, [shop, office, isBokuaa, isYokoya, isTechHub, isAutoParts, phoneRooted, laptopOwned, laptopBroken, currentLease, staffAtOffice]);
+  }, [
+    shop,
+    office,
+    biz,
+    isBokuaa,
+    isYokoya,
+    isTechHub,
+    isAutoParts,
+    phoneRooted,
+    laptopOwned,
+    laptopBroken,
+    currentLease,
+    staffAtOffice,
+    companiesAtOffice.length,
+    leasedOffices.length,
+    officeEmployees,
+  ]);
 
   useEffect(() => {
     if (!target) return;
@@ -364,7 +509,9 @@ export const CommercialInterior2D: React.FC<CommercialInterior2DProps> = ({
     targetPosRef.current = null;
     setFeedback(null);
     setFilterCategory('ALL');
-    setSelectedStationId(target.kind === 'STORE' ? 'main-catalog' : 'exec-desk');
+    setSelectedStationId(
+      target.kind === 'STORE' ? 'main-catalog' : target.kind === 'BUSINESS' ? 'sales-counter' : 'exec-desk'
+    );
   }, [target]);
 
   // Smooth WASD / Arrow / Click-to-walk 2D avatar movement loop
@@ -455,11 +602,6 @@ export const CommercialInterior2D: React.FC<CommercialInterior2DProps> = ({
     }
   }, [avatarPos, stations, target, selectedStationId]);
 
-  if (!target) return null;
-
-  const selectedStation = stations.find((s) => s.id === selectedStationId) || stations[0];
-  const totalFunds = walletNaira + bankBalanceNaira;
-
   const shopItems = useMemo(() => {
     const raw = shop?.items || [];
     if (filterCategory === 'EDIBLE') {
@@ -470,6 +612,13 @@ export const CommercialInterior2D: React.FC<CommercialInterior2DProps> = ({
     }
     return raw;
   }, [shop, filterCategory]);
+
+  if (!target) return null;
+
+  const selectedStation = stations.find((s) => s.id === selectedStationId) || stations[0];
+  const totalFunds = walletNaira + bankBalanceNaira;
+  const currentMonthKey = getRamazonMonthKey(dayNumber);
+  const laptopBtcUsd = btcToUsd(laptopBtcBalance);
 
   const moveAvatarToward = (x: number, y: number, station?: FloorStation) => {
     targetPosRef.current = { x, y };
@@ -500,6 +649,8 @@ export const CommercialInterior2D: React.FC<CommercialInterior2DProps> = ({
     ? 'from-rose-950 via-stone-950 to-stone-950 border-rose-400'
     : office
     ? 'from-indigo-950 via-slate-950 to-stone-950 border-indigo-400'
+    : biz
+    ? 'from-emerald-950 via-slate-950 to-stone-950 border-emerald-400'
     : 'from-amber-950 via-stone-950 to-stone-950 border-amber-400';
 
   const floorGridClass = isBokuaa
@@ -510,13 +661,17 @@ export const CommercialInterior2D: React.FC<CommercialInterior2DProps> = ({
     ? 'bg-gradient-to-br from-slate-950 via-cyan-950/45 to-slate-900 border-cyan-500/40'
     : office
     ? 'bg-gradient-to-br from-slate-900 via-indigo-950/55 to-slate-950 border-indigo-500/40'
+    : biz
+    ? 'bg-gradient-to-br from-slate-900 via-emerald-950/50 to-slate-950 border-emerald-500/40'
     : 'bg-gradient-to-br from-stone-900 via-amber-950/40 to-stone-950 border-amber-500/40';
 
-  const titleText = shop ? shop.name : office ? office.name : 'Interior';
+  const titleText = shop ? shop.name : office ? office.name : biz ? biz.name : 'Interior';
   const subtitleText = shop
     ? `${shop.locationName} · 2D Walk-In Interior`
     : office
     ? `${office.district} · ${office.deskCapacity}-Desk Commercial Suite`
+    : biz
+    ? `${biz.location} · 2D Walkable Business Floorplan`
     : '';
 
   return (
@@ -531,7 +686,7 @@ export const CommercialInterior2D: React.FC<CommercialInterior2DProps> = ({
         <div className="px-4 py-3 border-b border-white/10 flex flex-wrap items-center justify-between gap-3 shrink-0">
           <div className="flex items-center gap-3 min-w-0">
             <div className="w-10 h-10 rounded-2xl bg-white/10 border border-white/20 flex items-center justify-center text-xl shrink-0">
-              {isBokuaa ? '🛒' : isYokoya ? '🍲' : isTechHub ? '💻' : isAutoParts ? '🔧' : office ? '🏢' : '🏪'}
+              {isBokuaa ? '🛒' : isYokoya ? '🍲' : isTechHub ? '💻' : isAutoParts ? '🔧' : office ? '🏢' : biz ? biz.icon || '🏪' : '🏪'}
             </div>
             <div className="min-w-0">
               <div className="text-[10px] font-mono font-black uppercase tracking-wider text-amber-300 truncate">
@@ -545,6 +700,8 @@ export const CommercialInterior2D: React.FC<CommercialInterior2DProps> = ({
                   ? 'LADIPO AUTO SPARES BAY'
                   : office
                   ? `${office.corridor} OFFICE SUITE · ${currentLease ? 'LEASED BY YOU' : 'AVAILABLE FOR LEASE'}`
+                  : biz
+                  ? `${biz.kind === 'OWNED_BIZ' ? 'OWNED BUSINESS' : 'COMMERCIAL SHOP'} · 2D FLOORPLAN`
                   : 'LAGOS STORE 2D INTERIOR'}
               </div>
               <h2 className="text-sm sm:text-base font-black font-['Bungee'] text-white truncate">{titleText}</h2>
@@ -617,6 +774,12 @@ export const CommercialInterior2D: React.FC<CommercialInterior2DProps> = ({
                 <div className="absolute left-[6%] top-[12%] right-[6%] h-[8%] rounded-lg bg-indigo-500/15 border border-indigo-400/30 text-[8px] font-mono text-indigo-200 flex items-center justify-between px-3">
                   <span>{office.shortName.toUpperCase()} FLOORPLAN</span>
                   <span>{staffAtOffice.length}/{office.deskCapacity} DESKS STAFFED</span>
+                </div>
+              )}
+              {biz && (
+                <div className="absolute left-[6%] top-[12%] right-[6%] h-[8%] rounded-lg bg-emerald-500/15 border border-emerald-400/30 text-[8px] font-mono text-emerald-200 flex items-center justify-between px-3">
+                  <span>{biz.name.toUpperCase()} FLOORPLAN</span>
+                  <span>{officeEmployees.length} NPC STAFF · {leasedOffices.length} OFFICE(S)</span>
                 </div>
               )}
 
@@ -818,7 +981,7 @@ export const CommercialInterior2D: React.FC<CommercialInterior2DProps> = ({
                     <p className="text-[11px] text-stone-300">
                       {laptopOwned
                         ? laptopBroken
-                          ? 'Your laptop has hardware damage. Service it here to restore full performance.'
+                          ? 'Your laptop has hardware damage. Service it here to restore full performance (courier pickup available even if left at home).'
                           : 'Your laptop is currently healthy and running smoothly.'
                         : 'Buy a Wire Laptop through the street tech contact before bringing it here for repairs.'}
                     </p>
@@ -826,7 +989,6 @@ export const CommercialInterior2D: React.FC<CommercialInterior2DProps> = ({
                       <button
                         type="button"
                         onClick={() => {
-                          onClose();
                           onOpenLaptopRepair();
                         }}
                         className="w-full py-2 rounded-xl bg-indigo-400 hover:bg-indigo-300 text-stone-950 font-black text-xs cursor-pointer"
@@ -1036,14 +1198,78 @@ export const CommercialInterior2D: React.FC<CommercialInterior2DProps> = ({
                         </div>
                       </div>
                       {companiesAtOffice.length > 0 && (
-                        <div className="p-2.5 rounded-xl bg-stone-900/90 border border-emerald-500/30 text-[11px]">
-                          <div className="font-bold text-emerald-300 mb-1">Registered Branch HQ</div>
-                          {companiesAtOffice.map((c) => (
-                            <div key={c.id} className="text-stone-200 flex items-center justify-between">
-                              <span>{c.name}</span>
-                              <span className="font-mono text-[10px] text-stone-400">{c.rcNumber}</span>
-                            </div>
-                          ))}
+                        <div className="p-2.5 rounded-xl bg-stone-900/90 border border-emerald-500/30 text-[11px] space-y-2">
+                          <div className="font-bold text-emerald-300">Registered Branch HQ &amp; NPC Sales Desk</div>
+                          {companiesAtOffice.map((c) => {
+                            const washRec = c.washMonthKey === currentMonthKey ? c.monthlyWashCount || 0 : 0;
+                            const hasBranchStaff = staffAtOffice.length > 0;
+                            const prod =
+                              CBC_STORE_CATALOG.find((p) => p.category === c.category) || CBC_STORE_CATALOG[0];
+                            const stockHeld = prod ? c.storeInventory?.[prod.id] || 0 : 0;
+                            return (
+                              <div key={c.id} className="p-2 rounded-lg bg-stone-950 border border-white/10 space-y-1.5">
+                                <div className="flex items-center justify-between">
+                                  <span className="font-bold text-white">{c.name}</span>
+                                  <span className="font-mono text-[10px] text-amber-300">
+                                    Wash: {washRec}/{CBC_MONTHLY_WASH_LIMIT}/mo · Bank ₦{c.companyBankBalanceNaira.toLocaleString()}
+                                  </span>
+                                </div>
+                                {prod && (
+                                  <div className="text-[10px] text-stone-300 flex items-center justify-between">
+                                    <span>{prod.icon} {prod.name} (In stock: {stockHeld})</span>
+                                    <span className="font-mono text-emerald-300">
+                                      Buy ₦{prod.wholesaleNaira.toLocaleString()} → Sell ₦{prod.retailNaira.toLocaleString()}
+                                    </span>
+                                  </div>
+                                )}
+                                <div className="grid grid-cols-3 gap-1.5">
+                                  <button
+                                    type="button"
+                                    disabled={!prod || !onBuyWholesaleStoreStock}
+                                    onClick={() => {
+                                      if (!prod || !onBuyWholesaleStoreStock) return;
+                                      const res = onBuyWholesaleStoreStock(c.id, prod.id, 1, 'PERSONAL_BANK');
+                                      setFeedback(res.msg);
+                                    }}
+                                    className="py-1.5 px-2 rounded-lg bg-sky-500/20 hover:bg-sky-500/35 border border-sky-400/40 text-sky-200 text-[10px] font-bold cursor-pointer"
+                                  >
+                                    +Stock (1)
+                                  </button>
+                                  <button
+                                    type="button"
+                                    disabled={!prod || !onResellStoreStock || !hasBranchStaff || stockHeld <= 0}
+                                    onClick={() => {
+                                      if (!prod || !onResellStoreStock) return;
+                                      const res = onResellStoreStock(c.id, prod.id, 1, false);
+                                      setFeedback(res.msg);
+                                    }}
+                                    className="py-1.5 px-2 rounded-lg bg-emerald-500/25 hover:bg-emerald-500/40 disabled:opacity-40 border border-emerald-400/50 text-emerald-200 text-[10px] font-bold cursor-pointer"
+                                  >
+                                    Sell Clean
+                                  </button>
+                                  <button
+                                    type="button"
+                                    disabled={
+                                      !prod ||
+                                      !onResellStoreStock ||
+                                      !hasBranchStaff ||
+                                      stockHeld <= 0 ||
+                                      washRec >= CBC_MONTHLY_WASH_LIMIT ||
+                                      laptopBtcUsd < 20
+                                    }
+                                    onClick={() => {
+                                      if (!prod || !onResellStoreStock) return;
+                                      const res = onResellStoreStock(c.id, prod.id, 1, true);
+                                      setFeedback(res.msg);
+                                    }}
+                                    className="py-1.5 px-2 rounded-lg bg-purple-500/25 hover:bg-purple-500/40 disabled:opacity-40 border border-purple-400/50 text-purple-200 text-[10px] font-bold cursor-pointer"
+                                  >
+                                    Wash BTC
+                                  </button>
+                                </div>
+                              </div>
+                            );
+                          })}
                         </div>
                       )}
                     </div>
@@ -1071,7 +1297,7 @@ export const CommercialInterior2D: React.FC<CommercialInterior2DProps> = ({
                   </div>
                   {staffAtOffice.length === 0 ? (
                     <div className="text-[11px] text-stone-400">
-                      No staff stationed on this floor yet. Lease this space and hire specialists inside MyBiz.
+                      No staff stationed on this floor yet. Lease this space and hire specialists inside MyBiz so NPCs can run sales &amp; BTC washes.
                     </div>
                   ) : (
                     staffAtOffice.map((emp) => (
@@ -1079,13 +1305,135 @@ export const CommercialInterior2D: React.FC<CommercialInterior2DProps> = ({
                         <span>
                           {emp.avatar} {emp.name} ({emp.role})
                         </span>
-                        <span className="font-mono text-emerald-300">+₦{emp.dailyRevenueBoostNaira.toLocaleString()}/d</span>
+                        <span className="font-mono text-emerald-300">Active Clerk · Sales Ready</span>
                       </div>
                     ))
                   )}
                 </div>
               </div>
             )}
+
+            {biz && (() => {
+              const hasOffice = leasedOffices.length > 0;
+              const hasStaff = officeEmployees.length > 0;
+              const opsReady = hasOffice && hasStaff;
+              const washTracker = businessMonthlyWashes[biz.id];
+              const usedWashes =
+                washTracker && washTracker.monthKey === currentMonthKey ? washTracker.count : 0;
+              const washCapHit = usedWashes >= CBC_MONTHLY_WASH_LIMIT;
+              const isOwnedHere = ownedBusinesses.some((b) => b.id === biz.id);
+              const isRentedHere = rentedCommercial.some((r) => r.id === biz.id);
+              return (
+                <div className="space-y-3">
+                  <div className="p-3.5 rounded-2xl bg-emerald-950/55 border border-emerald-400/50 space-y-2.5">
+                    <div className="flex items-center justify-between gap-2">
+                      <div className="flex items-center gap-2 text-emerald-300 font-black text-xs">
+                        <Building2 className="w-4 h-4" />
+                        <span>{selectedStation?.label || biz.name}</span>
+                      </div>
+                      <span className="px-2 py-0.5 rounded-md text-[9.5px] font-mono font-black bg-emerald-500/20 text-emerald-200 border border-emerald-400/40">
+                        {isOwnedHere ? 'OWNED' : isRentedHere ? 'LEASED' : 'PREMISES'}
+                      </span>
+                    </div>
+
+                    <div className="grid grid-cols-2 gap-2 text-[10.5px] font-mono">
+                      <div className="p-2 rounded-xl bg-stone-900/90 border border-white/10">
+                        <div className="text-stone-400">Est. Profit Per Sale</div>
+                        <div className="font-black text-emerald-300">+₦{biz.dailyIncomeNaira.toLocaleString()}</div>
+                      </div>
+                      <div className="p-2 rounded-xl bg-stone-900/90 border border-white/10">
+                        <div className="text-stone-400">Monthly BTC Washes</div>
+                        <div className={`font-black ${washCapHit ? 'text-rose-300' : 'text-purple-300'}`}>
+                          {usedWashes} / {CBC_MONTHLY_WASH_LIMIT} this mo
+                        </div>
+                      </div>
+                    </div>
+
+                    {!opsReady ? (
+                      <div className="p-3 rounded-xl bg-amber-950/60 border border-amber-400/50 text-amber-200 text-xs space-y-1">
+                        <div className="font-black">⚠️ Office &amp; NPC Staff Required Before Gains</div>
+                        <p className="text-[11px] text-amber-100/90 leading-snug">
+                          Rent an office ({leasedOffices.length}/1 leased) and hire NPC staff ({officeEmployees.length}/1 hired) in MyBiz first. NPCs execute customer sales &amp; BTC fund washing — profit is earned only after an executed sale.
+                        </p>
+                      </div>
+                    ) : (
+                      <div className="p-2.5 rounded-xl bg-stone-900/90 border border-emerald-400/35 text-[11px] text-emerald-200">
+                        ✅ Lead Clerk <strong className="text-white">{officeEmployees[0].name}</strong> ({officeEmployees[0].role}) is staffed on-floor and ready to close sales &amp; process washes.
+                      </div>
+                    )}
+
+                    <div className="grid grid-cols-1 sm:grid-cols-2 gap-2 pt-1">
+                      <button
+                        type="button"
+                        disabled={!opsReady || !onRunAgencyBusinessSale}
+                        onClick={() => {
+                          if (!onRunAgencyBusinessSale) return;
+                          const res = onRunAgencyBusinessSale(biz.id, biz.name, biz.dailyIncomeNaira, false);
+                          setFeedback(res.msg);
+                        }}
+                        className="py-2.5 px-3 rounded-xl bg-emerald-400 hover:bg-emerald-300 disabled:bg-stone-800 disabled:text-stone-500 text-stone-950 font-black text-xs cursor-pointer"
+                      >
+                        💸 Run Customer Sale (+₦{biz.dailyIncomeNaira.toLocaleString()})
+                      </button>
+                      <button
+                        type="button"
+                        disabled={!opsReady || washCapHit || laptopBtcUsd < 20 || !onRunAgencyBusinessSale}
+                        onClick={() => {
+                          if (!onRunAgencyBusinessSale) return;
+                          const res = onRunAgencyBusinessSale(biz.id, biz.name, biz.dailyIncomeNaira, true);
+                          setFeedback(res.msg);
+                        }}
+                        className="py-2.5 px-3 rounded-xl bg-purple-600 hover:bg-purple-500 disabled:bg-stone-800 disabled:text-stone-500 text-white font-black text-xs cursor-pointer"
+                      >
+                        {washCapHit
+                          ? `🧼 Wash Cap Hit (${CBC_MONTHLY_WASH_LIMIT}/${CBC_MONTHLY_WASH_LIMIT})`
+                          : `🧼 NPC Wash BTC (${usedWashes}/${CBC_MONTHLY_WASH_LIMIT})`}
+                      </button>
+                    </div>
+
+                    <div className="text-[10px] font-mono text-stone-400 flex items-center justify-between">
+                      <span>Laptop Stolen BTC Wallet: ${laptopBtcUsd.toLocaleString()}</span>
+                      <span>No passive daily drip — profit only after sale</span>
+                    </div>
+
+                    {onOpenMyBiz && (
+                      <button
+                        type="button"
+                        onClick={() => {
+                          onClose();
+                          onOpenMyBiz();
+                        }}
+                        className="w-full py-2 rounded-xl bg-stone-800 hover:bg-stone-700 text-emerald-200 font-bold text-xs cursor-pointer border border-emerald-400/30 flex items-center justify-center gap-2"
+                      >
+                        <Users className="w-3.5 h-3.5" />
+                        <span>Manage Offices &amp; NPC Staff in MyBiz</span>
+                      </button>
+                    )}
+                  </div>
+
+                  <div className="p-3 rounded-2xl bg-stone-900/80 border border-white/10 space-y-1.5">
+                    <div className="text-[11px] font-black text-stone-200 flex items-center gap-1.5">
+                      <Users className="w-3.5 h-3.5 text-emerald-300" />
+                      <span>Assigned NPC Operations Team ({officeEmployees.length})</span>
+                    </div>
+                    {officeEmployees.length === 0 ? (
+                      <div className="text-[11px] text-stone-400">
+                        No NPC staff hired yet. Open MyBiz → Offices &amp; HR to rent an office and hire clerks.
+                      </div>
+                    ) : (
+                      officeEmployees.map((emp) => (
+                        <div key={emp.id} className="flex items-center justify-between text-[11px] text-stone-200 py-1 border-b border-white/5 last:border-0">
+                          <span>
+                            {emp.avatar} {emp.name} ({emp.role})
+                          </span>
+                          <span className="font-mono text-emerald-300">Executes Sales &amp; BTC Wash</span>
+                        </div>
+                      ))
+                    )}
+                  </div>
+                </div>
+              );
+            })()}
           </div>
         </div>
       </div>

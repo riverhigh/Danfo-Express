@@ -258,6 +258,11 @@ export interface SaveData {
   ahmedaTotalBulkSoldNaira?: number;
   ownedLaptopSoftware?: LaptopSoftwareId[];
   lastTraceScrubDay?: number;
+  ramazonMonthlyDeals?: Record<string, number>;
+  wireColeMonthlyDeals?: Record<string, number>;
+  weeklyFraudHackWeekKey?: number;
+  weeklyFraudHackCount?: number;
+  businessMonthlyWashes?: Record<string, { monthKey: number; count: number }>;
 }
 
 export const MONTHLY_BILL_CYCLE_DAYS = 30;
@@ -535,6 +540,11 @@ export const DEFAULT_SAVE: SaveData = {
   homeFurnitureLayout: {},
   ownedLaptopSoftware: [],
   lastTraceScrubDay: 0,
+  ramazonMonthlyDeals: {},
+  wireColeMonthlyDeals: {},
+  weeklyFraudHackWeekKey: 0,
+  weeklyFraudHackCount: 0,
+  businessMonthlyWashes: {},
 };
 
 const SLOTS_KEY = 'danfo_express_slots_v2';
@@ -1234,6 +1244,11 @@ function normalizeSave(raw: any): SaveData {
       ? parsed.cbcCompanies
           .filter((c: any) => c && typeof c.id === 'string' && typeof c.name === 'string')
           .slice(0, 5)
+          .map((c: any) => ({
+            ...c,
+            washMonthKey: typeof c.washMonthKey === 'number' && Number.isFinite(c.washMonthKey) ? c.washMonthKey : 0,
+            monthlyWashCount: typeof c.monthlyWashCount === 'number' && Number.isFinite(c.monthlyWashCount) ? Math.max(0, Math.round(c.monthlyWashCount)) : 0,
+          }))
       : [],
     leasedOffices: Array.isArray(parsed.leasedOffices)
       ? parsed.leasedOffices
@@ -1302,6 +1317,8 @@ function normalizeSave(raw: any): SaveData {
         completedRepayments: typeof rawQ.completedRepayments === 'number' && Number.isFinite(rawQ.completedRepayments) ? Math.max(0, Math.round(rawQ.completedRepayments)) : 0,
         creditFrozen: Boolean(rawQ.creditFrozen),
         defaultCount: typeof rawQ.defaultCount === 'number' && Number.isFinite(rawQ.defaultCount) ? Math.max(0, Math.round(rawQ.defaultCount)) : 0,
+        loanMonthKey: typeof rawQ.loanMonthKey === 'number' && Number.isFinite(rawQ.loanMonthKey) ? Math.max(0, Math.round(rawQ.loanMonthKey)) : 0,
+        monthlyLoansTaken: typeof rawQ.monthlyLoansTaken === 'number' && Number.isFinite(rawQ.monthlyLoansTaken) ? Math.max(0, Math.round(rawQ.monthlyLoansTaken)) : 0,
         activeLoan: rawLoan
           ? {
               tier: loanTier,

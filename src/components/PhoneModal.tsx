@@ -229,6 +229,7 @@ import {
   formatMbCompact,
 } from './PhoneEcosystemApps';
 import { RamazonStoreView } from './RamazonAndPayoutViews';
+import { PhonePlugMiniGame } from './PhonePlugMiniGame';
 
 interface DanfoLoanPhoneState {
   unlocked?: boolean;
@@ -521,6 +522,9 @@ interface PhoneModalProps {
     companyId?: string | null
   ) => { ok: boolean; msg: string };
   onWorkUnilagCareerShift?: (degreeId: UnilagDegreeId) => { ok: boolean; msg: string };
+  ramazonMonthlyDealsUsed?: number;
+  wireColeMonthlyDealsUsed?: number;
+  onEnterOffice2D?: (officeId: string) => void;
 }
 
 export type PhoneApp =
@@ -812,6 +816,8 @@ export const PhoneModal: React.FC<PhoneModalProps> = ({
   ramazonShipments = [],
   ramazonCargoInventory = {},
   ramazonMonthlySales = {},
+  ramazonMonthlyDealsUsed = 0,
+  wireColeMonthlyDealsUsed = 0,
   onOrderRamazonItem,
   onClaimRamazonShipment,
   onNavigateToRamazonBuyer,
@@ -844,9 +850,11 @@ export const PhoneModal: React.FC<PhoneModalProps> = ({
   onBuyInsiderStockTip,
   onSellBulkToAhmeda,
   ahmedaTotalBulkSoldNaira = 0,
+  onEnterOffice2D,
 }) => {
   const [careerShiftNotice, setCareerShiftNotice] = useState<{ ok: boolean; msg: string } | null>(null);
   const [outDriveRegFeedback, setOutDriveRegFeedback] = useState<string | null>(null);
+  const [showPlugMiniGame, setShowPlugMiniGame] = useState<boolean>(false);
   const phoneBattery = Math.max(0, Math.min(100, Math.round(phoneBatteryPercent ?? gameState.phoneBatteryPercent ?? 84)));
   const ownPowerBank = Boolean(hasPowerBank ?? gameState.hasPowerBank);
   const pbPercent = Math.max(0, Math.min(100, Math.round(powerBankPercent ?? gameState.powerBankPercent ?? 0)));
@@ -1036,7 +1044,12 @@ export const PhoneModal: React.FC<PhoneModalProps> = ({
     const shouldDrainRamazon = activeApp === 'RAMAZON' && hasInternetGlobal;
     if (!shouldDrainYtube && !shouldDrainNt5 && !shouldDrainRamazon) return;
 
+    let tickIdx = 0;
     const iv = window.setInterval(() => {
+      tickIdx += 1;
+      if (tickIdx % 2 === 0) {
+        onDrainPhoneBattery?.(1);
+      }
       if (shouldDrainYtube) {
         const res = onConsumeOnlineData?.(DATA_BURN_RATES_MB.YTUBE_STREAM_PER_MIN * (2 / 60), {
           silentZero: true,
@@ -1066,7 +1079,7 @@ export const PhoneModal: React.FC<PhoneModalProps> = ({
       }
     }, 2000);
     return () => window.clearInterval(iv);
-  }, [isOpen, activeApp, ytubePlaying, hasInternetGlobal, onConsumeOnlineData, setGameState]);
+  }, [isOpen, activeApp, ytubePlaying, hasInternetGlobal, onConsumeOnlineData, onDrainPhoneBattery, setGameState]);
 
   const mpConnected = useMultiplayerStore((s) => s.connected);
   const mpConnecting = useMultiplayerStore((s) => s.connecting);
@@ -1249,7 +1262,7 @@ export const PhoneModal: React.FC<PhoneModalProps> = ({
       const net = onConsumeOnlineData(DATA_BURN_RATES_MB.ADS_BANK_QCASH_ACTION);
       if (!net.ok) return;
     }
-    onDrainPhoneBattery?.(3);
+    onDrainPhoneBattery?.(6);
     const nextBank = currentBank - cleanAmt;
     soundEngine.playCoin();
     onUpdateBalances?.(
@@ -1295,7 +1308,7 @@ export const PhoneModal: React.FC<PhoneModalProps> = ({
       const net = onConsumeOnlineData(DATA_BURN_RATES_MB.ADS_BANK_QCASH_ACTION);
       if (!net.ok) return;
     }
-    onDrainPhoneBattery?.(2);
+    onDrainPhoneBattery?.(5);
     const nextBank = currentBank - item.price;
     soundEngine.playCoin();
     onUpdateBalances?.(
@@ -1507,9 +1520,7 @@ export const PhoneModal: React.FC<PhoneModalProps> = ({
                 {computedPowerSummary.effectivePowerOn && onChargePhone && (
                   <button
                     type="button"
-                    onClick={() => {
-                      if (onChargePhone()) soundEngine.playUpgradeChime();
-                    }}
+                    onClick={() => setShowPlugMiniGame(true)}
                     className="w-full py-2.5 rounded-xl bg-emerald-400 hover:bg-emerald-300 text-stone-950 font-black text-xs cursor-pointer"
                   >
                     ⚡ Plug Into Powered Outlet (100%)
@@ -1650,7 +1661,7 @@ export const PhoneModal: React.FC<PhoneModalProps> = ({
                     break;
                   case 'SERVER_CONNECT':
                     soundEngine.playCoin();
-                    onDrainPhoneBattery?.(2);
+                    onDrainPhoneBattery?.(4);
                     setScNotice(null);
                     setActiveApp('SERVER_CONNECT');
                     break;
@@ -1726,7 +1737,7 @@ export const PhoneModal: React.FC<PhoneModalProps> = ({
                       return;
                     }
                     soundEngine.playCoin();
-                    onDrainPhoneBattery?.(2);
+                    onDrainPhoneBattery?.(4);
                     setShowBillboardAdmin(true);
                     break;
                   case 'FLEET_HIRE':
@@ -4533,7 +4544,7 @@ export const PhoneModal: React.FC<PhoneModalProps> = ({
                             { x: targetX, z: targetZ, isOffCorridor: rideIsOffCorridor }
                           );
                           if (ok) {
-                            onDrainPhoneBattery?.(3);
+                            onDrainPhoneBattery?.(6);
                             soundEngine.playHorn(false);
                             soundEngine.playCoin();
                             onClose();
@@ -4781,7 +4792,7 @@ export const PhoneModal: React.FC<PhoneModalProps> = ({
                                     riderCount: offer.riderCount,
                                   });
                                   if (ok) {
-                                    onDrainPhoneBattery?.(3);
+                                    onDrainPhoneBattery?.(6);
                                     soundEngine.playUpgradeChime();
                                     onClose();
                                   }
@@ -8185,7 +8196,9 @@ export const PhoneModal: React.FC<PhoneModalProps> = ({
                       <span className="text-emerald-300 font-bold">
                         {hasInternetGlobal ? '● NT5 LIVE CHART FEED' : '○ NT5 CHART PAUSED'}
                       </span>
-                      <span className="text-stone-400">2.0 MB/min + 1.0 MB/trade</span>
+                      <span className="text-stone-400">
+                        {DATA_BURN_RATES_MB.NT5_CHART_AND_TRADES_PER_MIN} MB/min + {DATA_BURN_RATES_MB.ADS_BANK_QCASH_ACTION} MB/trade
+                      </span>
                     </div>
                     <div className="flex items-end gap-1 h-6">
                       {[38, 52, 46, 65, 58, 72, 61, 79, 68, 84].map((baseH, idx) => {
@@ -8231,7 +8244,7 @@ export const PhoneModal: React.FC<PhoneModalProps> = ({
                   ))}
                   {!hasInternetGlobal && (
                     <NoDataPromptBanner
-                      title="No Data — 9ja Stocks / NT5 Chart Offline (2.0 MB/min)"
+                      title={`No Data — 9ja Stocks / NT5 Chart Offline (${DATA_BURN_RATES_MB.NT5_CHART_AND_TRADES_PER_MIN} MB/min)`}
                       onTopUp={() => setActiveApp('DATA_SETTINGS')}
                     />
                   )}
@@ -8274,46 +8287,50 @@ export const PhoneModal: React.FC<PhoneModalProps> = ({
                           </span>
                         </div>
 
-                        <div className="grid grid-cols-4 gap-1.5">
-                          {[25_000, 100_000].map((amt) => (
+                        <div className="space-y-1.5">
+                          <div className="grid grid-cols-3 gap-1.5">
+                            {[25_000, 100_000, 600_000].map((amt) => (
+                              <button
+                                key={amt}
+                                type="button"
+                                disabled={!hasInternetGlobal || !onTradeNaijaVestAsset || bankCash < amt}
+                                onClick={() => {
+                                  if (onTradeNaijaVestAsset?.(stock.id, 'BUY', amt)) {
+                                    soundEngine.playCoin();
+                                  }
+                                }}
+                                className="min-h-[36px] py-1.5 rounded-lg bg-emerald-500/20 hover:bg-emerald-500/35 disabled:opacity-40 border border-emerald-400/40 text-emerald-200 font-mono font-bold text-[10px] cursor-pointer tabular-nums"
+                              >
+                                +₦{(amt / 1000).toFixed(0)}k
+                              </button>
+                            ))}
+                          </div>
+                          <div className="grid grid-cols-2 gap-1.5">
                             <button
-                              key={amt}
                               type="button"
-                              disabled={!hasInternetGlobal || !onTradeNaijaVestAsset || bankCash < amt}
+                              disabled={!hasInternetGlobal || !onTradeNaijaVestAsset || sharesHeld <= 0}
                               onClick={() => {
-                                if (onTradeNaijaVestAsset?.(stock.id, 'BUY', amt)) {
+                                if (onTradeNaijaVestAsset?.(stock.id, 'SELL', 0.5)) {
                                   soundEngine.playCoin();
                                 }
                               }}
-                              className="min-h-[38px] py-1.5 rounded-lg bg-emerald-500/20 hover:bg-emerald-500/35 disabled:opacity-40 border border-emerald-400/40 text-emerald-200 font-mono font-bold text-[10px] cursor-pointer tabular-nums"
+                              className="min-h-[34px] py-1.5 rounded-lg bg-rose-500/15 hover:bg-rose-500/30 disabled:opacity-35 border border-rose-400/40 text-rose-200 font-mono font-bold text-[10px] cursor-pointer"
                             >
-                              +₦{(amt / 1000).toFixed(0)}k
+                              Sell 50%
                             </button>
-                          ))}
-                          <button
-                            type="button"
-                            disabled={!hasInternetGlobal || !onTradeNaijaVestAsset || sharesHeld <= 0}
-                            onClick={() => {
-                              if (onTradeNaijaVestAsset?.(stock.id, 'SELL', 0.5)) {
-                                soundEngine.playCoin();
-                              }
-                            }}
-                            className="min-h-[38px] py-1.5 rounded-lg bg-rose-500/15 hover:bg-rose-500/30 disabled:opacity-35 border border-rose-400/40 text-rose-200 font-mono font-bold text-[10px] cursor-pointer"
-                          >
-                            Sell 50%
-                          </button>
-                          <button
-                            type="button"
-                            disabled={!hasInternetGlobal || !onTradeNaijaVestAsset || sharesHeld <= 0}
-                            onClick={() => {
-                              if (onTradeNaijaVestAsset?.(stock.id, 'SELL', 1)) {
-                                soundEngine.playCoin();
-                              }
-                            }}
-                            className="min-h-[38px] py-1.5 rounded-lg bg-rose-500/25 hover:bg-rose-500/40 disabled:opacity-35 border border-rose-400/50 text-white font-mono font-bold text-[10px] cursor-pointer"
-                          >
-                            Sell All
-                          </button>
+                            <button
+                              type="button"
+                              disabled={!hasInternetGlobal || !onTradeNaijaVestAsset || sharesHeld <= 0}
+                              onClick={() => {
+                                if (onTradeNaijaVestAsset?.(stock.id, 'SELL', 1)) {
+                                  soundEngine.playCoin();
+                                }
+                              }}
+                              className="min-h-[34px] py-1.5 rounded-lg bg-rose-500/25 hover:bg-rose-500/40 disabled:opacity-35 border border-rose-400/50 text-white font-mono font-bold text-[10px] cursor-pointer"
+                            >
+                              Sell All
+                            </button>
+                          </div>
                         </div>
                       </div>
                     );
@@ -8354,7 +8371,7 @@ export const PhoneModal: React.FC<PhoneModalProps> = ({
                         9jaVest Crypto
                       </h2>
                       <div className="text-[9px] font-mono text-stone-400 truncate">
-                        9 Coins · BTC Hack-Only &amp; Swap Desk · Naira Settlement
+                        9 Coins · BTC Buy/Swap &amp; Laptop Bridge · Naira Settlement
                       </div>
                     </div>
                   </div>
@@ -8399,7 +8416,9 @@ export const PhoneModal: React.FC<PhoneModalProps> = ({
                       <span className="text-amber-300 font-bold">
                         {hasInternetGlobal ? '● NT5 LIVE CRYPTO CHART' : '○ NT5 CHART PAUSED'}
                       </span>
-                      <span className="text-stone-400">2.0 MB/min + 1.0 MB/trade</span>
+                      <span className="text-stone-400">
+                        {DATA_BURN_RATES_MB.NT5_CHART_AND_TRADES_PER_MIN} MB/min + {DATA_BURN_RATES_MB.ADS_BANK_QCASH_ACTION} MB/trade
+                      </span>
                     </div>
                     <div className="flex items-end gap-1 h-6">
                       {[44, 60, 52, 74, 66, 82, 59, 77, 86, 71].map((baseH, idx) => {
@@ -8450,7 +8469,7 @@ export const PhoneModal: React.FC<PhoneModalProps> = ({
                 <div className="flex-1 overflow-y-auto p-3 space-y-2.5">
                   {!hasInternetGlobal && (
                     <NoDataPromptBanner
-                      title="No Data — 9jaVest / NT5 Desk Offline (2.0 MB/min)"
+                      title={`No Data — 9jaVest / NT5 Desk Offline (${DATA_BURN_RATES_MB.NT5_CHART_AND_TRADES_PER_MIN} MB/min)`}
                       onTopUp={() => setActiveApp('DATA_SETTINGS')}
                     />
                   )}
@@ -8526,46 +8545,50 @@ export const PhoneModal: React.FC<PhoneModalProps> = ({
                                 </div>
                               </div>
                             ) : (
-                              <div className="grid grid-cols-4 gap-1.5">
-                                {[50_000, 200_000].map((amt) => (
+                              <div className="space-y-1.5">
+                                <div className="grid grid-cols-3 gap-1.5">
+                                  {[50_000, 200_000, 600_000].map((amt) => (
+                                    <button
+                                      key={amt}
+                                      type="button"
+                                      disabled={!hasInternetGlobal || !onTradeNaijaVestAsset || bankCash < amt}
+                                      onClick={() => {
+                                        if (onTradeNaijaVestAsset?.(coin.id, 'BUY', amt)) {
+                                          soundEngine.playCoin();
+                                        }
+                                      }}
+                                      className="min-h-[36px] py-1.5 rounded-lg bg-amber-400/20 hover:bg-amber-400/35 disabled:opacity-40 border border-amber-400/40 text-amber-200 font-mono font-bold text-[10px] cursor-pointer tabular-nums"
+                                    >
+                                      +₦{(amt / 1000).toFixed(0)}k
+                                    </button>
+                                  ))}
+                                </div>
+                                <div className="grid grid-cols-2 gap-1.5">
                                   <button
-                                    key={amt}
                                     type="button"
-                                    disabled={!hasInternetGlobal || !onTradeNaijaVestAsset || bankCash < amt}
+                                    disabled={!hasInternetGlobal || !onTradeNaijaVestAsset || held <= 0}
                                     onClick={() => {
-                                      if (onTradeNaijaVestAsset?.(coin.id, 'BUY', amt)) {
+                                      if (onTradeNaijaVestAsset?.(coin.id, 'SELL', 0.5)) {
                                         soundEngine.playCoin();
                                       }
                                     }}
-                                    className="min-h-[38px] py-1.5 rounded-lg bg-amber-400/20 hover:bg-amber-400/35 disabled:opacity-40 border border-amber-400/40 text-amber-200 font-mono font-bold text-[10px] cursor-pointer tabular-nums"
+                                    className="min-h-[34px] py-1.5 rounded-lg bg-rose-500/15 hover:bg-rose-500/30 disabled:opacity-35 border border-rose-400/40 text-rose-200 font-mono font-bold text-[10px] cursor-pointer"
                                   >
-                                    +₦{(amt / 1000).toFixed(0)}k
+                                    Sell 50%
                                   </button>
-                                ))}
-                                <button
-                                  type="button"
-                                  disabled={!hasInternetGlobal || !onTradeNaijaVestAsset || held <= 0}
-                                  onClick={() => {
-                                    if (onTradeNaijaVestAsset?.(coin.id, 'SELL', 0.5)) {
-                                      soundEngine.playCoin();
-                                    }
-                                  }}
-                                  className="min-h-[38px] py-1.5 rounded-lg bg-rose-500/15 hover:bg-rose-500/30 disabled:opacity-35 border border-rose-400/40 text-rose-200 font-mono font-bold text-[10px] cursor-pointer"
-                                >
-                                  Sell 50%
-                                </button>
-                                <button
-                                  type="button"
-                                  disabled={!hasInternetGlobal || !onTradeNaijaVestAsset || held <= 0}
-                                  onClick={() => {
-                                    if (onTradeNaijaVestAsset?.(coin.id, 'SELL', 1)) {
-                                      soundEngine.playCoin();
-                                    }
-                                  }}
-                                  className="min-h-[38px] py-1.5 rounded-lg bg-rose-500/25 hover:bg-rose-500/40 disabled:opacity-35 border border-rose-400/50 text-white font-mono font-bold text-[10px] cursor-pointer"
-                                >
-                                  Sell All
-                                </button>
+                                  <button
+                                    type="button"
+                                    disabled={!hasInternetGlobal || !onTradeNaijaVestAsset || held <= 0}
+                                    onClick={() => {
+                                      if (onTradeNaijaVestAsset?.(coin.id, 'SELL', 1)) {
+                                        soundEngine.playCoin();
+                                      }
+                                    }}
+                                    className="min-h-[34px] py-1.5 rounded-lg bg-rose-500/25 hover:bg-rose-500/40 disabled:opacity-35 border border-rose-400/50 text-white font-mono font-bold text-[10px] cursor-pointer"
+                                  >
+                                    Sell All
+                                  </button>
+                                </div>
                               </div>
                             )}
                           </div>
@@ -8882,6 +8905,7 @@ export const PhoneModal: React.FC<PhoneModalProps> = ({
                       usdtNairaPrice={naijaVest?.marketPricesNaira?.USDT}
                       onWireColeCashout={onWireColeCashout}
                       wireColePayoutTickets={wireColePayoutTickets}
+                      wireColeMonthlyDealsUsed={wireColeMonthlyDealsUsed}
                       dayNumber={gameState.dayNumber || 1}
                     />
                   )}
@@ -8947,6 +8971,7 @@ export const PhoneModal: React.FC<PhoneModalProps> = ({
                       ramazonShipments={ramazonShipments}
                       ramazonCargoInventory={ramazonCargoInventory}
                       ramazonMonthlySales={ramazonMonthlySales}
+                      ramazonMonthlyDealsUsed={ramazonMonthlyDealsUsed}
                       onOrderItem={onOrderRamazonItem}
                       onClaimShipment={onClaimRamazonShipment}
                       onNavigateToBuyer={(hubId) => {
@@ -8961,7 +8986,7 @@ export const PhoneModal: React.FC<PhoneModalProps> = ({
                     <div className="space-y-3">
                       {!hasInternet && (
                         <NoDataPromptBanner
-                          title="No Data — YTUBE Stream Offline (6.0 MB/min)"
+                          title={`No Data — YTUBE Stream Offline (${DATA_BURN_RATES_MB.YTUBE_STREAM_PER_MIN} MB/min)`}
                           onTopUp={() => setActiveApp('DATA_SETTINGS')}
                         />
                       )}
@@ -9063,6 +9088,8 @@ export const PhoneModal: React.FC<PhoneModalProps> = ({
                   cbcCompanies={cbcCompanies}
                   leasedOffices={leasedOffices}
                   officeEmployees={officeEmployees}
+                  dayNumber={gameState.dayNumber || 1}
+                  onEnterOffice2D={onEnterOffice2D}
                   onRegisterCbcCompany={
                     onRegisterCbcCompany || (() => ({ ok: false, msg: 'Service unavailable.' }))
                   }
@@ -9132,6 +9159,14 @@ export const PhoneModal: React.FC<PhoneModalProps> = ({
         onOpenDataTopUp={() => {
           setShowBillboardAdmin(false);
           setActiveApp('DATA_SETTINGS');
+        }}
+      />
+      <PhonePlugMiniGame
+        isOpen={showPlugMiniGame}
+        onClose={() => setShowPlugMiniGame(false)}
+        currentBatteryPercent={phoneBattery}
+        onPlugSuccess={() => {
+          onChargePhone?.();
         }}
       />
     </div>

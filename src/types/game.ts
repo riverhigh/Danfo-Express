@@ -1265,6 +1265,8 @@ export interface CbcCompanyRecord {
   totalRevenueNaira: number;
   totalWashedBtcUsd: number;
   lastSettledDay: number;
+  washMonthKey?: number;
+  monthlyWashCount?: number;
 }
 
 export interface OfficeSpaceSpec {

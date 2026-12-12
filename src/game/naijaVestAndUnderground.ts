@@ -1259,8 +1259,16 @@ export const RAMAZON_PRODUCT_MAP: Record<RamazonItemId, RamazonProductSpec> = Ob
   RAMAZON_CATALOG.map((item) => [item.id, item])
 ) as Record<RamazonItemId, RamazonProductSpec>;
 
+export const RAMAZON_MONTHLY_DEAL_LIMIT = 15;
+export const FRAUD_WEEKLY_HACK_LIMIT = 2;
+export const WIRE_COLE_MONTHLY_DEAL_LIMIT = 20;
+
 export function getRamazonMonthKey(dayNumber: number): number {
   return Math.floor((Math.max(1, dayNumber) - 1) / 30);
+}
+
+export function getFraudWeekKey(dayNumber: number): number {
+  return Math.floor((Math.max(1, dayNumber) - 1) / 7);
 }
 
 export function getRamazonTrunkCapacity(vehicleId: string): number {

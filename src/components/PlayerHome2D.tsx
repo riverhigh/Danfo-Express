@@ -97,6 +97,7 @@ import {
   MobileCarrierId,
 } from '../game/digitalEcosystem';
 import { formatMbCompact, NoDataPromptBanner } from './PhoneEcosystemApps';
+import { PhonePlugMiniGame } from './PhonePlugMiniGame';
 
 export { HOME_FURNITURE_CATALOG, type FurnitureCatalogItem };
 
@@ -690,6 +691,7 @@ export const PlayerHome2D: React.FC<PlayerHome2DProps> = ({
   const [webglUnavailable, setWebglUnavailable] = useState<boolean>(false);
   const [hexflixStreaming, setHexflixStreaming] = useState<boolean>(false);
   const [hexflixShowIdx, setHexflixShowIdx] = useState<number>(0);
+  const [showPhonePlugMiniGame, setShowPhonePlugMiniGame] = useState<boolean>(false);
   const funRef = useRef<number>(fun);
   funRef.current = fun;
   const avatarContainerRef = useRef<THREE.Group | null>(null);
@@ -4626,11 +4628,7 @@ export const PlayerHome2D: React.FC<PlayerHome2DProps> = ({
               <button
                 type="button"
                 disabled={!isPowerOnline || phoneBattery >= 100 || !onChargePhone}
-                onClick={() => {
-                  if (onChargePhone?.()) {
-                    setStatusToast('⚡ Phone plugged in & charged to 100%!');
-                  }
-                }}
+                onClick={() => setShowPhonePlugMiniGame(true)}
                 className="min-h-[32px] px-2 rounded-lg bg-emerald-500 hover:bg-emerald-400 disabled:bg-stone-800 disabled:text-stone-500 text-stone-950 text-[10.5px] font-black cursor-pointer"
               >
                 {isPowerOnline ? (phoneBattery >= 100 ? '✓ Phone 100%' : '⚡ Charge Phone') : '🌑 Outlet Dead'}
@@ -6229,6 +6227,16 @@ export const PlayerHome2D: React.FC<PlayerHome2DProps> = ({
             ? onTransferStorageItem(from, to, itemId, qty)
             : { ok: false, msg: 'Storage transfer unavailable here.' }
         }
+      />
+      <PhonePlugMiniGame
+        isOpen={showPhonePlugMiniGame}
+        onClose={() => setShowPhonePlugMiniGame(false)}
+        currentBatteryPercent={phoneBattery}
+        onPlugSuccess={() => {
+          if (onChargePhone?.()) {
+            setStatusToast('⚡ Phone plugged in & charged to 100%!');
+          }
+        }}
       />
     </div>
   );
