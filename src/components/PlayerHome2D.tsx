@@ -96,6 +96,7 @@ import { StorageSystemModal } from './StorageSystemModal';
 import { HomeKitchenModal, KitchenCookDestination } from './HomeKitchenModal';
 import { getCupboardCapacity, getFridgeCapacity } from '../game/cookingData';
 import { buildStylizedHuman, isSharedHumanResource } from '../game/three/ProceduralHuman';
+import { applyAvatarPose, AvatarPoseMode } from '../game/three/avatarPose';
 import { soundEngine } from '../audio/soundEngine';
 import { formatGameDate } from '../hooks/useGameSave';
 import { HOME_FURNITURE_CATALOG, type FurnitureCatalogItem } from '../game/furnitureCatalog';
@@ -257,7 +258,20 @@ type HomeInteractAction =
   | 'LAPTOP'
   | 'DRINK'
   | 'STORAGE'
-  | 'PHONE_TABLE';
+  | 'PHONE_TABLE'
+  | 'SIT_CHAIR'
+  | 'TABLE_LAPTOP';
+
+interface HomeSeatMeta {
+  label: string;
+  pose: AvatarPoseMode;
+  seatY?: number;
+  bedTopY?: number;
+  localX?: number;
+  localZ?: number;
+  localYaw?: number;
+  anchorObj?: THREE.Object3D;
+}
 
 type DevicePromptKind = 'GENERATOR' | 'SOLAR' | 'FAN' | 'TV' | 'AC' | 'LIGHTS';
 
@@ -954,6 +968,9 @@ export const PlayerHome2D: React.FC<PlayerHome2DProps> = ({
 
   const playerTargetRef = useRef<{ x: number; z: number }>({ x: -7.1, z: 6.0 });
   const playerPosRef = useRef<{ x: number; z: number; yaw: number }>({ x: -7.1, z: 6.0, yaw: 0 });
+  const playerPoseRef = useRef<{ arrivePose: AvatarPoseMode; yaw?: number; seatY?: number; bedTopY?: number }>({
+    arrivePose: 'STAND',
+  });
   const initialFitCam = computeHouseFitCamera(getVisibleRoomsList(homeTierIndex, false));
   const orbitRef = useRef<{ azimuth: number; polar: number; zoom: number }>({
     azimuth: Math.PI / 4, // 45 deg true isometric angle
@@ -1087,7 +1104,7 @@ export const PlayerHome2D: React.FC<PlayerHome2DProps> = ({
   const selectedFurnitureKeyRef = useRef<string | null>(selectedFurnitureKey);
   const furnitureLayoutRef = useRef<Record<string, HomeFurniturePlacement>>(furnitureLayoutState);
   const onArrangeUpdateRef = useRef<((key: string, placement: HomeFurniturePlacement) => void) | null>(null);
-  const furnitureTapActionRef = useRef<((action: HomeInteractAction, boxIdx?: number) => void) | null>(null);
+  const furnitureTapActionRef = useRef<((action: HomeInteractAction, boxIdx?: number, hitObj?: THREE.Object3D) => void) | null>(null);
   unlockedTierRef.current = unlockedTierIndex;
   showAllRoomsRef.current = showAllRoomsUnveiled;
   isArrangeModeRef.current = isArrangeMode;
@@ -1305,12 +1322,61 @@ export const PlayerHome2D: React.FC<PlayerHome2DProps> = ({
   // Apply persisted custom furniture & electronics layout across rooms
   const applyAllFurnitureLayouts = React.useCallback((layout: Record<string, HomeFurniturePlacement>) => {
     const entries = movableItemsRef.current;
+    const ownedSet = new Set(furnitureIds);
+    const unplacedSet = new Set(unplacedHomeItemsRef.current || []);
+    const hasDesk = ownedSet.has('desk_chair_set') && !unplacedSet.has('desk_chair_set');
+    const hasBistro = ownedSet.has('dining_table_set') && !unplacedSet.has('dining_table_set');
+    const hasKitchenDining = unlockedTierRef.current >= 2 && Boolean(entries.kitchen_dining_table);
+    const hasNightstand = ownedSet.has('nightstand_lamp') && !unplacedSet.has('nightstand_lamp');
+
     const deskPlacement = layout.desk_chair_set;
     const deskX = deskPlacement ? deskPlacement.x : (entries.desk_chair_set?.defaultX ?? -8.25);
     const deskZ = deskPlacement ? deskPlacement.z : (entries.desk_chair_set?.defaultZ ?? 2.95);
 
     Object.entries(entries).forEach(([key, meta]) => {
       const saved = layout[key];
+      if (key === 'wire_laptop' && !saved) {
+        // Auto-place laptop onto desk if owned, otherwise onto best available table in the rental/RareBNB
+        let hostKey = 'starter_side_table';
+        let offsetX = 0.1;
+        let offsetY = 0.64;
+        let offsetZ = 0.04;
+        let rotY = 0;
+        if (hasDesk && entries.desk_chair_set) {
+          hostKey = 'desk_chair_set';
+          offsetX = -0.17;
+          offsetY = 0.815;
+          offsetZ = 0.11;
+        } else if (hasBistro && entries.dining_table_set) {
+          hostKey = 'dining_table_set';
+          offsetX = 0;
+          offsetY = 0.81;
+          offsetZ = 0;
+        } else if (hasKitchenDining && entries.kitchen_dining_table) {
+          hostKey = 'kitchen_dining_table';
+          offsetX = 0.35;
+          offsetY = 0.905;
+          offsetZ = 0;
+        } else if (hasNightstand && entries.nightstand_lamp) {
+          hostKey = 'nightstand_lamp';
+          offsetX = -0.12;
+          offsetY = 0.68;
+          offsetZ = 0.05;
+        }
+        const hostMeta = entries[hostKey];
+        const hostSaved = layout[hostKey];
+        const hostRoomId = (hostSaved?.roomId as RoomId) || hostMeta?.defaultRoomId || 'bedroom_minor';
+        const hostRoomGrp = roomGroupsRef.current[hostRoomId] || roomGroupsRef.current.bedroom_minor;
+        if (hostRoomGrp && meta.obj.parent !== hostRoomGrp) {
+          hostRoomGrp.add(meta.obj);
+        }
+        const hx = hostSaved ? hostSaved.x : (hostMeta?.defaultX ?? -6.15);
+        const hz = hostSaved ? hostSaved.z : (hostMeta?.defaultZ ?? 8.45);
+        meta.obj.position.set(hx + offsetX, offsetY, hz + offsetZ);
+        meta.obj.rotation.y = (hostSaved?.rotY ?? hostMeta?.defaultRotY ?? 0) + rotY;
+        return;
+      }
+
       const targetRoomId = (saved?.roomId as RoomId) || meta.defaultRoomId;
       const targetRoomGrp = roomGroupsRef.current[targetRoomId] || roomGroupsRef.current[meta.defaultRoomId];
       if (targetRoomGrp && meta.obj.parent !== targetRoomGrp) {
@@ -1322,8 +1388,13 @@ export const PlayerHome2D: React.FC<PlayerHome2DProps> = ({
       let nextY = meta.defaultY;
       if (saved) {
         if (key === 'wire_laptop') {
-          const onDesk = Math.hypot(nextX - deskX, nextZ - deskZ) <= 0.85;
-          nextY = onDesk ? 0.815 : 0.05;
+          const onDesk = hasDesk && Math.hypot(nextX - deskX, nextZ - deskZ) <= 0.85;
+          const bistroMeta = entries.dining_table_set;
+          const bistroSaved = layout.dining_table_set;
+          const bx = bistroSaved ? bistroSaved.x : (bistroMeta?.defaultX ?? -7.95);
+          const bz = bistroSaved ? bistroSaved.z : (bistroMeta?.defaultZ ?? 4.68);
+          const onBistro = hasBistro && Math.hypot(nextX - bx, nextZ - bz) <= 0.75;
+          nextY = onDesk ? 0.815 : onBistro ? 0.81 : 0.05;
         } else if (key === 'split_ac') {
           nextY = 2.38;
         } else if (key === 'fiber_router') {
@@ -2408,10 +2479,12 @@ export const PlayerHome2D: React.FC<PlayerHome2DProps> = ({
         defaultRoomId: roomId,
       };
     };
-    const tagInteractive = (obj: THREE.Object3D, action: HomeInteractAction) => {
+    const tagInteractive = (obj: THREE.Object3D, action: HomeInteractAction, seatMeta?: HomeSeatMeta) => {
       obj.userData.interactAction = action;
+      if (seatMeta) obj.userData.seatMeta = seatMeta;
       obj.traverse((child) => {
         child.userData.interactAction = action;
+        if (seatMeta) child.userData.seatMeta = seatMeta;
       });
       interactiveFurniture.push(obj);
     };
@@ -2703,6 +2776,15 @@ export const PlayerHome2D: React.FC<PlayerHome2DProps> = ({
         cush.position.set(cx, 0.45, -0.05);
         sofaGroup.add(cush);
       });
+      tagInteractive(sofaGroup, 'SIT_CHAIR', {
+        label: 'Living Room Sofa',
+        pose: 'SIT_RELAX',
+        seatY: 0.54,
+        localX: 0,
+        localZ: -0.08,
+        localYaw: Math.PI,
+        anchorObj: sofaGroup,
+      });
       roomGroups.main_living_recreation_room.add(sofaGroup);
       registerMovable(sofaGroup, 'living_sofa', 'L-Shaped Living Sofa', 'main_living_recreation_room');
 
@@ -2772,6 +2854,15 @@ export const PlayerHome2D: React.FC<PlayerHome2DProps> = ({
       );
       tablePedestal.position.y = 0.4;
       diningGroup.add(tablePedestal);
+      tagInteractive(tableTop, 'TABLE_LAPTOP', {
+        label: 'Kitchen Dining Table',
+        pose: 'SIT_TYPING',
+        seatY: 0.52,
+        localX: 0,
+        localZ: -1.75,
+        localYaw: 0,
+        anchorObj: diningGroup,
+      });
 
       // 4 Low-Poly Dining Chairs around the table
       [
@@ -2779,7 +2870,7 @@ export const PlayerHome2D: React.FC<PlayerHome2DProps> = ({
         [0, 1.75, Math.PI],
         [-1.75, 0, Math.PI / 2],
         [1.75, 0, -Math.PI / 2],
-      ].forEach(([cx, cz, rotY]) => {
+      ].forEach(([cx, cz, rotY], idx) => {
         const chair = new THREE.Group();
         chair.position.set(cx, 0, cz);
         chair.rotation.y = rotY;
@@ -2793,6 +2884,15 @@ export const PlayerHome2D: React.FC<PlayerHome2DProps> = ({
         const chairBase = new THREE.Mesh(new THREE.CylinderGeometry(0.08, 0.22, 0.46, 6), flatMat('#1e293b'));
         chairBase.position.y = 0.23;
         chair.add(chairBase);
+        tagInteractive(chair, 'SIT_CHAIR', {
+          label: `Dining Chair #${idx + 1}`,
+          pose: 'SIT_RELAX',
+          seatY: 0.52,
+          localX: 0,
+          localZ: 0.02,
+          localYaw: 0,
+          anchorObj: chair,
+        });
         diningGroup.add(chair);
       });
       roomGroups.kitchen_dining_area.add(diningGroup);
@@ -2901,7 +3001,15 @@ export const PlayerHome2D: React.FC<PlayerHome2DProps> = ({
         pillow.position.set(px, 0.72, 1.05);
         bedGroup.add(pillow);
       });
-      tagInteractive(bedGroup, 'SLEEP');
+      tagInteractive(bedGroup, 'SLEEP', {
+        label: 'Studio Double Bed',
+        pose: 'LIE_BED',
+        bedTopY: 0.70,
+        localX: 0,
+        localZ: -0.75,
+        localYaw: Math.PI,
+        anchorObj: bedGroup,
+      });
       roomGroups.bedroom_major_studio.add(bedGroup);
       registerMovable(bedGroup, 'studio_double_bed', 'Studio Double Bed', 'bedroom_major_studio');
 
@@ -2939,6 +3047,24 @@ export const PlayerHome2D: React.FC<PlayerHome2DProps> = ({
       const cPost = new THREE.Mesh(new THREE.CylinderGeometry(0.07, 0.28, 0.48, 6), flatMat('#09090b'));
       cPost.position.y = 0.24;
       officeChair.add(cSeat, cBack, cPost);
+      tagInteractive(deskTop, 'TABLE_LAPTOP', {
+        label: 'Studio PC Desk',
+        pose: 'SIT_TYPING',
+        seatY: 0.54,
+        localX: -0.15,
+        localZ: -0.85,
+        localYaw: 0,
+        anchorObj: deskGroup,
+      });
+      tagInteractive(officeChair, 'SIT_CHAIR', {
+        label: 'Studio Swivel Chair',
+        pose: 'SIT_TYPING',
+        seatY: 0.54,
+        localX: 0,
+        localZ: 0,
+        localYaw: 0,
+        anchorObj: officeChair,
+      });
       deskGroup.add(officeChair);
       roomGroups.bedroom_major_studio.add(deskGroup);
       registerMovable(deskGroup, 'studio_pc_desk', 'Studio PC Desk', 'bedroom_major_studio');
@@ -3015,7 +3141,15 @@ export const PlayerHome2D: React.FC<PlayerHome2DProps> = ({
       matHitBox.position.y = 0.18;
       floorMatGroup.add(matHitBox);
       floorMatGroup.visible = !ownedInit.has('mattress_foam') && !ownedInit.has('bed_frame_wooden');
-      tagInteractive(floorMatGroup, 'SLEEP');
+      tagInteractive(floorMatGroup, 'SLEEP', {
+        label: 'Woven Sleeping Mat',
+        pose: 'LIE_BED',
+        bedTopY: 0.09,
+        localX: 0,
+        localZ: -0.68,
+        localYaw: Math.PI,
+        anchorObj: floorMatGroup,
+      });
       roomGroups.bedroom_minor.add(floorMatGroup);
       fMap.floor_mat = floorMatGroup;
 
@@ -3030,7 +3164,15 @@ export const PlayerHome2D: React.FC<PlayerHome2DProps> = ({
       foamPillow.position.set(0, 0.28, 0.95);
       foamGroup.add(foamPillow);
       foamGroup.visible = ownedInit.has('mattress_foam') && !ownedInit.has('bed_frame_wooden');
-      tagInteractive(foamGroup, 'SLEEP');
+      tagInteractive(foamGroup, 'SLEEP', {
+        label: 'Vitafoam Floor Mattress',
+        pose: 'LIE_BED',
+        bedTopY: 0.29,
+        localX: 0,
+        localZ: -0.68,
+        localYaw: Math.PI,
+        anchorObj: foamGroup,
+      });
       roomGroups.bedroom_minor.add(foamGroup);
       fMap.mattress_foam = foamGroup;
 
@@ -3054,7 +3196,15 @@ export const PlayerHome2D: React.FC<PlayerHome2DProps> = ({
       pillow.position.set(0, 0.6, 0.92);
       minorBedGroup.add(pillow);
       minorBedGroup.visible = ownedInit.has('bed_frame_wooden');
-      tagInteractive(minorBedGroup, 'SLEEP');
+      tagInteractive(minorBedGroup, 'SLEEP', {
+        label: 'Wooden Single Bed',
+        pose: 'LIE_BED',
+        bedTopY: 0.60,
+        localX: 0,
+        localZ: -0.72,
+        localYaw: Math.PI,
+        anchorObj: minorBedGroup,
+      });
       roomGroups.bedroom_minor.add(minorBedGroup);
       fMap.bed_frame_wooden = minorBedGroup;
 
@@ -3151,6 +3301,24 @@ export const PlayerHome2D: React.FC<PlayerHome2DProps> = ({
       chairBack.position.set(0.15, 0.64, -0.38);
       rugChairGroup.add(chairSeat, chairBack);
       rugChairGroup.visible = ownedInit.has('lounge_rug_chair');
+      tagInteractive(chairSeat, 'SIT_CHAIR', {
+        label: 'Cozy Lounge Armchair',
+        pose: 'SIT_RELAX',
+        seatY: 0.48,
+        localX: 0.15,
+        localZ: 0.04,
+        localYaw: 0,
+        anchorObj: rugChairGroup,
+      });
+      tagInteractive(chairBack, 'SIT_CHAIR', {
+        label: 'Cozy Lounge Armchair',
+        pose: 'SIT_RELAX',
+        seatY: 0.48,
+        localX: 0.15,
+        localZ: 0.04,
+        localYaw: 0,
+        anchorObj: rugChairGroup,
+      });
       roomGroups.bedroom_minor.add(rugChairGroup);
       fMap.lounge_rug_chair = rugChairGroup;
 
@@ -3294,6 +3462,33 @@ export const PlayerHome2D: React.FC<PlayerHome2DProps> = ({
       const pcChairBack = new THREE.Mesh(new THREE.BoxGeometry(0.44, 0.5, 0.08), flatMat('#0284c7'));
       pcChairBack.position.set(-0.1, 0.72, 0.8);
       deskChairGroup.add(pcDeskTop, pcLegL, pcLegR, pcChairSeat, pcChairBack);
+      tagInteractive(pcDeskTop, 'TABLE_LAPTOP', {
+        label: 'Study Desk',
+        pose: 'SIT_TYPING',
+        seatY: 0.48,
+        localX: -0.1,
+        localZ: 0.6,
+        localYaw: Math.PI,
+        anchorObj: deskChairGroup,
+      });
+      tagInteractive(pcChairSeat, 'SIT_CHAIR', {
+        label: 'Study Desk Chair',
+        pose: 'SIT_TYPING',
+        seatY: 0.48,
+        localX: -0.1,
+        localZ: 0.6,
+        localYaw: Math.PI,
+        anchorObj: deskChairGroup,
+      });
+      tagInteractive(pcChairBack, 'SIT_CHAIR', {
+        label: 'Study Desk Chair',
+        pose: 'SIT_TYPING',
+        seatY: 0.48,
+        localX: -0.1,
+        localZ: 0.6,
+        localYaw: Math.PI,
+        anchorObj: deskChairGroup,
+      });
       deskChairGroup.visible = ownedInit.has('desk_chair_set');
       roomGroups.bedroom_minor.add(deskChairGroup);
       fMap.desk_chair_set = deskChairGroup;
@@ -3392,16 +3587,36 @@ export const PlayerHome2D: React.FC<PlayerHome2DProps> = ({
       bTop.castShadow = true;
       const bPole = new THREE.Mesh(new THREE.CylinderGeometry(0.06, 0.18, 0.72, 10), flatMat('#1e293b'));
       bPole.position.y = 0.36;
-      [-0.72, 0.72].forEach((sx) => {
-        const stoolSeat = new THREE.Mesh(new THREE.CylinderGeometry(0.2, 0.2, 0.06, 12), flatMat('#475569'));
-        stoolSeat.position.set(sx, 0.46, 0);
-        const stoolLeg = new THREE.Mesh(new THREE.CylinderGeometry(0.04, 0.1, 0.44, 8), flatMat('#0f172a'));
-        stoolLeg.position.set(sx, 0.22, 0);
-        bistroGroup.add(stoolSeat, stoolLeg);
-      });
       bistroGroup.add(bTop, bPole);
+      tagInteractive(bTop, 'TABLE_LAPTOP', {
+        label: 'Bistro Table',
+        pose: 'SIT_TYPING',
+        seatY: 0.49,
+        localX: -0.72,
+        localZ: 0,
+        localYaw: Math.PI / 2,
+        anchorObj: bistroGroup,
+      });
+      [-0.72, 0.72].forEach((sx, sIdx) => {
+        const stoolGrp = new THREE.Group();
+        stoolGrp.position.set(sx, 0, 0);
+        const stoolSeat = new THREE.Mesh(new THREE.CylinderGeometry(0.2, 0.2, 0.06, 12), flatMat('#475569'));
+        stoolSeat.position.set(0, 0.46, 0);
+        const stoolLeg = new THREE.Mesh(new THREE.CylinderGeometry(0.04, 0.1, 0.44, 8), flatMat('#0f172a'));
+        stoolLeg.position.set(0, 0.22, 0);
+        stoolGrp.add(stoolSeat, stoolLeg);
+        tagInteractive(stoolGrp, 'SIT_CHAIR', {
+          label: `Bistro Stool #${sIdx + 1}`,
+          pose: 'SIT_RELAX',
+          seatY: 0.49,
+          localX: 0,
+          localZ: 0,
+          localYaw: sx < 0 ? Math.PI / 2 : -Math.PI / 2,
+          anchorObj: stoolGrp,
+        });
+        bistroGroup.add(stoolGrp);
+      });
       bistroGroup.visible = ownedInit.has('dining_table_set');
-      tagInteractive(bistroGroup, 'PHONE_TABLE');
       roomGroups.bedroom_minor.add(bistroGroup);
       fMap.dining_table_set = bistroGroup;
 
@@ -3482,6 +3697,15 @@ export const PlayerHome2D: React.FC<PlayerHome2DProps> = ({
       vArmR.position.set(0, 0.36, 0.68);
       velvetGroup.add(vBase, vBack, vArmL, vArmR);
       velvetGroup.visible = ownedInit.has('velvet_sofa');
+      tagInteractive(velvetGroup, 'SIT_CHAIR', {
+        label: 'Velvet 2-Seater Sofa',
+        pose: 'SIT_RELAX',
+        seatY: 0.44,
+        localX: 0.08,
+        localZ: 0,
+        localYaw: Math.PI / 2,
+        anchorObj: velvetGroup,
+      });
       roomGroups.bedroom_minor.add(velvetGroup);
       fMap.velvet_sofa = velvetGroup;
 
@@ -3871,7 +4095,7 @@ export const PlayerHome2D: React.FC<PlayerHome2DProps> = ({
           const action = hitObj.userData?.interactAction as HomeInteractAction | undefined;
           const boxIdx = typeof hitObj.userData?.storageBoxIdx === 'number' ? hitObj.userData.storageBoxIdx : undefined;
           if (action && furnitureTapActionRef.current) {
-            furnitureTapActionRef.current(action, boxIdx);
+            furnitureTapActionRef.current(action, boxIdx, hitObj);
             return;
           }
         }
@@ -3891,6 +4115,7 @@ export const PlayerHome2D: React.FC<PlayerHome2DProps> = ({
               x: Math.max(roomDef.bounds.minX + 0.8, Math.min(roomDef.bounds.maxX - 0.8, hit.point.x)),
               z: Math.max(roomDef.bounds.minZ + 0.8, Math.min(roomDef.bounds.maxZ - 0.8, hit.point.z)),
             };
+            playerPoseRef.current = { arrivePose: 'STAND' };
             setActiveRoom(roomId);
             setTappedContext(null);
             setStatusToast(`${roomDef.shortName} · Walking over`);
@@ -3983,38 +4208,45 @@ export const PlayerHome2D: React.FC<PlayerHome2DProps> = ({
         });
       }
 
-      // Move avatar smoothly toward target & animate articulated limbs
+      // Move avatar smoothly toward target & animate articulated limbs / sitting / bed sleeping
       const pos = playerPosRef.current;
       const tgt = playerTargetRef.current;
+      const poseMeta = playerPoseRef.current;
       const dx = tgt.x - pos.x;
       const dz = tgt.z - pos.z;
       const dist = Math.hypot(dx, dz);
       const human = humanMeshRef.current;
-      const legL = human?.userData?.leftLeg as THREE.Object3D | undefined;
-      const legR = human?.userData?.rightLeg as THREE.Object3D | undefined;
-      const armL = human?.userData?.leftArm as THREE.Object3D | undefined;
-      const armR = human?.userData?.rightArm as THREE.Object3D | undefined;
 
+      let activePose: AvatarPoseMode;
       if (dist > 0.08) {
         const speed = 5.5;
         const step = Math.min(dist, speed * dt);
         pos.x += (dx / dist) * step;
         pos.z += (dz / dist) * step;
         pos.yaw = Math.atan2(dx, dz);
-        const swing = Math.sin(now * 0.014) * 0.52;
-        if (legL) legL.rotation.x = swing;
-        if (legR) legR.rotation.x = -swing;
-        if (armL) armL.rotation.x = -swing * 0.72;
-        if (armR) armR.rotation.x = swing * 0.72;
-        avatarGroup.position.set(pos.x, 0.04 + Math.abs(Math.sin(now * 0.014)) * 0.04, pos.z);
+        avatarGroup.position.x = pos.x;
+        avatarGroup.position.z = pos.z;
         avatarGroup.rotation.y = pos.yaw;
+        activePose = 'WALK';
       } else {
-        if (legL) legL.rotation.x = 0;
-        if (legR) legR.rotation.x = 0;
-        if (armL) armL.rotation.x = 0;
-        if (armR) armR.rotation.x = 0;
-        avatarGroup.position.set(pos.x, 0.04, pos.z);
+        avatarGroup.position.x = pos.x;
+        avatarGroup.position.z = pos.z;
+        if (typeof poseMeta.yaw === 'number') {
+          let diff = poseMeta.yaw - pos.yaw;
+          while (diff > Math.PI) diff -= Math.PI * 2;
+          while (diff < -Math.PI) diff += Math.PI * 2;
+          pos.yaw += diff * (1 - Math.exp(-10 * dt));
+          avatarGroup.rotation.y = pos.yaw;
+        }
+        activePose = poseMeta.arrivePose;
       }
+
+      applyAvatarPose(avatarGroup, human, activePose, now / 1000, dt, {
+        scale: 1.0,
+        floorY: 0.04,
+        seatY: poseMeta.seatY ?? 0.48,
+        bedTopY: poseMeta.bedTopY ?? 0.60,
+      });
 
       if (!isContextLost) {
         try {
@@ -4175,6 +4407,7 @@ export const PlayerHome2D: React.FC<PlayerHome2DProps> = ({
       return;
     }
     playerTargetRef.current = { x: def.center.x, z: def.center.z };
+    playerPoseRef.current = { arrivePose: 'STAND' };
     setActiveRoom(roomId);
     setRoomFilterMode(roomId);
     setTappedContext(null);
@@ -4189,15 +4422,77 @@ export const PlayerHome2D: React.FC<PlayerHome2DProps> = ({
     setStatusToast(`${def.shortName} · ${def.description}`);
   };
 
-  const triggerSleepAction = () => {
+  const resolveSeatTarget = (meta?: HomeSeatMeta) => {
+    if (!meta || !meta.anchorObj) return null;
+    const anchor = meta.anchorObj;
+    anchor.updateWorldMatrix(true, false);
+    const localPt = new THREE.Vector3(meta.localX ?? 0, 0, meta.localZ ?? 0);
+    const worldPt = localPt.applyMatrix4(anchor.matrixWorld);
+    const worldQuat = new THREE.Quaternion();
+    anchor.getWorldQuaternion(worldQuat);
+    const euler = new THREE.Euler().setFromQuaternion(worldQuat, 'YXZ');
+    return {
+      x: worldPt.x,
+      z: worldPt.z,
+      yaw: euler.y + (meta.localYaw ?? 0),
+    };
+  };
+
+  const triggerSleepAction = (seatMeta?: HomeSeatMeta) => {
     const sleepRoom: RoomId = unlockedTierIndex >= 3 ? 'bedroom_major_studio' : 'bedroom_minor';
-    playerTargetRef.current =
-      sleepRoom === 'bedroom_major_studio' ? { x: -1.3, z: 5.0 } : { x: -7.4, z: 7.15 };
+    const resolved = resolveSeatTarget(seatMeta);
+    if (resolved) {
+      playerTargetRef.current = { x: resolved.x, z: resolved.z };
+      playerPoseRef.current = {
+        arrivePose: 'LIE_BED',
+        yaw: resolved.yaw,
+        bedTopY: seatMeta?.bedTopY ?? 0.60,
+      };
+    } else {
+      const fallbackBedKey =
+        sleepRoom === 'bedroom_major_studio'
+          ? 'studio_double_bed'
+          : hasBedUpgrade
+          ? 'bed_frame_wooden'
+          : hasFoamMattress
+          ? 'mattress_foam'
+          : 'floor_mat';
+      const fallbackAnchor = movableItemsRef.current[fallbackBedKey]?.obj;
+      const bedTop =
+        fallbackBedKey === 'studio_double_bed'
+          ? 0.70
+          : fallbackBedKey === 'bed_frame_wooden'
+          ? 0.60
+          : fallbackBedKey === 'mattress_foam'
+          ? 0.29
+          : 0.09;
+      const fallbackResolved = fallbackAnchor
+        ? resolveSeatTarget({
+            label: 'Bed',
+            pose: 'LIE_BED',
+            bedTopY: bedTop,
+            localX: 0,
+            localZ: -0.7,
+            localYaw: Math.PI,
+            anchorObj: fallbackAnchor,
+          })
+        : null;
+      playerTargetRef.current = fallbackResolved
+        ? { x: fallbackResolved.x, z: fallbackResolved.z }
+        : sleepRoom === 'bedroom_major_studio'
+        ? { x: -1.3, z: 5.95 }
+        : { x: -8.8, z: 6.45 };
+      playerPoseRef.current = {
+        arrivePose: 'LIE_BED',
+        yaw: fallbackResolved?.yaw ?? Math.PI,
+        bedTopY: bedTop,
+      };
+    }
     setActiveRoom(sleepRoom);
     setDrawerTab('NONE');
     setShowTopStatsDropdown(false);
     setShowSleepPicker(true);
-    setStatusToast(`${currentRoomDef.shortName} · Choose sleep duration`);
+    setStatusToast(`${currentRoomDef.shortName} · Lying down — choose sleep duration`);
   };
 
   const openKitchenModal = (tab: 'STOVE' | 'FRIDGE' | 'CUPBOARD' = 'STOVE') => {
@@ -4385,7 +4680,52 @@ export const PlayerHome2D: React.FC<PlayerHome2DProps> = ({
     );
   };
 
-  furnitureTapActionRef.current = (action, boxIdx) => {
+  furnitureTapActionRef.current = (action, boxIdx, hitObj) => {
+    const seatMeta = hitObj?.userData?.seatMeta as HomeSeatMeta | undefined;
+    if (action === 'SIT_CHAIR' && seatMeta) {
+      soundEngine.playCoin();
+      setActiveDevicePrompt(null);
+      setDrawerTab('NONE');
+      setShowSleepPicker(false);
+      const resolved = resolveSeatTarget(seatMeta);
+      if (resolved) {
+        playerTargetRef.current = { x: resolved.x, z: resolved.z };
+        playerPoseRef.current = {
+          arrivePose: seatMeta.pose,
+          yaw: resolved.yaw,
+          seatY: seatMeta.seatY ?? 0.48,
+        };
+      }
+      setStatusToast(`🪑 Sitting on ${seatMeta.label}`);
+      return;
+    }
+    if (action === 'TABLE_LAPTOP') {
+      soundEngine.playCoin();
+      setActiveDevicePrompt(null);
+      setTappedContext('DESK');
+      const resolved = resolveSeatTarget(seatMeta);
+      if (resolved) {
+        playerTargetRef.current = { x: resolved.x, z: resolved.z };
+        playerPoseRef.current = {
+          arrivePose: laptopOwned ? 'SIT_TYPING' : 'SIT_RELAX',
+          yaw: resolved.yaw,
+          seatY: seatMeta?.seatY ?? 0.49,
+        };
+      }
+      if (laptopOwned) {
+        if (laptopInBagRef.current) {
+          onToggleLaptopInBag?.();
+          setStatusToast(`💻 Placed Laptop onto ${seatMeta?.label || 'Table'}!`);
+        }
+        if (!isPowerOnlineRef.current) {
+          setStatusToast('🌑 Power Off! Turn on Generator, Solar, or wait for NEPA light to boot your Laptop.');
+        }
+        onOpenLaptop?.();
+      } else {
+        setStatusToast(`🪑 Sitting at ${seatMeta?.label || 'Table'} (Buy a Wire Laptop from Wire Cole to work here)`);
+      }
+      return;
+    }
     if (action === 'STORAGE') {
       soundEngine.playCoin();
       setActiveDevicePrompt(null);
@@ -4394,6 +4734,7 @@ export const PlayerHome2D: React.FC<PlayerHome2DProps> = ({
       setShowSleepPicker(false);
       setShowTopStatsDropdown(false);
       playerTargetRef.current = { x: -9.3, z: 3.7 };
+      playerPoseRef.current = { arrivePose: 'STAND' };
       setSelectedStorageBoxIdx(typeof boxIdx === 'number' ? boxIdx : 0);
       setShowStorageModal(true);
       setStatusToast(`📦 Opened Home 3D Storage Box #${(typeof boxIdx === 'number' ? boxIdx : 0) + 1}`);
@@ -4401,18 +4742,21 @@ export const PlayerHome2D: React.FC<PlayerHome2DProps> = ({
       soundEngine.playCoin();
       setActiveDevicePrompt(null);
       setTappedContext('BED');
-      triggerSleepAction();
+      triggerSleepAction(seatMeta);
     } else if (action === 'EAT') {
       setActiveDevicePrompt(null);
       setTappedContext('KITCHEN');
+      playerPoseRef.current = { arrivePose: 'STAND' };
       openKitchenModal('STOVE');
     } else if (action === 'FRIDGE') {
       setActiveDevicePrompt(null);
       setTappedContext('KITCHEN');
+      playerPoseRef.current = { arrivePose: 'STAND' };
       openKitchenModal('FRIDGE');
     } else if (action === 'CUPBOARD') {
       setActiveDevicePrompt(null);
       setTappedContext('KITCHEN');
+      playerPoseRef.current = { arrivePose: 'STAND' };
       openKitchenModal('CUPBOARD');
     } else if (action === 'QUICK_EAT') {
       setActiveDevicePrompt(null);
@@ -4441,6 +4785,9 @@ export const PlayerHome2D: React.FC<PlayerHome2DProps> = ({
     } else if (action === 'LAPTOP') {
       setActiveDevicePrompt(null);
       setTappedContext('DESK');
+      if (laptopInBagRef.current && laptopOwned) {
+        onToggleLaptopInBag?.();
+      }
       if (!isPowerOnlineRef.current) {
         setStatusToast('🌑 Power Off! Turn on Generator, install Solar, or wait for NEPA light to boot your Laptop.');
       }
@@ -6729,7 +7076,7 @@ export const PlayerHome2D: React.FC<PlayerHome2DProps> = ({
               <button
                 key="q-sleep"
                 type="button"
-                onClick={triggerSleepAction}
+                onClick={() => triggerSleepAction()}
                 className={`h-8 px-2.5 rounded-xl text-[11px] font-semibold flex items-center gap-1.5 whitespace-nowrap shrink-0 cursor-pointer transition-colors ${
                   showSleepPicker
                     ? 'bg-indigo-500 text-white ring-1 ring-indigo-300'
@@ -6907,16 +7254,15 @@ export const PlayerHome2D: React.FC<PlayerHome2DProps> = ({
                   type="button"
                   onClick={() => {
                     if (laptopOwned && laptopInBag) {
-                      setStatusToast('🎒 Laptop is packed in your Bag — unpack it or visit Computer Village.');
-                      onOpenBag?.();
-                      return;
+                      onToggleLaptopInBag?.();
+                      setStatusToast('💻 Placed Laptop onto your table/desk and booting...');
                     }
                     onOpenLaptop();
                   }}
                   className="h-8 px-2.5 rounded-xl bg-purple-600 hover:bg-purple-500 text-white text-[11px] font-semibold flex items-center gap-1 whitespace-nowrap shrink-0 cursor-pointer"
                 >
                   <Laptop className="w-3.5 h-3.5 shrink-0" />
-                  <span>{laptopOwned ? (laptopInBag ? 'Laptop (Bag)' : laptopBroken ? 'Broken' : 'Laptop') : 'Get Laptop'}</span>
+                  <span>{laptopOwned ? (laptopInBag ? 'Place & Boot Laptop' : laptopBroken ? 'Broken' : 'Laptop') : 'Get Laptop'}</span>
                 </button>
               );
             }
@@ -6932,11 +7278,9 @@ export const PlayerHome2D: React.FC<PlayerHome2DProps> = ({
                   type="button"
                   onClick={() => {
                     if (laptopOwned && laptopInBag) {
-                      setStatusToast('🎒 Laptop is packed in your Bag — tap Unpack inside Actions or Bag.');
-                      onOpenBag?.();
-                      return;
-                    }
-                    if (!isPowerOnline) {
+                      onToggleLaptopInBag?.();
+                      setStatusToast('💻 Placed Laptop onto your table/desk and booting...');
+                    } else if (!isPowerOnline) {
                       setStatusToast('🌑 Power Off! Turn on Generator, Solar, or wait for NEPA light.');
                     }
                     onOpenLaptop();
@@ -6945,12 +7289,12 @@ export const PlayerHome2D: React.FC<PlayerHome2DProps> = ({
                     laptopBroken
                       ? 'bg-rose-600 text-white'
                       : laptopInBag
-                        ? 'bg-amber-400/20 border border-amber-400/40 text-amber-200'
+                        ? 'bg-purple-600/80 border border-purple-300/50 text-white'
                         : 'bg-white/10 hover:bg-white/20 text-purple-200'
                   }`}
                 >
                   <Laptop className="w-3.5 h-3.5 shrink-0" />
-                  <span>{laptopOwned ? (laptopInBag ? 'Laptop (Bag)' : 'Laptop') : 'Get Laptop'}</span>
+                  <span>{laptopOwned ? (laptopInBag ? 'Use on Table' : 'Laptop') : 'Get Laptop'}</span>
                 </button>
               );
             }
@@ -7149,11 +7493,9 @@ export const PlayerHome2D: React.FC<PlayerHome2DProps> = ({
                             onClick={() => {
                               setShowActionsDrawer(false);
                               if (laptopOwned && laptopInBag) {
-                                setStatusToast('🎒 Laptop is packed in your Bag — click Unpack or visit Computer Village in Ikeja!');
-                                onOpenBag?.();
-                                return;
-                              }
-                              if (!isPowerOnline) {
+                                onToggleLaptopInBag?.();
+                                setStatusToast('💻 Placed Laptop onto your table/desk and booting...');
+                              } else if (!isPowerOnline) {
                                 setStatusToast('🌑 Power Off! Turn on Generator, install Solar, or wait for NEPA light to boot your Laptop.');
                               }
                               onOpenLaptop();

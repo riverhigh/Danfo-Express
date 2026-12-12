@@ -185,6 +185,8 @@ interface LaptopOSModalProps {
   phoneHotspotEnabled?: boolean;
   hotspotConnectedLaptop?: boolean;
   onConnectHotspot?: () => boolean;
+  atHotelOrOffice?: boolean;
+  hotelOrOfficeLabel?: string;
 }
 
 type DesktopAppId = 'FRAUD' | 'STORE' | 'DARKWEB' | 'RAMAZON' | 'COVER' | 'WALLET';
@@ -287,6 +289,8 @@ export const LaptopOSModal: React.FC<LaptopOSModalProps> = ({
   phoneHotspotEnabled = false,
   hotspotConnectedLaptop = false,
   onConnectHotspot,
+  atHotelOrOffice = false,
+  hotelOrOfficeLabel,
 }) => {
   const isHackedRig = laptopTier === 'HACKED_RIG';
   const activeBurnRatePerMin = isHackedRig
@@ -394,7 +398,7 @@ export const LaptopOSModal: React.FC<LaptopOSModalProps> = ({
   ]);
 
   useEffect(() => {
-    const poweredNow = atHome ? powerSummary.effectivePowerOn : Boolean(laptopInBag);
+    const poweredNow = atHome ? powerSummary.effectivePowerOn : Boolean(laptopInBag || atHotelOrOffice);
     if (!isOpen || !laptopOwned || !poweredNow) return;
     if (section === 'COVER' || section === 'STORE' || section === 'WALLET') return;
     const homeWifi = Boolean(
@@ -425,6 +429,7 @@ export const LaptopOSModal: React.FC<LaptopOSModalProps> = ({
     laptopOwned,
     laptopInBag,
     atHome,
+    atHotelOrOffice,
     isHomeBroadbandPlaced,
     phoneLeftAtHome,
     phoneBatteryPercent,
@@ -441,7 +446,7 @@ export const LaptopOSModal: React.FC<LaptopOSModalProps> = ({
 
   if (!isOpen) return null;
 
-  const powerOnline = atHome ? powerSummary.effectivePowerOn : Boolean(laptopInBag);
+  const powerOnline = atHome ? powerSummary.effectivePowerOn : Boolean(laptopInBag || atHotelOrOffice);
   const cover = computeLegitCoverSummary({
     ownedBusinesses,
     rentedCommercial,
@@ -629,7 +634,10 @@ export const LaptopOSModal: React.FC<LaptopOSModalProps> = ({
     setSignalCursor(15);
   };
 
-  const powerCompact = powerSummary.powerSourceLabel.replace(/\s+/g, ' ').trim();
+  const powerCompact =
+    !atHome && atHotelOrOffice
+      ? hotelOrOfficeLabel || 'Hotel / Office Outlet'
+      : powerSummary.powerSourceLabel.replace(/\s+/g, ' ').trim();
 
   return (
     <div

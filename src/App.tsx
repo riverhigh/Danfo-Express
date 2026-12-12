@@ -333,6 +333,7 @@ const BankBuilding2D = lazyNamed(() => import('./components/BankBuilding2D'), 'B
 const StoryIntroCutscene = lazyNamed(() => import('./components/StoryIntroCutscene'), 'StoryIntroCutscene');
 const Dealership = lazyNamed(() => import('./components/Dealership'), 'Dealership');
 const HotelShortLet2D = lazyNamed(() => import('./components/HotelShortLet2D'), 'HotelShortLet2D');
+const CommercialInterior2D = lazyNamed(() => import('./components/CommercialInterior2D'), 'CommercialInterior2D');
 const LaptopOSModal = lazyNamed(() => import('./components/LaptopOSModal'), 'LaptopOSModal');
 const EfccRaidModal = lazyNamed(() => import('./components/EfccRaidModal'), 'EfccRaidModal');
 const TabletModal = lazyNamed(() => import('./components/TabletModal'), 'TabletModal');
@@ -17817,6 +17818,12 @@ export default function App() {
       openPhoneWithCheck('MY_BIZ');
     },
     atHome: isHome2DOpen,
+    atHotelOrOffice: Boolean(isHotel2DOpen || (requestedOffice2DId && gameState.screen !== 'SHIFT_ACTIVE')),
+    hotelOrOfficeLabel: isHotel2DOpen
+      ? 'Hotel Suite Power'
+      : requestedOffice2DId
+        ? 'Office Suite Power'
+        : undefined,
     isHomeBroadbandPlaced,
     phoneLeftAtHome: Boolean(saveData.phoneLeftAtHome),
     phoneBatteryPercent: saveData.phoneBatteryPercent ?? 88,
@@ -18385,6 +18392,61 @@ export default function App() {
           </Suspense>
           </ErrorBoundary>
         )}
+        {requestedOffice2DId && (() => {
+          const officeSpec = OFFICE_SPACES_FOR_RENT.find((o) => o.id === requestedOffice2DId);
+          if (!officeSpec) return null;
+          return (
+            <ErrorBoundary title="Office Suite Hiccup" onRecover={() => setRequestedOffice2DId(null)}>
+              <Suspense fallback={<DarkChunkFallback label="Entering Executive Office..." />}>
+                <CommercialInterior2D
+                  target={{ kind: 'OFFICE', office: officeSpec }}
+                  walletNaira={walletNaira}
+                  bankBalanceNaira={bankBalanceNaira}
+                  playerName={saveData.playerName || 'Captain'}
+                  playerGender={saveData.playerGender || 'MALE'}
+                  equippedOutfitId={saveData.equippedOutfitId || 'lagos_corporate'}
+                  graphicsQuality={saveData.graphicsQuality ?? globalGraphicsQuality}
+                  dayNumber={saveData.dayNumber || gameState.dayNumber || 1}
+                  laptopBtcBalance={saveData.laptopBtcBalance ?? 0}
+                  businessMonthlyWashes={saveData.businessMonthlyWashes || {}}
+                  ownedBusinesses={saveData.ownedBusinesses || []}
+                  rentedCommercial={saveData.rentedCommercial || []}
+                  ownedExportBusinesses={saveData.ownedExportBusinesses || []}
+                  islandDealership={saveData.islandDealership}
+                  businessWeeklyAds={saveData.businessWeeklyAds || []}
+                  homeStorageBoxes={saveData.homeStorageBoxes || []}
+                  lastRamazonOfficeSaleDay={saveData.lastRamazonOfficeSaleDay ?? 0}
+                  onSellRamazonAtOwnOffice={handleSellRamazonAtOwnOffice}
+                  onClose={() => setRequestedOffice2DId(null)}
+                  onBuyShopItem={() => {}}
+                  laptopOwned={Boolean(saveData.laptopOwned)}
+                  laptopInBag={Boolean(saveData.laptopInBag)}
+                  laptopBroken={Boolean(saveData.laptopBroken)}
+                  onOpenLaptop={() => setIsLaptopOpen(true)}
+                  leasedOffices={saveData.leasedOffices || []}
+                  officeEmployees={saveData.officeEmployees || []}
+                  cbcCompanies={saveData.cbcCompanies || []}
+                  onLeaseOffice={handleLeaseOfficeSpace}
+                  onRegisterCbcCompany={handleRegisterCbcCompany}
+                  onRequestCompanyBankAccount={handleRequestCompanyBankAccount}
+                  onDepositCompanyBank={handleDepositCompanyBank}
+                  onWithdrawCompanyBank={handleWithdrawCompanyBankToPersonal}
+                  onAssignCompanyOffice={handleAssignCompanyOffice}
+                  onHireOfficeNpc={handleHireOfficeNpc}
+                  onManageOfficeNpc={handleManageOfficeNpc}
+                  onLaunchBusinessWeeklyAd={handleLaunchBusinessWeeklyAd}
+                  onBuyWholesaleStoreStock={handleBuyWholesaleStoreStock}
+                  onResellStoreStock={handleResellStoreStock}
+                  onRunAgencyBusinessSale={handleRunAgencyBusinessSale}
+                  onOpenMyBiz={() => {
+                    setRequestedOffice2DId(null);
+                    openPhoneWithCheck('MY_BIZ');
+                  }}
+                />
+              </Suspense>
+            </ErrorBoundary>
+          );
+        })()}
         {isLaptopOpen && (
           <ErrorBoundary title="Laptop OS Hiccup" onRecover={() => setIsLaptopOpen(false)}>
             <Suspense fallback={null}>
@@ -20042,13 +20104,22 @@ export default function App() {
             leasedOffices={saveData.leasedOffices || []}
             officeEmployees={saveData.officeEmployees || []}
             cbcCompanies={saveData.cbcCompanies || []}
+            businessWeeklyAds={saveData.businessWeeklyAds || []}
             businessMonthlyWashes={saveData.businessMonthlyWashes || {}}
             dayNumber={saveData.dayNumber || gameState.dayNumber || 1}
             onLeaseOfficeSpace={handleLeaseOfficeSpace}
+            onRegisterCbcCompany={handleRegisterCbcCompany}
+            onRequestCompanyBankAccount={handleRequestCompanyBankAccount}
+            onDepositCompanyBank={handleDepositCompanyBank}
+            onWithdrawCompanyBank={handleWithdrawCompanyBankToPersonal}
+            onAssignCompanyOffice={handleAssignCompanyOffice}
+            onHireOfficeNpc={handleHireOfficeNpc}
+            onManageOfficeNpc={handleManageOfficeNpc}
+            onLaunchBusinessWeeklyAd={handleLaunchBusinessWeeklyAd}
             onBuyWholesaleStoreStock={handleBuyWholesaleStoreStock}
             onResellStoreStock={handleResellStoreStock}
             onRunAgencyBusinessSale={handleRunAgencyBusinessSale}
-            requestedOffice2DId={requestedOffice2DId}
+            requestedOffice2DId={gameState.screen === 'SHIFT_ACTIVE' ? requestedOffice2DId : null}
             onConsumeRequestedOffice2D={() => setRequestedOffice2DId(null)}
             phoneRooted={Boolean(saveData.phoneRooted)}
             onRootPhone={handleRootPhone}
@@ -21037,6 +21108,11 @@ export default function App() {
             playerGender={saveData.playerGender || 'MALE'}
             equippedOutfitId={saveData.equippedOutfitId || 'lagos_hustler'}
             graphicsQuality={saveData.graphicsQuality ?? globalGraphicsQuality}
+            laptopOwned={Boolean(saveData.laptopOwned)}
+            laptopInBag={Boolean(saveData.laptopInBag)}
+            laptopBroken={Boolean(saveData.laptopBroken)}
+            onOpenLaptop={() => setIsLaptopOpen(true)}
+            onToggleLaptopInBag={handleToggleLaptopInBag}
             onBookHotel={handleBookHotel}
             onUpdateFloor={handleUpdateHotelFloor}
             onCheckOut={handleCheckOutHotel}
@@ -21074,6 +21150,63 @@ export default function App() {
         </ErrorBoundary>
       )}
 
+      {/* 3D OFFICE INTERIOR (When entered from Phone MyBiz outside Driving Shift) */}
+      {requestedOffice2DId && gameState.screen !== 'SHIFT_ACTIVE' && (() => {
+        const officeSpec = OFFICE_SPACES_FOR_RENT.find((o) => o.id === requestedOffice2DId);
+        if (!officeSpec) return null;
+        return (
+          <ErrorBoundary title="Office Suite Hiccup" onRecover={() => setRequestedOffice2DId(null)}>
+            <Suspense fallback={<DarkChunkFallback label="Entering Executive Office..." />}>
+              <CommercialInterior2D
+                target={{ kind: 'OFFICE', office: officeSpec }}
+                walletNaira={walletNaira}
+                bankBalanceNaira={bankBalanceNaira}
+                playerName={saveData.playerName || 'Captain'}
+                playerGender={saveData.playerGender || 'MALE'}
+                equippedOutfitId={saveData.equippedOutfitId || 'lagos_corporate'}
+                graphicsQuality={saveData.graphicsQuality ?? globalGraphicsQuality}
+                dayNumber={saveData.dayNumber || gameState.dayNumber || 1}
+                laptopBtcBalance={saveData.laptopBtcBalance ?? 0}
+                businessMonthlyWashes={saveData.businessMonthlyWashes || {}}
+                ownedBusinesses={saveData.ownedBusinesses || []}
+                rentedCommercial={saveData.rentedCommercial || []}
+                ownedExportBusinesses={saveData.ownedExportBusinesses || []}
+                islandDealership={saveData.islandDealership}
+                businessWeeklyAds={saveData.businessWeeklyAds || []}
+                homeStorageBoxes={saveData.homeStorageBoxes || []}
+                lastRamazonOfficeSaleDay={saveData.lastRamazonOfficeSaleDay ?? 0}
+                onSellRamazonAtOwnOffice={handleSellRamazonAtOwnOffice}
+                onClose={() => setRequestedOffice2DId(null)}
+                onBuyShopItem={() => {}}
+                laptopOwned={Boolean(saveData.laptopOwned)}
+                laptopInBag={Boolean(saveData.laptopInBag)}
+                laptopBroken={Boolean(saveData.laptopBroken)}
+                onOpenLaptop={() => setIsLaptopOpen(true)}
+                leasedOffices={saveData.leasedOffices || []}
+                officeEmployees={saveData.officeEmployees || []}
+                cbcCompanies={saveData.cbcCompanies || []}
+                onLeaseOffice={handleLeaseOfficeSpace}
+                onRegisterCbcCompany={handleRegisterCbcCompany}
+                onRequestCompanyBankAccount={handleRequestCompanyBankAccount}
+                onDepositCompanyBank={handleDepositCompanyBank}
+                onWithdrawCompanyBank={handleWithdrawCompanyBankToPersonal}
+                onAssignCompanyOffice={handleAssignCompanyOffice}
+                onHireOfficeNpc={handleHireOfficeNpc}
+                onManageOfficeNpc={handleManageOfficeNpc}
+                onLaunchBusinessWeeklyAd={handleLaunchBusinessWeeklyAd}
+                onBuyWholesaleStoreStock={handleBuyWholesaleStoreStock}
+                onResellStoreStock={handleResellStoreStock}
+                onRunAgencyBusinessSale={handleRunAgencyBusinessSale}
+                onOpenMyBiz={() => {
+                  setRequestedOffice2DId(null);
+                  openPhoneWithCheck('MY_BIZ');
+                }}
+              />
+            </Suspense>
+          </ErrorBoundary>
+        );
+      })()}
+
       {/* DRIVER & CONDUCTOR CO-OP MATCH MODAL */}
       {isCoopModalOpen && (
         <ErrorBoundary title="Co-Op Lobby Hiccup" onRecover={() => setIsCoopModalOpen(false)}>
@@ -21089,8 +21222,8 @@ export default function App() {
         </Suspense>
         </ErrorBoundary>
       )}
-      {/* WORKSTATION LAPTOP OS (At home OR packed in Bag via Phone Hotspot) */}
-      {isLaptopOpen && (isHome2DOpen || saveData.laptopInBag) && (
+      {/* WORKSTATION LAPTOP OS (At home, Hotel/Office table, OR packed in Bag via Phone Hotspot) */}
+      {isLaptopOpen && (isHome2DOpen || saveData.laptopInBag || Boolean(isHotel2DOpen) || Boolean(requestedOffice2DId)) && (
         <ErrorBoundary title="Laptop OS Hiccup" onRecover={() => setIsLaptopOpen(false)}>
           <Suspense fallback={null}>
             <LaptopOSModal

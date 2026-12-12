@@ -10,19 +10,24 @@ import {
   ChevronUp,
   Clock,
   Droplets,
+  Laptop,
   LogOut,
   MapPin,
+  RotateCcw,
   Smartphone,
   Sparkles,
   Tv,
   Utensils,
   Waves,
+  ZoomIn,
+  ZoomOut,
 } from 'lucide-react';
 import { BookedHotelRecord, GameState, GraphicsQualityPreset, LagosHotelSpec } from '../types/game';
 import { LAGOS_HOTELS } from '../game/economyData';
 import { GRAPHICS_QUALITY_PRESETS, PLAYER_OUTFITS } from '../game/config';
 import { getStoredGraphicsQuality } from '../game/graphicsSettings';
 import { buildStylizedHuman, isSharedHumanResource } from '../game/three/ProceduralHuman';
+import { applyAvatarPose, AvatarPoseMode } from '../game/three/avatarPose';
 import { soundEngine } from '../audio/soundEngine';
 import { formatGameDate } from '../hooks/useGameSave';
 
@@ -34,6 +39,11 @@ interface HotelShortLet2DProps {
   playerGender?: 'MALE' | 'FEMALE';
   equippedOutfitId?: string;
   graphicsQuality?: GraphicsQualityPreset;
+  laptopOwned?: boolean;
+  laptopInBag?: boolean;
+  laptopBroken?: boolean;
+  onOpenLaptop?: () => void;
+  onToggleLaptopInBag?: () => { ok: boolean; inBag?: boolean; msg: string };
   onBookHotel: (hotel: LagosHotelSpec, nights: number, payFrom: 'WALLET' | 'BANK') => boolean;
   onUpdateFloor: (floor: number) => void;
   onCheckOut: () => void;
@@ -48,6 +58,171 @@ interface HotelShortLet2DProps {
   onReduceStreetHeat?: (amount: number, reason?: string) => void;
 }
 
+type HotelInteractKind = 'BED' | 'CHAIR' | 'LOUNGER' | 'LAPTOP_SURFACE' | 'TV' | 'BATH' | 'POOL';
+
+interface HotelInteractMeta {
+  kind: HotelInteractKind;
+  label: string;
+  walkX: number;
+  walkZ: number;
+  yaw: number;
+  pose: AvatarPoseMode;
+  seatY?: number;
+  bedTopY?: number;
+}
+
+interface HotelSuiteArchitecture {
+  roomW: number;
+  roomD: number;
+  floorStyle: 'OAK_WARM' | 'SLATE_HERRING' | 'CREAM_MARBLE' | 'DARK_GOLD_MARBLE' | 'BEACH_TERRACOTTA';
+  wallHex: string;
+  trimHex: string;
+  hasDedicatedDesk: boolean;
+  bed: { x: number; z: number; rotY: number; w: number; d: number; topY: number; style: 'STANDARD' | 'PLATFORM' | 'CANOPY' | 'RESORT' };
+  workSpot: {
+    x: number;
+    z: number;
+    surfaceY: number;
+    chairX: number;
+    chairZ: number;
+    chairYaw: number;
+    seatY: number;
+    label: string;
+  };
+  loungeSpot: {
+    x: number;
+    z: number;
+    yaw: number;
+    seatY: number;
+    type: 'SOFA' | 'ARMCHAIR' | 'STOOL';
+  };
+  tvSpot: { x: number; z: number; rotY: number; walkX: number; walkZ: number };
+  bathSpot: { x: number; z: number; walkX: number; walkZ: number; hasTub: boolean };
+  extraSeat?: { x: number; z: number; yaw: number; seatY: number };
+}
+
+function getSuiteArchitecture(hotelId: string): HotelSuiteArchitecture {
+  switch (hotelId) {
+    case 'hotel-yaba-budget':
+      return {
+        roomW: 10.2,
+        roomD: 8.6,
+        floorStyle: 'OAK_WARM',
+        wallHex: '#fef3c7',
+        trimHex: '#78350f',
+        hasDedicatedDesk: false,
+        bed: { x: 2.5, z: -2.4, rotY: 0, w: 2.4, d: 2.4, topY: 0.56, style: 'STANDARD' },
+        workSpot: {
+          x: -2.4,
+          z: 1.4,
+          surfaceY: 0.76,
+          chairX: -2.4,
+          chairZ: 2.2,
+          chairYaw: Math.PI,
+          seatY: 0.46,
+          label: 'Round Bistro Table',
+        },
+        loungeSpot: { x: -3.25, z: 1.4, yaw: Math.PI / 2, seatY: 0.46, type: 'STOOL' },
+        tvSpot: { x: -4.65, z: -1.6, rotY: Math.PI / 2, walkX: -3.2, walkZ: -1.6 },
+        bathSpot: { x: 3.1, z: 2.45, walkX: 2.2, walkZ: 2.2, hasTub: false },
+      };
+    case 'hotel-ikeja-airport':
+      return {
+        roomW: 11.4,
+        roomD: 9.4,
+        floorStyle: 'SLATE_HERRING',
+        wallHex: '#e2e8f0',
+        trimHex: '#1e293b',
+        hasDedicatedDesk: true,
+        bed: { x: -3.2, z: -1.1, rotY: Math.PI / 2, w: 2.8, d: 2.4, topY: 0.66, style: 'PLATFORM' },
+        workSpot: {
+          x: 2.9,
+          z: -3.65,
+          surfaceY: 0.78,
+          chairX: 2.9,
+          chairZ: -2.7,
+          chairYaw: Math.PI,
+          seatY: 0.48,
+          label: 'Executive Writing Desk',
+        },
+        loungeSpot: { x: -3.3, z: 2.55, yaw: Math.PI / 4, seatY: 0.46, type: 'ARMCHAIR' },
+        tvSpot: { x: 0.2, z: -4.25, rotY: 0, walkX: 0.2, walkZ: -2.6 },
+        bathSpot: { x: 3.5, z: 2.45, walkX: 2.4, walkZ: 2.2, hasTub: false },
+      };
+    case 'hotel-vi-lagoon':
+      return {
+        roomW: 12.0,
+        roomD: 9.8,
+        floorStyle: 'CREAM_MARBLE',
+        wallHex: '#f5f5f4',
+        trimHex: '#065f46',
+        hasDedicatedDesk: false,
+        bed: { x: -2.7, z: -2.55, rotY: 0, w: 3.1, d: 2.6, topY: 0.68, style: 'PLATFORM' },
+        workSpot: {
+          x: -2.1,
+          z: 1.9,
+          surfaceY: 0.74,
+          chairX: -2.1,
+          chairZ: 2.75,
+          chairYaw: Math.PI,
+          seatY: 0.45,
+          label: 'Marble Bistro Table',
+        },
+        loungeSpot: { x: -4.0, z: 1.85, yaw: Math.PI / 2, seatY: 0.46, type: 'SOFA' },
+        tvSpot: { x: 2.7, z: -4.35, rotY: 0, walkX: 2.7, walkZ: -2.6 },
+        bathSpot: { x: 3.7, z: 2.7, walkX: 2.5, walkZ: 2.3, hasTub: true },
+      };
+    case 'hotel-ikoyi-royal':
+      return {
+        roomW: 13.0,
+        roomD: 10.4,
+        floorStyle: 'DARK_GOLD_MARBLE',
+        wallHex: '#faf5ff',
+        trimHex: '#3b0764',
+        hasDedicatedDesk: true,
+        bed: { x: -0.6, z: -2.95, rotY: 0, w: 3.4, d: 2.7, topY: 0.72, style: 'CANOPY' },
+        workSpot: {
+          x: 4.35,
+          z: -2.2,
+          surfaceY: 0.8,
+          chairX: 3.45,
+          chairZ: -2.2,
+          chairYaw: Math.PI / 2,
+          seatY: 0.49,
+          label: 'Penthouse Marble Study Desk',
+        },
+        loungeSpot: { x: -3.7, z: 2.35, yaw: Math.PI / 3, seatY: 0.46, type: 'SOFA' },
+        tvSpot: { x: -0.6, z: 4.15, rotY: Math.PI, walkX: -0.6, walkZ: 2.4 },
+        bathSpot: { x: 4.1, z: 2.95, walkX: 2.8, walkZ: 2.4, hasTub: true },
+        extraSeat: { x: -1.75, z: 2.35, yaw: -Math.PI / 2, seatY: 0.45 },
+      };
+    case 'hotel-lekki-sky':
+    default:
+      return {
+        roomW: 11.8,
+        roomD: 9.6,
+        floorStyle: 'BEACH_TERRACOTTA',
+        wallHex: '#fff7ed',
+        trimHex: '#9a3412',
+        hasDedicatedDesk: false,
+        bed: { x: -3.0, z: 2.1, rotY: Math.PI / 2, w: 3.0, d: 2.5, topY: 0.64, style: 'RESORT' },
+        workSpot: {
+          x: 3.1,
+          z: -2.1,
+          surfaceY: 0.76,
+          chairX: 2.25,
+          chairZ: -2.1,
+          chairYaw: Math.PI / 2,
+          seatY: 0.46,
+          label: 'Rattan Veranda Table',
+        },
+        loungeSpot: { x: 3.95, z: -2.1, yaw: -Math.PI / 2, seatY: 0.46, type: 'ARMCHAIR' },
+        tvSpot: { x: -2.6, z: -4.25, rotY: 0, walkX: -2.6, walkZ: -2.6 },
+        bathSpot: { x: 3.65, z: 2.55, walkX: 2.4, walkZ: 2.2, hasTub: true },
+      };
+  }
+}
+
 export const HotelShortLet2D: React.FC<HotelShortLet2DProps> = ({
   isOpen,
   hotelId,
@@ -56,6 +231,11 @@ export const HotelShortLet2D: React.FC<HotelShortLet2DProps> = ({
   playerGender = 'MALE',
   equippedOutfitId = 'lagos_hustler',
   graphicsQuality,
+  laptopOwned = false,
+  laptopInBag = false,
+  laptopBroken = false,
+  onOpenLaptop,
+  onToggleLaptopInBag,
   onBookHotel,
   onUpdateFloor,
   onCheckOut,
@@ -73,6 +253,7 @@ export const HotelShortLet2D: React.FC<HotelShortLet2DProps> = ({
     () => LAGOS_HOTELS.find((h) => h.id === hotelId) || LAGOS_HOTELS[0],
     [hotelId]
   );
+  const suiteArch = useMemo(() => getSuiteArchitecture(hotel.id), [hotel.id]);
 
   const [selectedNights, setSelectedNights] = useState<number>(1);
   const [payFrom, setPayFrom] = useState<'WALLET' | 'BANK'>('BANK');
@@ -83,11 +264,34 @@ export const HotelShortLet2D: React.FC<HotelShortLet2DProps> = ({
   );
   const [statusToast, setStatusToast] = useState<string | null>(null);
   const [isControlsExpanded, setIsControlsExpanded] = useState<boolean>(true);
+  const [isLaptopPlacedOnTable, setIsLaptopPlacedOnTable] = useState<boolean>(
+    () => Boolean(laptopOwned && laptopInBag)
+  );
+  const [activePoseUi, setActivePoseUi] = useState<AvatarPoseMode>('STAND');
+
   const canvasMountRef = useRef<HTMLDivElement | null>(null);
-  const avatarTargetRef = useRef<{ x: number; z: number }>({ x: 0, z: 1.5 });
+  const avatarTargetRef = useRef<{
+    x: number;
+    z: number;
+    yaw?: number;
+    arrivePose: AvatarPoseMode;
+    seatY?: number;
+    bedTopY?: number;
+  }>({ x: 0, z: 1.2, arrivePose: 'STAND' });
+  const currentPoseRef = useRef<AvatarPoseMode>('STAND');
+  const orbitRef = useRef<{ azimuth: number; polar: number; zoom: number }>({
+    azimuth: Math.PI / 4,
+    polar: 0.92,
+    zoom: 1,
+  });
+  const updateCameraRef = useRef<(() => void) | null>(null);
+  const laptopMeshRef = useRef<THREE.Group | null>(null);
+  const interactHandlerRef = useRef<((meta: HotelInteractMeta) => void) | null>(null);
+
   const isRooftopPoolFloor = hotel.hasRooftopPool && currentFloor === hotel.floors;
   const isBookedHere = Boolean(bookedHotel && bookedHotel.hotelId === hotel.id);
   const curDay = gameState.dayNumber || 1;
+  const hasLaptopAvailableHere = Boolean(laptopOwned && (laptopInBag || isLaptopPlacedOnTable));
 
   useEffect(() => {
     if (!isOpen) return;
@@ -96,17 +300,26 @@ export const HotelShortLet2D: React.FC<HotelShortLet2DProps> = ({
     } else {
       setCurrentFloor(1);
     }
-  }, [isOpen, hotel.id, hotel.floors, bookedHotel]);
+    setIsLaptopPlacedOnTable(Boolean(laptopOwned && laptopInBag));
+    avatarTargetRef.current = { x: 0, z: 1.2, arrivePose: 'STAND' };
+    currentPoseRef.current = 'STAND';
+    setActivePoseUi('STAND');
+  }, [isOpen, hotel.id, hotel.floors, bookedHotel, laptopOwned, laptopInBag]);
+
+  useEffect(() => {
+    if (laptopMeshRef.current) {
+      laptopMeshRef.current.visible = Boolean(laptopOwned && laptopInBag && isLaptopPlacedOnTable);
+    }
+  }, [laptopOwned, laptopInBag, isLaptopPlacedOnTable, isRooftopPoolFloor, hotel.id]);
 
   const showToast = (msg: string) => {
     setStatusToast(msg);
     addFeedMessage?.(msg);
     window.setTimeout(() => {
       setStatusToast((prev) => (prev === msg ? null : prev));
-    }, 2800);
+    }, 3000);
   };
 
-  // Procedural SRGB CanvasTexture helper for crisp hotel interiors & rooftop pool decks
   const makeHotelTexture = (
     w: number,
     h: number,
@@ -129,6 +342,86 @@ export const HotelShortLet2D: React.FC<HotelShortLet2DProps> = ({
     tex.anisotropy = 4;
     tex.needsUpdate = true;
     return tex;
+  };
+
+  const handleUseLaptopOnSurface = () => {
+    if (!laptopOwned) {
+      showToast('💻 You do not own a Wire Laptop yet. Order one from Wire Cole on your Phone.');
+      return;
+    }
+    if (!laptopInBag) {
+      showToast('🎒 Your Wire Laptop is still on your desk/table at home! Pack it into your Bag at home to use it at hotels.');
+      return;
+    }
+    setIsLaptopPlacedOnTable(true);
+    if (isRooftopPoolFloor) {
+      avatarTargetRef.current = {
+        x: 3.4,
+        z: 2.35,
+        yaw: 0,
+        arrivePose: 'SIT_TYPING',
+        seatY: 0.48,
+      };
+    } else {
+      avatarTargetRef.current = {
+        x: suiteArch.workSpot.chairX,
+        z: suiteArch.workSpot.chairZ,
+        yaw: suiteArch.workSpot.chairYaw,
+        arrivePose: 'SIT_TYPING',
+        seatY: suiteArch.workSpot.seatY,
+      };
+    }
+    currentPoseRef.current = 'WALK';
+    setActivePoseUi('SIT_TYPING');
+    soundEngine.playCoin();
+    if (!isBookedHere) {
+      showToast(`💻 Set laptop on ${isRooftopPoolFloor ? 'Cabana Table' : suiteArch.workSpot.label} (Check in for suite Wi-Fi & power!).`);
+    } else {
+      showToast(`💻 Plugged laptop into ${isRooftopPoolFloor ? 'Rooftop Cabana Table' : suiteArch.workSpot.label}!`);
+    }
+    onOpenLaptop?.();
+  };
+
+  interactHandlerRef.current = (meta: HotelInteractMeta) => {
+    soundEngine.playCoin();
+    avatarTargetRef.current = {
+      x: meta.walkX,
+      z: meta.walkZ,
+      yaw: meta.yaw,
+      arrivePose: meta.pose,
+      seatY: meta.seatY,
+      bedTopY: meta.bedTopY,
+    };
+    currentPoseRef.current = 'WALK';
+    setActivePoseUi(meta.pose);
+
+    if (meta.kind === 'LAPTOP_SURFACE') {
+      if (laptopOwned && laptopInBag) {
+        setIsLaptopPlacedOnTable(true);
+        showToast(`💻 Sitting at ${meta.label} — opening Laptop OS...`);
+        onOpenLaptop?.();
+      } else if (laptopOwned) {
+        showToast(`🪑 Sitting at ${meta.label}. (Pack Laptop in Bag at home to bring it here!)`);
+      } else {
+        showToast(`🪑 Relaxing at ${meta.label}.`);
+      }
+    } else if (meta.kind === 'BED') {
+      showToast(
+        isBookedHere
+          ? `🛏️ Lying down on ${meta.label}. Tap "Sleep Till Morning" below to rest overnight.`
+          : `🛏️ Testing the ${meta.label} — check in at reception to sleep overnight.`
+      );
+    } else if (meta.kind === 'LOUNGER') {
+      showToast(`☀️ Reclining on ${meta.label} by the pool!`);
+    } else if (meta.kind === 'CHAIR') {
+      showToast(`🪑 Sitting down on ${meta.label}.`);
+    } else if (meta.kind === 'TV') {
+      handleWatchCable();
+    } else if (meta.kind === 'BATH') {
+      handleHotShower();
+    } else if (meta.kind === 'POOL') {
+      handleSwimPool();
+    }
   };
 
   // Interactive 3D Isometric Three.js Hotel Floor / Rooftop Pool Scene
@@ -161,15 +454,24 @@ export const HotelShortLet2D: React.FC<HotelShortLet2DProps> = ({
     scene.background = backdropTex;
 
     const camera = new THREE.PerspectiveCamera(35, width / height, 0.1, 120);
-    const syncCameraFraming = (w: number, h: number) => {
-      const asp = w / Math.max(1, h);
-      const distScale = asp < 1 ? Math.min(1.38, 1 / Math.max(0.72, asp)) : 1;
-      camera.position.set(12.2 * distScale, 11.2 * distScale, 12.2 * distScale);
-      camera.lookAt(0, 0.85, 0);
+    const syncCameraFraming = () => {
+      const w = Math.max(1, container.clientWidth || width);
+      const h = Math.max(1, container.clientHeight || height);
+      const asp = w / h;
+      const distScale = (asp < 1 ? Math.min(1.42, 1 / Math.max(0.7, asp)) : 1) / orbitRef.current.zoom;
+      const r = 17.5 * distScale;
+      const { azimuth, polar } = orbitRef.current;
+      camera.position.set(
+        Math.sin(azimuth) * Math.sin(polar) * r,
+        Math.cos(polar) * r,
+        Math.cos(azimuth) * Math.sin(polar) * r
+      );
+      camera.lookAt(0, 0.75, 0);
       camera.aspect = asp;
       camera.updateProjectionMatrix();
     };
-    syncCameraFraming(width, height);
+    updateCameraRef.current = syncCameraFraming;
+    syncCameraFraming();
 
     const isMobile =
       typeof navigator !== 'undefined' &&
@@ -186,10 +488,7 @@ export const HotelShortLet2D: React.FC<HotelShortLet2DProps> = ({
       });
     } catch {
       try {
-        renderer = new THREE.WebGLRenderer({
-          antialias: false,
-          powerPreference: 'default',
-        });
+        renderer = new THREE.WebGLRenderer({ antialias: false, powerPreference: 'default' });
       } catch {
         backdropTex.dispose();
         return;
@@ -243,13 +542,13 @@ export const HotelShortLet2D: React.FC<HotelShortLet2DProps> = ({
     container.innerHTML = '';
     container.appendChild(renderer.domElement);
 
-    const amb = new THREE.AmbientLight(isRooftopPoolFloor ? '#bae6fd' : '#fde68a', isRooftopPoolFloor ? 1.05 : 0.78);
+    const amb = new THREE.AmbientLight(isRooftopPoolFloor ? '#bae6fd' : '#fde68a', isRooftopPoolFloor ? 1.05 : 0.8);
     scene.add(amb);
 
     const hemi = new THREE.HemisphereLight(
       isRooftopPoolFloor ? '#e0f2fe' : '#fffbeb',
       isRooftopPoolFloor ? '#0f172a' : '#334155',
-      0.82
+      0.84
     );
     scene.add(hemi);
 
@@ -266,22 +565,68 @@ export const HotelShortLet2D: React.FC<HotelShortLet2DProps> = ({
     const roomGroup = new THREE.Group();
     scene.add(roomGroup);
 
+    const interactiveObjects: THREE.Object3D[] = [];
+    const tagInteract = (obj: THREE.Object3D, meta: HotelInteractMeta) => {
+      obj.userData.hotelInteract = meta;
+      obj.traverse((ch) => {
+        ch.userData.hotelInteract = meta;
+      });
+      interactiveObjects.push(obj);
+    };
+
+    const buildPortableLaptopMesh = (x: number, y: number, z: number, rotY = 0) => {
+      const grp = new THREE.Group();
+      grp.position.set(x, y, z);
+      grp.rotation.y = rotY;
+      const base = new THREE.Mesh(
+        new THREE.BoxGeometry(0.42, 0.028, 0.29),
+        new THREE.MeshStandardMaterial({ color: '#111827', roughness: 0.35, metalness: 0.45 })
+      );
+      base.castShadow = true;
+      const keys = new THREE.Mesh(
+        new THREE.BoxGeometry(0.35, 0.01, 0.17),
+        new THREE.MeshStandardMaterial({ color: '#1f2937', roughness: 0.65 })
+      );
+      keys.position.set(0, 0.016, -0.02);
+      const lidPivot = new THREE.Group();
+      lidPivot.position.set(0, 0.018, -0.14);
+      lidPivot.rotation.x = -0.3;
+      const lid = new THREE.Mesh(
+        new THREE.BoxGeometry(0.42, 0.27, 0.02),
+        new THREE.MeshStandardMaterial({ color: '#0f172a', roughness: 0.3, metalness: 0.5 })
+      );
+      lid.position.set(0, 0.135, 0);
+      const screen = new THREE.Mesh(
+        new THREE.BoxGeometry(0.38, 0.23, 0.01),
+        new THREE.MeshStandardMaterial({
+          color: '#0f172a',
+          emissive: laptopBroken ? '#ef4444' : '#a855f7',
+          emissiveIntensity: laptopBroken ? 0.6 : 1.3,
+        })
+      );
+      screen.position.set(0, 0.135, 0.01);
+      lidPivot.add(lid, screen);
+      grp.add(base, keys, lidPivot);
+      grp.visible = Boolean(laptopOwned && laptopInBag && isLaptopPlacedOnTable);
+      return grp;
+    };
+
     let waterMesh: THREE.Mesh | null = null;
+    let floorPlaneMesh: THREE.Mesh | null = null;
+    let walkBounds = { minX: -5.4, maxX: 5.4, minZ: -4.2, maxZ: 4.2 };
 
     if (isRooftopPoolFloor) {
-      // Travertine Stone Rooftop Deck Texture
+      walkBounds = { minX: -5.8, maxX: 5.8, minZ: -4.6, maxZ: 4.6 };
       const travertineTex = makeHotelTexture(256, 256, (ctx, w, h) => {
-        ctx.fillStyle = '#d6d3d1';
+        ctx.fillStyle = hotel.id === 'hotel-ikoyi-royal' ? '#292524' : '#d6d3d1';
         ctx.fillRect(0, 0, w, h);
         const s = 64;
         for (let y = 0; y < h; y += s) {
           for (let x = 0; x < w; x += s) {
-            const v = 204 + (((x * 13 + y * 23) % 18) - 9);
-            ctx.fillStyle = `rgb(${v + 4}, ${v}, ${v - 5})`;
+            const base = hotel.id === 'hotel-ikoyi-royal' ? 46 : 204;
+            const v = base + (((x * 13 + y * 23) % 18) - 9);
+            ctx.fillStyle = `rgb(${v + 4}, ${v}, ${v - 3})`;
             ctx.fillRect(x + 2, y + 2, s - 4, s - 4);
-            ctx.strokeStyle = 'rgba(120, 113, 108, 0.25)';
-            ctx.lineWidth = 2;
-            ctx.strokeRect(x + 1, y + 1, s - 2, s - 2);
           }
         }
       }, 4, 4);
@@ -308,38 +653,43 @@ export const HotelShortLet2D: React.FC<HotelShortLet2DProps> = ({
       }, 4, 3);
       texturesToDispose.push(travertineTex, teakTex, mosaicTex);
 
-      const deckMat = new THREE.MeshStandardMaterial({ map: travertineTex, roughness: 0.65 });
+      const deckMat = new THREE.MeshStandardMaterial({ map: travertineTex, roughness: 0.62 });
       const teakMat = new THREE.MeshStandardMaterial({ map: teakTex, roughness: 0.55 });
       const copingMat = new THREE.MeshStandardMaterial({ color: '#f5f5f4', roughness: 0.35 });
       const chromeMat = new THREE.MeshStandardMaterial({ color: '#e2e8f0', metalness: 0.88, roughness: 0.18 });
-      const accentMat = new THREE.MeshStandardMaterial({ color: accentHex, roughness: 0.35 });
+      const accentMat = new THREE.MeshStandardMaterial({ color: accentHex, roughness: 0.38 });
 
-      // Main Terrace Slab + Dark Architectural Fascia Rim
-      const terraceBase = new THREE.Mesh(new THREE.BoxGeometry(13.4, 0.32, 11.4), new THREE.MeshStandardMaterial({ color: '#1e293b', roughness: 0.6 }));
+      const terraceBase = new THREE.Mesh(
+        new THREE.BoxGeometry(13.4, 0.32, 11.4),
+        new THREE.MeshStandardMaterial({ color: '#1e293b', roughness: 0.6 })
+      );
       terraceBase.position.set(0, -0.34, 0);
       const deck = new THREE.Mesh(new THREE.BoxGeometry(13.0, 0.24, 11.0), deckMat);
       deck.position.set(0, -0.06, 0);
       deck.receiveShadow = true;
       roomGroup.add(terraceBase, deck);
+      floorPlaneMesh = deck;
 
-      // Teak Sun Deck Platform on East/Front Side
+      // Distinct Rooftop Pool shape per hotel
+      const poolCenterX = hotel.id === 'hotel-lekki-sky' ? -1.2 : -1.7;
+      const poolCenterZ = hotel.id === 'hotel-ikoyi-royal' ? -1.4 : -1.2;
+      const poolW = hotel.id === 'hotel-ikoyi-royal' ? 7.6 : 6.5;
+      const poolD = hotel.id === 'hotel-lekki-sky' ? 5.2 : 4.5;
+
       const sunDeck = new THREE.Mesh(new THREE.BoxGeometry(4.4, 0.08, 9.2), teakMat);
       sunDeck.position.set(3.9, 0.08, 0.2);
       sunDeck.receiveShadow = true;
       roomGroup.add(sunDeck);
 
-      // Pool Coping Rim & Mosaic Basin
-      const coping = new THREE.Mesh(new THREE.BoxGeometry(7.2, 0.2, 5.2), copingMat);
-      coping.position.set(-1.6, 0.08, -1.2);
+      const coping = new THREE.Mesh(new THREE.BoxGeometry(poolW + 0.7, 0.2, poolD + 0.7), copingMat);
+      coping.position.set(poolCenterX, 0.08, poolCenterZ);
       const poolBasinFloor = new THREE.Mesh(
-        new THREE.PlaneGeometry(6.5, 4.5),
+        new THREE.PlaneGeometry(poolW, poolD),
         new THREE.MeshStandardMaterial({ map: mosaicTex, roughness: 0.25 })
       );
       poolBasinFloor.rotation.x = -Math.PI / 2;
-      poolBasinFloor.position.set(-1.6, 0.14, -1.2);
-      roomGroup.add(coping, poolBasinFloor);
+      poolBasinFloor.position.set(poolCenterX, 0.14, poolCenterZ);
 
-      // Sparkling Turquoise Pool Water
       const waterMat = new THREE.MeshStandardMaterial({
         map: mosaicTex,
         color: '#22d3ee',
@@ -350,24 +700,24 @@ export const HotelShortLet2D: React.FC<HotelShortLet2DProps> = ({
         transparent: true,
         opacity: 0.84,
       });
-      waterMesh = new THREE.Mesh(new THREE.PlaneGeometry(6.5, 4.5), waterMat);
+      waterMesh = new THREE.Mesh(new THREE.PlaneGeometry(poolW, poolD), waterMat);
       waterMesh.rotation.x = -Math.PI / 2;
-      waterMesh.position.set(-1.6, 0.21, -1.2);
-      roomGroup.add(waterMesh);
-
-      // Pool Stainless Steel Ladder
-      [-0.35, 0.15].forEach((lz) => {
-        const rail = new THREE.Mesh(new THREE.CylinderGeometry(0.03, 0.03, 0.65, 8), chromeMat);
-        rail.position.set(1.65, 0.38, -1.2 + lz);
-        roomGroup.add(rail);
+      waterMesh.position.set(poolCenterX, 0.21, poolCenterZ);
+      tagInteract(waterMesh, {
+        kind: 'POOL',
+        label: 'Rooftop Infinity Pool',
+        walkX: poolCenterX + poolW * 0.35,
+        walkZ: poolCenterZ,
+        yaw: -Math.PI / 2,
+        pose: 'STAND',
       });
+      roomGroup.add(coping, poolBasinFloor, waterMesh);
 
-      // Underwater Pool Glow Point Light
       const poolGlow = new THREE.PointLight('#22d3ee', 2.4, 9);
-      poolGlow.position.set(-1.6, 0.85, -1.2);
+      poolGlow.position.set(poolCenterX, 0.85, poolCenterZ);
       roomGroup.add(poolGlow);
 
-      // Open Glass Balustrade with Chrome Posts & Handrail (Back + Left edges for clear camera sightlines)
+      // Balustrade
       const glassMat = new THREE.MeshStandardMaterial({
         color: '#bae6fd',
         transparent: true,
@@ -377,51 +727,98 @@ export const HotelShortLet2D: React.FC<HotelShortLet2DProps> = ({
       });
       const backGlass = new THREE.Mesh(new THREE.BoxGeometry(12.9, 1.0, 0.08), glassMat);
       backGlass.position.set(0, 0.56, -5.42);
-      const backCap = new THREE.Mesh(new THREE.BoxGeometry(13.0, 0.06, 0.12), chromeMat);
-      backCap.position.set(0, 1.08, -5.42);
       const leftGlass = new THREE.Mesh(new THREE.BoxGeometry(0.08, 1.0, 10.9), glassMat);
       leftGlass.position.set(-6.42, 0.56, 0);
-      const leftCap = new THREE.Mesh(new THREE.BoxGeometry(0.12, 0.06, 11.0), chromeMat);
-      leftCap.position.set(-6.42, 1.08, 0);
-      roomGroup.add(backGlass, backCap, leftGlass, leftCap);
+      roomGroup.add(backGlass, leftGlass);
 
-      [-6.42, -2.15, 2.15, 6.42].forEach((px) => {
-        const post = new THREE.Mesh(new THREE.BoxGeometry(0.09, 1.08, 0.09), chromeMat);
-        post.position.set(px, 0.56, -5.42);
-        roomGroup.add(post);
-      });
-      [-1.8, 1.8, 5.42].forEach((pz) => {
-        const post = new THREE.Mesh(new THREE.BoxGeometry(0.09, 1.08, 0.09), chromeMat);
-        post.position.set(-6.42, 0.56, pz);
-        roomGroup.add(post);
-      });
-
-      // Reclined Sun Loungers with Rolled Towels + Center Parasol
+      // Interactive Reclining Sun Loungers
       const loungerMat = new THREE.MeshStandardMaterial({ color: '#fafaf9', roughness: 0.48 });
       const teakFrameMat = new THREE.MeshStandardMaterial({ color: '#78350f', roughness: 0.65 });
-      [-2.6, 0.2].forEach((lz) => {
+      [-2.8, -0.3].forEach((lz, lIdx) => {
+        const lGroup = new THREE.Group();
+        lGroup.position.set(3.9, 0.12, lz);
         const base = new THREE.Mesh(new THREE.BoxGeometry(2.15, 0.14, 0.92), teakFrameMat);
-        base.position.set(3.9, 0.19, lz);
+        base.position.y = 0.07;
         base.castShadow = true;
         const cushion = new THREE.Mesh(new THREE.BoxGeometry(1.45, 0.12, 0.82), loungerMat);
-        cushion.position.set(3.65, 0.3, lz);
+        cushion.position.set(-0.25, 0.18, 0);
         const backrest = new THREE.Mesh(new THREE.BoxGeometry(0.68, 0.12, 0.82), loungerMat);
-        backrest.position.set(4.58, 0.45, lz);
+        backrest.position.set(0.68, 0.33, 0);
         backrest.rotation.z = 0.45;
         const towel = new THREE.Mesh(new THREE.CylinderGeometry(0.1, 0.1, 0.58, 10), accentMat);
         towel.rotation.x = Math.PI / 2;
-        towel.position.set(4.48, 0.56, lz);
-        roomGroup.add(base, cushion, backrest, towel);
+        towel.position.set(0.58, 0.44, 0);
+        lGroup.add(base, cushion, backrest, towel);
+        tagInteract(lGroup, {
+          kind: 'LOUNGER',
+          label: `Pool Sun Lounger #${lIdx + 1}`,
+          walkX: 3.65,
+          walkZ: lz,
+          yaw: -Math.PI / 2,
+          pose: 'RECLINE_LOUNGER',
+          seatY: 0.42,
+        });
+        roomGroup.add(lGroup);
       });
 
       const pole = new THREE.Mesh(new THREE.CylinderGeometry(0.05, 0.06, 2.55, 10), chromeMat);
-      pole.position.set(4.0, 1.32, -1.2);
-      const canopy = new THREE.Mesh(new THREE.ConeGeometry(1.7, 0.55, 10), accentMat);
-      canopy.position.set(4.0, 2.58, -1.2);
-      canopy.castShadow = true;
+      pole.position.set(4.0, 1.32, -1.55);
+      const canopy = new THREE.Mesh(new THREE.ConeGeometry(1.75, 0.55, 10), accentMat);
+      canopy.position.set(4.0, 2.58, -1.55);
       roomGroup.add(pole, canopy);
 
-      // Poolside Cabana Bar & Barstools
+      // Poolside Cabana Table (usable for Laptop!) & Barstools
+      const cabanaGroup = new THREE.Group();
+      cabanaGroup.position.set(3.4, 0.12, 3.25);
+      const cabTop = new THREE.Mesh(new THREE.CylinderGeometry(0.72, 0.72, 0.07, 18), copingMat);
+      cabTop.position.y = 0.72;
+      cabTop.castShadow = true;
+      const cabStem = new THREE.Mesh(new THREE.CylinderGeometry(0.08, 0.24, 0.7, 10), chromeMat);
+      cabStem.position.y = 0.36;
+      cabanaGroup.add(cabTop, cabStem);
+      tagInteract(cabanaGroup, {
+        kind: 'LAPTOP_SURFACE',
+        label: 'Poolside Cabana Table',
+        walkX: 3.4,
+        walkZ: 2.35,
+        yaw: 0,
+        pose: 'SIT_TYPING',
+        seatY: 0.48,
+      });
+      roomGroup.add(cabanaGroup);
+
+      const cabanaChair = new THREE.Group();
+      cabanaChair.position.set(3.4, 0.12, 2.35);
+      const ccSeat = new THREE.Mesh(new THREE.CylinderGeometry(0.26, 0.24, 0.08, 14), accentMat);
+      ccSeat.position.y = 0.42;
+      const ccLeg = new THREE.Mesh(new THREE.CylinderGeometry(0.05, 0.18, 0.4, 10), chromeMat);
+      ccLeg.position.y = 0.2;
+      cabanaChair.add(ccSeat, ccLeg);
+      tagInteract(cabanaChair, {
+        kind: 'CHAIR',
+        label: 'Cabana Stool',
+        walkX: 3.4,
+        walkZ: 2.35,
+        yaw: 0,
+        pose: 'SIT_RELAX',
+        seatY: 0.48,
+      });
+      roomGroup.add(cabanaChair);
+
+      const poolLaptop = buildPortableLaptopMesh(3.4, 0.89, 3.25, Math.PI);
+      laptopMeshRef.current = poolLaptop;
+      tagInteract(poolLaptop, {
+        kind: 'LAPTOP_SURFACE',
+        label: 'Poolside Cabana Table',
+        walkX: 3.4,
+        walkZ: 2.35,
+        yaw: 0,
+        pose: 'SIT_TYPING',
+        seatY: 0.48,
+      });
+      roomGroup.add(poolLaptop);
+
+      // Poolside Bar Counter + Interactive Barstools
       const barCounter = new THREE.Mesh(new THREE.BoxGeometry(3.8, 1.02, 1.05), teakMat);
       barCounter.position.set(-1.5, 0.54, 3.6);
       barCounter.castShadow = true;
@@ -431,15 +828,26 @@ export const HotelShortLet2D: React.FC<HotelShortLet2DProps> = ({
       barAccent.position.set(-1.5, 0.94, 3.6);
       roomGroup.add(barCounter, barTop, barAccent);
 
-      [-2.7, -1.5, -0.3].forEach((sx) => {
+      [-2.7, -1.5, -0.3].forEach((sx, sIdx) => {
+        const stool = new THREE.Group();
+        stool.position.set(sx, 0.04, 2.55);
         const stoolStem = new THREE.Mesh(new THREE.CylinderGeometry(0.04, 0.16, 0.66, 10), chromeMat);
-        stoolStem.position.set(sx, 0.36, 2.55);
+        stoolStem.position.y = 0.33;
         const stoolSeat = new THREE.Mesh(new THREE.CylinderGeometry(0.22, 0.2, 0.08, 14), accentMat);
-        stoolSeat.position.set(sx, 0.7, 2.55);
-        roomGroup.add(stoolStem, stoolSeat);
+        stoolSeat.position.y = 0.67;
+        stool.add(stoolStem, stoolSeat);
+        tagInteract(stool, {
+          kind: 'CHAIR',
+          label: `Sky Barstool #${sIdx + 1}`,
+          walkX: sx,
+          walkZ: 2.55,
+          yaw: 0,
+          pose: 'SIT_RELAX',
+          seatY: 0.68,
+        });
+        roomGroup.add(stool);
       });
 
-      // Corner Potted Palms
       [
         [-5.6, -4.6],
         [5.6, -4.6],
@@ -447,58 +855,102 @@ export const HotelShortLet2D: React.FC<HotelShortLet2DProps> = ({
       ].forEach(([px, pz]) => {
         const pot = new THREE.Mesh(new THREE.CylinderGeometry(0.32, 0.24, 0.52, 10), copingMat);
         pot.position.set(px, 0.3, pz);
-        const foliage = new THREE.Mesh(new THREE.DodecahedronGeometry(0.48, 1), new THREE.MeshStandardMaterial({ color: '#15803d', roughness: 0.72 }));
+        const foliage = new THREE.Mesh(
+          new THREE.DodecahedronGeometry(0.48, 1),
+          new THREE.MeshStandardMaterial({ color: '#15803d', roughness: 0.72 })
+        );
         foliage.position.set(px, 0.85, pz);
         roomGroup.add(pot, foliage);
       });
     } else {
-      // Luxury / Standard Hotel Suite
-      const isLuxury = hotel.nightlyRateNaira >= 45000;
+      // Distinct Suite Interior Architecture per Hotel
+      const { roomW, roomD, floorStyle, wallHex, trimHex, hasDedicatedDesk, bed, workSpot, loungeSpot, tvSpot, bathSpot } = suiteArch;
+      walkBounds = {
+        minX: -(roomW / 2 - 0.75),
+        maxX: roomW / 2 - 0.75,
+        minZ: -(roomD / 2 - 0.75),
+        maxZ: roomD / 2 - 0.75,
+      };
 
       const floorTex = makeHotelTexture(256, 256, (ctx, w, h) => {
-        if (isLuxury) {
+        if (floorStyle === 'DARK_GOLD_MARBLE') {
+          ctx.fillStyle = '#18181b';
+          ctx.fillRect(0, 0, w, h);
+          const s = 64;
+          for (let y = 0; y < h; y += s) {
+            for (let x = 0; x < w; x += s) {
+              const v = 26 + (((x * 9 + y * 13) % 12) - 6);
+              ctx.fillStyle = `rgb(${v}, ${v}, ${v + 4})`;
+              ctx.fillRect(x + 1, y + 1, s - 2, s - 2);
+            }
+          }
+          ctx.strokeStyle = 'rgba(234, 179, 8, 0.35)';
+          ctx.lineWidth = 2;
+          ctx.beginPath();
+          ctx.moveTo(0, 50);
+          ctx.bezierCurveTo(80, 110, 170, 20, 256, 95);
+          ctx.moveTo(20, 220);
+          ctx.bezierCurveTo(100, 170, 180, 235, 256, 180);
+          ctx.stroke();
+        } else if (floorStyle === 'CREAM_MARBLE') {
           ctx.fillStyle = '#e7e5e4';
           ctx.fillRect(0, 0, w, h);
           const s = 64;
           for (let y = 0; y < h; y += s) {
             for (let x = 0; x < w; x += s) {
-              const v = 226 + (((x * 11 + y * 17) % 16) - 8);
-              ctx.fillStyle = `rgb(${v}, ${v - 3}, ${v - 8})`;
+              const v = 228 + (((x * 11 + y * 17) % 14) - 7);
+              ctx.fillStyle = `rgb(${v}, ${v - 2}, ${v - 7})`;
               ctx.fillRect(x + 1, y + 1, s - 2, s - 2);
             }
           }
-          ctx.strokeStyle = 'rgba(180, 150, 105, 0.24)';
+          ctx.strokeStyle = 'rgba(16, 185, 129, 0.2)';
           ctx.lineWidth = 2;
           ctx.beginPath();
           ctx.moveTo(0, 40);
           ctx.bezierCurveTo(90, 90, 160, 10, 256, 75);
-          ctx.moveTo(20, 220);
-          ctx.bezierCurveTo(100, 160, 175, 240, 256, 170);
           ctx.stroke();
+        } else if (floorStyle === 'SLATE_HERRING') {
+          ctx.fillStyle = '#334155';
+          ctx.fillRect(0, 0, w, h);
+          const s = 32;
+          for (let y = 0; y < h; y += s) {
+            for (let x = 0; x < w; x += s) {
+              const v = 52 + (((x + y) / s) % 2 === 0 ? 10 : -4);
+              ctx.fillStyle = `rgb(${v}, ${v + 10}, ${v + 24})`;
+              ctx.fillRect(x + 1, y + 1, s - 2, s - 2);
+            }
+          }
+        } else if (floorStyle === 'BEACH_TERRACOTTA') {
+          ctx.fillStyle = '#d6a87c';
+          ctx.fillRect(0, 0, w, h);
+          for (let y = 0; y < h; y += 24) {
+            const v = 188 + ((y * 5) % 22);
+            ctx.fillStyle = `rgb(${v + 24}, ${Math.round(v * 0.8)}, ${Math.round(v * 0.56)})`;
+            ctx.fillRect(0, y + 1, w, 21);
+          }
         } else {
+          // OAK_WARM
           ctx.fillStyle = '#78350f';
           ctx.fillRect(0, 0, w, h);
           for (let y = 0; y < h; y += 22) {
-            const v = 112 + ((y * 5) % 28);
-            ctx.fillStyle = `rgb(${v + 24}, ${Math.round(v * 0.58)}, 24)`;
+            const v = 116 + ((y * 5) % 28);
+            ctx.fillStyle = `rgb(${v + 26}, ${Math.round(v * 0.62)}, 26)`;
             ctx.fillRect(0, y + 1, w, 20);
           }
         }
       }, 3, 3);
 
       const wallTex = makeHotelTexture(256, 256, (ctx, w, h) => {
-        ctx.fillStyle = isLuxury ? '#faf5eb' : '#e2e8f0';
+        ctx.fillStyle = wallHex;
         ctx.fillRect(0, 0, w, h);
-        for (let i = 0; i < 900; i++) {
-          const px = (i * 73) % w;
-          const py = (i * 139) % h;
-          ctx.fillStyle = 'rgba(148, 163, 184, 0.14)';
-          ctx.fillRect(px, py, 2, 2);
+        for (let i = 0; i < 800; i++) {
+          ctx.fillStyle = 'rgba(148, 163, 184, 0.12)';
+          ctx.fillRect((i * 73) % w, (i * 139) % h, 2, 2);
         }
       }, 2, 1);
 
       const rugTex = makeHotelTexture(256, 256, (ctx, w, h) => {
-        ctx.fillStyle = '#1e293b';
+        ctx.fillStyle = floorStyle === 'DARK_GOLD_MARBLE' ? '#2e1065' : '#1e293b';
         ctx.fillRect(0, 0, w, h);
         ctx.strokeStyle = accentHex;
         ctx.lineWidth = 14;
@@ -521,163 +973,476 @@ export const HotelShortLet2D: React.FC<HotelShortLet2DProps> = ({
 
       texturesToDispose.push(floorTex, wallTex, rugTex, bathTileTex);
 
-      const woodMat = new THREE.MeshStandardMaterial({ map: floorTex, roughness: isLuxury ? 0.25 : 0.55, metalness: isLuxury ? 0.08 : 0.02 });
-      const timberTrimMat = new THREE.MeshStandardMaterial({ color: '#451a03', roughness: 0.48 });
+      const floorMat = new THREE.MeshStandardMaterial({
+        map: floorTex,
+        roughness: floorStyle.includes('MARBLE') ? 0.24 : 0.52,
+        metalness: floorStyle.includes('MARBLE') ? 0.08 : 0.02,
+      });
+      const timberTrimMat = new THREE.MeshStandardMaterial({ color: trimHex, roughness: 0.48 });
       const brassMat = new THREE.MeshStandardMaterial({ color: '#eab308', roughness: 0.22, metalness: 0.85 });
       const wallMat = new THREE.MeshStandardMaterial({ map: wallTex, roughness: 0.82 });
       const wallCapMat = new THREE.MeshStandardMaterial({ color: '#334155', roughness: 0.55 });
 
-      const subSlab = new THREE.Mesh(new THREE.BoxGeometry(11.8, 0.26, 9.8), new THREE.MeshStandardMaterial({ color: '#1e293b', roughness: 0.7 }));
+      const subSlab = new THREE.Mesh(
+        new THREE.BoxGeometry(roomW + 0.4, 0.26, roomD + 0.4),
+        new THREE.MeshStandardMaterial({ color: '#1e293b', roughness: 0.7 })
+      );
       subSlab.position.set(0, -0.25, 0);
-      const floor = new THREE.Mesh(new THREE.BoxGeometry(11.4, 0.16, 9.4), woodMat);
+      const floor = new THREE.Mesh(new THREE.BoxGeometry(roomW, 0.16, roomD), floorMat);
       floor.position.set(0, -0.04, 0);
       floor.receiveShadow = true;
       roomGroup.add(subSlab, floor);
+      floorPlaneMesh = floor;
 
-      const backWall = new THREE.Mesh(new THREE.BoxGeometry(11.6, 3.3, 0.26), wallMat);
-      backWall.position.set(0, 1.65, -4.7);
-      backWall.receiveShadow = true;
-      const backCap = new THREE.Mesh(new THREE.BoxGeometry(11.66, 0.08, 0.3), wallCapMat);
-      backCap.position.set(0, 3.34, -4.7);
+      const backWall = new THREE.Mesh(new THREE.BoxGeometry(roomW + 0.2, 3.25, 0.24), wallMat);
+      backWall.position.set(0, 1.62, -roomD / 2);
+      const backCap = new THREE.Mesh(new THREE.BoxGeometry(roomW + 0.26, 0.08, 0.28), wallCapMat);
+      backCap.position.set(0, 3.28, -roomD / 2);
 
-      const leftWall = new THREE.Mesh(new THREE.BoxGeometry(0.26, 3.3, 9.5), wallMat);
-      leftWall.position.set(-5.7, 1.65, 0);
-      leftWall.receiveShadow = true;
-      const leftCap = new THREE.Mesh(new THREE.BoxGeometry(0.3, 0.08, 9.56), wallCapMat);
-      leftCap.position.set(-5.7, 3.34, 0);
+      const leftWall = new THREE.Mesh(new THREE.BoxGeometry(0.24, 3.25, roomD + 0.2), wallMat);
+      leftWall.position.set(-roomW / 2, 1.62, 0);
+      const leftCap = new THREE.Mesh(new THREE.BoxGeometry(0.28, 0.08, roomD + 0.26), wallCapMat);
+      leftCap.position.set(-roomW / 2, 3.28, 0);
       roomGroup.add(backWall, backCap, leftWall, leftCap);
 
-      // Decorative Wall Art & Accent Timber Headboard Panel
-      const headboardPanel = new THREE.Mesh(new THREE.BoxGeometry(3.9, 2.25, 0.1), timberTrimMat);
-      headboardPanel.position.set(-2.9, 1.25, -4.52);
-      const artFrame = new THREE.Mesh(new THREE.BoxGeometry(1.5, 1.05, 0.08), brassMat);
-      artFrame.position.set(-2.9, 2.15, -4.46);
-      const artCanvas = new THREE.Mesh(new THREE.BoxGeometry(1.36, 0.9, 0.09), new THREE.MeshStandardMaterial({ color: accentHex, roughness: 0.6 }));
-      artCanvas.position.set(-2.9, 2.15, -4.45);
-      roomGroup.add(headboardPanel, artFrame, artCanvas);
-
-      // King Hotel Bed with Quilted Headboard, Nightstands & Warm Lamps
-      const frame = new THREE.Mesh(new THREE.BoxGeometry(3.25, 0.36, 2.6), timberTrimMat);
-      frame.position.set(-2.9, 0.22, -2.55);
-      frame.castShadow = true;
-      const mattress = new THREE.Mesh(new THREE.BoxGeometry(3.05, 0.34, 2.4), new THREE.MeshStandardMaterial({ color: '#ffffff', roughness: 0.65 }));
-      mattress.position.set(-2.9, 0.52, -2.55);
-      const blanket = new THREE.Mesh(new THREE.BoxGeometry(3.09, 0.36, 1.65), new THREE.MeshStandardMaterial({ color: accentHex, roughness: 0.72 }));
-      blanket.position.set(-2.9, 0.54, -2.14);
-      roomGroup.add(frame, mattress, blanket);
-
-      [-0.72, 0.72].forEach((px) => {
-        const pillow = new THREE.Mesh(new THREE.BoxGeometry(1.05, 0.16, 0.56), new THREE.MeshStandardMaterial({ color: '#f8fafc', roughness: 0.6 }));
-        pillow.position.set(-2.9 + px, 0.74, -3.38);
-        roomGroup.add(pillow);
-      });
-
-      [-4.95, -0.85].forEach((nx) => {
-        const ns = new THREE.Mesh(new THREE.BoxGeometry(0.68, 0.58, 0.58), timberTrimMat);
-        ns.position.set(nx, 0.33, -3.55);
-        ns.castShadow = true;
-        const lampBase = new THREE.Mesh(new THREE.CylinderGeometry(0.08, 0.12, 0.18, 10), brassMat);
-        lampBase.position.set(nx, 0.71, -3.55);
-        const shade = new THREE.Mesh(
-          new THREE.ConeGeometry(0.22, 0.28, 12),
-          new THREE.MeshStandardMaterial({ color: '#fef3c7', emissive: '#f59e0b', emissiveIntensity: 1.15, roughness: 0.4 })
+      // Panoramic window accent on Ikeja & VI Lagoon
+      if (hotel.id === 'hotel-ikeja-airport' || hotel.id === 'hotel-vi-lagoon') {
+        const winGlass = new THREE.Mesh(
+          new THREE.BoxGeometry(3.4, 1.55, 0.08),
+          new THREE.MeshStandardMaterial({
+            color: '#38bdf8',
+            emissive: '#0284c7',
+            emissiveIntensity: 0.35,
+            transparent: true,
+            opacity: 0.55,
+          })
         );
-        shade.position.set(nx, 0.94, -3.55);
-        roomGroup.add(ns, lampBase, shade);
+        if (hotel.id === 'hotel-ikeja-airport') {
+          winGlass.position.set(-2.5, 1.85, -roomD / 2 + 0.12);
+        } else {
+          winGlass.rotation.y = Math.PI / 2;
+          winGlass.position.set(-roomW / 2 + 0.12, 1.85, 1.2);
+        }
+        roomGroup.add(winGlass);
+      }
+
+      // BED (Unique orientation & style per hotel, clickable to lie down!)
+      const bedGroup = new THREE.Group();
+      bedGroup.position.set(bed.x, 0.04, bed.z);
+      bedGroup.rotation.y = bed.rotY;
+
+      const frame = new THREE.Mesh(new THREE.BoxGeometry(bed.w, 0.34, bed.d), timberTrimMat);
+      frame.position.y = 0.17;
+      frame.castShadow = true;
+      const hb = new THREE.Mesh(
+        new THREE.BoxGeometry(bed.w + 0.08, bed.style === 'CANOPY' ? 2.1 : 1.15, 0.18),
+        timberTrimMat
+      );
+      hb.position.set(0, bed.style === 'CANOPY' ? 1.05 : 0.62, -bed.d / 2 + 0.06);
+      const mattress = new THREE.Mesh(
+        new THREE.BoxGeometry(bed.w - 0.18, 0.3, bed.d - 0.2),
+        new THREE.MeshStandardMaterial({ color: '#f8fafc', roughness: 0.65 })
+      );
+      mattress.position.set(0, 0.45, 0);
+      const blanket = new THREE.Mesh(
+        new THREE.BoxGeometry(bed.w - 0.14, 0.32, bed.d * 0.62),
+        new THREE.MeshStandardMaterial({ color: accentHex, roughness: 0.72 })
+      );
+      blanket.position.set(0, 0.47, bed.d * 0.16);
+      bedGroup.add(frame, hb, mattress, blanket);
+
+      [-bed.w * 0.24, bed.w * 0.24].forEach((px) => {
+        const pillow = new THREE.Mesh(
+          new THREE.BoxGeometry(bed.w * 0.34, 0.15, 0.48),
+          new THREE.MeshStandardMaterial({ color: '#ffffff', roughness: 0.6 })
+        );
+        pillow.position.set(px, 0.66, -bed.d / 2 + 0.44);
+        bedGroup.add(pillow);
       });
 
-      const warmSuiteLight = new THREE.PointLight('#fde68a', 2.6, 11);
-      warmSuiteLight.position.set(-2.6, 2.45, -2.2);
+      if (bed.style === 'CANOPY') {
+        const postGeo = new THREE.CylinderGeometry(0.055, 0.055, 2.2, 8);
+        [
+          [-bed.w / 2 + 0.1, -bed.d / 2 + 0.1],
+          [bed.w / 2 - 0.1, -bed.d / 2 + 0.1],
+          [-bed.w / 2 + 0.1, bed.d / 2 - 0.1],
+          [bed.w / 2 - 0.1, bed.d / 2 - 0.1],
+        ].forEach(([cx, cz]) => {
+          const post = new THREE.Mesh(postGeo, brassMat);
+          post.position.set(cx, 1.1, cz);
+          bedGroup.add(post);
+        });
+      }
+
+      // Compute head-to-foot offset in world space (local -Z is headboard, +Z is foot)
+      const sinB = Math.sin(bed.rotY);
+      const cosB = Math.cos(bed.rotY);
+      const bedFootWalkX = bed.x + sinB * 0.75;
+      const bedFootWalkZ = bed.z + cosB * 0.75;
+      tagInteract(bedGroup, {
+        kind: 'BED',
+        label: `${hotel.name} Bed`,
+        walkX: bedFootWalkX,
+        walkZ: bedFootWalkZ,
+        yaw: bed.rotY,
+        pose: 'LIE_BED',
+        bedTopY: bed.topY,
+      });
+      roomGroup.add(bedGroup);
+
+      // Nightstand lamp beside bed
+      const ns = new THREE.Mesh(new THREE.BoxGeometry(0.62, 0.56, 0.56), timberTrimMat);
+      ns.position.set(bed.x + cosB * (bed.w / 2 + 0.48), 0.32, bed.z - sinB * (bed.w / 2 + 0.48));
+      const shade = new THREE.Mesh(
+        new THREE.ConeGeometry(0.22, 0.28, 12),
+        new THREE.MeshStandardMaterial({ color: '#fef3c7', emissive: '#f59e0b', emissiveIntensity: 1.15 })
+      );
+      shade.position.set(ns.position.x, 0.78, ns.position.z);
+      roomGroup.add(ns, shade);
+
+      const warmSuiteLight = new THREE.PointLight('#fde68a', 2.6, 12);
+      warmSuiteLight.position.set(bed.x, 2.5, bed.z);
       roomGroup.add(warmSuiteLight);
 
-      // Smart TV Wall Console
-      const tvStand = new THREE.Mesh(new THREE.BoxGeometry(2.6, 0.62, 0.65), timberTrimMat);
-      tvStand.position.set(2.4, 0.35, -4.18);
-      tvStand.castShadow = true;
-      const tvBezel = new THREE.Mesh(new THREE.BoxGeometry(2.3, 1.28, 0.08), new THREE.MeshStandardMaterial({ color: '#09090b', roughness: 0.35 }));
-      tvBezel.position.set(2.4, 1.5, -4.34);
-      const tvScreen = new THREE.Mesh(
-        new THREE.BoxGeometry(2.16, 1.14, 0.09),
-        new THREE.MeshStandardMaterial({
-          color: '#0f172a',
-          emissive: '#0284c7',
-          emissiveIntensity: 0.52,
-          roughness: 0.15,
-        })
+      // TV CONSOLE (clickable!)
+      const tvGroup = new THREE.Group();
+      tvGroup.position.set(tvSpot.x, 0.04, tvSpot.z);
+      tvGroup.rotation.y = tvSpot.rotY;
+      const tvStand = new THREE.Mesh(new THREE.BoxGeometry(2.3, 0.58, 0.58), timberTrimMat);
+      tvStand.position.y = 0.29;
+      const tvBezel = new THREE.Mesh(
+        new THREE.BoxGeometry(2.05, 1.15, 0.08),
+        new THREE.MeshStandardMaterial({ color: '#09090b', roughness: 0.35 })
       );
-      tvScreen.position.set(2.4, 1.5, -4.32);
-      roomGroup.add(tvStand, tvBezel, tvScreen);
+      tvBezel.position.set(0, 1.38, -0.1);
+      const tvScreen = new THREE.Mesh(
+        new THREE.BoxGeometry(1.92, 1.02, 0.09),
+        new THREE.MeshStandardMaterial({ color: '#0f172a', emissive: '#0284c7', emissiveIntensity: 0.56 })
+      );
+      tvScreen.position.set(0, 1.38, -0.08);
+      tvGroup.add(tvStand, tvBezel, tvScreen);
+      tagInteract(tvGroup, {
+        kind: 'TV',
+        label: 'Smart Cable TV',
+        walkX: tvSpot.walkX,
+        walkZ: tvSpot.walkZ,
+        yaw: tvSpot.rotY,
+        pose: 'STAND',
+      });
+      roomGroup.add(tvGroup);
 
-      // Patterned Lounge Rug + Velvet Armchair + Side Coffee Table
+      // WORK SPOT: EITHER DEDICATED DESK OR SUITE TABLE (No Desk -> uses Table!)
+      const workTableGroup = new THREE.Group();
+      workTableGroup.position.set(workSpot.x, 0.04, workSpot.z);
+      if (hasDedicatedDesk) {
+        const isEastWall = hotel.id === 'hotel-ikoyi-royal';
+        if (isEastWall) workTableGroup.rotation.y = -Math.PI / 2;
+        const dTop = new THREE.Mesh(
+          new THREE.BoxGeometry(1.85, 0.09, 0.85),
+          floorStyle === 'DARK_GOLD_MARBLE'
+            ? new THREE.MeshStandardMaterial({ color: '#f8fafc', roughness: 0.22 })
+            : timberTrimMat
+        );
+        dTop.position.y = workSpot.surfaceY - 0.04;
+        dTop.castShadow = true;
+        const dLegL = new THREE.Mesh(new THREE.BoxGeometry(0.1, workSpot.surfaceY - 0.08, 0.75), wallCapMat);
+        dLegL.position.set(-0.82, (workSpot.surfaceY - 0.08) / 2, 0);
+        const dLegR = dLegL.clone();
+        dLegR.position.set(0.82, (workSpot.surfaceY - 0.08) / 2, 0);
+        const deskLamp = new THREE.Mesh(
+          new THREE.ConeGeometry(0.14, 0.18, 10),
+          new THREE.MeshStandardMaterial({ color: '#fef08a', emissive: '#eab308', emissiveIntensity: 1.0 })
+        );
+        deskLamp.position.set(0.64, workSpot.surfaceY + 0.16, -0.2);
+        workTableGroup.add(dTop, dLegL, dLegR, deskLamp);
+      } else {
+        // Bistro / Veranda Table (used for Laptop + Room Service!)
+        const tTop = new THREE.Mesh(
+          new THREE.CylinderGeometry(0.68, 0.68, 0.07, 20),
+          hotel.id === 'hotel-vi-lagoon'
+            ? new THREE.MeshStandardMaterial({ color: '#f5f5f4', roughness: 0.2 })
+            : hotel.id === 'hotel-lekki-sky'
+            ? new THREE.MeshStandardMaterial({ color: '#d97706', roughness: 0.65 })
+            : timberTrimMat
+        );
+        tTop.position.y = workSpot.surfaceY - 0.04;
+        tTop.castShadow = true;
+        const tStem = new THREE.Mesh(new THREE.CylinderGeometry(0.07, 0.24, workSpot.surfaceY - 0.08, 12), brassMat);
+        tStem.position.y = (workSpot.surfaceY - 0.08) / 2;
+        workTableGroup.add(tTop, tStem);
+      }
+      tagInteract(workTableGroup, {
+        kind: 'LAPTOP_SURFACE',
+        label: workSpot.label,
+        walkX: workSpot.chairX,
+        walkZ: workSpot.chairZ,
+        yaw: workSpot.chairYaw,
+        pose: 'SIT_TYPING',
+        seatY: workSpot.seatY,
+      });
+      roomGroup.add(workTableGroup);
+
+      // Chair at the Desk / Table (tapping sits you down cleanly!)
+      const workChairGroup = new THREE.Group();
+      workChairGroup.position.set(workSpot.chairX, 0.04, workSpot.chairZ);
+      workChairGroup.rotation.y = workSpot.chairYaw;
+      const wcSeat = new THREE.Mesh(
+        new THREE.BoxGeometry(0.56, 0.09, 0.56),
+        new THREE.MeshStandardMaterial({ color: accentHex, roughness: 0.65 })
+      );
+      wcSeat.position.y = workSpot.seatY - 0.04;
+      wcSeat.castShadow = true;
+      const wcBack = new THREE.Mesh(
+        new THREE.BoxGeometry(0.54, hasDedicatedDesk ? 0.65 : 0.48, 0.09),
+        new THREE.MeshStandardMaterial({ color: trimHex, roughness: 0.6 })
+      );
+      wcBack.position.set(0, workSpot.seatY + (hasDedicatedDesk ? 0.3 : 0.22), -0.24);
+      const wcStem = new THREE.Mesh(new THREE.CylinderGeometry(0.05, 0.22, workSpot.seatY - 0.08, 10), wallCapMat);
+      wcStem.position.y = (workSpot.seatY - 0.08) / 2;
+      workChairGroup.add(wcSeat, wcBack, wcStem);
+      tagInteract(workChairGroup, {
+        kind: 'CHAIR',
+        label: hasDedicatedDesk ? 'Desk Chair' : 'Table Chair',
+        walkX: workSpot.chairX,
+        walkZ: workSpot.chairZ,
+        yaw: workSpot.chairYaw,
+        pose: hasLaptopAvailableHere ? 'SIT_TYPING' : 'SIT_RELAX',
+        seatY: workSpot.seatY,
+      });
+      roomGroup.add(workChairGroup);
+
+      // Portable 3D Laptop placed directly onto the hotel desk or table!
+      const suiteLaptop = buildPortableLaptopMesh(
+        workSpot.x,
+        workSpot.surfaceY + 0.055,
+        workSpot.z,
+        workSpot.chairYaw + Math.PI
+      );
+      laptopMeshRef.current = suiteLaptop;
+      tagInteract(suiteLaptop, {
+        kind: 'LAPTOP_SURFACE',
+        label: workSpot.label,
+        walkX: workSpot.chairX,
+        walkZ: workSpot.chairZ,
+        yaw: workSpot.chairYaw,
+        pose: 'SIT_TYPING',
+        seatY: workSpot.seatY,
+      });
+      roomGroup.add(suiteLaptop);
+
+      // LOUNGE RUG + INTERACTIVE SOFA / ARMCHAIR / STOOL
       const rug = new THREE.Mesh(
-        new THREE.BoxGeometry(3.6, 0.04, 2.5),
+        new THREE.BoxGeometry(3.1, 0.04, 2.3),
         new THREE.MeshStandardMaterial({ map: rugTex, roughness: 0.92 })
       );
-      rug.position.set(-1.1, 0.06, 1.65);
+      rug.position.set(loungeSpot.x + (loungeSpot.x < 0 ? 0.9 : -0.9), 0.06, loungeSpot.z);
       rug.receiveShadow = true;
       roomGroup.add(rug);
 
-      const armchairSeat = new THREE.Mesh(
-        new THREE.BoxGeometry(1.05, 0.42, 0.95),
-        new THREE.MeshStandardMaterial({ color: accentHex, roughness: 0.72 })
-      );
-      armchairSeat.position.set(-3.4, 0.26, 2.2);
-      armchairSeat.castShadow = true;
-      const armchairBack = new THREE.Mesh(
-        new THREE.BoxGeometry(0.24, 0.78, 0.95),
-        new THREE.MeshStandardMaterial({ color: accentHex, roughness: 0.72 })
-      );
-      armchairBack.position.set(-3.82, 0.58, 2.2);
-      const coffeeTableTop = new THREE.Mesh(
-        new THREE.CylinderGeometry(0.55, 0.55, 0.06, 20),
-        new THREE.MeshStandardMaterial({ color: '#bae6fd', transparent: true, opacity: 0.65, roughness: 0.1 })
-      );
-      coffeeTableTop.position.set(-1.3, 0.48, 1.65);
-      const coffeeTableLeg = new THREE.Mesh(new THREE.CylinderGeometry(0.06, 0.22, 0.42, 12), brassMat);
-      coffeeTableLeg.position.set(-1.3, 0.25, 1.65);
-      roomGroup.add(armchairSeat, armchairBack, coffeeTableTop, coffeeTableLeg);
+      const loungeGroup = new THREE.Group();
+      loungeGroup.position.set(loungeSpot.x, 0.04, loungeSpot.z);
+      loungeGroup.rotation.y = loungeSpot.yaw;
+      if (loungeSpot.type === 'SOFA') {
+        const sSeat = new THREE.Mesh(
+          new THREE.BoxGeometry(1.9, 0.38, 0.9),
+          new THREE.MeshStandardMaterial({ color: accentHex, roughness: 0.72 })
+        );
+        sSeat.position.y = 0.21;
+        sSeat.castShadow = true;
+        const sBack = new THREE.Mesh(
+          new THREE.BoxGeometry(1.9, 0.68, 0.22),
+          new THREE.MeshStandardMaterial({ color: trimHex, roughness: 0.72 })
+        );
+        sBack.position.set(0, 0.5, -0.36);
+        loungeGroup.add(sSeat, sBack);
+      } else if (loungeSpot.type === 'ARMCHAIR') {
+        const aSeat = new THREE.Mesh(
+          new THREE.BoxGeometry(0.92, 0.38, 0.88),
+          new THREE.MeshStandardMaterial({ color: accentHex, roughness: 0.72 })
+        );
+        aSeat.position.y = 0.21;
+        aSeat.castShadow = true;
+        const aBack = new THREE.Mesh(
+          new THREE.BoxGeometry(0.92, 0.68, 0.2),
+          new THREE.MeshStandardMaterial({ color: trimHex, roughness: 0.72 })
+        );
+        aBack.position.set(0, 0.5, -0.34);
+        loungeGroup.add(aSeat, aBack);
+      } else {
+        const stSeat = new THREE.Mesh(
+          new THREE.CylinderGeometry(0.24, 0.22, 0.08, 14),
+          new THREE.MeshStandardMaterial({ color: accentHex, roughness: 0.65 })
+        );
+        stSeat.position.y = 0.42;
+        const stLeg = new THREE.Mesh(new THREE.CylinderGeometry(0.05, 0.16, 0.4, 8), wallCapMat);
+        stLeg.position.y = 0.2;
+        loungeGroup.add(stSeat, stLeg);
+      }
+      tagInteract(loungeGroup, {
+        kind: 'CHAIR',
+        label: loungeSpot.type === 'SOFA' ? 'Suite Lounge Sofa' : loungeSpot.type === 'ARMCHAIR' ? 'Velvet Armchair' : 'Bistro Stool',
+        walkX: loungeSpot.x,
+        walkZ: loungeSpot.z,
+        yaw: loungeSpot.yaw,
+        pose: 'SIT_RELAX',
+        seatY: loungeSpot.seatY,
+      });
+      roomGroup.add(loungeGroup);
 
-      // En-Suite Bathroom Zone (Tile Floor + Frosted Partition + Vanity + Sculptural Bathtub)
+      // EN-SUITE BATHROOM (Shower or Luxury Tub, clickable!)
+      const bathGroup = new THREE.Group();
+      bathGroup.position.set(bathSpot.x, 0.04, bathSpot.z);
       const bathFloor = new THREE.Mesh(
-        new THREE.BoxGeometry(4.2, 0.04, 3.8),
+        new THREE.BoxGeometry(3.6, 0.04, 3.4),
         new THREE.MeshStandardMaterial({ map: bathTileTex, roughness: 0.35 })
       );
-      bathFloor.position.set(3.55, 0.06, 2.75);
-      const bathWall = new THREE.Mesh(
-        new THREE.BoxGeometry(0.16, 2.6, 3.7),
-        new THREE.MeshStandardMaterial({ color: '#cbd5e1', transparent: true, opacity: 0.65, roughness: 0.18 })
+      bathFloor.position.y = 0.02;
+      const bathGlass = new THREE.Mesh(
+        new THREE.BoxGeometry(0.14, 2.45, 3.2),
+        new THREE.MeshStandardMaterial({ color: '#cbd5e1', transparent: true, opacity: 0.55, roughness: 0.18 })
       );
-      bathWall.position.set(1.5, 1.32, 2.75);
-      const tubOuter = new THREE.Mesh(
-        new THREE.BoxGeometry(2.2, 0.62, 1.15),
-        new THREE.MeshStandardMaterial({ color: '#f8fafc', roughness: 0.18 })
+      bathGlass.position.set(-1.75, 1.25, 0);
+      bathGroup.add(bathFloor, bathGlass);
+
+      if (bathSpot.hasTub) {
+        const tubOuter = new THREE.Mesh(
+          new THREE.BoxGeometry(2.05, 0.58, 1.1),
+          new THREE.MeshStandardMaterial({ color: '#f8fafc', roughness: 0.18 })
+        );
+        tubOuter.position.set(0.3, 0.31, 0.65);
+        const tubWater = new THREE.Mesh(
+          new THREE.BoxGeometry(1.78, 0.08, 0.86),
+          new THREE.MeshStandardMaterial({ color: '#38bdf8', roughness: 0.08 })
+        );
+        tubWater.position.set(0.3, 0.58, 0.65);
+        bathGroup.add(tubOuter, tubWater);
+      } else {
+        const showerTray = new THREE.Mesh(
+          new THREE.BoxGeometry(1.4, 0.1, 1.4),
+          new THREE.MeshStandardMaterial({ color: '#f8fafc', roughness: 0.25 })
+        );
+        showerTray.position.set(0.5, 0.07, 0.6);
+        const showerHead = new THREE.Mesh(new THREE.CylinderGeometry(0.18, 0.08, 0.08, 10), brassMat);
+        showerHead.position.set(0.5, 2.1, 0.9);
+        bathGroup.add(showerTray, showerHead);
+      }
+
+      const vanity = new THREE.Mesh(new THREE.BoxGeometry(1.05, 0.8, 0.6), timberTrimMat);
+      vanity.position.set(0.4, 0.42, -1.05);
+      const basin = new THREE.Mesh(
+        new THREE.CylinderGeometry(0.26, 0.22, 0.12, 14),
+        new THREE.MeshStandardMaterial({ color: '#ffffff', roughness: 0.15 })
       );
-      tubOuter.position.set(3.85, 0.35, 3.45);
-      tubOuter.castShadow = true;
-      const tubWater = new THREE.Mesh(
-        new THREE.BoxGeometry(1.9, 0.08, 0.9),
-        new THREE.MeshStandardMaterial({ color: '#38bdf8', roughness: 0.08, metalness: 0.2 })
+      basin.position.set(0.4, 0.86, -1.05);
+      bathGroup.add(vanity, basin);
+      tagInteract(bathGroup, {
+        kind: 'BATH',
+        label: bathSpot.hasTub ? 'En-Suite Spa Tub' : 'En-Suite Shower',
+        walkX: bathSpot.walkX,
+        walkZ: bathSpot.walkZ,
+        yaw: Math.PI / 2,
+        pose: 'STAND',
+      });
+      roomGroup.add(bathGroup);
+
+      // Decorative plant in corner
+      const plantPot = new THREE.Mesh(new THREE.CylinderGeometry(0.24, 0.18, 0.44, 10), brassMat);
+      plantPot.position.set(-roomW / 2 + 0.65, 0.26, -roomD / 2 + 0.65);
+      const plantFoliage = new THREE.Mesh(
+        new THREE.DodecahedronGeometry(0.42, 1),
+        new THREE.MeshStandardMaterial({ color: '#15803d', roughness: 0.72 })
       );
-      tubWater.position.set(3.85, 0.64, 3.45);
-      const vanity = new THREE.Mesh(new THREE.BoxGeometry(1.1, 0.82, 0.65), timberTrimMat);
-      vanity.position.set(3.85, 0.45, 1.35);
-      const basin = new THREE.Mesh(new THREE.CylinderGeometry(0.28, 0.24, 0.12, 14), new THREE.MeshStandardMaterial({ color: '#ffffff', roughness: 0.15 }));
-      basin.position.set(3.85, 0.9, 1.35);
-      roomGroup.add(bathFloor, bathWall, tubOuter, tubWater, vanity, basin);
+      plantFoliage.position.set(-roomW / 2 + 0.65, 0.75, -roomD / 2 + 0.65);
+      roomGroup.add(plantPot, plantFoliage);
     }
 
-    // Player Avatar centered nicely
+    // Player Avatar wrapped in container so pose Y-offsets stay silky smooth
+    const avatarContainer = new THREE.Group();
     const playerOutfit = PLAYER_OUTFITS.find((o) => o.id === equippedOutfitId);
     const human = buildStylizedHuman({
       gender: playerGender,
       outfit: playerOutfit,
       scale: 0.92,
+      withSelectionRing: true,
+      selectionRingColor: 0xfbbf24,
     });
-    human.position.set(avatarTargetRef.current.x, 0.05, avatarTargetRef.current.z);
-    scene.add(human);
+    avatarContainer.add(human);
+    avatarContainer.position.set(avatarTargetRef.current.x, 0.04, avatarTargetRef.current.z);
+    scene.add(avatarContainer);
 
-    const leftLeg = human.userData.leftLeg as THREE.Object3D | undefined;
-    const rightLeg = human.userData.rightLeg as THREE.Object3D | undefined;
+    // Orbit, Zoom & Tap-to-Interact Raycasting
+    const raycaster = new THREE.Raycaster();
+    const ptr = new THREE.Vector2();
+    let isDragging = false;
+    let movedDrag = false;
+    let downX = 0;
+    let downY = 0;
+
+    const onPointerDown = (e: PointerEvent) => {
+      isDragging = true;
+      movedDrag = false;
+      downX = e.clientX;
+      downY = e.clientY;
+    };
+    const onPointerMove = (e: PointerEvent) => {
+      if (!isDragging) return;
+      const dx = e.clientX - downX;
+      const dy = e.clientY - downY;
+      if (Math.hypot(dx, dy) > 6) movedDrag = true;
+      if (movedDrag) {
+        downX = e.clientX;
+        downY = e.clientY;
+        orbitRef.current.azimuth -= dx * 0.008;
+        orbitRef.current.polar = Math.max(0.45, Math.min(1.25, orbitRef.current.polar - dy * 0.006));
+        syncCameraFraming();
+      }
+    };
+    const onPointerUp = (e: PointerEvent) => {
+      if (!isDragging) return;
+      isDragging = false;
+      if (movedDrag) return;
+      const rect = renderer.domElement.getBoundingClientRect();
+      ptr.x = ((e.clientX - rect.left) / rect.width) * 2 - 1;
+      ptr.y = -((e.clientY - rect.top) / rect.height) * 2 + 1;
+      raycaster.setFromCamera(ptr, camera);
+
+      const objHits = raycaster.intersectObjects(interactiveObjects, true).filter((h) => h.object.visible);
+      if (objHits.length > 0) {
+        let cur: THREE.Object3D | null = objHits[0].object;
+        let meta: HotelInteractMeta | undefined;
+        while (cur && !meta) {
+          meta = cur.userData?.hotelInteract as HotelInteractMeta | undefined;
+          cur = cur.parent;
+        }
+        if (meta && interactHandlerRef.current) {
+          interactHandlerRef.current(meta);
+          return;
+        }
+      }
+
+      if (floorPlaneMesh) {
+        const floorHits = raycaster.intersectObject(floorPlaneMesh, false);
+        if (floorHits.length > 0) {
+          const p = floorHits[0].point;
+          const clampedX = Math.max(walkBounds.minX, Math.min(walkBounds.maxX, p.x));
+          const clampedZ = Math.max(walkBounds.minZ, Math.min(walkBounds.maxZ, p.z));
+          avatarTargetRef.current = { x: clampedX, z: clampedZ, arrivePose: 'STAND' };
+          currentPoseRef.current = 'WALK';
+          setActivePoseUi('STAND');
+        }
+      }
+    };
+    const onWheel = (e: WheelEvent) => {
+      e.preventDefault();
+      orbitRef.current.zoom = Math.max(0.65, Math.min(2.15, orbitRef.current.zoom - e.deltaY * 0.0012));
+      syncCameraFraming();
+    };
+
+    const domElem = renderer.domElement;
+    domElem.addEventListener('pointerdown', onPointerDown);
+    window.addEventListener('pointermove', onPointerMove);
+    window.addEventListener('pointerup', onPointerUp);
+    domElem.addEventListener('wheel', onWheel, { passive: false });
 
     let rafId = 0;
     let t = 0;
@@ -691,23 +1456,37 @@ export const HotelShortLet2D: React.FC<HotelShortLet2DProps> = ({
       const dt = Math.min(0.06, Math.max(0.001, (now - lastFrameMs) / 1000));
       lastFrameMs = now;
       t += dt;
-      const dx = avatarTargetRef.current.x - human.position.x;
-      const dz = avatarTargetRef.current.z - human.position.z;
+
+      const tgt = avatarTargetRef.current;
+      const dx = tgt.x - avatarContainer.position.x;
+      const dz = tgt.z - avatarContainer.position.z;
       const dist = Math.hypot(dx, dz);
-      const moveLerp = 1 - Math.exp(-6.5 * dt);
-      if (dist > 0.08) {
-        human.position.x += dx * moveLerp;
-        human.position.z += dz * moveLerp;
-        human.rotation.y = Math.atan2(dx, dz);
-        if (leftLeg && rightLeg) {
-          leftLeg.rotation.x = Math.sin(t * 10) * 0.45;
-          rightLeg.rotation.x = -Math.sin(t * 10) * 0.45;
+
+      let activePose: AvatarPoseMode;
+      if (dist > 0.1) {
+        const moveLerp = 1 - Math.exp(-6.5 * dt);
+        avatarContainer.position.x += dx * moveLerp;
+        avatarContainer.position.z += dz * moveLerp;
+        avatarContainer.rotation.y = Math.atan2(dx, dz);
+        activePose = 'WALK';
+      } else {
+        if (typeof tgt.yaw === 'number') {
+          let diff = tgt.yaw - avatarContainer.rotation.y;
+          while (diff > Math.PI) diff -= Math.PI * 2;
+          while (diff < -Math.PI) diff += Math.PI * 2;
+          avatarContainer.rotation.y += diff * (1 - Math.exp(-10 * dt));
         }
-      } else if (leftLeg && rightLeg) {
-        const settle = Math.pow(0.85, dt * 60);
-        leftLeg.rotation.x *= settle;
-        rightLeg.rotation.x *= settle;
+        activePose = tgt.arrivePose;
       }
+      currentPoseRef.current = activePose;
+
+      applyAvatarPose(avatarContainer, human, activePose, t, dt, {
+        scale: 0.92,
+        floorY: 0.04,
+        seatY: tgt.seatY ?? 0.46,
+        bedTopY: tgt.bedTopY ?? 0.68,
+      });
+
       if (waterMesh) {
         waterMesh.position.y = 0.21 + Math.sin(t * 2.2) * 0.012;
       }
@@ -723,7 +1502,7 @@ export const HotelShortLet2D: React.FC<HotelShortLet2DProps> = ({
       if (!container || isContextLost) return;
       const w = Math.max(1, container.clientWidth || 600);
       const h = Math.max(1, container.clientHeight || 420);
-      syncCameraFraming(w, h);
+      syncCameraFraming();
       renderer.setSize(w, h);
     };
     window.addEventListener('resize', onResize);
@@ -731,6 +1510,10 @@ export const HotelShortLet2D: React.FC<HotelShortLet2DProps> = ({
     return () => {
       window.cancelAnimationFrame(rafId);
       window.removeEventListener('resize', onResize);
+      domElem.removeEventListener('pointerdown', onPointerDown);
+      window.removeEventListener('pointermove', onPointerMove);
+      window.removeEventListener('pointerup', onPointerUp);
+      domElem.removeEventListener('wheel', onWheel);
       renderer.domElement.removeEventListener('webglcontextlost', onContextLost);
       renderer.domElement.removeEventListener('webglcontextrestored', onContextRestored);
       texturesToDispose.forEach((tex) => tex.dispose());
@@ -760,7 +1543,7 @@ export const HotelShortLet2D: React.FC<HotelShortLet2DProps> = ({
         container.removeChild(renderer.domElement);
       }
     };
-  }, [isOpen, hotel.id, hotel.accentHex, hotel.nightlyRateNaira, isRooftopPoolFloor, playerGender, equippedOutfitId, graphicsQuality]);
+  }, [isOpen, hotel.id, hotel.accentHex, hotel.nightlyRateNaira, isRooftopPoolFloor, playerGender, equippedOutfitId, graphicsQuality, suiteArch, laptopOwned, laptopInBag, laptopBroken]);
 
   if (!isOpen) return null;
 
@@ -773,11 +1556,13 @@ export const HotelShortLet2D: React.FC<HotelShortLet2DProps> = ({
     onUpdateFloor(clamped);
     soundEngine.playCoin();
     if (hotel.hasRooftopPool && clamped === hotel.floors) {
-      avatarTargetRef.current = { x: 1.4, z: 1.6 };
+      avatarTargetRef.current = { x: 1.4, z: 1.6, arrivePose: 'STAND' };
+      setActivePoseUi('STAND');
       showToast(`🏊 Elevator arrived at Floor ${clamped} — Rooftop Infinity Pool Deck!`);
     } else {
-      avatarTargetRef.current = { x: 0, z: 1.4 };
-      showToast(`🛗 Floor ${clamped} of ${hotel.floors} — Executive Suite`);
+      avatarTargetRef.current = { x: 0, z: 1.2, arrivePose: 'STAND' };
+      setActivePoseUi('STAND');
+      showToast(`🛗 Floor ${clamped} of ${hotel.floors} — ${suiteArch.workSpot.label} Suite`);
     }
   };
 
@@ -786,7 +1571,16 @@ export const HotelShortLet2D: React.FC<HotelShortLet2DProps> = ({
       showToast('🔑 Check in at reception first before resting in a suite!');
       return;
     }
-    avatarTargetRef.current = { x: -2.9, z: -1.8 };
+    const sinB = Math.sin(suiteArch.bed.rotY);
+    const cosB = Math.cos(suiteArch.bed.rotY);
+    avatarTargetRef.current = {
+      x: suiteArch.bed.x + sinB * 0.75,
+      z: suiteArch.bed.z + cosB * 0.75,
+      yaw: suiteArch.bed.rotY,
+      arrivePose: 'LIE_BED',
+      bedTopY: suiteArch.bed.topY,
+    };
+    setActivePoseUi('LIE_BED');
     soundEngine.playUpgradeChime();
     onUpdateNeeds?.({
       energy: 100,
@@ -805,7 +1599,8 @@ export const HotelShortLet2D: React.FC<HotelShortLet2DProps> = ({
       showToast('🔑 Book a room at this hotel to access the Rooftop Pool!');
       return;
     }
-    avatarTargetRef.current = { x: -1.6, z: -1.2 };
+    avatarTargetRef.current = { x: -1.6, z: -1.2, arrivePose: 'STAND' };
+    setActivePoseUi('STAND');
     soundEngine.playCoin();
     onUpdateNeeds?.({
       fun: 100,
@@ -830,14 +1625,21 @@ export const HotelShortLet2D: React.FC<HotelShortLet2DProps> = ({
       showToast(`⚠️ Need ₦${mealCost.toLocaleString()} for Room Service!`);
       return;
     }
-    avatarTargetRef.current = { x: -1.3, z: 1.65 };
+    avatarTargetRef.current = {
+      x: suiteArch.workSpot.chairX,
+      z: suiteArch.workSpot.chairZ,
+      yaw: suiteArch.workSpot.chairYaw,
+      arrivePose: 'SIT_RELAX',
+      seatY: suiteArch.workSpot.seatY,
+    };
+    setActivePoseUi('SIT_RELAX');
     soundEngine.playCoin();
     onUpdateNeeds?.({
       hunger: 100,
       energy: Math.min(100, (gameState.needs?.energy ?? 70) + 25),
       fun: Math.min(100, (gameState.needs?.fun ?? 60) + 12),
     });
-    showToast(`🍽️ Room Service delivered! Hunger 100% (-₦${mealCost.toLocaleString()})`);
+    showToast(`🍽️ Room Service served at ${suiteArch.workSpot.label}! Hunger 100% (-₦${mealCost.toLocaleString()})`);
   };
 
   const handleHotShower = () => {
@@ -845,7 +1647,13 @@ export const HotelShortLet2D: React.FC<HotelShortLet2DProps> = ({
       showToast('🔑 Book a room first to use the suite shower.');
       return;
     }
-    avatarTargetRef.current = { x: 3.5, z: 2.75 };
+    avatarTargetRef.current = {
+      x: suiteArch.bathSpot.walkX,
+      z: suiteArch.bathSpot.walkZ,
+      yaw: Math.PI / 2,
+      arrivePose: 'STAND',
+    };
+    setActivePoseUi('STAND');
     soundEngine.playCoin();
     onUpdateNeeds?.({
       hygiene: 100,
@@ -860,14 +1668,21 @@ export const HotelShortLet2D: React.FC<HotelShortLet2DProps> = ({
       showToast('🔑 Book a room first.');
       return;
     }
-    avatarTargetRef.current = { x: 2.2, z: -2.4 };
+    avatarTargetRef.current = {
+      x: suiteArch.loungeSpot.x,
+      z: suiteArch.loungeSpot.z,
+      yaw: suiteArch.loungeSpot.yaw,
+      arrivePose: 'SIT_RELAX',
+      seatY: suiteArch.loungeSpot.seatY,
+    };
+    setActivePoseUi('SIT_RELAX');
     soundEngine.playCoin();
     onUpdateNeeds?.({
       fun: Math.min(100, (gameState.needs?.fun ?? 55) + 32),
       energy: Math.min(100, (gameState.needs?.energy ?? 75) + 8),
     });
     onAdvanceTime?.(30, false, false);
-    showToast('📺 Relaxed with DSTV & Premier League highlights (+32% Fun)!');
+    showToast('📺 Relaxed on lounge seating watching DSTV (+32% Fun)!');
   };
 
   return (
@@ -892,7 +1707,7 @@ export const HotelShortLet2D: React.FC<HotelShortLet2DProps> = ({
                 {hotel.name}
               </span>
               <span className="text-[11px] font-mono text-stone-400 truncate block">
-                {hotel.district} · {hotel.floors} Floors{hotel.hasRooftopPool ? ' · Rooftop Pool' : ''}
+                {hotel.district} · {suiteArch.hasDedicatedDesk ? 'Writing Desk' : suiteArch.workSpot.label} · {hotel.floors}F
               </span>
             </div>
           </div>
@@ -946,7 +1761,54 @@ export const HotelShortLet2D: React.FC<HotelShortLet2DProps> = ({
 
       {/* Main Isometric 3D Hotel Canvas */}
       <div className="relative flex-1 min-h-0 bg-stone-950">
-        <div ref={canvasMountRef} className="w-full h-full" />
+        <div ref={canvasMountRef} className="w-full h-full cursor-grab active:cursor-grabbing" />
+
+        {/* Hint & Camera Controls (Top-Right) */}
+        <div className="absolute top-3 right-3 z-20 flex items-center gap-1 bg-stone-950/85 border border-white/15 rounded-xl p-1 shadow-xl">
+          <button
+            type="button"
+            onClick={() => {
+              orbitRef.current.zoom = Math.min(2.15, orbitRef.current.zoom + 0.16);
+              updateCameraRef.current?.();
+            }}
+            className="p-1.5 rounded-lg bg-stone-900 hover:bg-stone-800 text-stone-200 cursor-pointer"
+            title="Zoom In"
+          >
+            <ZoomIn className="w-3.5 h-3.5" />
+          </button>
+          <button
+            type="button"
+            onClick={() => {
+              orbitRef.current.zoom = Math.max(0.65, orbitRef.current.zoom - 0.16);
+              updateCameraRef.current?.();
+            }}
+            className="p-1.5 rounded-lg bg-stone-900 hover:bg-stone-800 text-stone-200 cursor-pointer"
+            title="Zoom Out"
+          >
+            <ZoomOut className="w-3.5 h-3.5" />
+          </button>
+          <button
+            type="button"
+            onClick={() => {
+              orbitRef.current = { azimuth: Math.PI / 4, polar: 0.92, zoom: 1 };
+              updateCameraRef.current?.();
+            }}
+            className="p-1.5 rounded-lg bg-stone-900 hover:bg-stone-800 text-amber-300 cursor-pointer"
+            title="Reset Camera"
+          >
+            <RotateCcw className="w-3.5 h-3.5" />
+          </button>
+        </div>
+
+        {/* Interactive Tip Banner (Top-Left) */}
+        <div className="absolute top-3 left-3 z-20 hidden sm:flex items-center gap-2 px-3 py-1.5 rounded-xl bg-stone-950/80 border border-white/10 text-[10.5px] font-mono text-stone-300 pointer-events-none">
+          <span>Tap floor to walk · Tap chair/bed to sit/lie · Tap {suiteArch.hasDedicatedDesk ? 'desk' : 'table'} for laptop</span>
+          {activePoseUi !== 'STAND' && activePoseUi !== 'WALK' && (
+            <span className="px-1.5 py-0.5 rounded bg-amber-400/20 text-amber-300 font-bold">
+              {activePoseUi === 'LIE_BED' ? 'Lying Down' : activePoseUi === 'RECLINE_LOUNGER' ? 'Reclining' : 'Seated'}
+            </span>
+          )}
+        </div>
 
         {/* Centered Vertical Floor Elevator Selector Rail (Left Edge) */}
         <div className="absolute left-3 top-1/2 -translate-y-1/2 z-20 flex flex-col gap-1 bg-stone-950/90 border border-white/15 rounded-2xl p-1.5 shadow-2xl">
@@ -996,7 +1858,7 @@ export const HotelShortLet2D: React.FC<HotelShortLet2DProps> = ({
 
         {/* Status Toast */}
         {statusToast && (
-          <div className="absolute top-3 left-1/2 -translate-x-1/2 z-30 px-4 py-2 rounded-2xl bg-stone-950/95 border-2 border-amber-400 text-amber-200 text-xs font-bold shadow-2xl text-center max-w-md">
+          <div className="absolute top-14 left-1/2 -translate-x-1/2 z-30 px-4 py-2 rounded-2xl bg-stone-950/95 border-2 border-amber-400 text-amber-200 text-xs font-bold shadow-2xl text-center max-w-md">
             {statusToast}
           </div>
         )}
@@ -1122,6 +1984,35 @@ export const HotelShortLet2D: React.FC<HotelShortLet2DProps> = ({
                 >
                   <Bed className="w-4 h-4" />
                   <span>Sleep Till Morning (Day {curDay + 1})</span>
+                </button>
+              )}
+
+              {laptopOwned && onOpenLaptop && (
+                <button
+                  type="button"
+                  onClick={handleUseLaptopOnSurface}
+                  className={`px-3 py-2 rounded-xl font-bold text-xs flex items-center gap-1.5 cursor-pointer border ${
+                    hasLaptopAvailableHere
+                      ? 'bg-purple-600 hover:bg-purple-500 border-purple-300 text-white shadow-lg'
+                      : 'bg-stone-900 hover:bg-stone-800 border-stone-700 text-stone-400'
+                  }`}
+                >
+                  <Laptop className="w-3.5 h-3.5" />
+                  <span>
+                    {laptopInBag
+                      ? `Laptop on ${isRooftopPoolFloor ? 'Cabana Table' : suiteArch.hasDedicatedDesk ? 'Desk' : 'Table'}`
+                      : 'Laptop (At Home)'}
+                  </span>
+                </button>
+              )}
+
+              {laptopOwned && laptopInBag && onToggleLaptopInBag && (
+                <button
+                  type="button"
+                  onClick={() => setIsLaptopPlacedOnTable((v) => !v)}
+                  className="px-2.5 py-2 rounded-xl bg-stone-900 hover:bg-stone-800 border border-stone-700 text-purple-200 font-mono text-[11px] cursor-pointer"
+                >
+                  {isLaptopPlacedOnTable ? 'Pack Laptop' : 'Place on Table'}
                 </button>
               )}
 

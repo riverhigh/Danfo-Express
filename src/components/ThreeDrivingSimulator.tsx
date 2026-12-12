@@ -76,6 +76,9 @@ import {
   AccidentRepairTask,
   MechanicRepairJob,
   IslandDealershipState,
+  BusinessAdTargetType,
+  BusinessWeeklyAdCampaign,
+  CbcBusinessCategory,
 } from '../types/game';
 import {
   DRIVING_CONTROL_EVENT,
@@ -681,7 +684,48 @@ interface ThreeDrivingSimulatorProps {
   leasedOffices?: LeasedOfficeRecord[];
   officeEmployees?: OfficeNpcEmployeeRecord[];
   cbcCompanies?: CbcCompanyRecord[];
+  businessWeeklyAds?: BusinessWeeklyAdCampaign[];
   onLeaseOfficeSpace?: (officeId: string, payFrom: 'WALLET' | 'BANK') => { ok: boolean; msg: string };
+  onRegisterCbcCompany?: (
+    name: string,
+    category: CbcBusinessCategory,
+    payFrom: 'BANK' | 'WALLET'
+  ) => { ok: boolean; msg: string };
+  onRequestCompanyBankAccount?: (
+    companyId: string,
+    payFrom: 'BANK' | 'WALLET'
+  ) => { ok: boolean; msg: string };
+  onDepositCompanyBank?: (
+    companyId: string,
+    amountNaira: number,
+    fromAccount: 'BANK' | 'WALLET'
+  ) => { ok: boolean; msg: string };
+  onWithdrawCompanyBank?: (
+    companyId: string,
+    amountNaira: number
+  ) => { ok: boolean; msg: string };
+  onAssignCompanyOffice?: (
+    companyId: string,
+    officeId: string | null
+  ) => { ok: boolean; msg: string };
+  onHireOfficeNpc?: (
+    candidateId: string,
+    officeId: string,
+    companyId: string | null
+  ) => { ok: boolean; msg: string };
+  onManageOfficeNpc?: (
+    employeeId: string,
+    action: 'FIRE' | 'ASSIGN',
+    officeId?: string,
+    companyId?: string | null
+  ) => { ok: boolean; msg: string };
+  onLaunchBusinessWeeklyAd?: (
+    businessId: string,
+    businessName: string,
+    businessType: BusinessAdTargetType,
+    packageId: string,
+    payFrom: 'BANK' | 'WALLET'
+  ) => { ok: boolean; msg: string };
   phoneRooted?: boolean;
   onRootPhone?: (payFrom?: 'WALLET' | 'BANK') => boolean;
   importedResaleUnits?: ImportedResaleVehicleUnit[];
@@ -964,7 +1008,16 @@ export const ThreeDrivingSimulator: React.FC<ThreeDrivingSimulatorProps> = ({
   leasedOffices = [],
   officeEmployees = [],
   cbcCompanies = [],
+  businessWeeklyAds = [],
   onLeaseOfficeSpace,
+  onRegisterCbcCompany,
+  onRequestCompanyBankAccount,
+  onDepositCompanyBank,
+  onWithdrawCompanyBank,
+  onAssignCompanyOffice,
+  onHireOfficeNpc,
+  onManageOfficeNpc,
+  onLaunchBusinessWeeklyAd,
   phoneRooted = false,
   onRootPhone,
   importedResaleUnits: _importedResaleUnits = [],
@@ -16107,6 +16160,11 @@ export const ThreeDrivingSimulator: React.FC<ThreeDrivingSimulatorProps> = ({
             playerGender={playerGender}
             equippedOutfitId={equippedOutfitId}
             graphicsQuality={graphicsQuality}
+            laptopOwned={Boolean(laptopOwned)}
+            laptopInBag={Boolean(laptopInBag)}
+            laptopBroken={Boolean(laptopBroken)}
+            onOpenLaptop={onOpenLaptop}
+            onToggleLaptopInBag={_onToggleLaptopInBag}
             onBookHotel={(hotel, nights, payFrom) =>
               onBookHotel ? onBookHotel(hotel, nights, payFrom) : false
             }
@@ -16836,12 +16894,17 @@ export const ThreeDrivingSimulator: React.FC<ThreeDrivingSimulatorProps> = ({
               bankBalanceNaira={gameState.bankBalanceNaira ?? 0}
               playerName={gameState.conductor?.name || 'Driver'}
               playerGender={playerGender}
+              equippedOutfitId={equippedOutfitId}
+              graphicsQuality={graphicsQuality}
               hygienePercent={gameState.needs?.hygiene ?? 100}
               dayNumber={dayNumber || gameState.dayNumber || 1}
               laptopBtcBalance={laptopBtcBalance}
               businessMonthlyWashes={businessMonthlyWashes}
               ownedBusinesses={ownedBusinesses}
               rentedCommercial={rentedCommercial}
+              ownedExportBusinesses={ownedExportBusinesses}
+              islandDealership={islandDealership}
+              businessWeeklyAds={businessWeeklyAds}
               homeStorageBoxes={homeStorageBoxes}
               lastRamazonOfficeSaleDay={lastRamazonOfficeSaleDay}
               onSellRamazonAtOwnOffice={onSellRamazonAtOwnOffice}
@@ -16870,7 +16933,9 @@ export const ThreeDrivingSimulator: React.FC<ThreeDrivingSimulatorProps> = ({
                   : undefined
               }
               laptopOwned={laptopOwned}
+              laptopInBag={Boolean(laptopInBag)}
               laptopBroken={laptopBroken}
+              onOpenLaptop={onOpenLaptop}
               onOpenLaptopRepair={() => {
                 setSelectedShopModal(null);
                 setIsComputerVillageRepairOpen(true);
@@ -16879,6 +16944,14 @@ export const ThreeDrivingSimulator: React.FC<ThreeDrivingSimulatorProps> = ({
               officeEmployees={officeEmployees}
               cbcCompanies={cbcCompanies}
               onLeaseOffice={onLeaseOfficeSpace}
+              onRegisterCbcCompany={onRegisterCbcCompany}
+              onRequestCompanyBankAccount={onRequestCompanyBankAccount}
+              onDepositCompanyBank={onDepositCompanyBank}
+              onWithdrawCompanyBank={onWithdrawCompanyBank}
+              onAssignCompanyOffice={onAssignCompanyOffice}
+              onHireOfficeNpc={onHireOfficeNpc}
+              onManageOfficeNpc={onManageOfficeNpc}
+              onLaunchBusinessWeeklyAd={onLaunchBusinessWeeklyAd}
               onBuyWholesaleStoreStock={onBuyWholesaleStoreStock}
               onResellStoreStock={onResellStoreStock}
               onRunAgencyBusinessSale={onRunAgencyBusinessSale}
