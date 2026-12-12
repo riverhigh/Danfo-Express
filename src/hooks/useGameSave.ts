@@ -250,6 +250,7 @@ export interface SaveData {
   laptopHealth?: number;
   laptopBroken?: boolean;
   laptopInBag?: boolean;
+  laptopNextSpoilDay?: number;
   cbcCompanies?: CbcCompanyRecord[];
   leasedOffices?: LeasedOfficeRecord[];
   officeEmployees?: OfficeNpcEmployeeRecord[];
@@ -530,6 +531,7 @@ export const DEFAULT_SAVE: SaveData = {
   laptopHealth: 100,
   laptopBroken: false,
   laptopInBag: false,
+  laptopNextSpoilDay: undefined,
   cbcCompanies: [],
   leasedOffices: [],
   officeEmployees: [],
@@ -1246,6 +1248,10 @@ function normalizeSave(raw: any): SaveData {
         : 100,
     laptopBroken: Boolean(parsed.laptopBroken) || (typeof parsed.laptopHealth === 'number' && parsed.laptopHealth <= 0),
     laptopInBag: Boolean(parsed.laptopInBag) && Boolean(parsed.laptopOwned),
+    laptopNextSpoilDay:
+      typeof parsed.laptopNextSpoilDay === 'number' && Number.isFinite(parsed.laptopNextSpoilDay)
+        ? Math.max(1, Math.floor(parsed.laptopNextSpoilDay))
+        : undefined,
     cbcCompanies: Array.isArray(parsed.cbcCompanies)
       ? parsed.cbcCompanies
           .filter((c: any) => c && typeof c.id === 'string' && typeof c.name === 'string')

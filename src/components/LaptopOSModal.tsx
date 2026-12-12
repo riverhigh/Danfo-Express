@@ -268,7 +268,7 @@ export const LaptopOSModal: React.FC<LaptopOSModalProps> = ({
             activeScenario.title,
             {
               failed: true,
-              wearDamage: Math.min(45, activeScenario.wearDamage + 12),
+              wearDamage: Math.min(8, activeScenario.wearDamage + 3),
               streetHeatGain: Math.max(2, Math.round(activeScenario.streetHeatGain * 0.6)),
             }
           );

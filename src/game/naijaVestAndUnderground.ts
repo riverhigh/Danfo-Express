@@ -713,6 +713,16 @@ export interface LaptopFraudScenario {
   replyOptions: Array<{ label: string; isCorrect: boolean }>;
 }
 
+export const LAPTOP_MIN_SPOIL_DAYS = 90; // 3 months minimum before random hardware spoil
+export const LAPTOP_MAX_SPOIL_DAYS = 730; // 2 years maximum before random hardware spoil
+
+export function rollLaptopNextSpoilDay(fromDay: number): number {
+  const safeDay = Math.max(1, Math.floor(Number.isFinite(fromDay) ? fromDay : 1));
+  const span = LAPTOP_MAX_SPOIL_DAYS - LAPTOP_MIN_SPOIL_DAYS;
+  const offset = LAPTOP_MIN_SPOIL_DAYS + Math.floor(Math.random() * (span + 1));
+  return safeDay + offset;
+}
+
 export const LAPTOP_FRAUD_SCENARIOS: LaptopFraudScenario[] = [
   {
     id: 'fraud-invoice-spoof',
@@ -724,7 +734,7 @@ export const LAPTOP_FRAUD_SCENARIOS: LaptopFraudScenario[] = [
     rewardUsdMax: 450,
     baseTraceGain: 9,
     streetHeatGain: 1,
-    wearDamage: 12,
+    wearDamage: 1,
     suspicionMultiplier: 0.85,
     timingWindowHalfWidth: 16,
     targetDomain: 'billing@lagos-port-logistics.com',
@@ -750,7 +760,7 @@ export const LAPTOP_FRAUD_SCENARIOS: LaptopFraudScenario[] = [
     rewardUsdMax: 720,
     baseTraceGain: 13,
     streetHeatGain: 2,
-    wearDamage: 14,
+    wearDamage: 1,
     suspicionMultiplier: 0.95,
     timingWindowHalfWidth: 15,
     targetDomain: 'clearance@apapa-maritime-ng.org',
@@ -776,7 +786,7 @@ export const LAPTOP_FRAUD_SCENARIOS: LaptopFraudScenario[] = [
     rewardUsdMax: 1_050,
     baseTraceGain: 16,
     streetHeatGain: 4,
-    wearDamage: 16,
+    wearDamage: 2,
     suspicionMultiplier: 1.05,
     timingWindowHalfWidth: 14,
     targetDomain: 'payouts@ecowas-paybridge.com',
@@ -802,7 +812,7 @@ export const LAPTOP_FRAUD_SCENARIOS: LaptopFraudScenario[] = [
     rewardUsdMax: 1_450,
     baseTraceGain: 18,
     streetHeatGain: 5,
-    wearDamage: 17,
+    wearDamage: 2,
     suspicionMultiplier: 1.12,
     timingWindowHalfWidth: 13,
     targetDomain: 'treasury@eko-energy-holdings.com',
@@ -829,7 +839,7 @@ export const LAPTOP_FRAUD_SCENARIOS: LaptopFraudScenario[] = [
     rewardUsdMax: 2_100,
     baseTraceGain: 22,
     streetHeatGain: 7,
-    wearDamage: 20,
+    wearDamage: 2,
     suspicionMultiplier: 1.25,
     timingWindowHalfWidth: 12,
     targetDomain: 'charter@lekki-marine-vip.com',
@@ -856,7 +866,7 @@ export const LAPTOP_FRAUD_SCENARIOS: LaptopFraudScenario[] = [
     rewardUsdMax: 2_600,
     baseTraceGain: 26,
     streetHeatGain: 8,
-    wearDamage: 22,
+    wearDamage: 3,
     suspicionMultiplier: 1.32,
     timingWindowHalfWidth: 11,
     targetDomain: 'manifests@tincan-terminal-ops.ng',
@@ -883,7 +893,7 @@ export const LAPTOP_FRAUD_SCENARIOS: LaptopFraudScenario[] = [
     rewardUsdMax: 3_400,
     baseTraceGain: 31,
     streetHeatGain: 10,
-    wearDamage: 25,
+    wearDamage: 3,
     suspicionMultiplier: 1.45,
     timingWindowHalfWidth: 10,
     targetDomain: 'settlement@atlantic-bunker-desk.io',
@@ -910,7 +920,7 @@ export const LAPTOP_FRAUD_SCENARIOS: LaptopFraudScenario[] = [
     rewardUsdMax: 4_800,
     baseTraceGain: 38,
     streetHeatGain: 14,
-    wearDamage: 30,
+    wearDamage: 4,
     suspicionMultiplier: 1.62,
     timingWindowHalfWidth: 9,
     targetDomain: 'swift-ops@westafrica-clearing.org',
@@ -937,7 +947,7 @@ export const LAPTOP_FRAUD_SCENARIOS: LaptopFraudScenario[] = [
     rewardUsdMax: 5_500,
     baseTraceGain: 42,
     streetHeatGain: 16,
-    wearDamage: 33,
+    wearDamage: 4,
     suspicionMultiplier: 1.72,
     timingWindowHalfWidth: 8,
     targetDomain: 'vault@ikoyi-private-trust.ch',
@@ -964,7 +974,7 @@ export const LAPTOP_FRAUD_SCENARIOS: LaptopFraudScenario[] = [
     rewardUsdMax: 6_800,
     baseTraceGain: 48,
     streetHeatGain: 18,
-    wearDamage: 38,
+    wearDamage: 5,
     suspicionMultiplier: 1.85,
     timingWindowHalfWidth: 7,
     targetDomain: 'audit@lagos-sovereign-clearing.gov.ng',

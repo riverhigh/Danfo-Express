@@ -122,6 +122,7 @@ import {
   btcToUsd,
   usdToBtc,
   getLiveUsdNgnRate,
+  rollLaptopNextSpoilDay,
 } from './game/naijaVestAndUnderground';
 import {
   BAG_MAX_ITEMS,
@@ -2083,6 +2084,42 @@ export default function App() {
     saveData.hiredVehicles,
     saveData.bankBalanceNaira,
     saveData.financeLogs,
+    updateSave,
+    addFeedMessage,
+  ]);
+
+  // Laptop Long-Term Random Hardware Spoilage (minimum 3 months / 90 days up to 2 years / 730 days)
+  useEffect(() => {
+    if (activeSlotId === null) return;
+    if (!saveData.laptopOwned) return;
+    const isBroken = Boolean(saveData.laptopBroken) || (saveData.laptopHealth ?? 100) <= 0;
+    if (isBroken) return;
+
+    const currentDay = saveData.dayNumber || gameState.dayNumber || 1;
+    const spoilDay = saveData.laptopNextSpoilDay;
+    if (!spoilDay || !Number.isFinite(spoilDay)) {
+      updateSave({ laptopNextSpoilDay: rollLaptopNextSpoilDay(currentDay) });
+      return;
+    }
+
+    if (currentDay >= spoilDay) {
+      updateSave({
+        laptopHealth: 0,
+        laptopBroken: true,
+        laptopNextSpoilDay: undefined,
+      });
+      addFeedMessage(
+        '💻⚠️ HARDWARE FAULT: After months of service, your EkoBook Pro motherboard randomly gave out! Pack it in your Bag and repair it at Computer Village (Ikeja).'
+      );
+    }
+  }, [
+    activeSlotId,
+    saveData.laptopOwned,
+    saveData.laptopBroken,
+    saveData.laptopHealth,
+    saveData.laptopNextSpoilDay,
+    saveData.dayNumber,
+    gameState.dayNumber,
     updateSave,
     addFeedMessage,
   ]);
@@ -9394,6 +9431,9 @@ export default function App() {
       updateSave({
         wireStatus: 'ACCEPTED',
         laptopOwned: true,
+        laptopHealth: 100,
+        laptopBroken: false,
+        laptopNextSpoilDay: rollLaptopNextSpoilDay(currentDay),
         walletNaira: nextWallet,
         bankBalanceNaira: nextBank,
         financeLogs: nextLogs,
@@ -10150,9 +10190,9 @@ export default function App() {
 
       const curHealth = saveData.laptopHealth ?? 100;
       const failed = Boolean(opts?.failed);
-      const wear = Math.max(6, Math.round(opts?.wearDamage ?? (failed ? 34 : 15)));
+      const wear = Math.max(1, Math.round(opts?.wearDamage ?? (failed ? 5 : 2)));
       const nextHealth = Math.max(0, curHealth - wear);
-      const brokeNow = nextHealth <= 0 || (failed && curHealth <= 38 && Math.random() < 0.65);
+      const brokeNow = nextHealth <= 0;
       const finalHealth = brokeNow ? 0 : nextHealth;
       const heatAdd = Math.max(0, Math.round(opts?.streetHeatGain ?? 0));
       const nextHeat = Math.min(100, (saveData.streetHeat ?? 0) + heatAdd);
@@ -10276,6 +10316,7 @@ export default function App() {
         bankBalanceNaira: nextBank,
         laptopHealth: 100,
         laptopBroken: false,
+        laptopNextSpoilDay: rollLaptopNextSpoilDay(currentDay),
         financeLogs: nextLogs,
       });
       setGameState((prev) => ({
