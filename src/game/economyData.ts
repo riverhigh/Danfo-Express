@@ -1,4 +1,5 @@
-import { BusinessAdChannel, DrugItemId, ExportBusinessCatalogItem, HotelDefinition } from '../types/game';
+import { BusinessAdChannel, DrugItemId, ExportBusinessCatalogItem, FreightShipTierId, HotelDefinition, ImportedPropVisualKind } from '../types/game';
+export type { ImportedPropVisualKind };
 
 export interface AgencyBusinessListing {
   id: string;
@@ -1533,11 +1534,11 @@ export const NPC_IMPORT_BUYER_POOL = [
 export const IMPORT_LICENSE_CONFIG = {
   costNaira: 200_000_000,
   title: 'Federal Import Agent License',
-  badge: 'LICENSED AGENT',
-  carDiscountRate: 0.25, // 25% off Cars, Salvage, Parts, and Engines
-  goodsDiscountRate: 0.28, // 28% off Goods Containers
-  clearingFeeDiscountRate: 0.35, // 35% off Apapa Port Customs Clearing Fees
-  ramazonAgentDiscountRate: 0.25, // 25% off Ramazon USD wholesale prices
+  badge: 'LICENSED AGENT (-32%)',
+  carDiscountRate: 0.32, // 32% off Cars, Salvage, Parts, and Engines
+  goodsDiscountRate: 0.32, // 32% off Goods Containers
+  clearingFeeDiscountRate: 0.32, // 32% off Apapa Port Customs Clearing Fees
+  ramazonAgentDiscountRate: 0.32, // 32% off Ramazon USD wholesale prices
 } as const;
 
 export function getImportOrderPricing(
@@ -1585,6 +1586,342 @@ export function getImportOrderPricing(
   };
 }
 
+// ── APAPA MARITIME FREIGHT SHIPS & BULK PORT INDUSTRY ──
 
+export interface FreightShipSpec {
+  tierId: FreightShipTierId;
+  name: string;
+  shortName: string;
+  icon: string;
+  containerCapacity: number;
+  priceNaira: number;
+  transitDays: number;
+  portFeeNaira: number;
+  charterPayoutNaira: number;
+  description: string;
+}
 
+export const FREIGHT_SHIP_CATALOG: FreightShipSpec[] = [
+  {
+    tierId: 'SHIP_SMALL_10',
+    name: 'MV Eko Coastal Feeder (10 Containers)',
+    shortName: '10-Container Feeder',
+    icon: '🚢',
+    containerCapacity: 10,
+    priceNaira: 950_000_000,
+    transitDays: 1,
+    portFeeNaira: 0,
+    charterPayoutNaira: 48_000_000,
+    description:
+      '₦950M commercial feeder vessel carrying up to 10 containers per voyage. Waives Apapa port & clearing fees on your imports.',
+  },
+  {
+    tierId: 'SHIP_MEDIUM_20',
+    name: 'MV Apapa Panamax Carrier (20 Containers)',
+    shortName: '20-Container Panamax',
+    icon: '⛴️',
+    containerCapacity: 20,
+    priceNaira: 2_000_000_000,
+    transitDays: 1,
+    portFeeNaira: 0,
+    charterPayoutNaira: 120_000_000,
+    description:
+      '₦2B deep-water freighter with 20-container capacity for high-volume vehicle lots, industrial crates, and ₦120M West African charters.',
+  },
+  {
+    tierId: 'SHIP_LARGE_30',
+    name: 'MV Atlantic Mega-Carrier (30 Containers)',
+    shortName: '30-Container Mega-Ship',
+    icon: '🛳️',
+    containerCapacity: 30,
+    priceNaira: 5_000_000_000,
+    transitDays: 1,
+    portFeeNaira: 0,
+    charterPayoutNaira: 265_000_000,
+    description:
+      '₦5B flagship ocean liner dominating Apapa Wharf with 30 containers per trip, zero port fees, and ₦265M mega-charter contracts.',
+  },
+];
 
+export const FREIGHT_SHIP_MAP: Record<FreightShipTierId, FreightShipSpec> = Object.fromEntries(
+  FREIGHT_SHIP_CATALOG.map((s) => [s.tierId, s])
+) as Record<FreightShipTierId, FreightShipSpec>;
+
+export interface ApapaBulkCargoSpec {
+  id: string;
+  title: string;
+  icon: string;
+  costPerContainerNaira: number;
+  revenuePerContainerNaira: number;
+  buyerLabel: string;
+  description: string;
+}
+
+export const APAPA_BULK_CARGO_TIERS: ApapaBulkCargoSpec[] = [
+  {
+    id: 'bulk-autoparts-syndicate',
+    title: 'Ladipo OEM Engines & Gearbox Containers',
+    icon: '⚙️',
+    costPerContainerNaira: 9_000_000,
+    revenuePerContainerNaira: 15_000_000,
+    buyerLabel: 'Ladipo Heavy Auto Syndicate',
+    description: 'High-turnover container loads of tokunbo engines & parts sold straight off the Apapa quay (+₦6M net/container).',
+  },
+  {
+    id: 'bulk-electronics-otigba',
+    title: 'Computer Village Smart Devices & Laptops',
+    icon: '📱',
+    costPerContainerNaira: 14_000_000,
+    revenuePerContainerNaira: 23_500_000,
+    buyerLabel: 'Otigba Wholesale Tech Consortium',
+    description: 'Factory-sealed electronics cartons offloaded directly to Ikeja distributors (+₦9.5M net/container).',
+  },
+  {
+    id: 'bulk-solar-energy-banks',
+    title: 'Ikoyi / Lekki Hybrid Solar & Lithium Banks',
+    icon: '🔋',
+    costPerContainerNaira: 20_000_000,
+    revenuePerContainerNaira: 33_500_000,
+    buyerLabel: 'Victoria Island Estate Power Grid',
+    description: 'Estate-grade inverter & lithium battery containers (+₦13.5M net/container with zero customs fee on own ship).',
+  },
+  {
+    id: 'bulk-industrial-polymers',
+    title: 'Bangote Epe Refinery Heavy Steel & Polymers',
+    icon: '🛢️',
+    costPerContainerNaira: 35_000_000,
+    revenuePerContainerNaira: 58_000_000,
+    buyerLabel: 'Bangote Industrial Supply Desk',
+    description: 'Billionaire-scale refinery machinery & chemical polymer containers (+₦23M net/container — up to ₦690M net on a 30c ship).',
+  },
+];
+
+export interface ImportedHomeUseEffect {
+  storageId: string;
+  title: string;
+  actionLabel: string;
+  summary: string;
+  propKind: ImportedPropVisualKind;
+  funGain: number;
+  energyGain: number;
+  socialGain: number;
+  streetCredGain: number;
+  solarChargeBoost: number;
+  heatCool: number;
+  cooldownDays: number;
+}
+
+export function getImportedItemHomeEffect(storageId: string): ImportedHomeUseEffect {
+  const id = String(storageId || '');
+  if (id.includes('eyefon_18_ultra')) {
+    return {
+      storageId: id,
+      title: 'EyeFon 18 Ultra',
+      actionLabel: 'Shoot 4K Reels & Socials',
+      summary: '+26 Fun · +18 Social · +2 Street Cred',
+      propKind: 'PHONE',
+      funGain: 26,
+      energyGain: 0,
+      socialGain: 18,
+      streetCredGain: 2,
+      solarChargeBoost: 0,
+      heatCool: 0,
+      cooldownDays: 1,
+    };
+  }
+  if (id.includes('sacbook_air')) {
+    return {
+      storageId: id,
+      title: 'SacBook Air M4',
+      actionLabel: 'Trade Markets & Edit Media',
+      summary: '+24 Fun · +12 Social · +2 Street Cred',
+      propKind: 'LAPTOP',
+      funGain: 24,
+      energyGain: 4,
+      socialGain: 12,
+      streetCredGain: 2,
+      solarChargeBoost: 0,
+      heatCool: 0,
+      cooldownDays: 1,
+    };
+  }
+  if (id.includes('pro_pc_workstation')) {
+    return {
+      storageId: id,
+      title: 'Pro PC Rig (RTX Studio)',
+      actionLabel: '4K Gaming & Render Session',
+      summary: '+38 Fun · +10 Social · +3 Street Cred',
+      propKind: 'PC_RIG',
+      funGain: 38,
+      energyGain: 0,
+      socialGain: 10,
+      streetCredGain: 3,
+      solarChargeBoost: 0,
+      heatCool: 0,
+      cooldownDays: 1,
+    };
+  }
+  if (id.includes('eyeped_pro')) {
+    return {
+      storageId: id,
+      title: 'EyePed Pro Tablet',
+      actionLabel: 'Stream Afrobeats & Sketch',
+      summary: '+25 Fun · +14 Social',
+      propKind: 'TABLET',
+      funGain: 25,
+      energyGain: 6,
+      socialGain: 14,
+      streetCredGain: 1,
+      solarChargeBoost: 0,
+      heatCool: 0,
+      cooldownDays: 1,
+    };
+  }
+  if (id.includes('visiony_vr')) {
+    return {
+      storageId: id,
+      title: 'Visiony Smart Glasses VR',
+      actionLabel: 'Enter Spatial VR Lounge',
+      summary: '+44 Fun · +16 Social · -5 Heat',
+      propKind: 'VR',
+      funGain: 44,
+      energyGain: 5,
+      socialGain: 16,
+      streetCredGain: 2,
+      solarChargeBoost: 0,
+      heatCool: 5,
+      cooldownDays: 1,
+    };
+  }
+  if (id.includes('mji_drone')) {
+    return {
+      storageId: id,
+      title: 'MJI Cinema Camera Drone',
+      actionLabel: 'Fly Rooftop Lagos Drone',
+      summary: '+34 Fun · +14 Social · +3 Street Cred',
+      propKind: 'DRONE',
+      funGain: 34,
+      energyGain: 0,
+      socialGain: 14,
+      streetCredGain: 3,
+      solarChargeBoost: 0,
+      heatCool: 0,
+      cooldownDays: 1,
+    };
+  }
+  if (id.includes('aura_luxury_pack')) {
+    return {
+      storageId: id,
+      title: 'Aura Watch & Sneakers Pack',
+      actionLabel: 'Rock Designer Drip',
+      summary: '+20 Fun · +22 Social · +5 Street Cred',
+      propKind: 'WATCH_SNEAKERS',
+      funGain: 20,
+      energyGain: 4,
+      socialGain: 22,
+      streetCredGain: 5,
+      solarChargeBoost: 0,
+      heatCool: 4,
+      cooldownDays: 1,
+    };
+  }
+  if (
+    id.includes('hybrid_solar_pack') ||
+    id.includes('solar_panel_400w') ||
+    id.includes('tubular_battery_220ah') ||
+    id.includes('hybrid_inverter_5kva')
+  ) {
+    return {
+      storageId: id,
+      title: 'Imported Solar & Battery Pack',
+      actionLabel: 'Boost Home Inverter Bank',
+      summary: '+40% Home Solar Charge · +12 Energy',
+      propKind: 'SOLAR_BATTERY',
+      funGain: 8,
+      energyGain: 12,
+      socialGain: 4,
+      streetCredGain: 2,
+      solarChargeBoost: 40,
+      heatCool: 0,
+      cooldownDays: 1,
+    };
+  }
+  if (id.includes('l_shape_sofa')) {
+    return {
+      storageId: id,
+      title: 'Turkish L-Shape Sofa',
+      actionLabel: 'Lounge & Power Nap',
+      summary: '+28 Energy · +18 Fun',
+      propKind: 'SOFA',
+      funGain: 18,
+      energyGain: 28,
+      socialGain: 8,
+      streetCredGain: 2,
+      solarChargeBoost: 0,
+      heatCool: 0,
+      cooldownDays: 1,
+    };
+  }
+  if (id.includes('royal_wardrobe_set')) {
+    return {
+      storageId: id,
+      title: '3-Door Mahogany Wardrobe',
+      actionLabel: 'Fresh Outfit Flex',
+      summary: '+18 Social · +4 Street Cred',
+      propKind: 'WARDROBE',
+      funGain: 14,
+      energyGain: 6,
+      socialGain: 18,
+      streetCredGain: 4,
+      solarChargeBoost: 0,
+      heatCool: 4,
+      cooldownDays: 1,
+    };
+  }
+  if (id.includes('bistro_dining_set')) {
+    return {
+      storageId: id,
+      title: '6-Seater Marble Dining Set',
+      actionLabel: 'Host Friends & Chill',
+      summary: '+24 Social · +16 Fun · +10 Energy',
+      propKind: 'DINING',
+      funGain: 16,
+      energyGain: 10,
+      socialGain: 24,
+      streetCredGain: 2,
+      solarChargeBoost: 0,
+      heatCool: 0,
+      cooldownDays: 1,
+    };
+  }
+  if (id.includes('alaba_sound_rig')) {
+    return {
+      storageId: id,
+      title: 'Alaba Dual-18" Sound Rig',
+      actionLabel: 'Blast Afrobeats Party',
+      summary: '+40 Fun · +22 Social · +3 Street Cred',
+      propKind: 'SOUND_RIG',
+      funGain: 40,
+      energyGain: 0,
+      socialGain: 22,
+      streetCredGain: 3,
+      solarChargeBoost: 0,
+      heatCool: 0,
+      cooldownDays: 1,
+    };
+  }
+  return {
+    storageId: id,
+    title: '3.5kVA Copper Generator Crate',
+    actionLabel: 'Top-Up Home Backup Power',
+    summary: '+25% Backup Charge · +10 Energy',
+    propKind: 'GEN_SET',
+    funGain: 10,
+    energyGain: 10,
+    socialGain: 4,
+    streetCredGain: 2,
+    solarChargeBoost: 25,
+    heatCool: 0,
+    cooldownDays: 1,
+  };
+}

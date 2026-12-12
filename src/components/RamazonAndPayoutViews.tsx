@@ -256,12 +256,12 @@ export const RamazonStoreView: React.FC<RamazonStoreViewProps> = ({
           {hasImportLicense ? (
             <span className="text-emerald-300 font-bold flex items-center gap-1">
               <ShieldCheck className="w-3.5 h-3.5 shrink-0" />
-              Agent Import License Active (-25% Ramazon USD · -35% Port Duty)
+              Agent Import License Active (-32% Ramazon USD · -32% Port Duty)
             </span>
           ) : (
             <>
               <span className="text-stone-300">
-                Standard Retail Rate · Buy <strong className="text-amber-300">₦200M Import License</strong> for -25% Agent Price
+                Standard Retail Rate · Buy <strong className="text-amber-300">₦200M Import License</strong> for -32% Agent Price
               </span>
               {onBuyImportLicense && (
                 <button

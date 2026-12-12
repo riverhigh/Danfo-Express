@@ -64,7 +64,9 @@ import {
   StoredItemRecord,
   PhoneHardwareHealth,
   PhoneHardwareIssues,
+  HomeDisplayedImportItem,
 } from '../types/game';
+import { getImportedItemHomeEffect, ImportedPropVisualKind } from '../game/economyData';
 import {
   PLAYER_OUTFITS,
   POWER_BAND_CONFIGS,
@@ -84,12 +86,14 @@ import {
 } from '../game/config';
 import { DEALERSHIP_VEHICLE_MAP, isElectricVehicleId, litersToGallons } from '../game/dealershipData';
 import {
+  ALABA_STORAGE_PREFIX,
   getBoxUsedItems,
   getTotalHomeStorageCapacity,
   getTotalHomeStorageUsed,
   HOME_BOX_MAX_ITEMS,
   HOME_STORAGE_BOX_PRICE_NAIRA,
   MAX_HOME_STORAGE_BOXES,
+  RAMAZON_STORAGE_PREFIX,
   StorageLocationTarget,
 } from '../game/storageSystem';
 import { StorageSystemModal } from './StorageSystemModal';
@@ -236,6 +240,15 @@ interface PlayerHome2DProps {
   isHomeBroadbandPlaced?: boolean;
   tabletOwned?: boolean;
   onOpenTablet?: () => void;
+  homeDisplayImports?: HomeDisplayedImportItem[];
+  lastImportUseByStorageId?: Record<string, number>;
+  onUseOrDisplayImportedAtHome?: (
+    storageId: string,
+    action: 'USE' | 'DISPLAY' | 'REMOVE_DISPLAY'
+  ) => { ok: boolean; msg: string };
+  homeActionAlert?: { id: number; msg: string; kind: 'WARN' | 'INFO' } | null;
+  onDismissHomeActionAlert?: () => void;
+  onSwitchToAvailableRideAndWork?: () => void;
 }
 
 type HomeInteractAction =
@@ -265,7 +278,8 @@ type HomeInteractAction =
   | 'ESPRESSO'
   | 'CCTV_HUB'
   | 'MASSAGE_CHAIR'
-  | 'AIR_FRYER';
+  | 'AIR_FRYER'
+  | 'IMPORT_DISPLAY';
 
 interface HomeSeatMeta {
   label: string;
@@ -738,6 +752,12 @@ export const PlayerHome2D: React.FC<PlayerHome2DProps> = ({
   isHomeBroadbandPlaced = true,
   tabletOwned = false,
   onOpenTablet,
+  homeDisplayImports = [],
+  lastImportUseByStorageId = {},
+  onUseOrDisplayImportedAtHome,
+  homeActionAlert = null,
+  onDismissHomeActionAlert,
+  onSwitchToAvailableRideAndWork,
 }) => {
   const walletNaira = gameState.walletNaira || 0;
   const bankBalanceNaira = gameState.bankBalanceNaira ?? 0;
@@ -768,6 +788,7 @@ export const PlayerHome2D: React.FC<PlayerHome2DProps> = ({
   const firstToastMountRef = useRef<boolean>(true);
   const [drawerTab, setDrawerTab] = useState<'NONE' | 'UPGRADE' | 'FURNITURE' | 'WARDROBE' | 'POWER' | 'PAINT'>('NONE');
   const [showStorageModal, setShowStorageModal] = useState<boolean>(false);
+  const [showImportShowcaseModal, setShowImportShowcaseModal] = useState<boolean>(false);
   const [selectedStorageBoxIdx, setSelectedStorageBoxIdx] = useState<number>(0);
   const [showKitchenModal, setShowKitchenModal] = useState<boolean>(false);
   const [kitchenInitialTab, setKitchenInitialTab] = useState<'STOVE' | 'FRIDGE' | 'CUPBOARD'>('STOVE');
@@ -990,6 +1011,9 @@ export const PlayerHome2D: React.FC<PlayerHome2DProps> = ({
   const cameraAnimRef = useRef<{ targetX: number; targetZ: number; zoom: number } | null>(null);
   const updateCameraTransformRef = useRef<(() => void) | null>(null);
   const roomGroupsRef = useRef<Record<string, THREE.Group>>({});
+  const importDisplayGroupRef = useRef<THREE.Group | null>(null);
+  const onUseOrDisplayImportedAtHomeRef = useRef(onUseOrDisplayImportedAtHome);
+  onUseOrDisplayImportedAtHomeRef.current = onUseOrDisplayImportedAtHome;
   const roomRoofGroupsRef = useRef<Record<string, THREE.Group>>({});
   const lawnBaseRef = useRef<{ group: THREE.Group | null; grass: THREE.Mesh | null; rim: THREE.Mesh | null }>({
     group: null,
@@ -1500,6 +1524,145 @@ export const PlayerHome2D: React.FC<PlayerHome2DProps> = ({
       phonePlugLedMatRef.current.emissiveIntensity = chargingLive ? 2.0 : 0.65;
     }
   }, [phoneLeftAtHome, phoneChargingOnTable, isPowerOnline, phoneIssues.chargingPort]);
+
+  // Render visible 3D imported Ramazon & Alaba props inside the room
+  useEffect(() => {
+    const hostGroup = importDisplayGroupRef.current;
+    if (!hostGroup) return;
+    while (hostGroup.children.length > 0) {
+      const child = hostGroup.children[0];
+      hostGroup.remove(child);
+      child.traverse((n) => {
+        if ((n as THREE.Mesh).isMesh) {
+          const m = n as THREE.Mesh;
+          m.geometry?.dispose();
+          if (Array.isArray(m.material)) m.material.forEach((mm) => mm.dispose());
+          else m.material?.dispose();
+        }
+      });
+    }
+
+    const displaySpots: Array<{ x: number; y: number; z: number; rotY: number }> = [
+      { x: -6.35, y: 0.63, z: 8.35, rotY: 0.25 },
+      { x: -5.95, y: 0.63, z: 8.55, rotY: -0.3 },
+      { x: -7.85, y: 0.78, z: 4.65, rotY: 0.15 },
+      { x: -8.25, y: 0.78, z: 4.82, rotY: -0.4 },
+      { x: -9.85, y: 0.04, z: 6.4, rotY: 0.2 },
+      { x: -9.6, y: 0.04, z: 4.4, rotY: 0.5 },
+      { x: -5.2, y: 0.56, z: 5.85, rotY: -Math.PI / 2 },
+      { x: -6.4, y: 0.04, z: 3.4, rotY: 0.0 },
+    ];
+
+    const makePropMesh = (kind: ImportedPropVisualKind): THREE.Group => {
+      const g = new THREE.Group();
+      const std = (color: string, emissive?: string, ei = 0.45) =>
+        new THREE.MeshStandardMaterial({
+          color,
+          roughness: 0.35,
+          metalness: 0.25,
+          ...(emissive ? { emissive, emissiveIntensity: ei } : {}),
+        });
+
+      switch (kind) {
+        case 'PHONE': {
+          const body = new THREE.Mesh(new THREE.BoxGeometry(0.14, 0.025, 0.26), std('#0f172a'));
+          const scr = new THREE.Mesh(new THREE.BoxGeometry(0.115, 0.01, 0.22), std('#0284c7', '#38bdf8', 0.9));
+          scr.position.y = 0.014;
+          g.add(body, scr);
+          break;
+        }
+        case 'LAPTOP':
+        case 'TABLET': {
+          const base = new THREE.Mesh(new THREE.BoxGeometry(0.42, 0.03, 0.3), std('#334155'));
+          base.position.y = 0.015;
+          const lid = new THREE.Mesh(new THREE.BoxGeometry(0.42, 0.28, 0.025), std('#1e293b', '#60a5fa', 0.65));
+          lid.position.set(0, 0.15, -0.14);
+          lid.rotation.x = -0.18;
+          g.add(base, lid);
+          break;
+        }
+        case 'PC_RIG': {
+          const tower = new THREE.Mesh(new THREE.BoxGeometry(0.28, 0.52, 0.48), std('#09090b', '#a855f7', 0.55));
+          tower.position.set(-0.22, 0.26, 0);
+          const mon = new THREE.Mesh(new THREE.BoxGeometry(0.62, 0.36, 0.04), std('#0f172a', '#22d3ee', 0.75));
+          mon.position.set(0.2, 0.28, -0.05);
+          g.add(tower, mon);
+          break;
+        }
+        case 'VR': {
+          const visor = new THREE.Mesh(new THREE.BoxGeometry(0.26, 0.14, 0.18), std('#f8fafc', '#818cf8', 0.5));
+          visor.position.y = 0.07;
+          const band = new THREE.Mesh(new THREE.BoxGeometry(0.24, 0.05, 0.24), std('#1e293b'));
+          band.position.y = 0.07;
+          g.add(band, visor);
+          break;
+        }
+        case 'DRONE': {
+          const core = new THREE.Mesh(new THREE.BoxGeometry(0.24, 0.09, 0.24), std('#f97316'));
+          core.position.y = 0.06;
+          g.add(core);
+          [[-0.2, -0.2], [0.2, -0.2], [-0.2, 0.2], [0.2, 0.2]].forEach(([rx, rz]) => {
+            const rotor = new THREE.Mesh(new THREE.CylinderGeometry(0.11, 0.11, 0.02, 10), std('#0f172a'));
+            rotor.position.set(rx, 0.11, rz);
+            g.add(rotor);
+          });
+          break;
+        }
+        case 'SOLAR_BATTERY':
+        case 'GEN_SET': {
+          const pack = new THREE.Mesh(
+            new THREE.BoxGeometry(0.55, 0.46, 0.36),
+            std(kind === 'SOLAR_BATTERY' ? '#059669' : '#dc2626', kind === 'SOLAR_BATTERY' ? '#10b981' : '#f59e0b', 0.45)
+          );
+          pack.position.y = 0.23;
+          g.add(pack);
+          break;
+        }
+        case 'SOUND_RIG': {
+          const spk1 = new THREE.Mesh(new THREE.BoxGeometry(0.28, 0.64, 0.28), std('#18181b', '#ec4899', 0.45));
+          spk1.position.set(-0.22, 0.32, 0);
+          const spk2 = new THREE.Mesh(new THREE.BoxGeometry(0.28, 0.64, 0.28), std('#18181b', '#ec4899', 0.45));
+          spk2.position.set(0.22, 0.32, 0);
+          g.add(spk1, spk2);
+          break;
+        }
+        case 'SOFA':
+        case 'WARDROBE':
+        case 'DINING': {
+          const crate = new THREE.Mesh(new THREE.BoxGeometry(0.62, 0.48, 0.48), std('#92400e'));
+          crate.position.y = 0.24;
+          const trim = new THREE.Mesh(new THREE.BoxGeometry(0.64, 0.08, 0.5), std('#f59e0b', '#fbbf24', 0.3));
+          trim.position.y = 0.46;
+          g.add(crate, trim);
+          break;
+        }
+        case 'WATCH_SNEAKERS':
+        default: {
+          const box = new THREE.Mesh(new THREE.BoxGeometry(0.32, 0.16, 0.24), std('#fbbf24', '#f59e0b', 0.35));
+          box.position.y = 0.08;
+          g.add(box);
+          break;
+        }
+      }
+      return g;
+    };
+
+    homeDisplayImports.slice(0, 8).forEach((item, idx) => {
+      const spot = displaySpots[item.placedSlotIndex % displaySpots.length] || displaySpots[idx % displaySpots.length];
+      const prop = makePropMesh(item.propKind);
+      prop.position.set(spot.x, spot.y, spot.z);
+      prop.rotation.y = spot.rotY;
+      prop.userData.interactAction = 'IMPORT_DISPLAY';
+      prop.userData.storageId = item.storageId;
+      prop.userData.itemName = item.name;
+      prop.traverse((c) => {
+        c.userData.interactAction = 'IMPORT_DISPLAY';
+        c.userData.storageId = item.storageId;
+        c.userData.itemName = item.name;
+      });
+      hostGroup.add(prop);
+    });
+  }, [homeDisplayImports, unlockedTierIndex]);
 
   // Sync physical 3D Home Storage Boxes (50 items/box, up to 6 boxes in bedroom_minor)
   useEffect(() => {
@@ -4057,6 +4220,12 @@ export const PlayerHome2D: React.FC<PlayerHome2DProps> = ({
       }
 
       furnitureGroupsRef.current = fMap;
+
+      const importDispGroup = new THREE.Group();
+      importDispGroup.name = 'ImportedHomeShowcaseProps';
+      roomGroups.bedroom_minor.add(importDispGroup);
+      interactiveFurniture.push(importDispGroup);
+      importDisplayGroupRef.current = importDispGroup;
     }
 
     lightingRigRef.current = {
@@ -4972,6 +5141,16 @@ export const PlayerHome2D: React.FC<PlayerHome2DProps> = ({
   };
 
   furnitureTapActionRef.current = (action, boxIdx, hitObj) => {
+    if (action === 'IMPORT_DISPLAY') {
+      const storageId = hitObj?.userData?.storageId as string | undefined;
+      const itemName = (hitObj?.userData?.itemName as string | undefined) || 'Imported Item';
+      if (storageId) {
+        soundEngine.playCoin();
+        const res = onUseOrDisplayImportedAtHomeRef.current?.(storageId, 'USE');
+        setStatusToast(res?.msg || `✨ Used ${itemName}`);
+        return;
+      }
+    }
     const seatMeta = hitObj?.userData?.seatMeta as HomeSeatMeta | undefined;
     if (action === 'SIT_CHAIR' && seatMeta) {
       soundEngine.playCoin();
@@ -5663,6 +5842,38 @@ export const PlayerHome2D: React.FC<PlayerHome2DProps> = ({
             </div>
           )}
 
+          {/* Visible Alert Banner when Exit / Go To Work needs attention */}
+          {homeActionAlert && (
+            <div className="pointer-events-auto mt-1.5 mx-auto max-w-xl bg-amber-950/95 border border-amber-400/75 rounded-2xl px-3 py-2 shadow-2xl flex items-center justify-between gap-2">
+              <div className="text-[11px] text-amber-100 leading-snug min-w-0 font-semibold">
+                {homeActionAlert.msg}
+              </div>
+              <div className="flex items-center gap-1.5 shrink-0">
+                {onSwitchToAvailableRideAndWork && (
+                  <button
+                    type="button"
+                    onClick={() => {
+                      setDrawerTab('NONE');
+                      setShowActionsDrawer(false);
+                      onSwitchToAvailableRideAndWork();
+                    }}
+                    className="px-2.5 py-1 rounded-xl bg-amber-400 hover:bg-amber-300 text-stone-950 font-black text-[11px] cursor-pointer whitespace-nowrap"
+                  >
+                    Switch Ride &amp; Work ➔
+                  </button>
+                )}
+                <button
+                  type="button"
+                  onClick={() => onDismissHomeActionAlert?.()}
+                  className="w-7 h-7 rounded-lg bg-white/10 hover:bg-white/20 text-amber-100 flex items-center justify-center cursor-pointer"
+                  aria-label="Dismiss home alert"
+                >
+                  <X className="w-3.5 h-3.5" />
+                </button>
+              </div>
+            </div>
+          )}
+
           {/* Sleek Dismissible Danfo Delivery Toast */}
           {danfoSpawnedAtBusStop && !dismissedDanfoBanner && (
             <div className="pointer-events-auto mt-1.5 mx-auto max-w-xl bg-emerald-950/94 border border-emerald-400/60 rounded-2xl px-3 py-2 shadow-xl flex items-center justify-between gap-2">
@@ -5673,7 +5884,11 @@ export const PlayerHome2D: React.FC<PlayerHome2DProps> = ({
               <div className="flex items-center gap-1.5 shrink-0">
                 <button
                   type="button"
-                  onClick={onGoToDrive}
+                  onClick={() => {
+                    setDrawerTab('NONE');
+                    setShowActionsDrawer(false);
+                    onGoToDrive();
+                  }}
                   className="px-2.5 py-1 rounded-xl bg-amber-400 hover:bg-amber-300 text-stone-950 font-black text-[11px] cursor-pointer whitespace-nowrap"
                 >
                   Go Board ➔
@@ -7863,6 +8078,18 @@ export const PlayerHome2D: React.FC<PlayerHome2DProps> = ({
                         <Box className="w-3.5 h-3.5 shrink-0" />
                         <span>Storage ({getTotalHomeStorageUsed(homeStorageBoxes)}/{getTotalHomeStorageCapacity(homeStorageBoxes)})</span>
                       </button>
+
+                      <button
+                        type="button"
+                        onClick={() => {
+                          setShowActionsDrawer(false);
+                          setShowImportShowcaseModal(true);
+                        }}
+                        className="min-h-[36px] px-3 rounded-xl bg-indigo-700/80 hover:bg-indigo-600 border border-indigo-400/40 text-indigo-100 text-xs font-semibold flex items-center gap-1.5 cursor-pointer"
+                      >
+                        <Sparkles className="w-3.5 h-3.5 shrink-0" />
+                        <span>Imported Items ({homeDisplayImports.length}/8 in Room)</span>
+                      </button>
                     </div>
                   </div>
 
@@ -8056,6 +8283,12 @@ export const PlayerHome2D: React.FC<PlayerHome2DProps> = ({
                 <button
                   type="button"
                   onClick={() => {
+                    setDrawerTab('NONE');
+                    setShowActionsDrawer(false);
+                    setShowTopStatsDropdown(false);
+                    setShowHouseTools(false);
+                    setShowStorageModal(false);
+                    setShowImportShowcaseModal(false);
                     soundEngine.playDoorOpenClose();
                     if (onExitDoor) onExitDoor();
                     else onGoToDrive();
@@ -8144,7 +8377,15 @@ export const PlayerHome2D: React.FC<PlayerHome2DProps> = ({
 
           <button
             type="button"
-            onClick={onGoToDrive}
+            onClick={() => {
+              setDrawerTab('NONE');
+              setShowActionsDrawer(false);
+              setShowTopStatsDropdown(false);
+              setShowHouseTools(false);
+              setShowStorageModal(false);
+              setShowImportShowcaseModal(false);
+              onGoToDrive();
+            }}
             className="min-h-[44px] px-1 sm:px-3 py-1 rounded-xl flex flex-col sm:flex-row items-center justify-center gap-0.5 sm:gap-1.5 text-[10px] sm:text-xs font-semibold leading-tight text-sky-100/85 hover:text-white hover:bg-white/8 cursor-pointer transition-colors whitespace-nowrap min-w-0"
           >
             <Car className="w-4 h-4 shrink-0" />
@@ -8269,6 +8510,121 @@ export const PlayerHome2D: React.FC<PlayerHome2DProps> = ({
           return res;
         }}
       />
+      {/* IMPORTED GOODS SHOWCASE, DISPLAY IN 3D & HOME USE MODAL */}
+      {showImportShowcaseModal && (() => {
+        const storedImportMap = new Map<string, StoredItemRecord>();
+        homeStorageBoxes.forEach((box) => {
+          box.items.forEach((it) => {
+            if (it.id.startsWith(RAMAZON_STORAGE_PREFIX) || it.id.startsWith(ALABA_STORAGE_PREFIX) || it.category === 'RAMAZON_CARGO' || it.category === 'ALABA_CARGO') {
+              const prev = storedImportMap.get(it.id);
+              if (prev) {
+                storedImportMap.set(it.id, { ...prev, quantity: prev.quantity + it.quantity });
+              } else {
+                storedImportMap.set(it.id, { ...it });
+              }
+            }
+          });
+        });
+        const importedEntries = Array.from(storedImportMap.values());
+        const currentDay = gameState.dayNumber || 1;
+        return (
+          <div className="fixed inset-0 z-[130] bg-stone-950/88 backdrop-blur-sm flex items-center justify-center p-3">
+            <div className="w-full max-w-xl max-h-[85dvh] bg-[#141B3D] border border-indigo-400/45 rounded-2xl shadow-2xl flex flex-col overflow-hidden">
+              <div className="px-4 py-3 border-b border-white/10 flex items-center justify-between gap-2 bg-[#0F1532]">
+                <div>
+                  <h3 className="text-sm font-['Bungee'] text-amber-300">
+                    ✨ IMPORTED ITEMS AT HOME ({homeDisplayImports.length}/8 DISPLAYED)
+                  </h3>
+                  <p className="text-[11px] text-sky-200/75">
+                    Keep imported Ramazon &amp; Alaba items in Home Storage, place them visibly in your 3D room, or use them daily for boosts.
+                  </p>
+                </div>
+                <button
+                  type="button"
+                  onClick={() => setShowImportShowcaseModal(false)}
+                  className="w-8 h-8 rounded-lg bg-white/10 hover:bg-white/20 text-white flex items-center justify-center cursor-pointer"
+                >
+                  <X className="w-4 h-4" />
+                </button>
+              </div>
+              <div className="flex-1 overflow-y-auto p-3.5 space-y-2.5">
+                {importedEntries.length === 0 && homeDisplayImports.length === 0 ? (
+                  <div className="p-6 text-center rounded-xl bg-[#0F1532] border border-white/10 space-y-2">
+                    <div className="text-3xl">📦</div>
+                    <p className="text-xs font-bold text-white">No Imported Goods in Home Storage Yet</p>
+                    <p className="text-[11px] text-sky-200/75">
+                      Order goods from Ramazon or buy wholesale electronics/cargo at Alaba Market, then choose "Send to Home Storage" to keep, see, and use them in your house!
+                    </p>
+                  </div>
+                ) : (
+                  importedEntries.map((item) => {
+                    const eff = getImportedItemHomeEffect(item.id);
+                    const isDisplayed = homeDisplayImports.some((d) => d.storageId === item.id);
+                    const lastUsed = lastImportUseByStorageId[item.id] ?? 0;
+                    const readyToday = currentDay - lastUsed >= eff.cooldownDays;
+                    return (
+                      <div
+                        key={item.id}
+                        className="p-3 rounded-xl bg-[#0F1532] border border-white/12 flex flex-col sm:flex-row sm:items-center justify-between gap-2.5"
+                      >
+                        <div className="min-w-0 space-y-0.5">
+                          <div className="flex items-center gap-1.5 flex-wrap">
+                            <span className="text-base">{item.icon}</span>
+                            <span className="text-xs font-bold text-white truncate">{item.name}</span>
+                            <span className="px-1.5 py-0.5 rounded bg-amber-400/20 text-amber-300 text-[10px] font-mono font-bold">
+                              ×{item.quantity} stored
+                            </span>
+                            {isDisplayed && (
+                              <span className="px-1.5 py-0.5 rounded bg-emerald-500/20 text-emerald-300 text-[10px] font-bold">
+                                👁️ Visible in 3D
+                              </span>
+                            )}
+                          </div>
+                          <div className="text-[11px] text-cyan-300 font-semibold">{eff.summary}</div>
+                          <div className="text-[10px] text-sky-200/70">
+                            {readyToday ? `Ready: ${eff.actionLabel}` : `Used today · Ready Day ${lastUsed + eff.cooldownDays}`}
+                          </div>
+                        </div>
+                        <div className="flex items-center gap-1.5 shrink-0">
+                          <button
+                            type="button"
+                            disabled={!readyToday}
+                            onClick={() => {
+                              const res = onUseOrDisplayImportedAtHome?.(item.id, 'USE');
+                              if (res) setStatusToast(res.msg);
+                            }}
+                            className="px-2.5 py-1.5 rounded-lg bg-emerald-500 hover:bg-emerald-400 disabled:bg-stone-700 disabled:text-stone-400 text-stone-950 font-black text-[11px] cursor-pointer"
+                          >
+                            {readyToday ? '⚡ Use Now' : 'Used Today'}
+                          </button>
+                          <button
+                            type="button"
+                            onClick={() => {
+                              const res = onUseOrDisplayImportedAtHome?.(
+                                item.id,
+                                isDisplayed ? 'REMOVE_DISPLAY' : 'DISPLAY'
+                              );
+                              if (res) setStatusToast(res.msg);
+                            }}
+                            className={`px-2.5 py-1.5 rounded-lg font-bold text-[11px] cursor-pointer border ${
+                              isDisplayed
+                                ? 'bg-rose-500/20 border-rose-400/40 text-rose-200 hover:bg-rose-500/30'
+                                : 'bg-indigo-500/25 border-indigo-400/50 text-indigo-100 hover:bg-indigo-500/40'
+                            }`}
+                          >
+                            {isDisplayed ? 'Hide from 3D' : '👁️ See in Room'}
+                          </button>
+                        </div>
+                      </div>
+                    );
+                  })
+                )}
+              </div>
+            </div>
+          </div>
+        );
+      })()}
+
       <PhonePlugMiniGame
         isOpen={showPhonePlugMiniGame}
         onClose={() => setShowPhonePlugMiniGame(false)}

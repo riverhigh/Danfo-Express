@@ -87,6 +87,10 @@ import {
   BusinessWeeklyAdCampaign,
   BusinessAdTargetType,
   BusinessTaxYearRecord,
+  FreightShipTierId,
+  OwnedFreightShip,
+  FreightVoyageOrder,
+  HomeDisplayedImportItem,
 } from './types/game';
 import {
   MARKET_ASSET_MAP,
@@ -156,6 +160,7 @@ import {
   ProxyTunnelNodeId,
 } from './game/naijaVestAndUnderground';
 import {
+  ALABA_STORAGE_PREFIX,
   BAG_MAX_ITEMS,
   HOME_STORAGE_BOX_PRICE_NAIRA,
   MAX_HOME_STORAGE_BOXES,
@@ -163,6 +168,7 @@ import {
   VEHICLE_STORAGE_MAX_ITEMS,
   StorageLocationTarget,
   addStoredItemToList,
+  buildAlabaStoredItem,
   buildDrugStoredItem,
   buildKushStoredItem,
   buildRamazonStoredItem,
@@ -174,6 +180,7 @@ import {
   getStoredListUsed,
   getTotalHomeStorageFree,
   getVehicleStorageFree,
+  makeAlabaStorageId,
   makeRamazonStorageId,
   removeStoredItemFromList,
 } from './game/storageSystem';
@@ -391,6 +398,10 @@ import {
   getGameYearFromDay,
   IMPORT_LICENSE_CONFIG,
   getImportOrderPricing,
+  FREIGHT_SHIP_CATALOG,
+  FREIGHT_SHIP_MAP,
+  APAPA_BULK_CARGO_TIERS,
+  getImportedItemHomeEffect,
 } from './game/economyData';
 import {
   Trophy,
@@ -445,6 +456,7 @@ import {
   computeVehicleResaleValuation,
   computeImportedUnitResaleValuation,
   DEALERSHIP_VEHICLES,
+  DEALERSHIP_SHOWROOMS,
 } from './game/dealershipData';
 
 type MainMenuSection = 'SINGLE_PLAYER' | 'MULTIPLAYER' | 'SETTINGS';
@@ -1409,6 +1421,8 @@ export default function App() {
     isOffCorridor?: boolean;
   } | null>(null);
   const [isHotel2DOpen, setIsHotel2DOpen] = useState<string | null>(null);
+  const [hotelPowerOnline, setHotelPowerOnline] = useState<boolean>(true);
+  const [homeActionAlert, setHomeActionAlert] = useState<{ id: number; msg: string; kind: 'WARN' | 'INFO' } | null>(null);
   const [acActive, setAcActive] = useState<boolean>(true);
   const [activeOutDriveJob, setActiveOutDriveJob] = useState<{
     stopUid: string;
@@ -1453,6 +1467,7 @@ export default function App() {
   const businessesValueNaira =
     (saveData.ownedBusinesses || []).reduce((sum, b) => sum + (b.purchasePriceNaira || 0), 0) +
     (saveData.ownedExportBusinesses || []).reduce((sum, b) => sum + (b.setupPaidNaira || 0), 0) +
+    (saveData.ownedFreightShips || []).reduce((sum, s) => sum + (s.purchasePriceNaira || 0), 0) +
     (saveData.cbcCompanies || []).reduce(
       (sum, c) => sum + (c.registrationFeePaidNaira || 0) + (c.companyBankBalanceNaira || 0),
       0
@@ -2545,6 +2560,11 @@ export default function App() {
       arrivingShips.forEach((ship) => {
         addFeedMessage(`⚓ APAPA PORT ARRIVAL: "${ship.title}" docked at Apapa Wharf (5270m) ready for customs clearing!`);
       });
+      (saveData.freightVoyages || [])
+        .filter((v) => !v.claimed && v.arrivalDay === nextDayNumber)
+        .forEach((v) => {
+          addFeedMessage(`🚢 FREIGHT VESSEL DOCKED: "${v.shipName}" arrived at Apapa Port (${v.containersUsed} containers) — claim in Apapa Port Ships tab!`);
+        });
       arrivingExports.forEach((exp) => {
         addFeedMessage(`🛫 NAHCO EXPORT WIRE READY: "${exp.title}" reached ${exp.targetMarket}! Pull into Nacho Bus Stop (1650m) to collect ₦${exp.payoutNaira.toLocaleString()}.`);
       });
@@ -3743,6 +3763,11 @@ export default function App() {
     arrivingShips.forEach((ship) => {
       addFeedMessage(`⚓ APAPA PORT ARRIVAL: "${ship.title}" docked at Apapa Wharf (5270m) ready for customs clearing!`);
     });
+    (saveData.freightVoyages || [])
+      .filter((v) => !v.claimed && v.arrivalDay === nextDay)
+      .forEach((v) => {
+        addFeedMessage(`🚢 FREIGHT VESSEL DOCKED: "${v.shipName}" arrived at Apapa Wharf (${v.containersUsed} containers) — ready to claim!`);
+      });
     arrivingRamazonEod.forEach((sh) => {
       addFeedMessage(`⚓📦 RAMAZON AT APAPA PORT: "${sh.itemName} × ${sh.qty}" docked at Apapa Wharf! Pay customs duty at Apapa Port to load into your Vehicle or Bag.`);
     });
@@ -6358,9 +6383,11 @@ export default function App() {
     joinedServerCode?: string,
     joinedServerName?: string,
     overrideSpawnStopUid?: string,
-    spawnAtHouseDoor: boolean = false
+    spawnAtHouseDoor: boolean = false,
+    overrideVehicleId?: BusModelId
   ): boolean => {
     setActiveMissionMeta(null);
+    const effectiveBusId = (overrideVehicleId || selectedBusId || 'KEKE_NAPEP') as BusModelId;
     if (!isMultiplayerConvoy && !saveData.tutorialDriveCompleted) {
       addFeedMessage('🔑 STORY MODE: Complete your Story Drive from Kirikiri Jail Yard to your Mushin room first!');
       if (!saveData.storyIntroCompleted) {
@@ -6370,17 +6397,18 @@ export default function App() {
       }
       return false;
     }
-    if (!isMultiplayerConvoy && selectedBusId === 'RUSTIC_VAN' && isDanfoOverdue) {
-      addFeedMessage(
-        '🔒 WEEKLY PAYMENT OVERDUE: Pay ₦50,000 for your Rustic Danfo first, or switch to your free Keke Maruwa!'
-      );
+    if (!isMultiplayerConvoy && effectiveBusId === 'RUSTIC_VAN' && isDanfoOverdue) {
+      const msg =
+        '🔒 WEEKLY PAYMENT OVERDUE: Pay ₦50,000 for your Rustic Danfo first, or switch to your free Keke Maruwa!';
+      addFeedMessage(msg);
+      setHomeActionAlert({ id: Date.now(), msg, kind: 'WARN' });
       return false;
     }
-    const activeRental = hiredContracts.find((c) => c.vehicleId === selectedBusId);
+    const activeRental = hiredContracts.find((c) => c.vehicleId === effectiveBusId);
     if (!isMultiplayerConvoy && activeRental) {
-      addFeedMessage(
-        `🔒 ${activeRental.vehicleName} is currently rented out for ₦${activeRental.weeklyRateNaira.toLocaleString()}/wk! Switch ride or recall it in Out Drive app.`
-      );
+      const msg = `🔒 ${activeRental.vehicleName} is currently rented out for ₦${activeRental.weeklyRateNaira.toLocaleString()}/wk! Switch ride or recall it in Out Drive app.`;
+      addFeedMessage(msg);
+      setHomeActionAlert({ id: Date.now(), msg, kind: 'WARN' });
       return false;
     }
     if (saveData.needsEndOfDayDeposit) {
@@ -6391,9 +6419,9 @@ export default function App() {
     const currentIsNight = isNightWorldMinutes(currentMinutes);
     const currentClock = formatWorldClock(currentMinutes);
     const shift = TRIP_CONFIGS[currentIsNight ? 'NIGHT' : 'DAY'];
-    const baseBus = BUS_PRESETS[selectedBusId] || BUS_PRESETS['KEKE_NAPEP'];
+    const baseBus = BUS_PRESETS[effectiveBusId] || BUS_PRESETS['KEKE_NAPEP'];
     const bus: typeof baseBus = JSON.parse(JSON.stringify(baseBus));
-    bus.id = selectedBusId || 'KEKE_NAPEP';
+    bus.id = effectiveBusId || 'KEKE_NAPEP';
     bus.upgrades = { ...bus.upgrades, ...(saveData.busUpgrades || {}), ...gameState.bus.upgrades };
     bus.durability = saveData.busDurability ?? gameState.bus.durability ?? 100;
     bus.passengers = createInitialPassengers();
@@ -6443,6 +6471,7 @@ export default function App() {
       setSpawnVehicleAtHouseApron(false);
     }
 
+    setHomeActionAlert(null);
     setGameState((prev) => ({
       ...prev,
       screen: 'SHIFT_ACTIVE',
@@ -6501,8 +6530,17 @@ export default function App() {
   const handleStartShiftRef = useRef(handleStartShift);
   handleStartShiftRef.current = handleStartShift;
 
+  const findFirstAvailableRide = useCallback((): BusModelId => {
+    const owned = (saveData.ownedVehicles || ['KEKE_NAPEP']) as BusModelId[];
+    const usable = owned.find(
+      (vid) => !(vid === 'RUSTIC_VAN' && isDanfoOverdue) && !hiredContracts.some((c) => c.vehicleId === vid)
+    );
+    return usable || 'KEKE_NAPEP';
+  }, [saveData.ownedVehicles, isDanfoOverdue, hiredContracts]);
+
   const handleExitHouseDoor = useCallback(() => {
     setShowHomeSpawnStopModal(false);
+    setHomeActionAlert(null);
     if (!saveData.tutorialDriveCompleted) {
       setIsHome2DOpen(false);
       if (!saveData.storyIntroCompleted) {
@@ -6522,30 +6560,56 @@ export default function App() {
       addFeedMessage('🚪 STEPPED OUTSIDE: Standing on your compound pavement — ride parked outside in the House Park!');
       return;
     }
-    const launched = handleStartShiftRef.current(false, undefined, undefined, undefined, true);
+    const isCurrentBlocked =
+      (selectedBusId === 'RUSTIC_VAN' && isDanfoOverdue) ||
+      hiredContracts.some((c) => c.vehicleId === selectedBusId);
+    const safeRideId = isCurrentBlocked ? findFirstAvailableRide() : (selectedBusId as BusModelId);
+    if (isCurrentBlocked) {
+      updateSave({ selectedBusId: safeRideId });
+      addFeedMessage(
+        `🔄 Auto-switched to ${BUS_PRESETS[safeRideId]?.name || safeRideId} so you can step outside!`
+      );
+    }
+    const launched = handleStartShiftRef.current(false, undefined, undefined, undefined, true, safeRideId);
     if (launched) {
       setIsHome2DOpen(false);
     }
-  }, [saveData.tutorialDriveCompleted, saveData.storyIntroCompleted, saveData.phoneLeftAtHome, launchTutorialDrive, addFeedMessage]);
+  }, [
+    saveData.tutorialDriveCompleted,
+    saveData.storyIntroCompleted,
+    saveData.phoneLeftAtHome,
+    selectedBusId,
+    isDanfoOverdue,
+    hiredContracts,
+    findFirstAvailableRide,
+    updateSave,
+    launchTutorialDrive,
+    addFeedMessage,
+  ]);
 
   const handleRequestHomeGoToWork = () => {
+    setHomeActionAlert(null);
+    if (gameStateRef.current.screen === 'SHIFT_ACTIVE') {
+      setIsHome2DOpen(false);
+      return;
+    }
     if (!saveData.tutorialDriveCompleted) {
-      const launched = handleStartShift(false);
-      if (launched) setIsHome2DOpen(false);
-      else setIsHome2DOpen(false);
+      handleStartShift(false);
+      setIsHome2DOpen(false);
       return;
     }
     if (selectedBusId === 'RUSTIC_VAN' && isDanfoOverdue) {
-      addFeedMessage(
-        '🔒 WEEKLY PAYMENT OVERDUE: Pay ₦50,000 for your Rustic Danfo first, or switch to your free Keke Maruwa!'
-      );
+      const msg =
+        '🔒 WEEKLY PAYMENT OVERDUE: Pay ₦50,000 for your Rustic Danfo first, or switch to an available ride!';
+      addFeedMessage(msg);
+      setHomeActionAlert({ id: Date.now(), msg, kind: 'WARN' });
       return;
     }
     const activeRental = hiredContracts.find((c) => c.vehicleId === selectedBusId);
     if (activeRental) {
-      addFeedMessage(
-        `🔒 ${activeRental.vehicleName} is currently rented out for ₦${activeRental.weeklyRateNaira.toLocaleString()}/wk! Switch ride or recall it in Out Drive app.`
-      );
+      const msg = `🔒 ${activeRental.vehicleName} is currently rented out for ₦${activeRental.weeklyRateNaira.toLocaleString()}/wk! Switch ride or recall it in Out Drive app.`;
+      addFeedMessage(msg);
+      setHomeActionAlert({ id: Date.now(), msg, kind: 'WARN' });
       return;
     }
     if (!canChooseMultiSpawn) {
@@ -6564,6 +6628,20 @@ export default function App() {
     setHomeSpawnCorridorFilter('ALL');
     setShowHomeSpawnStopModal(true);
   };
+
+  const handleSwitchToAvailableRideAndWork = useCallback(() => {
+    const safeRideId = findFirstAvailableRide();
+    updateSave({ selectedBusId: safeRideId });
+    setHomeActionAlert(null);
+    if (isThreeWheelerId(safeRideId) || !hasUnlockedBusSpawning) {
+      setSelectedSpawnStopUid(WORK_SPAWN_BUS_STOPS[0].uid);
+      const launched = handleStartShiftRef.current(false, undefined, undefined, WORK_SPAWN_BUS_STOPS[0].uid, false, safeRideId);
+      if (launched) setIsHome2DOpen(false);
+    } else {
+      setHomeSpawnCorridorFilter('ALL');
+      setShowHomeSpawnStopModal(true);
+    }
+  }, [findFirstAvailableRide, updateSave, hasUnlockedBusSpawning]);
 
   // Launch 2-Player Driver & Conductor Co-Op Fare Race (with AI Partner + 3 AI Rivals fallback)
   const handleLaunchCoopShift = useCallback(
@@ -7119,9 +7197,17 @@ export default function App() {
         clearingFeeNaira: number;
         expectedProfitNaira?: number;
         alreadyAgentPriced?: boolean;
+        useOwnedShipId?: string;
       },
       payFrom: 'WALLET' | 'BANK'
     ): boolean => {
+      const ownedShips = saveData.ownedFreightShips || [];
+      const activeVoyages = saveData.freightVoyages || [];
+      const chosenShip = order.useOwnedShipId
+        ? ownedShips.find(
+            (s) => s.id === order.useOwnedShipId && !activeVoyages.some((v) => !v.claimed && v.shipId === s.id)
+          )
+        : undefined;
       const hasAgentLicense = Boolean(saveData.hasImportLicense);
       const effectivePricing =
         hasAgentLicense && !order.alreadyAgentPriced
@@ -7132,7 +7218,7 @@ export default function App() {
               isAgentPrice: Boolean(order.alreadyAgentPriced && hasAgentLicense),
             };
       const finalCostNaira = effectivePricing.finalCostNaira;
-      const finalClearingFeeNaira = effectivePricing.finalClearingNaira;
+      const finalClearingFeeNaira = chosenShip ? 0 : effectivePricing.finalClearingNaira;
       const avail = payFrom === 'BANK' ? bankBalanceNaira : walletNaira;
       if (avail < finalCostNaira) {
         addFeedMessage(
@@ -7153,6 +7239,7 @@ export default function App() {
         partId: order.partId,
         partQty: order.partQty,
         forResale: isResaleFlag,
+        shipId: chosenShip?.id,
         title: order.title,
         isAccidented: Boolean(order.isAccidented),
         damagedParts: order.damagedParts || [],
@@ -7165,7 +7252,7 @@ export default function App() {
       };
       const logEntry: FinanceLogEntry = {
         id: `fin-imp-${Date.now()}`,
-        title: `Apapa Import Order${effectivePricing.isAgentPrice ? ' [Agent Price]' : ''}${isResaleFlag ? ' (Resell Stock)' : ''}: ${order.title}`,
+        title: `Apapa Import Order${chosenShip ? ` [${chosenShip.shipName} · ₦0 Fee]` : effectivePricing.isAgentPrice ? ' [Agent -32%]' : ''}${isResaleFlag ? ' (Resell Stock)' : ''}: ${order.title}`,
         amount: finalCostNaira,
         kind: 'DEBIT',
         category: 'IMPORT',
@@ -7187,7 +7274,9 @@ export default function App() {
       }));
       soundEngine.playCoin();
       addFeedMessage(
-        `🚢 SHIPPING ORDERED: ${order.title}${isResaleFlag ? ' (For Resale)' : ''} arrives at Apapa Port (5270m) on Day ${newOrder.arrivalDay} (or expedite at port)!`
+        chosenShip
+          ? `🚢 OWNED VESSEL (${chosenShip.shipName}): ${order.title} sails to Apapa Port on Day ${newOrder.arrivalDay} with ₦0 customs/port fee!`
+          : `🚢 SHIPPING ORDERED: ${order.title}${isResaleFlag ? ' (For Resale)' : ''} arrives at Apapa Port (5270m) on Day ${newOrder.arrivalDay} (or expedite at port)!`
       );
       return true;
     },
@@ -7199,6 +7288,8 @@ export default function App() {
       saveData.importOrders,
       saveData.ownedVehicles,
       saveData.hasImportLicense,
+      saveData.ownedFreightShips,
+      saveData.freightVoyages,
       gameState.dayNumber,
       updateSave,
       addFeedMessage,
@@ -7210,7 +7301,8 @@ export default function App() {
       const orders = saveData.importOrders || [];
       const target = orders.find((o) => o.id === orderId && !o.cleared);
       if (!target) return false;
-      const totalFee = target.clearingFeeNaira + (expedite ? 25_000 : 0);
+      const baseClearFee = target.shipId ? 0 : target.clearingFeeNaira;
+      const totalFee = baseClearFee + (expedite ? 25_000 : 0);
       const avail = payFrom === 'BANK' ? bankBalanceNaira : walletNaira;
       if (avail < totalFee) {
         addFeedMessage(
@@ -7228,17 +7320,19 @@ export default function App() {
       let nextAccidentTasks = [...(saveData.accidentRepairTasks || [])];
       let nextOwnedParts = { ...(saveData.ownedAutoParts || {}) };
       let clearedPortUnit: PortStoredVehicle | null = null;
-      const logs: FinanceLogEntry[] = [
-        {
-          id: `fin-clear-${Date.now()}`,
-          title: `Apapa Customs Clearing: ${target.title}`,
-          amount: totalFee,
-          kind: 'DEBIT',
-          category: 'IMPORT',
-          time: gameStateRef.current.shiftClockDisplay || '08:00 AM',
-          dayNumber: currentDay,
-        },
-      ];
+      const logs: FinanceLogEntry[] = totalFee > 0
+        ? [
+            {
+              id: `fin-clear-${Date.now()}`,
+              title: `Apapa Customs Clearing: ${target.title}`,
+              amount: totalFee,
+              kind: 'DEBIT',
+              category: 'IMPORT',
+              time: gameStateRef.current.shiftClockDisplay || '08:00 AM',
+              dayNumber: currentDay,
+            },
+          ]
+        : [];
 
       if (target.kind === 'VEHICLE' && target.vehicleId) {
         const vId = target.vehicleId;
@@ -9861,6 +9955,10 @@ export default function App() {
         isAccidented: remainingParts.length > 0,
         wasRestoredAccidented:
           cur.wasRestoredAccidented || (Boolean(cur.isAccidented) && remainingParts.length === 0),
+        totalRepairSpentNaira:
+          (typeof cur.totalRepairSpentNaira === 'number' && Number.isFinite(cur.totalRepairSpentNaira)
+            ? cur.totalRepairSpentNaira
+            : 0) + safeCost,
         acquiredCostNaira:
           (typeof cur.acquiredCostNaira === 'number' && Number.isFinite(cur.acquiredCostNaira)
             ? cur.acquiredCostNaira
@@ -9921,6 +10019,7 @@ export default function App() {
           mileageKm: pv.mileageKm,
           acquiredCostNaira: pv.costPaidNaira + pv.clearingFeeNaira,
           wasRestoredAccidented: false,
+          isImportedUnit: pv.source === 'IMPORT',
           washShinePercent: pv.isAccidented ? 50 : 98,
         },
       };
@@ -10054,6 +10153,7 @@ export default function App() {
           mileageKm: pv.mileageKm,
           acquiredCostNaira: totalCostBasis,
           wasRestoredAccidented: false,
+          isImportedUnit: pv.source === 'IMPORT',
           washShinePercent: pv.isAccidented ? 50 : 98,
         };
         if (destination === 'GARAGE') {
@@ -10302,6 +10402,7 @@ export default function App() {
         id: `mechjob-${task.vehicleId}-${Date.now()}`,
         vehicleId: task.vehicleId,
         portUnitId: task.portUnitId,
+        source: task.source,
         vehicleName: task.vehicleName,
         workshopName,
         partsUsed: [...task.missingParts],
@@ -10425,6 +10526,8 @@ export default function App() {
           isAccidented: false,
           damagedParts: [],
           wasRestoredAccidented: true,
+          isImportedUnit: Boolean(prevM?.isImportedUnit) || job.source === 'IMPORT',
+          totalRepairSpentNaira: (prevM?.totalRepairSpentNaira || 0) + job.repairFeeNaira + partsCostEst,
           mileageKm,
           acquiredCostNaira: costBasis,
           washShinePercent: 100,
@@ -15126,7 +15229,7 @@ export default function App() {
       soundEngine.playBankTellerStamp();
       soundEngine.playUpgradeChime();
       const msg =
-        'Federal Import Agent License issued! Agent Price unlocked (-25% Cars/Parts/Engines, -28% Goods, -25% Ramazon USD, -35% Customs Duty).';
+        'Federal Import Agent License issued! Agent Price active (-32% Cars/Parts/Goods/Ramazon USD & Customs Duty) + Apapa Freight Ships unlocked (₦950M / ₦2B / ₦5B)!';
       addFeedMessage(`📜🚢 ${msg}`);
       return { ok: true, msg };
     },
@@ -15139,6 +15242,578 @@ export default function App() {
       walletNaira,
       gameState.dayNumber,
       gameState.streetCred,
+      updateSave,
+      addFeedMessage,
+    ]
+  );
+
+  const handleOfferVehicleToNpcDealer = useCallback(
+    (
+      vehicleId: string,
+      dealershipId: DealershipId,
+      agreedPriceNaira: number,
+      payoutTarget: 'BANK' | 'WALLET' = 'BANK'
+    ): { ok: boolean; msg: string } => {
+      const owned = saveData.ownedVehicles || ['KEKE_NAPEP'];
+      if (!owned.includes(vehicleId as BusModelId)) {
+        return { ok: false, msg: 'You do not own this vehicle.' };
+      }
+      if (owned.length <= 1) {
+        return { ok: false, msg: 'Keep at least one vehicle in your fleet!' };
+      }
+      if (hiredContracts.some((c) => c.vehicleId === vehicleId)) {
+        return { ok: false, msg: 'Recall this vehicle from OutDrive rental before selling to a dealership.' };
+      }
+      const showroom = DEALERSHIP_SHOWROOMS.find((s) => s.id === dealershipId);
+      const spec = DEALERSHIP_VEHICLE_MAP[vehicleId];
+      const vName = spec?.name || BUS_PRESETS[vehicleId]?.name || vehicleId;
+      const salePrice = Math.max(100_000, Math.round(agreedPriceNaira));
+      const maint = (saveData.vehicleMaintenance || {})[vehicleId];
+      const invested = maint?.acquiredCostNaira ?? (spec?.price || salePrice);
+      const netProfit = salePrice - invested;
+
+      const nextOwned = owned.filter((id) => id !== vehicleId) as BusModelId[];
+      const nextWallet = payoutTarget === 'WALLET' ? walletNaira + salePrice : walletNaira;
+      const nextBank = payoutTarget === 'BANK' ? bankBalanceNaira + salePrice : bankBalanceNaira;
+
+      const nextMaintMap = { ...(saveData.vehicleMaintenance || {}) };
+      delete nextMaintMap[vehicleId];
+      const nextGarageStored = { ...(saveData.garageStoredVehicles || {}) };
+      (Object.keys(nextGarageStored) as string[]).forEach((gid) => {
+        if (nextGarageStored[gid] === vehicleId) nextGarageStored[gid] = null;
+      });
+
+      const currentDay = saveData.dayNumber || gameStateRef.current.dayNumber || 1;
+      const sellLog: FinanceLogEntry = {
+        id: `fin-npcdealer-${Date.now()}`,
+        title: `Sold to ${showroom?.shortName || dealershipId}: ${vName}`,
+        amount: salePrice,
+        kind: 'CREDIT',
+        category: 'VEHICLE',
+        time: gameStateRef.current.shiftClockDisplay || '08:00 AM',
+        dayNumber: currentDay,
+      };
+      const nextLogs = [sellLog, ...(saveData.financeLogs || gameStateRef.current.financeLogs || [])].slice(0, 40);
+
+      const sellingEquipped = (saveData.selectedBusId || gameStateRef.current.bus.id) === vehicleId;
+      const fallbackId = nextOwned[0];
+      let nextBusUpdate: Partial<GameState> = {
+        walletNaira: nextWallet,
+        bankBalanceNaira: nextBank,
+        financeLogs: nextLogs,
+      };
+      if (sellingEquipped) {
+        const baseBus = BUS_PRESETS[fallbackId] || BUS_PRESETS.KEKE_NAPEP;
+        const clonedBus: GameState['bus'] = JSON.parse(JSON.stringify(baseBus));
+        clonedBus.id = fallbackId;
+        clonedBus.upgrades = { ...clonedBus.upgrades, ...(saveData.busUpgrades || {}) };
+        clonedBus.durability = 100;
+        clonedBus.passengers = [];
+        const isKekeFallback = isThreeWheelerId(fallbackId) || clonedBus.capacity <= 4;
+        nextBusUpdate = {
+          ...nextBusUpdate,
+          bus: clonedBus,
+          conductor: {
+            ...gameStateRef.current.conductor,
+            hasConductor: !isKekeFallback,
+            name: isKekeFallback ? 'Solo Rider' : 'Rasaki Catch-It',
+            nickname: isKekeFallback ? 'Owner-Rider' : 'Agbero Pro',
+          },
+        };
+      }
+
+      updateSave({
+        walletNaira: nextWallet,
+        bankBalanceNaira: nextBank,
+        ownedVehicles: nextOwned,
+        ...(sellingEquipped ? { selectedBusId: fallbackId, busDurability: 100 } : {}),
+        vehicleMaintenance: nextMaintMap,
+        garageStoredVehicles: nextGarageStored,
+        financeLogs: nextLogs,
+      });
+      setGameState((prev) => ({ ...prev, ...nextBusUpdate }));
+      soundEngine.playCoin();
+      const sign = netProfit >= 0 ? '+' : '-';
+      const msg = `Sold ${vName} to ${showroom?.name || dealershipId} for ₦${salePrice.toLocaleString()} (${sign}₦${Math.abs(netProfit).toLocaleString()} net) into ${payoutTarget === 'BANK' ? 'Bank' : 'Wallet'}!`;
+      addFeedMessage(`🤝💰 ${msg}`);
+      return { ok: true, msg };
+    },
+    [
+      saveData.ownedVehicles,
+      saveData.vehicleMaintenance,
+      saveData.garageStoredVehicles,
+      saveData.selectedBusId,
+      saveData.busUpgrades,
+      saveData.dayNumber,
+      saveData.financeLogs,
+      hiredContracts,
+      walletNaira,
+      bankBalanceNaira,
+      updateSave,
+      addFeedMessage,
+    ]
+  );
+
+  const handleBuyFreightShip = useCallback(
+    (
+      tierId: FreightShipTierId,
+      customName?: string,
+      payFrom: 'BANK' | 'WALLET' = 'BANK'
+    ): { ok: boolean; msg: string } => {
+      if (!saveData.hasImportLicense) {
+        return {
+          ok: false,
+          msg: 'Buy the ₦200M Federal Import Agent License (-32%) first to register freight ships at Apapa Port!',
+        };
+      }
+      const spec = FREIGHT_SHIP_MAP[tierId];
+      if (!spec) return { ok: false, msg: 'Unknown freight vessel class.' };
+      const avail = payFrom === 'BANK' ? bankBalanceNaira : walletNaira;
+      if (avail < spec.priceNaira) {
+        return {
+          ok: false,
+          msg: `Need ₦${spec.priceNaira.toLocaleString()} in ${payFrom === 'BANK' ? 'Bank' : 'Wallet'} to acquire ${spec.name}!`,
+        };
+      }
+      const currentDay = saveData.dayNumber || gameState.dayNumber || 1;
+      const nextWallet = payFrom === 'WALLET' ? walletNaira - spec.priceNaira : walletNaira;
+      const nextBank = payFrom === 'BANK' ? bankBalanceNaira - spec.priceNaira : bankBalanceNaira;
+      const cleanName = customName?.trim() || `${spec.name.split(' (')[0]} #${(saveData.ownedFreightShips || []).length + 1}`;
+      const newShip: OwnedFreightShip = {
+        id: `ship-${tierId}-${Date.now()}`,
+        tierId,
+        shipName: cleanName,
+        containerCapacity: spec.containerCapacity,
+        purchasePriceNaira: spec.priceNaira,
+        purchasedDay: currentDay,
+        totalVoyages: 0,
+        totalContainersHauled: 0,
+        totalProfitNaira: 0,
+      };
+      const logEntry: FinanceLogEntry = {
+        id: `fin-buyship-${Date.now()}`,
+        title: `Apapa Freight Ship Purchase: ${cleanName} (${spec.containerCapacity}c)`,
+        amount: spec.priceNaira,
+        kind: 'DEBIT',
+        category: 'IMPORT',
+        time: gameStateRef.current.shiftClockDisplay || '08:00 AM',
+        dayNumber: currentDay,
+      };
+      const nextLogs = [logEntry, ...(saveData.financeLogs || gameStateRef.current.financeLogs || [])].slice(0, 40);
+      const nextCred = (saveData.streetCred ?? gameState.streetCred ?? 0) + 25;
+      updateSave({
+        walletNaira: nextWallet,
+        bankBalanceNaira: nextBank,
+        streetCred: nextCred,
+        ownedFreightShips: [newShip, ...(saveData.ownedFreightShips || [])],
+        financeLogs: nextLogs,
+      });
+      setGameState((prev) => ({
+        ...prev,
+        walletNaira: nextWallet,
+        bankBalanceNaira: nextBank,
+        streetCred: nextCred,
+        financeLogs: nextLogs,
+      }));
+      soundEngine.playBankTellerStamp();
+      soundEngine.playUpgradeChime();
+      const msg = `Commissioned ${cleanName} (${spec.containerCapacity} containers · ₦0 clearing fees on Apapa imports)!`;
+      addFeedMessage(`🚢⚓ ${msg}`);
+      return { ok: true, msg };
+    },
+    [
+      saveData.hasImportLicense,
+      saveData.dayNumber,
+      saveData.ownedFreightShips,
+      saveData.financeLogs,
+      saveData.streetCred,
+      bankBalanceNaira,
+      walletNaira,
+      gameState.dayNumber,
+      gameState.streetCred,
+      updateSave,
+      addFeedMessage,
+    ]
+  );
+
+  const handleLaunchFreightVoyage = useCallback(
+    (params: {
+      shipId: string;
+      cargoType: 'BULK_CARS' | 'BULK_CARGO' | 'MEGA_CHARTER';
+      containersUsed: number;
+      targetVehicleIds?: BusModelId[];
+      bulkCargoTierId?: string;
+      payFrom: 'BANK' | 'WALLET';
+    }): { ok: boolean; msg: string } => {
+      if (!saveData.hasImportLicense) {
+        return { ok: false, msg: 'Federal Import Agent License (-32%) required for Apapa maritime voyages.' };
+      }
+      const ship = (saveData.ownedFreightShips || []).find((s) => s.id === params.shipId);
+      if (!ship) return { ok: false, msg: 'Freight ship not found in your Apapa fleet.' };
+      const spec = FREIGHT_SHIP_MAP[ship.tierId];
+      const existingVoyages = saveData.freightVoyages || [];
+      if (existingVoyages.some((v) => !v.claimed && v.shipId === ship.id)) {
+        return { ok: false, msg: `${ship.shipName} is already at sea or awaiting offload at Apapa Quay!` };
+      }
+      const containers = Math.max(1, Math.min(ship.containerCapacity, Math.round(params.containersUsed)));
+      let cargoCostNaira = 0;
+      let expectedRevenueNaira = 0;
+      let title = '';
+      let vehicleIds: BusModelId[] | undefined;
+
+      if (params.cargoType === 'BULK_CARS') {
+        const picked = (params.targetVehicleIds || []).filter((vid) => Boolean(DEALERSHIP_VEHICLE_MAP[vid]));
+        if (picked.length === 0) {
+          return { ok: false, msg: 'Pick at least one car model to load into your containers.' };
+        }
+        const loadedList: BusModelId[] = [];
+        for (let i = 0; i < containers; i++) {
+          loadedList.push(picked[i % picked.length]);
+        }
+        vehicleIds = loadedList;
+        cargoCostNaira = loadedList.reduce((sum, vid) => {
+          const retail = DEALERSHIP_VEHICLE_MAP[vid]?.price || 8_000_000;
+          return sum + Math.round((retail * 0.42) / 10_000) * 10_000;
+        }, 0);
+        expectedRevenueNaira = loadedList.reduce((sum, vid) => {
+          const retail = DEALERSHIP_VEHICLE_MAP[vid]?.price || 8_000_000;
+          return sum + Math.round((retail * 1.18) / 10_000) * 10_000;
+        }, 0);
+        const firstSpec = DEALERSHIP_VEHICLE_MAP[picked[0]];
+        title =
+          picked.length === 1
+            ? `${containers}× ${firstSpec?.name || picked[0]} Container Lot`
+            : `${containers}-Container Mixed Auto Fleet Lot`;
+      } else if (params.cargoType === 'BULK_CARGO') {
+        const tier =
+          APAPA_BULK_CARGO_TIERS.find((t) => t.id === params.bulkCargoTierId) || APAPA_BULK_CARGO_TIERS[0];
+        cargoCostNaira = tier.costPerContainerNaira * containers;
+        expectedRevenueNaira = tier.revenuePerContainerNaira * containers;
+        title = `${containers}c · ${tier.title}`;
+      } else {
+        // MEGA_CHARTER: zero cargo outlay or minimal fuel/bunker retainer, guaranteed massive maritime charter fee
+        const perContainerFee = Math.round(spec.charterPayoutNaira / ship.containerCapacity);
+        cargoCostNaira = Math.round(containers * 1_500_000); // Ship bunker & crew dispatch only
+        expectedRevenueNaira = perContainerFee * containers;
+        title = `${containers}c West African Freight Charter`;
+      }
+
+      const portFeePaidNaira = spec?.portFeeNaira ?? 0; // ₦0 clearing & wharf fees for ship owners!
+      const totalDebit = cargoCostNaira + portFeePaidNaira;
+      const avail = params.payFrom === 'BANK' ? bankBalanceNaira : walletNaira;
+      if (avail < totalDebit) {
+        return {
+          ok: false,
+          msg: `Need ₦${totalDebit.toLocaleString()} in ${params.payFrom === 'BANK' ? 'Bank' : 'Wallet'} to dispatch ${ship.shipName}!`,
+        };
+      }
+
+      const currentDay = saveData.dayNumber || gameState.dayNumber || 1;
+      const nextWallet = params.payFrom === 'WALLET' ? walletNaira - totalDebit : walletNaira;
+      const nextBank = params.payFrom === 'BANK' ? bankBalanceNaira - totalDebit : bankBalanceNaira;
+      const voyage: FreightVoyageOrder = {
+        id: `voy-${Date.now()}-${Math.random().toString(36).slice(2, 6)}`,
+        shipId: ship.id,
+        shipName: ship.shipName,
+        cargoType: params.cargoType,
+        title,
+        containersUsed: containers,
+        vehicleIds,
+        cargoCostNaira,
+        portFeePaidNaira,
+        expectedRevenueNaira,
+        dispatchedDay: currentDay,
+        arrivalDay: currentDay + (spec?.transitDays || 1),
+        claimed: false,
+      };
+      const logEntry: FinanceLogEntry = {
+        id: `fin-voy-${Date.now()}`,
+        title: `Apapa Ship Dispatch (${ship.shipName} · ₦0 Clearing Fee): ${title}`,
+        amount: totalDebit,
+        kind: 'DEBIT',
+        category: 'IMPORT',
+        time: gameStateRef.current.shiftClockDisplay || '08:00 AM',
+        dayNumber: currentDay,
+      };
+      const nextLogs = [logEntry, ...(saveData.financeLogs || gameStateRef.current.financeLogs || [])].slice(0, 40);
+      updateSave({
+        walletNaira: nextWallet,
+        bankBalanceNaira: nextBank,
+        freightVoyages: [voyage, ...existingVoyages],
+        financeLogs: nextLogs,
+      });
+      setGameState((prev) => ({
+        ...prev,
+        walletNaira: nextWallet,
+        bankBalanceNaira: nextBank,
+        financeLogs: nextLogs,
+      }));
+      soundEngine.playCoin();
+      const msg = `Dispatched ${ship.shipName} (${containers}/${ship.containerCapacity} containers · ₦0 port fees)! Arrives Day ${voyage.arrivalDay} for ₦${expectedRevenueNaira.toLocaleString()} gross.`;
+      addFeedMessage(`🚢⚓ ${msg}`);
+      return { ok: true, msg };
+    },
+    [
+      saveData.hasImportLicense,
+      saveData.ownedFreightShips,
+      saveData.freightVoyages,
+      saveData.dayNumber,
+      saveData.financeLogs,
+      bankBalanceNaira,
+      walletNaira,
+      gameState.dayNumber,
+      updateSave,
+      addFeedMessage,
+    ]
+  );
+
+  const handleClaimFreightVoyage = useCallback(
+    (
+      voyageId: string,
+      carDisposition: 'INSTANT_WHOLESALE' | 'PORT_YARD' = 'INSTANT_WHOLESALE',
+      payoutTarget: 'BANK' | 'WALLET' = 'BANK'
+    ): { ok: boolean; msg: string } => {
+      const voyages = saveData.freightVoyages || [];
+      const v = voyages.find((item) => item.id === voyageId && !item.claimed);
+      if (!v) return { ok: false, msg: 'Freight voyage not found or already claimed.' };
+      const currentDay = saveData.dayNumber || gameState.dayNumber || 1;
+      if (currentDay < v.arrivalDay) {
+        return { ok: false, msg: `${v.shipName} is still at sea — docks on Day ${v.arrivalDay}!` };
+      }
+
+      const nextVoyages = voyages.map((item) => (item.id === voyageId ? { ...item, claimed: true } : item));
+      const profit = v.expectedRevenueNaira - v.cargoCostNaira - v.portFeePaidNaira;
+      const nextShips = (saveData.ownedFreightShips || []).map((s) =>
+        s.id === v.shipId
+          ? {
+              ...s,
+              totalVoyages: s.totalVoyages + 1,
+              totalContainersHauled: s.totalContainersHauled + v.containersUsed,
+              totalProfitNaira: s.totalProfitNaira + Math.max(0, profit),
+            }
+          : s
+      );
+
+      if (v.cargoType === 'BULK_CARS' && carDisposition === 'PORT_YARD' && v.vehicleIds && v.vehicleIds.length > 0) {
+        const unitCost = Math.round(v.cargoCostNaira / v.vehicleIds.length);
+        const newPortCars: PortStoredVehicle[] = v.vehicleIds.map((vid, idx) => {
+          const spec = DEALERSHIP_VEHICLE_MAP[vid];
+          const preset = BUS_PRESETS[vid] || BUS_PRESETS.COROLLA_2007;
+          return {
+            id: `port-ship-${vid}-${Date.now()}-${idx}`,
+            vehicleId: vid,
+            title: spec?.name || preset.name || vid,
+            source: 'IMPORT',
+            costPaidNaira: unitCost,
+            clearingFeeNaira: 0,
+            mileageKm: Math.round(18_000 + Math.random() * 24_000),
+            isAccidented: false,
+            damagedParts: [],
+            clearedDay: currentDay,
+            forResale: true,
+            specs: {
+              topSpeedKmh: spec?.speed ?? preset.maxSpeed ?? 140,
+              capacity: spec?.capacity ?? preset.capacity ?? 4,
+              hasAC: Boolean(spec?.hasAC ?? preset.hasAC),
+              isElectric: Boolean(spec?.isElectric),
+              category: spec?.category ?? 'CAR',
+            },
+          };
+        });
+        updateSave({
+          freightVoyages: nextVoyages,
+          ownedFreightShips: nextShips,
+          portStoredVehicles: [...newPortCars, ...(saveData.portStoredVehicles || [])],
+          apapaVoyagesCompleted: (saveData.apapaVoyagesCompleted ?? 0) + 1,
+        });
+        soundEngine.playUpgradeChime();
+        const msg = `Offloaded ${newPortCars.length} clean container vehicles into your Apapa Port Yard (₦0 clearing fees)!`;
+        addFeedMessage(`🚗⚓ ${msg}`);
+        return { ok: true, msg };
+      }
+
+      const payout = v.expectedRevenueNaira;
+      const nextWallet = payoutTarget === 'WALLET' ? walletNaira + payout : walletNaira;
+      const nextBank = payoutTarget === 'BANK' ? bankBalanceNaira + payout : bankBalanceNaira;
+      const logEntry: FinanceLogEntry = {
+        id: `fin-voyclaim-${Date.now()}`,
+        title: `Apapa Freight Settlement (${v.shipName}): ${v.title}`,
+        amount: payout,
+        kind: 'CREDIT',
+        category: 'IMPORT',
+        time: gameStateRef.current.shiftClockDisplay || '08:00 AM',
+        dayNumber: currentDay,
+      };
+      const nextLogs = [logEntry, ...(saveData.financeLogs || gameStateRef.current.financeLogs || [])].slice(0, 40);
+      const nextCred = (saveData.streetCred ?? gameState.streetCred ?? 0) + 5;
+      updateSave({
+        walletNaira: nextWallet,
+        bankBalanceNaira: nextBank,
+        streetCred: nextCred,
+        freightVoyages: nextVoyages,
+        ownedFreightShips: nextShips,
+        apapaFreightRevenueNaira: (saveData.apapaFreightRevenueNaira ?? 0) + payout,
+        apapaVoyagesCompleted: (saveData.apapaVoyagesCompleted ?? 0) + 1,
+        financeLogs: nextLogs,
+      });
+      setGameState((prev) => ({
+        ...prev,
+        walletNaira: nextWallet,
+        bankBalanceNaira: nextBank,
+        streetCred: nextCred,
+        financeLogs: nextLogs,
+      }));
+      soundEngine.playBankTellerStamp();
+      soundEngine.playCoin();
+      const msg = `Settled ${v.title}: +₦${payout.toLocaleString()} credited to ${payoutTarget === 'BANK' ? 'Bank' : 'Wallet'} (Net +₦${profit.toLocaleString()})!`;
+      addFeedMessage(`🚢💰 ${msg}`);
+      return { ok: true, msg };
+    },
+    [
+      saveData.freightVoyages,
+      saveData.dayNumber,
+      saveData.ownedFreightShips,
+      saveData.portStoredVehicles,
+      saveData.apapaFreightRevenueNaira,
+      saveData.apapaVoyagesCompleted,
+      saveData.financeLogs,
+      saveData.streetCred,
+      gameState.dayNumber,
+      gameState.streetCred,
+      walletNaira,
+      bankBalanceNaira,
+      updateSave,
+      addFeedMessage,
+    ]
+  );
+
+  const handleUseOrDisplayImportedAtHome = useCallback(
+    (
+      storageId: string,
+      action: 'USE' | 'DISPLAY' | 'REMOVE_DISPLAY'
+    ): { ok: boolean; msg: string } => {
+      const boxes = saveData.homeStorageBoxes || [];
+      const displayed = saveData.homeDisplayImports || [];
+      const currentDay = saveData.dayNumber || gameState.dayNumber || 1;
+      const eff = getImportedItemHomeEffect(storageId);
+
+      // Find matching stored item across home boxes
+      let foundStored: StoredItemRecord | undefined;
+      for (const b of boxes) {
+        const m = b.items.find((it) => it.id === storageId);
+        if (m && m.quantity > 0) {
+          foundStored = m;
+          break;
+        }
+      }
+
+      if (action === 'REMOVE_DISPLAY') {
+        if (!displayed.some((d) => d.storageId === storageId)) {
+          return { ok: false, msg: 'Item is not currently placed in your room.' };
+        }
+        const nextDisp = displayed.filter((d) => d.storageId !== storageId);
+        updateSave({ homeDisplayImports: nextDisp });
+        return { ok: true, msg: `Put away ${eff.title} back into Home Storage.` };
+      }
+
+      if (action === 'DISPLAY') {
+        if (!foundStored) {
+          return { ok: false, msg: 'Keep at least 1 unit in Home Storage first to display it in your room.' };
+        }
+        if (displayed.some((d) => d.storageId === storageId)) {
+          return { ok: true, msg: `${eff.title} is already displayed in your house!` };
+        }
+        if (displayed.length >= 8) {
+          return { ok: false, msg: 'Room showcase full (max 8 visible items). Put one away first.' };
+        }
+        const usedSlots = new Set(displayed.map((d) => d.placedSlotIndex));
+        let freeSlot = 0;
+        while (usedSlots.has(freeSlot) && freeSlot < 8) freeSlot++;
+        const nextDisp: HomeDisplayedImportItem[] = [
+          ...displayed,
+          {
+            id: `disp-${Date.now()}-${freeSlot}`,
+            storageId,
+            name: foundStored.name,
+            icon: foundStored.icon,
+            propKind: eff.propKind,
+            placedSlotIndex: freeSlot,
+            placedDay: currentDay,
+          },
+        ];
+        updateSave({ homeDisplayImports: nextDisp });
+        soundEngine.playUpgradeChime();
+        const msg = `Placed ${foundStored.name} visibly in your house! You can see and interact with it in 3D.`;
+        addFeedMessage(`🏠✨ ${msg}`);
+        return { ok: true, msg };
+      }
+
+      // action === 'USE'
+      const isAvailable = Boolean(foundStored) || displayed.some((d) => d.storageId === storageId);
+      if (!isAvailable) {
+        return { ok: false, msg: 'Store or display this imported item in your house first to use it.' };
+      }
+      const lastUsed = (saveData.lastImportUseByStorageId || {})[storageId] ?? 0;
+      if (currentDay - lastUsed < eff.cooldownDays) {
+        return {
+          ok: false,
+          msg: `Already used ${eff.title} today! Ready again tomorrow (Day ${lastUsed + eff.cooldownDays}).`,
+        };
+      }
+
+      const curNeeds = gameStateRef.current.needs || saveData.needs;
+      const nextNeeds = {
+        ...curNeeds,
+        energy: Math.min(100, (curNeeds.energy ?? 60) + eff.energyGain),
+        fun: Math.min(100, (curNeeds.fun ?? 60) + eff.funGain),
+        social: Math.min(100, (curNeeds.social ?? 60) + eff.socialGain),
+      };
+      const nextCred = (saveData.streetCred ?? gameStateRef.current.streetCred ?? 0) + eff.streetCredGain;
+      const nextHeat = Math.max(0, (saveData.streetHeat ?? 0) - eff.heatCool);
+      const nextSolarPct =
+        eff.solarChargeBoost > 0 && saveData.solarPackageId
+          ? Math.min(100, (saveData.solarBatteryPercent ?? 50) + eff.solarChargeBoost)
+          : saveData.solarBatteryPercent;
+      const nextPhoneBatt =
+        eff.propKind === 'PHONE' || eff.propKind === 'SOLAR_BATTERY'
+          ? Math.min(100, (saveData.phoneBatteryPercent ?? 60) + 20)
+          : saveData.phoneBatteryPercent;
+
+      const nextUseMap = {
+        ...(saveData.lastImportUseByStorageId || {}),
+        [storageId]: currentDay,
+      };
+      updateSave({
+        needs: nextNeeds,
+        streetCred: nextCred,
+        streetHeat: nextHeat,
+        ...(typeof nextSolarPct === 'number' ? { solarBatteryPercent: nextSolarPct } : {}),
+        ...(typeof nextPhoneBatt === 'number' ? { phoneBatteryPercent: nextPhoneBatt } : {}),
+        lastImportUseByStorageId: nextUseMap,
+      });
+      setGameState((prev) => ({
+        ...prev,
+        needs: nextNeeds,
+        streetCred: nextCred,
+        ...(typeof nextPhoneBatt === 'number' ? { phoneBatteryPercent: nextPhoneBatt } : {}),
+      }));
+      soundEngine.playUpgradeChime();
+      const msg = `${eff.actionLabel} with ${eff.title}: ${eff.summary}!`;
+      addFeedMessage(`✨🏠 ${msg}`);
+      return { ok: true, msg };
+    },
+    [
+      saveData.homeStorageBoxes,
+      saveData.homeDisplayImports,
+      saveData.dayNumber,
+      saveData.lastImportUseByStorageId,
+      saveData.needs,
+      saveData.streetCred,
+      saveData.streetHeat,
+      saveData.solarPackageId,
+      saveData.solarBatteryPercent,
+      saveData.phoneBatteryPercent,
+      gameState.dayNumber,
       updateSave,
       addFeedMessage,
     ]
@@ -15551,6 +16226,11 @@ export default function App() {
       arrivingRamazon.forEach((sh) => {
         addFeedMessage(`⚓📦 RAMAZON ARRIVED AT APAPA PORT: "${sh.itemName} × ${sh.qty}" docked at Apapa Wharf! Pay customs duty at Apapa Port to load into your Vehicle or Bag.`);
       });
+      (saveData.freightVoyages || [])
+        .filter((v) => !v.claimed && v.arrivalDay === nextDayNum)
+        .forEach((v) => {
+          addFeedMessage(`🚢 FREIGHT VESSEL DOCKED: "${v.shipName}" arrived at Apapa Port (${v.containersUsed} containers) — claim in Apapa Port Ships tab!`);
+        });
 
       const wireDrip = processWireColeDripSettlement({
         tickets: saveData.wireColePayoutTickets || [],
@@ -16044,7 +16724,7 @@ export default function App() {
         setGameState((prev) => ({ ...prev, inventory: nextBag }));
       }
       soundEngine.playCoin();
-      const msg = `Sent ${spec.name} × ${dep.depositedQty} to Home Storage! Sell at your Own Office Store for ₦${getRamazonOfficeResellNaira(itemId).toLocaleString()}/unit (1 sale every 2 days).`;
+      const msg = `Sent ${spec.name} × ${dep.depositedQty} to Home Storage! Use or display it inside your room, or sell at Own Office Store for ₦${getRamazonOfficeResellNaira(itemId).toLocaleString()}/unit.`;
       addFeedMessage(`🏠📦 ${msg}`);
       return { ok: true, msg };
     },
@@ -16055,6 +16735,53 @@ export default function App() {
       updateSave,
       addFeedMessage,
     ]
+  );
+
+  const handleSendAlabaToHomeStorage = useCallback(
+    (itemId: AlabaGoodsId, qty: number): { ok: boolean; msg: string } => {
+      const spec = ALABA_WHOLESALE_PRODUCT_MAP[itemId];
+      if (!spec) return { ok: false, msg: 'Unknown Alaba item.' };
+      const boxes = saveData.homeStorageBoxes || [];
+      if (boxes.length === 0) {
+        const msg = 'Buy a 3D Home Storage Box (₦500,000 · 100 capacity) inside your House first!';
+        addFeedMessage(`📦 ${msg}`);
+        return { ok: false, msg };
+      }
+      const freeSpace = getTotalHomeStorageFree(boxes);
+      if (freeSpace <= 0) {
+        return { ok: false, msg: 'Home 3D Storage Boxes are full! Buy another box at home or sell stock.' };
+      }
+      const curAlaba = { ...(saveData.alabaCargoInventory || {}) };
+      const held = curAlaba[itemId] || 0;
+      if (held <= 0) {
+        return { ok: false, msg: `No ${spec.name} in your vehicle trunk.` };
+      }
+      const moveQty = Math.min(Math.max(1, Math.round(qty)), held, freeSpace);
+      const record = buildAlabaStoredItem({
+        itemId,
+        name: spec.name,
+        icon: spec.icon,
+        quantity: moveQty,
+        description: spec.description,
+        effect: `Home Use & Display · Wholesale ₦${spec.wholesalePriceNaira.toLocaleString()}/unit`,
+      });
+      const dep = depositIntoHomeBoxes(boxes, record, moveQty);
+      if (dep.depositedQty <= 0) {
+        return { ok: false, msg: 'Home Storage Boxes are full.' };
+      }
+      const rem = held - dep.depositedQty;
+      if (rem <= 0) delete curAlaba[itemId];
+      else curAlaba[itemId] = rem;
+      updateSave({
+        alabaCargoInventory: curAlaba,
+        homeStorageBoxes: dep.updatedBoxes,
+      });
+      soundEngine.playCoin();
+      const msg = `Stored ${spec.name} × ${dep.depositedQty} in Home Storage! View/use it inside your room anytime.`;
+      addFeedMessage(`🏠📦 ${msg}`);
+      return { ok: true, msg };
+    },
+    [saveData.homeStorageBoxes, saveData.alabaCargoInventory, updateSave, addFeedMessage]
   );
 
   const handleSellRamazonCargo = useCallback(
@@ -17802,6 +18529,9 @@ export default function App() {
     ownedAutoParts: saveData.ownedAutoParts || {},
     hasImportLicense: Boolean(saveData.hasImportLicense),
     onBuyImportLicense: handleBuyImportLicense,
+    ownedFreightShips: saveData.ownedFreightShips || [],
+    freightVoyages: saveData.freightVoyages || [],
+    onSendAlabaToHomeStorage: handleSendAlabaToHomeStorage,
   };
 
   const homeEcosystemProps = {
@@ -17848,6 +18578,12 @@ export default function App() {
     isHomeBroadbandPlaced,
     tabletOwned: Boolean(saveData.tabletOwned),
     onOpenTablet: () => setIsTabletOpen(true),
+    homeDisplayImports: saveData.homeDisplayImports || [],
+    lastImportUseByStorageId: saveData.lastImportUseByStorageId || {},
+    onUseOrDisplayImportedAtHome: handleUseOrDisplayImportedAtHome,
+    homeActionAlert,
+    onDismissHomeActionAlert: () => setHomeActionAlert(null),
+    onSwitchToAvailableRideAndWork: handleSwitchToAvailableRideAndWork,
   };
 
   const laptopEcosystemProps = {
@@ -18476,6 +19212,7 @@ export default function App() {
               onLaunchBusinessWeeklyAd={handleLaunchBusinessWeeklyAd}
               hasImportLicense={Boolean(saveData.hasImportLicense)}
               onBuyImportLicense={handleBuyImportLicense}
+              onOfferToNpcDealer={handleOfferVehicleToNpcDealer}
             />
           </Suspense>
           </ErrorBoundary>
@@ -18541,7 +19278,15 @@ export default function App() {
               <LaptopOSModal
                 isOpen={isLaptopOpen}
                 onClose={() => setIsLaptopOpen(false)}
-                powerSummary={homePowerSummary}
+                powerSummary={
+                  isHotel2DOpen
+                    ? {
+                        ...homePowerSummary,
+                        effectivePowerOn: hotelPowerOnline,
+                        powerSourceLabel: hotelPowerOnline ? 'Hotel Grid / Gen' : 'Hotel Power Outage',
+                      }
+                    : homePowerSummary
+                }
                 laptopOwned={Boolean(saveData.laptopOwned)}
                 laptopPrivacyTier={saveData.laptopPrivacyTier ?? 'NONE'}
                 laptopBtcBalance={saveData.laptopBtcBalance ?? 0}
@@ -20075,6 +20820,7 @@ export default function App() {
             onBuyAlabaGoodsToVehicle={handleBuyAlabaGoodsToVehicle}
             onSellAlabaCargoAtHub={handleSellAlabaCargoAtHub}
             onNavigateToAlabaBuyer={handleNavigateToAlabaBuyer}
+            onSendAlabaToHomeStorage={handleSendAlabaToHomeStorage}
             onReduceStreetHeat={handleReduceStreetHeat}
             onResprayVehicleClearHeat={handleResprayVehicleClearHeat}
             onClearRecordAtRegistry={handleClearRecordAtRegistry}
@@ -20232,6 +20978,13 @@ export default function App() {
             onClaimMechanicVehicle={handleClaimMechanicVehicle}
             hasImportLicense={Boolean(saveData.hasImportLicense)}
             onBuyImportLicense={handleBuyImportLicense}
+            ownedFreightShips={saveData.ownedFreightShips || []}
+            freightVoyages={saveData.freightVoyages || []}
+            apapaFreightRevenueNaira={saveData.apapaFreightRevenueNaira ?? 0}
+            apapaVoyagesCompleted={saveData.apapaVoyagesCompleted ?? 0}
+            onBuyFreightShip={handleBuyFreightShip}
+            onLaunchFreightVoyage={handleLaunchFreightVoyage}
+            onClaimFreightVoyage={handleClaimFreightVoyage}
           />
           </Suspense>
           </ErrorBoundary>
@@ -21093,6 +21846,7 @@ export default function App() {
             onLaunchBusinessWeeklyAd={handleLaunchBusinessWeeklyAd}
             hasImportLicense={Boolean(saveData.hasImportLicense)}
             onBuyImportLicense={handleBuyImportLicense}
+            onOfferToNpcDealer={handleOfferVehicleToNpcDealer}
           />
         </Suspense>
         </ErrorBoundary>
@@ -21238,6 +21992,7 @@ export default function App() {
             streetHeat={saveData.streetHeat ?? 0}
             onReduceStreetHeat={handleReduceStreetHeat}
             addFeedMessage={addFeedMessage}
+            onPowerStateChange={setHotelPowerOnline}
           />
         </Suspense>
         </ErrorBoundary>
@@ -21322,7 +22077,15 @@ export default function App() {
             <LaptopOSModal
               isOpen={isLaptopOpen}
               onClose={() => setIsLaptopOpen(false)}
-              powerSummary={homePowerSummary}
+              powerSummary={
+                isHotel2DOpen
+                  ? {
+                      ...homePowerSummary,
+                      effectivePowerOn: hotelPowerOnline,
+                      powerSourceLabel: hotelPowerOnline ? 'Hotel Grid / Gen' : 'Hotel Power Outage',
+                    }
+                  : homePowerSummary
+              }
               laptopOwned={Boolean(saveData.laptopOwned)}
               laptopPrivacyTier={saveData.laptopPrivacyTier ?? 'NONE'}
               laptopBtcBalance={saveData.laptopBtcBalance ?? 0}

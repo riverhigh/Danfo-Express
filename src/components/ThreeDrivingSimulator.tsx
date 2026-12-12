@@ -79,6 +79,9 @@ import {
   BusinessAdTargetType,
   BusinessWeeklyAdCampaign,
   CbcBusinessCategory,
+  FreightShipTierId,
+  OwnedFreightShip,
+  FreightVoyageOrder,
 } from '../types/game';
 import {
   DRIVING_CONTROL_EVENT,
@@ -545,6 +548,28 @@ interface ThreeDrivingSimulatorProps {
   onQuickBuyIslandWorkPass?: (payFrom?: 'WALLET' | 'BANK') => boolean;
   hasImportLicense?: boolean;
   onBuyImportLicense?: (payFrom: 'BANK' | 'WALLET') => { ok: boolean; msg: string };
+  ownedFreightShips?: OwnedFreightShip[];
+  freightVoyages?: FreightVoyageOrder[];
+  apapaFreightRevenueNaira?: number;
+  apapaVoyagesCompleted?: number;
+  onBuyFreightShip?: (
+    tierId: FreightShipTierId,
+    customName?: string,
+    payFrom?: 'BANK' | 'WALLET'
+  ) => { ok: boolean; msg: string };
+  onLaunchFreightVoyage?: (params: {
+    shipId: string;
+    cargoType: 'BULK_CARS' | 'BULK_CARGO' | 'MEGA_CHARTER';
+    containersUsed: number;
+    targetVehicleIds?: BusModelId[];
+    bulkCargoTierId?: string;
+    payFrom: 'BANK' | 'WALLET';
+  }) => { ok: boolean; msg: string };
+  onClaimFreightVoyage?: (
+    voyageId: string,
+    carDisposition?: 'INSTANT_WHOLESALE' | 'PORT_YARD',
+    payoutTarget?: 'BANK' | 'WALLET'
+  ) => { ok: boolean; msg: string };
   activeMissionMeta?: MissionGoal | null;
   activeNamedNpcTask?: ActiveNamedNpcTask | null;
   onStartNamedNpcTask?: (npc: NamedMapNpc, alreadyAtNpc?: boolean) => boolean;
@@ -653,6 +678,7 @@ interface ThreeDrivingSimulatorProps {
     targetAccount: 'BANK' | 'WALLET'
   ) => { ok: boolean; earnedNaira: number; msg: string };
   onNavigateToAlabaBuyer?: (hubId: AlabaWholesaleHubId) => void;
+  onSendAlabaToHomeStorage?: (itemId: AlabaGoodsId, qty: number) => { ok: boolean; msg: string };
   onReduceStreetHeat?: (amount: number, reason?: string) => void;
   onResprayVehicleClearHeat?: (payFrom?: 'WALLET' | 'BANK') => { ok: boolean; msg: string };
   onClearRecordAtRegistry?: (payFrom?: 'WALLET' | 'BANK') => { ok: boolean; msg: string };
@@ -978,6 +1004,7 @@ export const ThreeDrivingSimulator: React.FC<ThreeDrivingSimulatorProps> = ({
   onBuyAlabaGoodsToVehicle,
   onSellAlabaCargoAtHub,
   onNavigateToAlabaBuyer,
+  onSendAlabaToHomeStorage,
   onReduceStreetHeat,
   onResprayVehicleClearHeat,
   onClearRecordAtRegistry,
@@ -1067,6 +1094,13 @@ export const ThreeDrivingSimulator: React.FC<ThreeDrivingSimulatorProps> = ({
   onClaimMechanicVehicle,
   hasImportLicense = false,
   onBuyImportLicense,
+  ownedFreightShips = [],
+  freightVoyages = [],
+  apapaFreightRevenueNaira = 0,
+  apapaVoyagesCompleted = 0,
+  onBuyFreightShip,
+  onLaunchFreightVoyage,
+  onClaimFreightVoyage,
 }) => {
   const mountRef = useRef<HTMLDivElement | null>(null);
   const engineRef = useRef<ThreeDrivingEngine | null>(null);
@@ -15674,6 +15708,13 @@ export const ThreeDrivingSimulator: React.FC<ThreeDrivingSimulatorProps> = ({
         onSellPortVehicle={onSellPortVehicle}
         hasImportLicense={hasImportLicense}
         onBuyImportLicense={onBuyImportLicense}
+        ownedFreightShips={ownedFreightShips}
+        freightVoyages={freightVoyages}
+        apapaFreightRevenueNaira={apapaFreightRevenueNaira}
+        apapaVoyagesCompleted={apapaVoyagesCompleted}
+        onBuyFreightShip={onBuyFreightShip}
+        onLaunchFreightVoyage={onLaunchFreightVoyage}
+        onClaimFreightVoyage={onClaimFreightVoyage}
       />
 
       {/* ✈️ IKEJA NACHO BUS STOP — NAHCO EXPORT BUSINESS TERMINAL */}
@@ -15789,6 +15830,7 @@ export const ThreeDrivingSimulator: React.FC<ThreeDrivingSimulatorProps> = ({
           onNavigateToAlabaBuyer?.(hubId);
           closeAllVenueModals();
         }}
+        onSendAlabaToHomeStorage={onSendAlabaToHomeStorage}
       />
 
       {/* 🎨 ALABA CUSTOM SPRAY, HORNS & CLEAN PLATES YARD */}

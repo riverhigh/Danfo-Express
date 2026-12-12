@@ -1180,8 +1180,8 @@ export function getRamazonShippingDays(qty: number): number {
   return Math.max(1, Math.round(qty)) >= 50 ? RAMAZON_BULK50_SHIPPING_DAYS : RAMAZON_STANDARD_SHIPPING_DAYS;
 }
 
-export const RAMAZON_AGENT_PRICE_DISCOUNT = 0.25; // 25% Agent Price discount with ₦200M Import License
-export const RAMAZON_AGENT_DUTY_DISCOUNT = 0.35; // 35% Apapa Customs Duty discount with ₦200M Import License
+export const RAMAZON_AGENT_PRICE_DISCOUNT = 0.32; // 32% Agent Price discount with ₦200M Import License
+export const RAMAZON_AGENT_DUTY_DISCOUNT = 0.32; // 32% Apapa Customs Duty discount with ₦200M Import License
 
 export function getRamazonCustomsDutyNaira(
   totalUsdCost: number,

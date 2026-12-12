@@ -687,6 +687,8 @@ export interface VehicleMaintenanceState {
   mileageKm?: number;
   acquiredCostNaira?: number;
   wasRestoredAccidented?: boolean;
+  isImportedUnit?: boolean;
+  totalRepairSpentNaira?: number;
   lastWashedDay?: number;
   washShinePercent?: number; // 0..100
 }
@@ -806,10 +808,67 @@ export interface ImportOrderRecord {
   damagedParts?: string[];
   costPaidNaira: number;
   clearingFeeNaira: number;
+  shipId?: string;
   expectedProfitNaira?: number;
   orderedDay: number;
   arrivalDay: number;
   cleared: boolean;
+}
+
+export type FreightShipTierId = 'SHIP_SMALL_10' | 'SHIP_MEDIUM_20' | 'SHIP_LARGE_30';
+
+export type ImportedPropVisualKind =
+  | 'PHONE'
+  | 'LAPTOP'
+  | 'PC_RIG'
+  | 'TABLET'
+  | 'VR'
+  | 'DRONE'
+  | 'WATCH_SNEAKERS'
+  | 'SOLAR_BATTERY'
+  | 'SOFA'
+  | 'WARDROBE'
+  | 'DINING'
+  | 'SOUND_RIG'
+  | 'GEN_SET';
+
+export interface OwnedFreightShip {
+  id: string;
+  tierId: FreightShipTierId;
+  shipName: string;
+  containerCapacity: number;
+  purchasePriceNaira: number;
+  purchasedDay: number;
+  totalVoyages: number;
+  totalContainersHauled: number;
+  totalProfitNaira: number;
+}
+
+export interface FreightVoyageOrder {
+  id: string;
+  shipId: string;
+  shipName: string;
+  cargoType: 'BULK_CARS' | 'BULK_CARGO' | 'MEGA_CHARTER';
+  title: string;
+  containersUsed: number;
+  vehicleIds?: BusModelId[];
+  cargoCostNaira: number;
+  portFeePaidNaira: number;
+  expectedRevenueNaira: number;
+  dispatchedDay: number;
+  arrivalDay: number;
+  claimed: boolean;
+}
+
+export interface HomeDisplayedImportItem {
+  id: string;
+  storageId: string;
+  name: string;
+  icon: string;
+  propKind: ImportedPropVisualKind;
+  placedSlotIndex: number;
+  placedDay: number;
+  lastUsedDay?: number;
 }
 
 export interface PortStoredVehicle {
@@ -851,6 +910,7 @@ export interface MechanicRepairJob {
   id: string;
   vehicleId: BusModelId;
   portUnitId?: string;
+  source?: 'IMPORT' | 'BOUGHT';
   vehicleName: string;
   workshopName: string;
   partsUsed: string[];
@@ -1385,7 +1445,8 @@ export type StoredItemCategory =
   | 'SPARE_PART'
   | 'GEAR'
   | 'CONTRABAND'
-  | 'RAMAZON_CARGO';
+  | 'RAMAZON_CARGO'
+  | 'ALABA_CARGO';
 
 export interface StoredItemRecord {
   id: string;
@@ -1397,6 +1458,7 @@ export interface StoredItemRecord {
   effect?: string;
   drugId?: DrugItemId;
   ramazonItemId?: RamazonItemId;
+  alabaGoodsId?: AlabaGoodsId;
   isKush?: boolean;
   isCookedFood?: boolean;
   cookedDay?: number;

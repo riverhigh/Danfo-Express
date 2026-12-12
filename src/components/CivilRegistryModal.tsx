@@ -533,12 +533,12 @@ export const CivilRegistryModal: React.FC<CivilRegistryModalProps> = ({
                 </span>
               </div>
               <p className="text-[11px] text-stone-400">
-                Lifetime import clearance granting Agent Price on Cars (-25%), Goods (-28%), Ramazon (-25% USD), and Apapa Customs Duty (-35%).
+                Lifetime import clearance granting -32% Agent Price on Cars, Goods Containers, Ramazon USD, and Apapa Customs Duty + Freight Ship ownership unlock.
               </p>
             </div>
             {hasImportLicense ? (
               <span className="px-3.5 py-2 rounded-xl bg-emerald-500/15 border border-emerald-400/50 text-emerald-300 font-black text-xs shrink-0">
-                Active · Agent Price Unlocked
+                Active · -32% Agent Price Unlocked
               </span>
             ) : (
               <button

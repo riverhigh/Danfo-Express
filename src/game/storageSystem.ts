@@ -1,4 +1,5 @@
 import {
+  AlabaGoodsId,
   DrugItemId,
   HomeStorageBox,
   InventoryItem,
@@ -19,6 +20,7 @@ export const VEHICLE_HIDDEN_STORAGE_PRICE_NAIRA = 35_000;
 export const KUSH_STORAGE_ITEM_ID = 'kush-grams';
 export const DRUG_STORAGE_PREFIX = 'drug:';
 export const RAMAZON_STORAGE_PREFIX = 'ramazon:';
+export const ALABA_STORAGE_PREFIX = 'alaba:';
 
 export function makeDrugStorageId(drugId: DrugItemId): string {
   return `${DRUG_STORAGE_PREFIX}${drugId}`;
@@ -28,9 +30,18 @@ export function makeRamazonStorageId(itemId: RamazonItemId): string {
   return `${RAMAZON_STORAGE_PREFIX}${itemId}`;
 }
 
+export function makeAlabaStorageId(itemId: AlabaGoodsId): string {
+  return `${ALABA_STORAGE_PREFIX}${itemId}`;
+}
+
 export function extractRamazonItemId(storageId: string): RamazonItemId | null {
   if (!storageId.startsWith(RAMAZON_STORAGE_PREFIX)) return null;
   return storageId.slice(RAMAZON_STORAGE_PREFIX.length) as RamazonItemId;
+}
+
+export function extractAlabaGoodsId(storageId: string): AlabaGoodsId | null {
+  if (!storageId.startsWith(ALABA_STORAGE_PREFIX)) return null;
+  return storageId.slice(ALABA_STORAGE_PREFIX.length) as AlabaGoodsId;
 }
 
 export function buildRamazonStoredItem(params: {
@@ -50,6 +61,26 @@ export function buildRamazonStoredItem(params: {
     description: params.description || 'Ramazon imported retail cargo',
     effect: params.effect,
     ramazonItemId: params.itemId,
+  };
+}
+
+export function buildAlabaStoredItem(params: {
+  itemId: AlabaGoodsId;
+  name: string;
+  icon: string;
+  quantity: number;
+  description?: string;
+  effect?: string;
+}): StoredItemRecord {
+  return {
+    id: makeAlabaStorageId(params.itemId),
+    name: params.name,
+    icon: params.icon,
+    category: 'ALABA_CARGO',
+    quantity: Math.max(0, Math.round(params.quantity)),
+    description: params.description || 'Alaba / Apapa imported bulk goods',
+    effect: params.effect,
+    alabaGoodsId: params.itemId,
   };
 }
 
@@ -82,15 +113,17 @@ export function buildKushStoredItem(grams: number): StoredItemRecord {
 
 export function inventoryItemToStored(item: InventoryItem): StoredItemRecord {
   const ramId = extractRamazonItemId(item.id);
+  const alabaId = extractAlabaGoodsId(item.id);
   return {
     id: item.id,
     name: item.name,
     icon: item.icon,
-    category: ramId ? 'RAMAZON_CARGO' : item.category,
+    category: ramId ? 'RAMAZON_CARGO' : alabaId ? 'ALABA_CARGO' : item.category,
     quantity: Math.max(0, Math.round(item.quantity)),
     description: item.description,
     effect: item.effect,
     ...(ramId ? { ramazonItemId: ramId } : {}),
+    ...(alabaId ? { alabaGoodsId: alabaId } : {}),
     ...(item.isCookedFood ? { isCookedFood: true } : {}),
     ...(typeof item.cookedDay === 'number' ? { cookedDay: item.cookedDay } : {}),
     ...(typeof item.spoilDay === 'number' ? { spoilDay: item.spoilDay } : {}),
@@ -516,7 +549,9 @@ export function executeStorageTransfer(
       movedItem.drugId ||
       movedItem.category === 'CONTRABAND' ||
       movedItem.category === 'RAMAZON_CARGO' ||
-      movedItem.id.startsWith(RAMAZON_STORAGE_PREFIX)
+      movedItem.category === 'ALABA_CARGO' ||
+      movedItem.id.startsWith(RAMAZON_STORAGE_PREFIX) ||
+      movedItem.id.startsWith(ALABA_STORAGE_PREFIX)
     ) {
       return fail('Only food and groceries can be placed in the Fridge.');
     }
@@ -527,7 +562,9 @@ export function executeStorageTransfer(
       movedItem.drugId ||
       movedItem.category === 'CONTRABAND' ||
       movedItem.category === 'RAMAZON_CARGO' ||
-      movedItem.id.startsWith(RAMAZON_STORAGE_PREFIX)
+      movedItem.category === 'ALABA_CARGO' ||
+      movedItem.id.startsWith(RAMAZON_STORAGE_PREFIX) ||
+      movedItem.id.startsWith(ALABA_STORAGE_PREFIX)
     ) {
       return fail('Only dry food and groceries can be placed in the Kitchen Cupboard.');
     }

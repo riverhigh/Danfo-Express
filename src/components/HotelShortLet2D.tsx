@@ -11,14 +11,18 @@ import {
   Clock,
   Droplets,
   Laptop,
+  Lightbulb,
   LogOut,
   MapPin,
+  Power,
   RotateCcw,
   Smartphone,
   Sparkles,
   Tv,
   Utensils,
   Waves,
+  Wind,
+  Zap,
   ZoomIn,
   ZoomOut,
 } from 'lucide-react';
@@ -56,6 +60,73 @@ interface HotelShortLet2DProps {
   addFeedMessage?: (msg: string) => void;
   streetHeat?: number;
   onReduceStreetHeat?: (amount: number, reason?: string) => void;
+  onPowerStateChange?: (powerOnline: boolean) => void;
+}
+
+export interface HotelPowerSpec {
+  gridBand: string;
+  backupType: 'NONE' | 'MANUAL_GEN' | 'AUTO_DIESEL_GEN' | 'SOLAR_HYBRID';
+  backupLabel: string;
+  badgeText: string;
+  defaultGenOn: boolean;
+  hasInverterSolar: boolean;
+  nepaUptimeRatio: number;
+}
+
+export function getHotelPowerSpec(hotelId: string): HotelPowerSpec {
+  switch (hotelId) {
+    case 'hotel-yaba-budget':
+      return {
+        gridBand: 'Band B NEPA',
+        backupType: 'MANUAL_GEN',
+        backupLabel: '2.5kVA Petrol Gen',
+        badgeText: '⚡ NEPA + 2.5kVA Gen',
+        defaultGenOn: true,
+        hasInverterSolar: false,
+        nepaUptimeRatio: 0.55,
+      };
+    case 'hotel-ikeja-airport':
+      return {
+        gridBand: 'Band A Express',
+        backupType: 'AUTO_DIESEL_GEN',
+        backupLabel: '100kVA Auto-Gen',
+        badgeText: '⚡ Band A + 100kVA Gen',
+        defaultGenOn: true,
+        hasInverterSolar: false,
+        nepaUptimeRatio: 0.78,
+      };
+    case 'hotel-vi-lagoon':
+      return {
+        gridBand: 'Band A VIP',
+        backupType: 'SOLAR_HYBRID',
+        backupLabel: '24/7 Gen + Solar',
+        badgeText: '⚡ 24/7 Hybrid + Solar',
+        defaultGenOn: true,
+        hasInverterSolar: true,
+        nepaUptimeRatio: 0.9,
+      };
+    case 'hotel-ikoyi-royal':
+      return {
+        gridBand: 'Dedicated Line',
+        backupType: 'SOLAR_HYBRID',
+        backupLabel: 'Dual Gen + Inverter',
+        badgeText: '⚡ 24/7 Dual Gen + Solar',
+        defaultGenOn: true,
+        hasInverterSolar: true,
+        nepaUptimeRatio: 0.96,
+      };
+    case 'hotel-lekki-sky':
+    default:
+      return {
+        gridBand: 'Solar Resort Grid',
+        backupType: 'SOLAR_HYBRID',
+        backupLabel: 'Solar Roof + 60kVA Gen',
+        badgeText: '☀️ 24/7 Solar + Gen',
+        defaultGenOn: true,
+        hasInverterSolar: true,
+        nepaUptimeRatio: 0.88,
+      };
+  }
 }
 
 type HotelInteractKind = 'BED' | 'CHAIR' | 'LOUNGER' | 'LAPTOP_SURFACE' | 'TV' | 'BATH' | 'POOL';
@@ -248,12 +319,14 @@ export const HotelShortLet2D: React.FC<HotelShortLet2DProps> = ({
   addFeedMessage,
   streetHeat = 0,
   onReduceStreetHeat,
+  onPowerStateChange,
 }) => {
   const hotel = useMemo(
     () => LAGOS_HOTELS.find((h) => h.id === hotelId) || LAGOS_HOTELS[0],
     [hotelId]
   );
   const suiteArch = useMemo(() => getSuiteArchitecture(hotel.id), [hotel.id]);
+  const powerSpec = useMemo(() => getHotelPowerSpec(hotel.id), [hotel.id]);
 
   const [selectedNights, setSelectedNights] = useState<number>(1);
   const [payFrom, setPayFrom] = useState<'WALLET' | 'BANK'>('BANK');
@@ -268,6 +341,14 @@ export const HotelShortLet2D: React.FC<HotelShortLet2DProps> = ({
     () => Boolean(laptopOwned && laptopInBag)
   );
   const [activePoseUi, setActivePoseUi] = useState<AvatarPoseMode>('STAND');
+
+  // Hotel / Lodge / Shortlet Power System states
+  const [masterBreakerOn, setMasterBreakerOn] = useState<boolean>(true);
+  const [backupGenOn, setBackupGenOn] = useState<boolean>(() => powerSpec.defaultGenOn);
+  const [solarInverterOn, setSolarInverterOn] = useState<boolean>(() => powerSpec.hasInverterSolar);
+  const [lightsOn, setLightsOn] = useState<boolean>(true);
+  const [acOn, setAcOn] = useState<boolean>(true);
+  const [tvActive, setTvActive] = useState<boolean>(true);
 
   const canvasMountRef = useRef<HTMLDivElement | null>(null);
   const avatarTargetRef = useRef<{
@@ -287,11 +368,76 @@ export const HotelShortLet2D: React.FC<HotelShortLet2DProps> = ({
   const updateCameraRef = useRef<(() => void) | null>(null);
   const laptopMeshRef = useRef<THREE.Group | null>(null);
   const interactHandlerRef = useRef<((meta: HotelInteractMeta) => void) | null>(null);
+  const powerVisualRefs = useRef<{
+    amb: THREE.AmbientLight | null;
+    hemi: THREE.HemisphereLight | null;
+    sun: THREE.DirectionalLight | null;
+    suiteLight: THREE.PointLight | null;
+    poolLight: THREE.PointLight | null;
+    shadeMat: THREE.MeshStandardMaterial | null;
+    deskLampMat: THREE.MeshStandardMaterial | null;
+    tvScreenMat: THREE.MeshStandardMaterial | null;
+    acLedMat: THREE.MeshStandardMaterial | null;
+    breakerLedMat: THREE.MeshStandardMaterial | null;
+    laptopScreenMat: THREE.MeshStandardMaterial | null;
+  }>({
+    amb: null,
+    hemi: null,
+    sun: null,
+    suiteLight: null,
+    poolLight: null,
+    shadeMat: null,
+    deskLampMat: null,
+    tvScreenMat: null,
+    acLedMat: null,
+    breakerLedMat: null,
+    laptopScreenMat: null,
+  });
 
   const isRooftopPoolFloor = hotel.hasRooftopPool && currentFloor === hotel.floors;
   const isBookedHere = Boolean(bookedHotel && bookedHotel.hotelId === hotel.id);
   const curDay = gameState.dayNumber || 1;
   const hasLaptopAvailableHere = Boolean(laptopOwned && (laptopInBag || isLaptopPlacedOnTable));
+
+  // Simulated Lagos NEPA Grid Window based on in-game clock & hotel band reliability
+  const nepaGridOnline = useMemo(() => {
+    const worldHour = Math.floor(((gameState.worldMinutes ?? 480) % 1440) / 60);
+    if (hotel.id === 'hotel-yaba-budget') {
+      // Band B Yaba shortlet: light out during afternoon load-shedding (12-16h) & late night (2-5h)
+      return !((worldHour >= 12 && worldHour <= 16) || (worldHour >= 2 && worldHour <= 5));
+    }
+    if (hotel.id === 'hotel-ikeja-airport') {
+      return !(worldHour >= 13 && worldHour <= 15);
+    }
+    return true;
+  }, [gameState.worldMinutes, hotel.id]);
+
+  const activePowerSource: 'NEPA' | 'SOLAR' | 'GEN' | 'OFF' = !masterBreakerOn
+    ? 'OFF'
+    : nepaGridOnline
+    ? 'NEPA'
+    : solarInverterOn && powerSpec.hasInverterSolar
+    ? 'SOLAR'
+    : backupGenOn
+    ? 'GEN'
+    : 'OFF';
+  const effectivePowerOnline = activePowerSource !== 'OFF';
+
+  useEffect(() => {
+    if (!isOpen) return;
+    setMasterBreakerOn(true);
+    setBackupGenOn(powerSpec.defaultGenOn);
+    setSolarInverterOn(powerSpec.hasInverterSolar);
+    setLightsOn(true);
+    setAcOn(true);
+    setTvActive(true);
+  }, [isOpen, hotel.id, powerSpec.defaultGenOn, powerSpec.hasInverterSolar]);
+
+  useEffect(() => {
+    if (isOpen) {
+      onPowerStateChange?.(effectivePowerOnline);
+    }
+  }, [isOpen, effectivePowerOnline, onPowerStateChange]);
 
   useEffect(() => {
     if (!isOpen) return;
@@ -311,6 +457,79 @@ export const HotelShortLet2D: React.FC<HotelShortLet2DProps> = ({
       laptopMeshRef.current.visible = Boolean(laptopOwned && laptopInBag && isLaptopPlacedOnTable);
     }
   }, [laptopOwned, laptopInBag, isLaptopPlacedOnTable, isRooftopPoolFloor, hotel.id]);
+
+  // Live 3D suite/rooftop lighting sync without rebuilding WebGL scene
+  useEffect(() => {
+    const refs = powerVisualRefs.current;
+    const roomLit = effectivePowerOnline && lightsOn;
+    if (refs.amb) {
+      refs.amb.intensity = isRooftopPoolFloor
+        ? effectivePowerOnline
+          ? 1.05
+          : 0.42
+        : roomLit
+        ? 0.85
+        : effectivePowerOnline
+        ? 0.34
+        : 0.18;
+    }
+    if (refs.hemi) {
+      refs.hemi.intensity = isRooftopPoolFloor
+        ? effectivePowerOnline
+          ? 0.84
+          : 0.38
+        : roomLit
+        ? 0.84
+        : 0.28;
+    }
+    if (refs.sun) {
+      refs.sun.intensity = isRooftopPoolFloor
+        ? effectivePowerOnline
+          ? 1.65
+          : 0.72
+        : roomLit
+        ? 1.32
+        : 0.45;
+    }
+    if (refs.suiteLight) {
+      refs.suiteLight.intensity = roomLit ? 2.75 : 0;
+    }
+    if (refs.poolLight) {
+      refs.poolLight.intensity = effectivePowerOnline && lightsOn ? 2.4 : 0.2;
+    }
+    if (refs.shadeMat) {
+      refs.shadeMat.emissiveIntensity = roomLit ? 1.2 : 0.02;
+    }
+    if (refs.deskLampMat) {
+      refs.deskLampMat.emissiveIntensity = roomLit ? 1.05 : 0.02;
+    }
+    if (refs.tvScreenMat) {
+      refs.tvScreenMat.emissiveIntensity = effectivePowerOnline && tvActive ? 0.65 : 0.03;
+    }
+    if (refs.acLedMat) {
+      refs.acLedMat.emissive.set(effectivePowerOnline && acOn ? '#38bdf8' : '#ef4444');
+      refs.acLedMat.emissiveIntensity = effectivePowerOnline && acOn ? 1.4 : 0.25;
+    }
+    if (refs.breakerLedMat) {
+      refs.breakerLedMat.emissive.set(
+        activePowerSource === 'NEPA'
+          ? '#10b981'
+          : activePowerSource === 'SOLAR'
+          ? '#f59e0b'
+          : activePowerSource === 'GEN'
+          ? '#38bdf8'
+          : '#ef4444'
+      );
+      refs.breakerLedMat.emissiveIntensity = effectivePowerOnline ? 1.6 : 0.7;
+    }
+    if (refs.laptopScreenMat) {
+      refs.laptopScreenMat.emissiveIntensity = effectivePowerOnline
+        ? laptopBroken
+          ? 0.6
+          : 1.3
+        : 0.12;
+    }
+  }, [effectivePowerOnline, activePowerSource, lightsOn, acOn, tvActive, isRooftopPoolFloor, laptopBroken]);
 
   const showToast = (msg: string) => {
     setStatusToast(msg);
@@ -376,8 +595,10 @@ export const HotelShortLet2D: React.FC<HotelShortLet2DProps> = ({
     soundEngine.playCoin();
     if (!isBookedHere) {
       showToast(`💻 Set laptop on ${isRooftopPoolFloor ? 'Cabana Table' : suiteArch.workSpot.label} (Check in for suite Wi-Fi & power!).`);
+    } else if (!effectivePowerOnline) {
+      showToast(`🔋 Suite power is OFF — switch ON Backup Gen or Master Power to charge your Laptop!`);
     } else {
-      showToast(`💻 Plugged laptop into ${isRooftopPoolFloor ? 'Rooftop Cabana Table' : suiteArch.workSpot.label}!`);
+      showToast(`💻 Plugged laptop into ${isRooftopPoolFloor ? 'Rooftop Cabana Table' : suiteArch.workSpot.label} (${activePowerSource} Power)!`);
     }
     onOpenLaptop?.();
   };
@@ -561,6 +782,18 @@ export const HotelShortLet2D: React.FC<HotelShortLet2DProps> = ({
     }
     scene.add(sun);
 
+    powerVisualRefs.current.amb = amb;
+    powerVisualRefs.current.hemi = hemi;
+    powerVisualRefs.current.sun = sun;
+    powerVisualRefs.current.suiteLight = null;
+    powerVisualRefs.current.poolLight = null;
+    powerVisualRefs.current.shadeMat = null;
+    powerVisualRefs.current.deskLampMat = null;
+    powerVisualRefs.current.tvScreenMat = null;
+    powerVisualRefs.current.acLedMat = null;
+    powerVisualRefs.current.breakerLedMat = null;
+    powerVisualRefs.current.laptopScreenMat = null;
+
     const accentHex = hotel.accentHex || '#f59e0b';
     const roomGroup = new THREE.Group();
     scene.add(roomGroup);
@@ -596,13 +829,15 @@ export const HotelShortLet2D: React.FC<HotelShortLet2DProps> = ({
         new THREE.MeshStandardMaterial({ color: '#0f172a', roughness: 0.3, metalness: 0.5 })
       );
       lid.position.set(0, 0.135, 0);
+      const laptopScreenMat = new THREE.MeshStandardMaterial({
+        color: '#0f172a',
+        emissive: laptopBroken ? '#ef4444' : '#a855f7',
+        emissiveIntensity: laptopBroken ? 0.6 : 1.3,
+      });
+      powerVisualRefs.current.laptopScreenMat = laptopScreenMat;
       const screen = new THREE.Mesh(
         new THREE.BoxGeometry(0.38, 0.23, 0.01),
-        new THREE.MeshStandardMaterial({
-          color: '#0f172a',
-          emissive: laptopBroken ? '#ef4444' : '#a855f7',
-          emissiveIntensity: laptopBroken ? 0.6 : 1.3,
-        })
+        laptopScreenMat
       );
       screen.position.set(0, 0.135, 0.01);
       lidPivot.add(lid, screen);
@@ -715,6 +950,7 @@ export const HotelShortLet2D: React.FC<HotelShortLet2DProps> = ({
 
       const poolGlow = new THREE.PointLight('#22d3ee', 2.4, 9);
       poolGlow.position.set(poolCenterX, 0.85, poolCenterZ);
+      powerVisualRefs.current.poolLight = poolGlow;
       roomGroup.add(poolGlow);
 
       // Balustrade
@@ -1093,16 +1329,55 @@ export const HotelShortLet2D: React.FC<HotelShortLet2DProps> = ({
       // Nightstand lamp beside bed
       const ns = new THREE.Mesh(new THREE.BoxGeometry(0.62, 0.56, 0.56), timberTrimMat);
       ns.position.set(bed.x + cosB * (bed.w / 2 + 0.48), 0.32, bed.z - sinB * (bed.w / 2 + 0.48));
+      const shadeMat = new THREE.MeshStandardMaterial({ color: '#fef3c7', emissive: '#f59e0b', emissiveIntensity: 1.15 });
+      powerVisualRefs.current.shadeMat = shadeMat;
       const shade = new THREE.Mesh(
         new THREE.ConeGeometry(0.22, 0.28, 12),
-        new THREE.MeshStandardMaterial({ color: '#fef3c7', emissive: '#f59e0b', emissiveIntensity: 1.15 })
+        shadeMat
       );
       shade.position.set(ns.position.x, 0.78, ns.position.z);
       roomGroup.add(ns, shade);
 
       const warmSuiteLight = new THREE.PointLight('#fde68a', 2.6, 12);
       warmSuiteLight.position.set(bed.x, 2.5, bed.z);
+      powerVisualRefs.current.suiteLight = warmSuiteLight;
       roomGroup.add(warmSuiteLight);
+
+      // Wall-mounted Split AC Unit & Smart Power Breaker Box (Back Wall)
+      const acBody = new THREE.Mesh(
+        new THREE.BoxGeometry(1.32, 0.34, 0.28),
+        new THREE.MeshStandardMaterial({ color: '#f8fafc', roughness: 0.28 })
+      );
+      acBody.position.set(bed.x < 0 ? 1.8 : -1.8, 2.62, -roomD / 2 + 0.26);
+      const acVent = new THREE.Mesh(
+        new THREE.BoxGeometry(1.16, 0.06, 0.04),
+        new THREE.MeshStandardMaterial({ color: '#0f172a', roughness: 0.5 })
+      );
+      acVent.position.set(acBody.position.x, 2.49, -roomD / 2 + 0.39);
+      const acLedMat = new THREE.MeshStandardMaterial({
+        color: '#0f172a',
+        emissive: '#38bdf8',
+        emissiveIntensity: 1.4,
+      });
+      powerVisualRefs.current.acLedMat = acLedMat;
+      const acLed = new THREE.Mesh(new THREE.BoxGeometry(0.08, 0.04, 0.04), acLedMat);
+      acLed.position.set(acBody.position.x + 0.5, 2.56, -roomD / 2 + 0.4);
+      roomGroup.add(acBody, acVent, acLed);
+
+      const breakerBox = new THREE.Mesh(
+        new THREE.BoxGeometry(0.38, 0.52, 0.08),
+        new THREE.MeshStandardMaterial({ color: '#334155', roughness: 0.45, metalness: 0.35 })
+      );
+      breakerBox.position.set(-roomW / 2 + 0.16, 1.55, roomD / 2 - 0.95);
+      const breakerLedMat = new THREE.MeshStandardMaterial({
+        color: '#0f172a',
+        emissive: '#10b981',
+        emissiveIntensity: 1.6,
+      });
+      powerVisualRefs.current.breakerLedMat = breakerLedMat;
+      const breakerLed = new THREE.Mesh(new THREE.BoxGeometry(0.04, 0.1, 0.1), breakerLedMat);
+      breakerLed.position.set(-roomW / 2 + 0.2, 1.64, roomD / 2 - 0.95);
+      roomGroup.add(breakerBox, breakerLed);
 
       // TV CONSOLE (clickable!)
       const tvGroup = new THREE.Group();
@@ -1115,9 +1390,11 @@ export const HotelShortLet2D: React.FC<HotelShortLet2DProps> = ({
         new THREE.MeshStandardMaterial({ color: '#09090b', roughness: 0.35 })
       );
       tvBezel.position.set(0, 1.38, -0.1);
+      const tvScreenMat = new THREE.MeshStandardMaterial({ color: '#0f172a', emissive: '#0284c7', emissiveIntensity: 0.56 });
+      powerVisualRefs.current.tvScreenMat = tvScreenMat;
       const tvScreen = new THREE.Mesh(
         new THREE.BoxGeometry(1.92, 1.02, 0.09),
-        new THREE.MeshStandardMaterial({ color: '#0f172a', emissive: '#0284c7', emissiveIntensity: 0.56 })
+        tvScreenMat
       );
       tvScreen.position.set(0, 1.38, -0.08);
       tvGroup.add(tvStand, tvBezel, tvScreen);
@@ -1149,9 +1426,11 @@ export const HotelShortLet2D: React.FC<HotelShortLet2DProps> = ({
         dLegL.position.set(-0.82, (workSpot.surfaceY - 0.08) / 2, 0);
         const dLegR = dLegL.clone();
         dLegR.position.set(0.82, (workSpot.surfaceY - 0.08) / 2, 0);
+        const deskLampMat = new THREE.MeshStandardMaterial({ color: '#fef08a', emissive: '#eab308', emissiveIntensity: 1.0 });
+        powerVisualRefs.current.deskLampMat = deskLampMat;
         const deskLamp = new THREE.Mesh(
           new THREE.ConeGeometry(0.14, 0.18, 10),
-          new THREE.MeshStandardMaterial({ color: '#fef08a', emissive: '#eab308', emissiveIntensity: 1.0 })
+          deskLampMat
         );
         deskLamp.position.set(0.64, workSpot.surfaceY + 0.16, -0.2);
         workTableGroup.add(dTop, dLegL, dLegR, deskLamp);
@@ -1668,6 +1947,11 @@ export const HotelShortLet2D: React.FC<HotelShortLet2DProps> = ({
       showToast('🔑 Book a room first.');
       return;
     }
+    if (!effectivePowerOnline) {
+      showToast('🌑 No Power! Switch ON Backup Gen or Master Power to watch Cable TV.');
+      return;
+    }
+    setTvActive(true);
     avatarTargetRef.current = {
       x: suiteArch.loungeSpot.x,
       z: suiteArch.loungeSpot.z,
@@ -1679,10 +1963,32 @@ export const HotelShortLet2D: React.FC<HotelShortLet2DProps> = ({
     soundEngine.playCoin();
     onUpdateNeeds?.({
       fun: Math.min(100, (gameState.needs?.fun ?? 55) + 32),
-      energy: Math.min(100, (gameState.needs?.energy ?? 75) + 8),
+      energy: Math.min(100, (gameState.needs?.energy ?? 75) + (acOn ? 12 : 8)),
     });
     onAdvanceTime?.(30, false, false);
-    showToast('📺 Relaxed on lounge seating watching DSTV (+32% Fun)!');
+    showToast(`📺 Relaxed on lounge seating watching DSTV (${activePowerSource} Power${acOn ? ' · Split AC Cool' : ''}) (+32% Fun)!`);
+  };
+
+  const handleToggleGenerator = () => {
+    soundEngine.playCoin();
+    setBackupGenOn((prev) => {
+      const next = !prev;
+      showToast(
+        next
+          ? `🔌 ${powerSpec.backupLabel} STARTED! Suite power & AC backup active.`
+          : `🛑 ${powerSpec.backupLabel} switched OFF.`
+      );
+      return next;
+    });
+  };
+
+  const handleToggleMasterBreaker = () => {
+    soundEngine.playCoin();
+    setMasterBreakerOn((prev) => {
+      const next = !prev;
+      showToast(next ? '⚡ Master Suite Power Breaker ON!' : '🌑 Master Suite Breaker OFF (Power Saver).');
+      return next;
+    });
   };
 
   return (
@@ -1712,7 +2018,7 @@ export const HotelShortLet2D: React.FC<HotelShortLet2DProps> = ({
             </div>
           </div>
 
-          <div className="flex items-center justify-center">
+          <div className="flex items-center justify-center gap-2 flex-wrap">
             <div className="px-3.5 py-1.5 rounded-xl bg-stone-900 border border-white/10 text-xs font-mono text-center whitespace-nowrap">
               <span className="font-bold text-white">Floor {currentFloor}/{hotel.floors}</span>
               <span className="mx-1.5 text-stone-500">·</span>
@@ -1724,6 +2030,31 @@ export const HotelShortLet2D: React.FC<HotelShortLet2DProps> = ({
                     : 'Executive Suite Preview'}
               </span>
             </div>
+            <button
+              type="button"
+              onClick={handleToggleMasterBreaker}
+              className={`px-2.5 py-1.5 rounded-xl border text-[11px] font-mono font-bold flex items-center gap-1 cursor-pointer ${
+                activePowerSource === 'NEPA'
+                  ? 'bg-emerald-950/80 border-emerald-500/50 text-emerald-300'
+                  : activePowerSource === 'SOLAR'
+                  ? 'bg-amber-950/80 border-amber-400/50 text-amber-300'
+                  : activePowerSource === 'GEN'
+                  ? 'bg-sky-950/80 border-sky-400/50 text-sky-300'
+                  : 'bg-rose-950/85 border-rose-500/60 text-rose-300'
+              }`}
+              title="Click to toggle Master Suite Power Breaker"
+            >
+              <Zap className="w-3 h-3" />
+              <span>
+                {activePowerSource === 'NEPA'
+                  ? `${powerSpec.gridBand} ON`
+                  : activePowerSource === 'SOLAR'
+                  ? 'Solar Inverter ON'
+                  : activePowerSource === 'GEN'
+                  ? `${powerSpec.backupLabel} ON`
+                  : 'POWER OFF'}
+              </span>
+            </button>
           </div>
 
           <div className="flex items-center justify-center md:justify-end gap-1.5 flex-wrap">
@@ -2042,6 +2373,72 @@ export const HotelShortLet2D: React.FC<HotelShortLet2DProps> = ({
                 <Tv className="w-3.5 h-3.5" />
                 <span>Cable TV</span>
               </button>
+
+              {/* Hotel / Lodge / Shortlet Power & Utility Controls */}
+              <button
+                type="button"
+                onClick={handleToggleGenerator}
+                className={`px-3 py-2 rounded-xl border font-bold text-xs flex items-center gap-1.5 cursor-pointer ${
+                  backupGenOn
+                    ? 'bg-sky-500/20 hover:bg-sky-500/30 border-sky-400/60 text-sky-200'
+                    : 'bg-stone-900 hover:bg-stone-800 border-stone-700 text-stone-400'
+                }`}
+              >
+                <Power className="w-3.5 h-3.5" />
+                <span>{powerSpec.backupLabel}: {backupGenOn ? 'ON' : 'OFF'}</span>
+              </button>
+
+              {powerSpec.hasInverterSolar && (
+                <button
+                  type="button"
+                  onClick={() => {
+                    soundEngine.playCoin();
+                    setSolarInverterOn((v) => !v);
+                  }}
+                  className={`px-3 py-2 rounded-xl border font-bold text-xs flex items-center gap-1.5 cursor-pointer ${
+                    solarInverterOn
+                      ? 'bg-amber-500/20 hover:bg-amber-500/30 border-amber-400/60 text-amber-200'
+                      : 'bg-stone-900 hover:bg-stone-800 border-stone-700 text-stone-400'
+                  }`}
+                >
+                  <Zap className="w-3.5 h-3.5" />
+                  <span>Solar Inverter: {solarInverterOn ? 'ON' : 'OFF'}</span>
+                </button>
+              )}
+
+              <button
+                type="button"
+                onClick={() => {
+                  soundEngine.playCoin();
+                  setLightsOn((v) => !v);
+                }}
+                className={`px-3 py-2 rounded-xl border font-bold text-xs flex items-center gap-1.5 cursor-pointer ${
+                  lightsOn && effectivePowerOnline
+                    ? 'bg-yellow-400/20 hover:bg-yellow-400/30 border-yellow-400/60 text-yellow-200'
+                    : 'bg-stone-900 hover:bg-stone-800 border-stone-700 text-stone-400'
+                }`}
+              >
+                <Lightbulb className="w-3.5 h-3.5" />
+                <span>Lights {lightsOn && effectivePowerOnline ? 'ON' : 'OFF'}</span>
+              </button>
+
+              {!isRooftopPoolFloor && (
+                <button
+                  type="button"
+                  onClick={() => {
+                    soundEngine.playCoin();
+                    setAcOn((v) => !v);
+                  }}
+                  className={`px-3 py-2 rounded-xl border font-bold text-xs flex items-center gap-1.5 cursor-pointer ${
+                    acOn && effectivePowerOnline
+                      ? 'bg-cyan-500/20 hover:bg-cyan-500/30 border-cyan-400/60 text-cyan-200'
+                      : 'bg-stone-900 hover:bg-stone-800 border-stone-700 text-stone-400'
+                  }`}
+                >
+                  <Wind className="w-3.5 h-3.5" />
+                  <span>Split AC {acOn && effectivePowerOnline ? 'ON' : 'OFF'}</span>
+                </button>
+              )}
 
               {hotel.hasRooftopPool && !isRooftopPoolFloor && (
                 <button

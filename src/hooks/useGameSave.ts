@@ -59,6 +59,9 @@ import {
   BusinessWeeklyAdCampaign,
   PhoneMessage,
   BusinessTaxYearRecord,
+  OwnedFreightShip,
+  FreightVoyageOrder,
+  HomeDisplayedImportItem,
 } from '../types/game';
 import { getRareBnbBillingMode } from '../game/economyData';
 import type { NpcPurchaseRecord } from '../game/dealershipData';
@@ -317,6 +320,12 @@ export interface SaveData {
   businessTaxRecords?: Record<string, BusinessTaxYearRecord>;
   hasImportLicense?: boolean;
   importLicensePurchasedDay?: number;
+  ownedFreightShips?: OwnedFreightShip[];
+  freightVoyages?: FreightVoyageOrder[];
+  apapaFreightRevenueNaira?: number;
+  apapaVoyagesCompleted?: number;
+  homeDisplayImports?: HomeDisplayedImportItem[];
+  lastImportUseByStorageId?: Record<string, number>;
 }
 
 export const MONTHLY_BILL_CYCLE_DAYS = 30;
@@ -651,6 +660,12 @@ export const DEFAULT_SAVE: SaveData = {
   businessTaxRecords: {},
   hasImportLicense: false,
   importLicensePurchasedDay: undefined,
+  ownedFreightShips: [],
+  freightVoyages: [],
+  apapaFreightRevenueNaira: 0,
+  apapaVoyagesCompleted: 0,
+  homeDisplayImports: [],
+  lastImportUseByStorageId: {},
 };
 
 const SLOTS_KEY = 'danfo_express_slots_v2';
@@ -1048,6 +1063,11 @@ function normalizeSave(raw: any): SaveData {
                       ? { lastWashedDay: Math.max(1, Math.round(v.lastWashedDay)) }
                       : {}),
                     wasRestoredAccidented: Boolean(v.wasRestoredAccidented),
+                    isImportedUnit: Boolean(v.isImportedUnit),
+                    totalRepairSpentNaira:
+                      typeof v.totalRepairSpentNaira === 'number' && Number.isFinite(v.totalRepairSpentNaira)
+                        ? Math.max(0, Math.round(v.totalRepairSpentNaira))
+                        : 0,
                   }
                 : v,
             ])
@@ -1295,6 +1315,33 @@ function normalizeSave(raw: any): SaveData {
       typeof parsed.importLicensePurchasedDay === 'number' && Number.isFinite(parsed.importLicensePurchasedDay)
         ? Math.max(1, Math.round(parsed.importLicensePurchasedDay))
         : undefined,
+    ownedFreightShips: Array.isArray(parsed.ownedFreightShips)
+      ? parsed.ownedFreightShips
+          .filter((s: any) => s && typeof s.id === 'string' && typeof s.tierId === 'string')
+          .slice(0, 12)
+      : [],
+    freightVoyages: Array.isArray(parsed.freightVoyages)
+      ? parsed.freightVoyages
+          .filter((v: any) => v && typeof v.id === 'string' && typeof v.shipId === 'string')
+          .slice(0, 40)
+      : [],
+    apapaFreightRevenueNaira:
+      typeof parsed.apapaFreightRevenueNaira === 'number' && Number.isFinite(parsed.apapaFreightRevenueNaira)
+        ? Math.max(0, Math.round(parsed.apapaFreightRevenueNaira))
+        : 0,
+    apapaVoyagesCompleted:
+      typeof parsed.apapaVoyagesCompleted === 'number' && Number.isFinite(parsed.apapaVoyagesCompleted)
+        ? Math.max(0, Math.round(parsed.apapaVoyagesCompleted))
+        : 0,
+    homeDisplayImports: Array.isArray(parsed.homeDisplayImports)
+      ? parsed.homeDisplayImports
+          .filter((d: any) => d && typeof d.storageId === 'string' && typeof d.name === 'string')
+          .slice(0, 12)
+      : [],
+    lastImportUseByStorageId:
+      parsed.lastImportUseByStorageId && typeof parsed.lastImportUseByStorageId === 'object'
+        ? parsed.lastImportUseByStorageId
+        : {},
     businessTaxRecords:
       parsed.businessTaxRecords && typeof parsed.businessTaxRecords === 'object'
         ? parsed.businessTaxRecords

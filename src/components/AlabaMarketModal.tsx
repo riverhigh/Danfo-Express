@@ -42,6 +42,7 @@ interface AlabaMarketModalProps {
     targetAccount: 'BANK' | 'WALLET'
   ) => { ok: boolean; earnedNaira: number; msg: string };
   onNavigateToAlabaBuyer: (hubId: AlabaWholesaleHubId) => void;
+  onSendAlabaToHomeStorage?: (itemId: AlabaGoodsId, qty: number) => { ok: boolean; msg: string };
 }
 
 export const AlabaMarketModal: React.FC<AlabaMarketModalProps> = ({
@@ -58,6 +59,7 @@ export const AlabaMarketModal: React.FC<AlabaMarketModalProps> = ({
   onBuyAlabaGoodsToVehicle,
   onSellAlabaCargoAtHub,
   onNavigateToAlabaBuyer,
+  onSendAlabaToHomeStorage,
 }) => {
   const [categoryFilter, setCategoryFilter] = useState<'ALL' | 'SOLAR' | 'FURNITURE' | 'ELECTRONICS'>('ALL');
   const [payFrom, setPayFrom] = useState<'WALLET' | 'BANK'>('WALLET');
@@ -333,34 +335,50 @@ export const AlabaMarketModal: React.FC<AlabaMarketModalProps> = ({
                           Sell at {hub.shortName} · ₦{(qty * spec.wholesalePriceNaira).toLocaleString()}
                         </div>
                       </div>
-                      {isAtThisHub ? (
-                        <button
-                          type="button"
-                          onClick={() => {
-                            const r = onSellAlabaCargoAtHub(spec.id, qty, targetAccount);
-                            if (r.ok) soundEngine.playCoin();
-                            setNotice({ text: r.msg, ok: r.ok });
-                          }}
-                          className="min-h-[38px] px-3 py-1.5 rounded-lg bg-emerald-500 hover:bg-emerald-400 text-stone-950 font-black text-[11px] cursor-pointer shrink-0"
-                        >
-                          Sell All
-                        </button>
-                      ) : (
-                        <button
-                          type="button"
-                          onClick={() => {
-                            onNavigateToAlabaBuyer(spec.buyerHubId);
-                            setNotice({
-                              text: `📍 GPS set to ${hub.name}! Drive there and offload cargo.`,
-                              ok: true,
-                            });
-                          }}
-                          className="min-h-[38px] px-3 py-1.5 rounded-lg bg-cyan-500 hover:bg-cyan-400 text-stone-950 font-black text-[11px] flex items-center gap-1 cursor-pointer shrink-0"
-                        >
-                          <MapPin className="w-3.5 h-3.5" />
-                          <span>GPS</span>
-                        </button>
-                      )}
+                      <div className="flex items-center gap-1.5 shrink-0">
+                        {onSendAlabaToHomeStorage && (
+                          <button
+                            type="button"
+                            onClick={() => {
+                              const r = onSendAlabaToHomeStorage(spec.id, 1);
+                              if (r.ok) soundEngine.playCoin();
+                              setNotice({ text: r.msg, ok: r.ok });
+                            }}
+                            className="min-h-[38px] px-2.5 py-1.5 rounded-lg bg-indigo-500/25 hover:bg-indigo-500/40 border border-indigo-400/50 text-indigo-200 font-bold text-[10.5px] cursor-pointer shrink-0"
+                            title="Store 1 unit in Home 3D Storage to see & use at home"
+                          >
+                            🏠 Keep 1
+                          </button>
+                        )}
+                        {isAtThisHub ? (
+                          <button
+                            type="button"
+                            onClick={() => {
+                              const r = onSellAlabaCargoAtHub(spec.id, qty, targetAccount);
+                              if (r.ok) soundEngine.playCoin();
+                              setNotice({ text: r.msg, ok: r.ok });
+                            }}
+                            className="min-h-[38px] px-3 py-1.5 rounded-lg bg-emerald-500 hover:bg-emerald-400 text-stone-950 font-black text-[11px] cursor-pointer shrink-0"
+                          >
+                            Sell All
+                          </button>
+                        ) : (
+                          <button
+                            type="button"
+                            onClick={() => {
+                              onNavigateToAlabaBuyer(spec.buyerHubId);
+                              setNotice({
+                                text: `📍 GPS set to ${hub.name}! Drive there and offload cargo.`,
+                                ok: true,
+                              });
+                            }}
+                            className="min-h-[38px] px-3 py-1.5 rounded-lg bg-cyan-500 hover:bg-cyan-400 text-stone-950 font-black text-[11px] flex items-center gap-1 cursor-pointer shrink-0"
+                          >
+                            <MapPin className="w-3.5 h-3.5" />
+                            <span>GPS</span>
+                          </button>
+                        )}
+                      </div>
                     </div>
                   );
                 })}

@@ -59,7 +59,10 @@ import {
   BusinessWeeklyAdCampaign,
   BusinessAdTargetType,
   BusinessTaxYearRecord,
+  OwnedFreightShip,
+  FreightVoyageOrder,
 } from '../types/game';
+import { getHotelPowerSpec } from './HotelShortLet2D';
 import { PHONE_MESSAGE_EXPIRY_DAYS } from '../game/economyData';
 import {
   NAIJAVEST_STOCKS,
@@ -334,6 +337,7 @@ interface PhoneModalProps {
       clearingFeeNaira: number;
       expectedProfitNaira?: number;
       alreadyAgentPriced?: boolean;
+      useOwnedShipId?: string;
     },
     payFrom: 'WALLET' | 'BANK'
   ) => boolean;
@@ -610,6 +614,9 @@ interface PhoneModalProps {
   ) => { ok: boolean; msg: string };
   hasImportLicense?: boolean;
   onBuyImportLicense?: (payFrom: 'BANK' | 'WALLET') => { ok: boolean; msg: string };
+  ownedFreightShips?: OwnedFreightShip[];
+  freightVoyages?: FreightVoyageOrder[];
+  onSendAlabaToHomeStorage?: (itemId: AlabaGoodsId, qty: number) => { ok: boolean; msg: string };
 }
 
 export type PhoneApp =
@@ -975,8 +982,12 @@ export const PhoneModal: React.FC<PhoneModalProps> = ({
   onFileBusinessTax,
   hasImportLicense = false,
   onBuyImportLicense,
+  ownedFreightShips = [],
+  freightVoyages = [],
+  onSendAlabaToHomeStorage: _onSendAlabaToHomeStorage,
 }) => {
   const [importLicenseNotice, setImportLicenseNotice] = useState<{ ok: boolean; msg: string } | null>(null);
+  const [selectedImportShipId, setSelectedImportShipId] = useState<string>('');
   const [careerShiftNotice, setCareerShiftNotice] = useState<{ ok: boolean; msg: string } | null>(null);
   const [outDriveRegFeedback, setOutDriveRegFeedback] = useState<string | null>(null);
   const [showPlugMiniGame, setShowPlugMiniGame] = useState<boolean>(false);
@@ -6937,6 +6948,11 @@ export const PhoneModal: React.FC<PhoneModalProps> = ({
           {/* ======================================================== */}
           {activeApp === 'CAR_IMPORT' && (() => {
             const availBalance = importPayFrom === 'BANK' ? gameState.bankBalanceNaira : gameState.walletNaira;
+            const availableShips = ownedFreightShips.filter(
+              (s) => !freightVoyages.some((v) => !v.claimed && v.shipId === s.id)
+            );
+            const chosenImportShip =
+              availableShips.find((s) => s.id === selectedImportShipId) || null;
             const q = importSearch.trim().toLowerCase();
             const importVehicles = DEALERSHIP_VEHICLES.filter((v) => {
               if (v.price <= 0) return false;
@@ -7040,8 +7056,8 @@ export const PhoneModal: React.FC<PhoneModalProps> = ({
                     </div>
                     <div className="text-[9.5px] text-stone-300">
                       {hasImportLicense
-                        ? 'Agent wholesale pricing active: -25% Cars/Parts/Engines, -28% Goods Containers, -25% Ramazon USD, -35% Customs Duty.'
-                        : 'Buy the ₦200M Import License to unlock Agent Price on Cars, Goods Containers, and Ramazon shipments.'}
+                        ? '-32% Agent Price ACTIVE on Cars, Goods Containers, Ramazon USD & Apapa Clearing + Freight Ships unlocked at Apapa Port!'
+                        : 'Buy the ₦200M Import License for -32% Agent Price on Cars, Goods, Ramazon & Port Duty + unlock owning Freight Ships!'}
                     </div>
                     {importLicenseNotice && (
                       <div className={importLicenseNotice.ok ? 'text-emerald-300 font-bold' : 'text-rose-300 font-bold'}>
@@ -7049,6 +7065,32 @@ export const PhoneModal: React.FC<PhoneModalProps> = ({
                       </div>
                     )}
                   </div>
+
+                  {ownedFreightShips.length > 0 && (
+                    <div className="p-2.5 rounded-xl bg-indigo-950/45 border border-indigo-400/50 space-y-1.5 text-[10px]">
+                      <div className="font-black text-indigo-200 flex items-center justify-between gap-2">
+                        <span>🚢 Use Own Apapa Freight Ship (₦0 Clearing Fee)</span>
+                        <span className="font-mono text-emerald-300">
+                          {chosenImportShip ? '₦0 PORT FEE' : 'Public Carrier'}
+                        </span>
+                      </div>
+                      <select
+                        value={chosenImportShip ? chosenImportShip.id : ''}
+                        onChange={(e) => setSelectedImportShipId(e.target.value)}
+                        className="w-full px-2.5 py-1.5 rounded-lg bg-stone-950 border border-stone-700 text-white font-bold text-[10px]"
+                      >
+                        <option value="">Public Cargo Vessel (Standard Apapa Clearing Fee)</option>
+                        {ownedFreightShips.map((ship) => {
+                          const busy = freightVoyages.some((v) => !v.claimed && v.shipId === ship.id);
+                          return (
+                            <option key={ship.id} value={ship.id} disabled={busy}>
+                              {ship.shipName} ({ship.containerCapacity}c) {busy ? '— At Sea' : '— Ready (₦0 Port Fee)'}
+                            </option>
+                          );
+                        })}
+                      </select>
+                    </div>
+                  )}
 
                   {(portStoredVehicles.length > 0 || accidentRepairTasks.some((t) => t.status !== 'COMPLETED')) && (
                     <div className="p-2.5 rounded-xl bg-amber-950/40 border border-amber-400/45 text-[10px] text-amber-200 space-y-1">
@@ -7108,7 +7150,7 @@ export const PhoneModal: React.FC<PhoneModalProps> = ({
                         const baseClearing = Math.max(85000, Math.round(basePrice * 0.08));
                         const pricing = getImportOrderPricing(basePrice, baseClearing, 'VEHICLE', hasImportLicense);
                         const price = pricing.finalCostNaira;
-                        const clearing = pricing.finalClearingNaira;
+                        const clearing = chosenImportShip ? 0 : pricing.finalClearingNaira;
                         const parts = isAcc ? v.requiredRepairParts || ['BUMPER_FRAME', 'WINDSHIELD_GLASS', 'RADIATOR'] : [];
                         const owned = ownedVehicles.includes(v.id);
                         const canAfford = availBalance >= price;
@@ -7126,7 +7168,7 @@ export const PhoneModal: React.FC<PhoneModalProps> = ({
                                   )}
                                 </div>
                                 <div className="text-[10px] font-mono text-stone-400">
-                                  Clear at Apapa: ₦{clearing.toLocaleString()} · {v.outDriveTier === 'OUTDRIVE_X' ? 'OutDrive X' : v.category}
+                                  Clear at Apapa: ₦{clearing.toLocaleString()}{chosenImportShip ? ' (Own Ship ✓)' : ''} · {v.outDriveTier === 'OUTDRIVE_X' ? 'OutDrive X' : v.category}
                                 </div>
                               </div>
                               <div className="text-right font-mono shrink-0">
@@ -7157,6 +7199,7 @@ export const PhoneModal: React.FC<PhoneModalProps> = ({
                                     costNaira: price,
                                     clearingFeeNaira: clearing,
                                     alreadyAgentPriced: pricing.isAgentPrice,
+                                    useOwnedShipId: chosenImportShip?.id,
                                   },
                                   importPayFrom
                                 );
@@ -7195,7 +7238,7 @@ export const PhoneModal: React.FC<PhoneModalProps> = ({
                         ).length;
                         const pricing = getImportOrderPricing(part.importCostNaira, part.importClearingFeeNaira, 'PART', hasImportLicense);
                         const partCost = pricing.finalCostNaira;
-                        const partClear = pricing.finalClearingNaira;
+                        const partClear = chosenImportShip ? 0 : pricing.finalClearingNaira;
                         const canAfford = availBalance >= partCost;
                         return (
                           <div
@@ -7251,6 +7294,7 @@ export const PhoneModal: React.FC<PhoneModalProps> = ({
                                     costNaira: partCost,
                                     clearingFeeNaira: partClear,
                                     alreadyAgentPriced: pricing.isAgentPrice,
+                                    useOwnedShipId: chosenImportShip?.id,
                                   },
                                   importPayFrom
                                 );
@@ -7277,7 +7321,7 @@ export const PhoneModal: React.FC<PhoneModalProps> = ({
                     IMPORT_GOODS_PACKAGES.map((pkg) => {
                       const pricing = getImportOrderPricing(pkg.costNaira, pkg.clearingFeeNaira, 'GOODS', hasImportLicense);
                       const goodsCost = pricing.finalCostNaira;
-                      const goodsClear = pricing.finalClearingNaira;
+                      const goodsClear = chosenImportShip ? 0 : pricing.finalClearingNaira;
                       const canAfford = availBalance >= goodsCost;
                       return (
                         <div key={pkg.id} className="p-3 bg-stone-900 border border-stone-800 rounded-xl space-y-2">
@@ -7310,6 +7354,7 @@ export const PhoneModal: React.FC<PhoneModalProps> = ({
                                   clearingFeeNaira: goodsClear,
                                   expectedProfitNaira: pkg.expectedProfitNaira,
                                   alreadyAgentPriced: pricing.isAgentPrice,
+                                  useOwnedShipId: chosenImportShip?.id,
                                 },
                                 importPayFrom
                               );
@@ -7334,7 +7379,7 @@ export const PhoneModal: React.FC<PhoneModalProps> = ({
                       const baseClearFee = Math.round(baseEngPrice * 0.12);
                       const pricing = getImportOrderPricing(baseEngPrice, baseClearFee, 'ENGINE', hasImportLicense);
                       const engPrice = pricing.finalCostNaira;
-                      const clearFee = pricing.finalClearingNaira;
+                      const clearFee = chosenImportShip ? 0 : pricing.finalClearingNaira;
                       const canAfford = availBalance >= engPrice;
                       return (
                         <div key={v.id} className="p-3 bg-stone-900 border border-stone-800 rounded-xl space-y-2">
@@ -7365,6 +7410,7 @@ export const PhoneModal: React.FC<PhoneModalProps> = ({
                                   costNaira: engPrice,
                                   clearingFeeNaira: clearFee,
                                   alreadyAgentPriced: pricing.isAgentPrice,
+                                  useOwnedShipId: chosenImportShip?.id,
                                 },
                                 importPayFrom
                               );
@@ -7531,6 +7577,7 @@ export const PhoneModal: React.FC<PhoneModalProps> = ({
                     const total = h.nightlyRateNaira * shortLetNights;
                     const isBooked = bookedHotel?.hotelId === h.id;
                     const canAfford = availBal >= total;
+                    const hotelPower = getHotelPowerSpec(h.id);
                     return (
                       <div key={h.id} className="p-3 bg-stone-900 border border-stone-800 rounded-2xl space-y-2">
                         <div className="flex items-start justify-between gap-2">
@@ -7539,6 +7586,9 @@ export const PhoneModal: React.FC<PhoneModalProps> = ({
                               <span className="text-xs font-black text-white truncate">{h.name}</span>
                               <span className="px-1.5 py-0.5 rounded bg-stone-800 text-amber-300 text-[9px] font-mono">
                                 {h.floors}F
+                              </span>
+                              <span className="px-1.5 py-0.5 rounded bg-emerald-500/15 text-emerald-300 text-[9px] font-mono">
+                                {hotelPower.badgeText}
                               </span>
                               {h.hasRooftopPool && (
                                 <span className="px-1.5 py-0.5 rounded bg-cyan-500/20 text-cyan-300 text-[9px] font-mono flex items-center gap-0.5">

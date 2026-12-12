@@ -1371,7 +1371,7 @@ export interface VehicleResaleValuation {
   acquiredCostNaira: number;
   estimatedProfitNaira: number;
   mileageKm: number;
-  conditionTag: 'OWNED (-30% LOSS)' | 'RESTORED FLIP' | 'MINT FLIP' | 'CLEAN USED' | 'SALVAGE' | 'KNOCKED ENGINE';
+  conditionTag: 'RESTORED FLIP' | 'MINT FLIP' | 'CLEAN USED' | 'WELL USED' | 'SALVAGE' | 'KNOCKED ENGINE';
   canSellNow: boolean;
   blockedReason?: string;
 }
@@ -1395,8 +1395,18 @@ export function computeVehicleResaleValuation(
     typeof maint?.engineHealth === 'number' && Number.isFinite(maint.engineHealth)
       ? Math.max(0, Math.min(100, maint.engineHealth))
       : 100;
+  const washShine =
+    typeof maint?.washShinePercent === 'number' && Number.isFinite(maint.washShinePercent)
+      ? Math.max(0, Math.min(100, maint.washShinePercent))
+      : 70;
   const isAccidented = Boolean(maint?.isAccidented);
   const engineKnocked = Boolean(maint?.engineKnocked);
+  const wasRestoredAccidented = Boolean(maint?.wasRestoredAccidented);
+  const isImportedUnit = Boolean(maint?.isImportedUnit);
+  const repairSpent =
+    typeof maint?.totalRepairSpentNaira === 'number' && Number.isFinite(maint.totalRepairSpentNaira)
+      ? Math.max(0, Math.round(maint.totalRepairSpentNaira))
+      : 0;
 
   const defaultAcquired = isStarterFree
     ? 0
@@ -1408,24 +1418,44 @@ export function computeVehicleResaleValuation(
       ? Math.round(maint.acquiredCostNaira)
       : defaultAcquired;
 
-  const baseCostBasis = acquiredCostNaira > 0 ? acquiredCostNaira : retail;
+  const totalCostBasis = Math.max(acquiredCostNaira + repairSpent, isStarterFree ? 2_200_000 : retail * 0.65);
 
   let resalePriceNaira: number;
-  let conditionTag: VehicleResaleValuation['conditionTag'] = 'OWNED (-30% LOSS)';
+  let conditionTag: VehicleResaleValuation['conditionTag'] = 'CLEAN USED';
 
   if (engineKnocked) {
     conditionTag = 'KNOCKED ENGINE';
-    resalePriceNaira = Math.round((baseCostBasis * 0.42) / 1000) * 1000;
+    resalePriceNaira = Math.round((Math.max(retail * 0.42, acquiredCostNaira * 0.45)) / 1000) * 1000;
   } else if (isAccidented) {
     conditionTag = 'SALVAGE';
     const partsLeft = Array.isArray(maint?.damagedParts) ? maint!.damagedParts.length : 2;
-    const salvageFactor = Math.max(0.35, 0.54 - partsLeft * 0.05);
-    resalePriceNaira = Math.round((baseCostBasis * salvageFactor) / 1000) * 1000;
+    const salvageFactor = Math.max(0.45, 0.66 - partsLeft * 0.04);
+    resalePriceNaira = Math.round((retail * salvageFactor) / 1000) * 1000;
+  } else if (wasRestoredAccidented) {
+    // Fully repaired salvage/accidented flip commands genuine market upside above total cost + repairs
+    conditionTag = 'RESTORED FLIP';
+    const qualityMult =
+      1.18 +
+      (engineHealth >= 90 ? 0.04 : 0) +
+      (maint?.acWorking ? 0.03 : 0) +
+      (washShine >= 75 ? 0.03 : 0);
+    resalePriceNaira =
+      Math.round(Math.max(retail * qualityMult, totalCostBasis * 1.24) / 5_000) * 5_000;
+  } else if (isImportedUnit) {
+    // Clean Apapa import flips directly to Lagos dealers at solid margin above landed cost
+    conditionTag = 'MINT FLIP';
+    const qualityMult = 1.18 + (maint?.acWorking ? 0.03 : 0) + (washShine >= 75 ? 0.03 : 0);
+    resalePriceNaira =
+      Math.round(Math.max(retail * qualityMult, totalCostBasis * 1.25) / 5_000) * 5_000;
   } else {
-    // Selling your own personal vehicle always takes a flat -30% depreciation loss (70% payout).
-    // If you want to flip cars for profit, import resale units via Apapa Import!
-    conditionTag = 'OWNED (-30% LOSS)';
-    resalePriceNaira = Math.round((baseCostBasis * 0.70) / 1000) * 1000;
+    const cleanFactor =
+      engineHealth >= 88 && mileageKm < 80
+        ? 0.88
+        : engineHealth >= 75
+          ? 0.80
+          : 0.72;
+    conditionTag = cleanFactor >= 0.80 ? 'CLEAN USED' : 'WELL USED';
+    resalePriceNaira = Math.round((retail * cleanFactor) / 1000) * 1000;
   }
 
   let canSellNow = true;
@@ -1441,13 +1471,96 @@ export function computeVehicleResaleValuation(
   return {
     resalePriceNaira,
     retailPriceNaira: retail,
-    acquiredCostNaira,
-    estimatedProfitNaira: resalePriceNaira - acquiredCostNaira,
+    acquiredCostNaira: acquiredCostNaira + repairSpent,
+    estimatedProfitNaira: resalePriceNaira - (acquiredCostNaira + repairSpent),
     mileageKm,
     conditionTag,
     canSellNow,
     blockedReason,
   };
+}
+
+export interface NpcDealershipOfferQuote {
+  dealershipId: DealershipId;
+  dealershipName: string;
+  shortName: string;
+  icon: string;
+  accentColor: string;
+  locationName: string;
+  isSpecialtyMatch: boolean;
+  offerPriceNaira: number;
+  maxNegotiatedPriceNaira: number;
+  estimatedProfitNaira: number;
+  specialtyBadge: string;
+  quoteText: string;
+}
+
+export function computeNpcDealershipOffers(
+  vehicleId: string,
+  maint?: Partial<VehicleMaintenanceState> | null
+): NpcDealershipOfferQuote[] {
+  const spec = DEALERSHIP_VEHICLE_MAP[vehicleId];
+  const baseVal = computeVehicleResaleValuation(vehicleId, maint);
+  const isCleanOrFlip = !maint?.isAccidented && !maint?.engineKnocked;
+
+  return DEALERSHIP_SHOWROOMS.map((showroom) => {
+    let multiplier = 0.96;
+    let specialtyBadge = 'STANDARD DEALER BID';
+    let quoteText = `"We buy clean Lagos units daily. Drop the keys at ${showroom.shortName} for instant payout."`;
+
+    const isPrimaryMatch = spec?.dealershipId === showroom.id;
+    const isSuvOrPickup = spec?.category === 'SUV' || spec?.category === 'PICKUP';
+    const isSuperOrLuxury = spec?.category === 'SUPERCAR' || (spec?.price || 0) >= 60_000_000;
+    const isHeavyOrCommercial = spec?.category === 'HEAVY' || spec?.category === 'DANFO' || spec?.category === 'KEKE';
+
+    if (isPrimaryMatch) {
+      multiplier = isCleanOrFlip ? 1.12 : 1.04;
+      specialtyBadge = 'SPECIALTY SHOWROOM (+12%)';
+      quoteText = `"That ${spec?.name || 'unit'} fits our ${showroom.shortName} floor perfectly — top-naira offer ready!"`;
+    } else if (showroom.id === 'LADIPO' && maint?.wasRestoredAccidented && isCleanOrFlip) {
+      multiplier = 1.14;
+      specialtyBadge = 'TOKUNBO RESTORE KING (+14%)';
+      quoteText = '"Clean rebuild! Ladipo buyers snap up restored tokunbo cars fast — here is our sharpest bid."';
+    } else if (showroom.id === 'SUPERCARS' && isSuperOrLuxury) {
+      multiplier = 1.10;
+      specialtyBadge = 'EXOTIC BUYER DESK (+10%)';
+      quoteText = '"Victoria Island VIP clients are waiting for luxury stock like this."';
+    } else if (showroom.id === 'PICKUPS' && isSuvOrPickup) {
+      multiplier = 1.09;
+      specialtyBadge = '4X4 & SUV DEMAND (+9%)';
+      quoteText = '"Mainland & Lekki buyers want rugged SUVs and 4x4 trucks today."';
+    } else if (showroom.id === 'HEAVY_TRUCKS' && isHeavyOrCommercial) {
+      multiplier = 1.09;
+      specialtyBadge = 'FLEET HAULAGE BID (+9%)';
+      quoteText = '"We keep Apapa & Dangote fleet rigs moving — strong trade-in cash ready."';
+    } else if (showroom.id === 'ELECTRIC' && spec?.isElectric) {
+      multiplier = 1.15;
+      specialtyBadge = 'EV PREMIUM (+15%)';
+      quoteText = '"Zero-fuel EVs fly off our VI Volt floor — we will beat any petrol dealer quote!"';
+    }
+
+    const offerPriceNaira = Math.max(
+      150_000,
+      Math.round((baseVal.resalePriceNaira * multiplier) / 5_000) * 5_000
+    );
+    const maxNegotiatedPriceNaira =
+      Math.round((offerPriceNaira * (isCleanOrFlip ? 1.11 : 1.06)) / 5_000) * 5_000;
+
+    return {
+      dealershipId: showroom.id,
+      dealershipName: showroom.name,
+      shortName: showroom.shortName,
+      icon: showroom.icon,
+      accentColor: showroom.accentColor,
+      locationName: showroom.locationName,
+      isSpecialtyMatch: isPrimaryMatch || multiplier > 1.02,
+      offerPriceNaira,
+      maxNegotiatedPriceNaira,
+      estimatedProfitNaira: offerPriceNaira - baseVal.acquiredCostNaira,
+      specialtyBadge,
+      quoteText,
+    };
+  }).sort((a, b) => b.offerPriceNaira - a.offerPriceNaira);
 }
 
 export function computeImportedUnitResaleValuation(params: {

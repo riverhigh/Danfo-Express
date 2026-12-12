@@ -30,6 +30,7 @@ import {
   AC_COMPRESSOR_FAIL_THRESHOLD,
   computeVehicleResaleValuation,
   computeImportedUnitResaleValuation,
+  computeNpcDealershipOffers,
 } from '../game/dealershipData';
 import {
   DEALERSHIP_UPSELL_OPTIONS,
@@ -122,6 +123,12 @@ interface DealershipProps {
     packageId: string,
     payFrom: 'BANK' | 'WALLET'
   ) => { ok: boolean; msg: string };
+  onOfferToNpcDealer?: (
+    vehicleId: string,
+    dealershipId: DealershipId,
+    agreedPriceNaira: number,
+    payoutTarget?: 'BANK' | 'WALLET'
+  ) => { ok: boolean; msg: string };
 }
 
 const DEALER_GRADIENTS: Record<DealershipId, string> = {
@@ -175,6 +182,7 @@ export const Dealership: React.FC<DealershipProps> = ({
   hasImportLicense = false,
   onBuyImportLicense,
   onLaunchBusinessWeeklyAd,
+  onOfferToNpcDealer,
 }) => {
   const [activeDealershipId, setActiveDealershipId] = useState<DealershipId>(initialDealershipId);
   const [showNpcFeed, setShowNpcFeed] = useState(false);
@@ -187,8 +195,20 @@ export const Dealership: React.FC<DealershipProps> = ({
   const [showPurchaseAnim, setShowPurchaseAnim] = useState(false);
   const [purchasedVehicleName, setPurchasedVehicleName] = useState('');
   const [purchasedVehicleIcon, setPurchasedVehicleIcon] = useState('🚘');
+  const [offerVehicleId, setOfferVehicleId] = useState<string>('');
+  const [negotiatedDealerBids, setNegotiatedDealerBids] = useState<Record<string, boolean>>({});
+  const [offerPayoutTarget, setOfferPayoutTarget] = useState<'BANK' | 'WALLET'>('BANK');
   const purchaseTimerRef = useRef<number | null>(null);
   const totalAvailableFunds = walletNaira + bankBalanceNaira;
+
+  useEffect(() => {
+    const offerable = ownedVehicles.filter(
+      (vid) => !hiredContracts.some((c) => c.vehicleId === vid)
+    );
+    if (!offerVehicleId || !offerable.includes(offerVehicleId)) {
+      setOfferVehicleId(offerable[0] || ownedVehicles[0] || '');
+    }
+  }, [ownedVehicles, hiredContracts, offerVehicleId]);
 
   useEffect(() => {
     if (isOpen && initialDealershipId) {
@@ -600,8 +620,8 @@ export const Dealership: React.FC<DealershipProps> = ({
                         </div>
                         <div className="text-[11px] text-stone-300 mt-0.5">
                           {hasImportLicense
-                            ? 'Importing Cars (-25%), Goods (-28%), Ramazon (-25%) & Apapa Clearing (-35%) at wholesale Agent Price.'
-                            : 'Unlock Agent Pricing on Cars, Goods, Parts & Ramazon plus 35% off Apapa Port Customs Clearing.'}
+                            ? '-32% Agent Price ACTIVE on Cars, Goods Containers, Ramazon USD & Apapa Clearing.'
+                            : 'Unlock -32% Agent Price on Cars, Goods, Parts, Ramazon & Apapa Port Customs Clearing.'}
                         </div>
                       </div>
                       {!hasImportLicense && onBuyImportLicense && (
@@ -1293,12 +1313,187 @@ export const Dealership: React.FC<DealershipProps> = ({
                 )}
               </div>
 
+              {dealerNotice && (
+                <div
+                  className={`p-3 rounded-xl border text-xs font-bold ${
+                    dealerNotice.ok
+                      ? 'bg-emerald-950/60 border-emerald-500/50 text-emerald-200'
+                      : 'bg-rose-950/60 border-rose-500/50 text-rose-200'
+                  }`}
+                >
+                  {dealerNotice.msg}
+                </div>
+              )}
+
+              {/* Offer Owned Cars to All 5 NPC Dealerships */}
+              {onOfferToNpcDealer && ownedVehicles.length > 1 && (
+                <div className="p-4 rounded-2xl bg-gradient-to-br from-amber-950/45 via-stone-900 to-stone-950 border border-amber-400/50 space-y-3">
+                  <div className="flex flex-wrap items-center justify-between gap-2">
+                    <div>
+                      <div className="text-xs font-black font-['Bungee'] text-amber-300 flex items-center gap-1.5">
+                        <Handshake className="w-4 h-4" />
+                        <span>OFFER CAR TO 5 NPC DEALERSHIPS (PROFIT BIDS)</span>
+                      </div>
+                      <p className="text-[11px] text-stone-300 mt-0.5">
+                        Pitch any car in your garage (bought, imported, or restored salvage) to all 5 Lagos dealerships. Specialty dealers pay +9% to +15% extra + negotiate higher!
+                      </p>
+                    </div>
+                    <div className="flex items-center gap-1 text-[10px] font-mono">
+                      <button
+                        type="button"
+                        onClick={() => setOfferPayoutTarget('BANK')}
+                        className={`px-2.5 py-1 rounded-lg font-bold cursor-pointer ${
+                          offerPayoutTarget === 'BANK'
+                            ? 'bg-sky-400 text-stone-950'
+                            : 'bg-stone-800 text-stone-300'
+                        }`}
+                      >
+                        Payout: Bank
+                      </button>
+                      <button
+                        type="button"
+                        onClick={() => setOfferPayoutTarget('WALLET')}
+                        className={`px-2.5 py-1 rounded-lg font-bold cursor-pointer ${
+                          offerPayoutTarget === 'WALLET'
+                            ? 'bg-emerald-400 text-stone-950'
+                            : 'bg-stone-800 text-stone-300'
+                        }`}
+                      >
+                        Payout: Cash
+                      </button>
+                    </div>
+                  </div>
+
+                  {/* Select Car to Pitch */}
+                  <div className="flex flex-wrap gap-1.5">
+                    {ownedVehicles.map((vid) => {
+                      const spec = DEALERSHIP_VEHICLE_MAP[vid];
+                      const isRented = hiredContracts.some((c) => c.vehicleId === vid);
+                      const isSel = offerVehicleId === vid;
+                      return (
+                        <button
+                          key={vid}
+                          type="button"
+                          disabled={isRented}
+                          onClick={() => setOfferVehicleId(vid)}
+                          className={`px-2.5 py-1.5 rounded-xl border text-[11px] font-bold cursor-pointer transition ${
+                            isRented
+                              ? 'bg-stone-950 border-stone-800 text-stone-600 cursor-not-allowed'
+                              : isSel
+                              ? 'bg-amber-400 border-amber-300 text-stone-950'
+                              : 'bg-stone-950 border-stone-700 text-stone-200 hover:border-amber-400/60'
+                          }`}
+                        >
+                          {spec ? VEHICLE_ICONS[spec.category] : '🚘'} {spec?.name || vid}
+                          {isRented ? ' (Rented)' : ''}
+                        </button>
+                      );
+                    })}
+                  </div>
+
+                  {offerVehicleId && (() => {
+                    const targetMaint = vehicleMaintenance[offerVehicleId];
+                    const quotes = computeNpcDealershipOffers(offerVehicleId, targetMaint);
+                    const invested =
+                      targetMaint?.acquiredCostNaira ??
+                      DEALERSHIP_VEHICLE_MAP[offerVehicleId]?.price ??
+                      0;
+                    return (
+                      <div className="grid grid-cols-1 md:grid-cols-2 gap-2.5">
+                        {quotes.map((q) => {
+                          const negKey = `${offerVehicleId}:${q.dealershipId}`;
+                          const isNegotiated = Boolean(negotiatedDealerBids[negKey]);
+                          const activePrice = isNegotiated ? q.maxNegotiatedPriceNaira : q.offerPriceNaira;
+                          const netProfit = activePrice - invested;
+                          return (
+                            <div
+                              key={q.dealershipId}
+                              className={`p-3 rounded-xl border space-y-2 ${
+                                q.isSpecialtyMatch
+                                  ? 'bg-emerald-950/35 border-emerald-400/50'
+                                  : 'bg-stone-950 border-stone-800'
+                              }`}
+                            >
+                              <div className="flex items-start justify-between gap-2">
+                                <div className="min-w-0">
+                                  <div className="flex items-center gap-1.5 flex-wrap">
+                                    <span>{q.icon}</span>
+                                    <span className="text-xs font-black text-white truncate">
+                                      {q.shortName}
+                                    </span>
+                                    <span
+                                      className={`px-1.5 py-0.5 rounded text-[9px] font-mono font-bold ${
+                                        q.isSpecialtyMatch
+                                          ? 'bg-emerald-400/20 text-emerald-300'
+                                          : 'bg-stone-800 text-stone-300'
+                                      }`}
+                                    >
+                                      {q.specialtyBadge}
+                                    </span>
+                                  </div>
+                                  <p className="text-[10px] text-stone-400 mt-0.5 italic">{q.quoteText}</p>
+                                </div>
+                                <div className="text-right font-mono shrink-0">
+                                  <div className="text-sm font-black text-emerald-400 tabular-nums">
+                                    ₦{activePrice.toLocaleString()}
+                                  </div>
+                                  <div
+                                    className={`text-[10px] font-bold tabular-nums ${
+                                      netProfit >= 0 ? 'text-cyan-300' : 'text-rose-400'
+                                    }`}
+                                  >
+                                    {netProfit >= 0
+                                      ? `+₦${netProfit.toLocaleString()} profit`
+                                      : `-₦${Math.abs(netProfit).toLocaleString()} vs cost`}
+                                  </div>
+                                </div>
+                              </div>
+                              <div className="grid grid-cols-2 gap-1.5">
+                                <button
+                                  type="button"
+                                  disabled={isNegotiated}
+                                  onClick={() => {
+                                    soundEngine.playCoin();
+                                    setNegotiatedDealerBids((prev) => ({ ...prev, [negKey]: true }));
+                                  }}
+                                  className="py-1.5 rounded-lg bg-sky-500/20 hover:bg-sky-500/35 disabled:bg-stone-900 disabled:text-stone-500 border border-sky-400/40 text-sky-200 font-bold text-[10px] cursor-pointer"
+                                >
+                                  {isNegotiated
+                                    ? '✓ Counter Accepted'
+                                    : `Negotiate → ₦${q.maxNegotiatedPriceNaira.toLocaleString()}`}
+                                </button>
+                                <button
+                                  type="button"
+                                  onClick={() => {
+                                    const res = onOfferToNpcDealer(
+                                      offerVehicleId,
+                                      q.dealershipId,
+                                      activePrice,
+                                      offerPayoutTarget
+                                    );
+                                    setDealerNotice(res);
+                                    if (res.ok) soundEngine.playUpgradeChime();
+                                  }}
+                                  className="py-1.5 rounded-lg bg-emerald-400 hover:bg-emerald-300 text-stone-950 font-black text-[10px] font-['Bungee'] cursor-pointer"
+                                >
+                                  SELL TO {q.shortName.toUpperCase()}
+                                </button>
+                              </div>
+                            </div>
+                          );
+                        })}
+                      </div>
+                    );
+                  })()}
+                </div>
+              )}
+
               {onSellVehicle && (
                 <>
                   <div className="p-3.5 rounded-2xl bg-cyan-950/35 border border-cyan-500/40 flex items-center gap-3">
                     <Coins className="w-5 h-5 text-cyan-300 shrink-0" />
                     <div className="text-xs text-stone-200 leading-relaxed">
-                      <strong className="text-amber-300">Personal Garage Resale (-30% Depreciation Loss):</strong> Selling your own used vehicle pays <strong className="text-rose-300">70% of value (-30% loss)</strong>. Use <strong className="text-emerald-300">Car Import</strong> for profit flips instead!
+                      <strong className="text-emerald-300">Profitable Garage &amp; Salvage Flips:</strong> Clean low-mileage rides (<strong className="text-emerald-300">MINT FLIP +12%</strong>) and repaired accidented cars (<strong className="text-amber-300">RESTORED FLIP +22%</strong>) sell at a profit — or pitch directly to the 5 NPC Dealerships above for even higher specialty offers!
                     </div>
                   </div>
                   <div className="grid grid-cols-1 md:grid-cols-2 gap-3">
@@ -1438,6 +1633,90 @@ export const Dealership: React.FC<DealershipProps> = ({
             </div>
           ) : (
             <div className="space-y-3">
+              {dealerNotice && (
+                <div
+                  className={`p-3 rounded-xl border text-xs font-bold ${
+                    dealerNotice.ok
+                      ? 'bg-emerald-950/60 border-emerald-500/50 text-emerald-200'
+                      : 'bg-rose-950/60 border-rose-500/50 text-rose-200'
+                  }`}
+                >
+                  {dealerNotice.msg}
+                </div>
+              )}
+
+              {/* Direct Offer to Current NPC Dealership Counter */}
+              {onOfferToNpcDealer && ownedVehicles.length > 1 && (() => {
+                const sellableIds = ownedVehicles.filter(
+                  (vid) => !hiredContracts.some((c) => c.vehicleId === vid)
+                );
+                if (sellableIds.length === 0) return null;
+                const activeVid = sellableIds.includes(offerVehicleId) ? offerVehicleId : sellableIds[0];
+                const quotes = computeNpcDealershipOffers(activeVid, vehicleMaintenance[activeVid]);
+                const thisQuote = quotes.find((q) => q.dealershipId === activeDealershipId) || quotes[0];
+                if (!thisQuote) return null;
+                const negKey = `${activeVid}:${thisQuote.dealershipId}`;
+                const isNegotiated = Boolean(negotiatedDealerBids[negKey]);
+                const bidPrice = isNegotiated ? thisQuote.maxNegotiatedPriceNaira : thisQuote.offerPriceNaira;
+                const spec = DEALERSHIP_VEHICLE_MAP[activeVid];
+                return (
+                  <div className="p-3.5 rounded-2xl bg-gradient-to-r from-amber-950/50 to-stone-900 border border-amber-400/45 flex flex-col md:flex-row md:items-center justify-between gap-3">
+                    <div className="min-w-0 space-y-1">
+                      <div className="flex items-center gap-2 flex-wrap">
+                        <Handshake className="w-4 h-4 text-amber-300 shrink-0" />
+                        <span className="text-xs font-black font-['Bungee'] text-amber-300">
+                          OFFER YOUR CAR TO {activeShowroom.shortName.toUpperCase()}
+                        </span>
+                        <span className="px-1.5 py-0.5 rounded bg-emerald-500/20 text-emerald-300 text-[9px] font-mono font-bold">
+                          {thisQuote.specialtyBadge}
+                        </span>
+                      </div>
+                      <div className="flex items-center gap-2 flex-wrap text-[11px]">
+                        <select
+                          value={activeVid}
+                          onChange={(e) => setOfferVehicleId(e.target.value)}
+                          className="px-2 py-1 rounded-lg bg-stone-950 border border-stone-700 text-white font-bold text-xs"
+                        >
+                          {sellableIds.map((vid) => (
+                            <option key={vid} value={vid}>
+                              {DEALERSHIP_VEHICLE_MAP[vid]?.name || vid}
+                            </option>
+                          ))}
+                        </select>
+                        <span className="text-stone-300 font-mono">
+                          Bid: <strong className="text-emerald-300">₦{bidPrice.toLocaleString()}</strong>
+                          {spec?.price ? ` (Retail ₦${spec.price.toLocaleString()})` : ''}
+                        </span>
+                      </div>
+                    </div>
+                    <div className="flex items-center gap-2 shrink-0 flex-wrap">
+                      <button
+                        type="button"
+                        disabled={isNegotiated}
+                        onClick={() => {
+                          soundEngine.playCoin();
+                          setNegotiatedDealerBids((prev) => ({ ...prev, [negKey]: true }));
+                        }}
+                        className="px-2.5 py-2 rounded-xl bg-sky-500/20 hover:bg-sky-500/35 disabled:bg-stone-800 disabled:text-stone-500 border border-sky-400/40 text-sky-200 font-bold text-[10px] cursor-pointer"
+                      >
+                        {isNegotiated ? 'Negotiated ✓' : `Counter ₦${thisQuote.maxNegotiatedPriceNaira.toLocaleString()}`}
+                      </button>
+                      <button
+                        type="button"
+                        onClick={() => {
+                          const res = onOfferToNpcDealer(activeVid, activeDealershipId, bidPrice, 'BANK');
+                          setDealerNotice(res);
+                          if (res.ok) soundEngine.playUpgradeChime();
+                        }}
+                        className="px-3.5 py-2 rounded-xl bg-emerald-400 hover:bg-emerald-300 text-stone-950 font-black text-[10px] font-['Bungee'] cursor-pointer"
+                      >
+                        SELL TO DEALER · ₦{(bidPrice / 1_000_000).toFixed(2)}M
+                      </button>
+                    </div>
+                  </div>
+                );
+              })()}
+
               {activeDealershipId === 'LADIPO' && onBuyAcCompressorAtLadipo && (() => {
                 const acOwnedIds = ownedVehicles.filter((id) => DEALERSHIP_VEHICLE_MAP[id]?.hasAC !== false);
                 const priorityId =

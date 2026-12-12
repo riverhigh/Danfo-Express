@@ -2570,8 +2570,8 @@ export class ThreeDrivingEngine {
     if (!hz) return null;
 
     const faceSign = hz.loc.streetFaceSign;
-    // Place the player squarely on the green welcomePad just outside their inward-facing front door
-    const spawnX = hz.doorTriggerX + faceSign * 0.45;
+    // Place the player on the front compound apron cleanly outside the 1.85m door re-entry trigger
+    const spawnX = hz.doorTriggerX + faceSign * 2.35;
     const spawnZ = hz.doorTriggerZ;
     const rawWalkY = this.getWalkSurfaceHeightAt(spawnX, spawnZ);
     const walkY = Number.isFinite(rawWalkY) ? rawWalkY : 0.16;

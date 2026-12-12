@@ -329,7 +329,15 @@ export const StorageSystemModal: React.FC<StorageSystemModalProps> = ({
                         <div className="min-w-0">
                           <div className="text-xs font-bold text-white truncate">{item.name}</div>
                           <div className="text-[10px] text-stone-400 truncate flex items-center gap-1.5">
-                            <span>{item.category === 'CONTRABAND' ? '⚠️ Contraband' : item.category}</span>
+                            <span>
+                              {item.category === 'CONTRABAND'
+                                ? '⚠️ Contraband'
+                                : item.category === 'RAMAZON_CARGO'
+                                ? '📦 Imported (Showcase/Use in Room)'
+                                : item.category === 'ALABA_CARGO'
+                                ? '🔌 Alaba Goods (Showcase/Use in Room)'
+                                : item.category}
+                            </span>
                             {(() => {
                               const f = getFoodFreshnessInfo(item, currentDay);
                               return f.isCooked ? (
