@@ -1,6 +1,9 @@
 import React, { useState } from 'react';
 import {
+  Anchor,
+  Backpack,
   Bitcoin,
+  Box,
   CheckCircle2,
   Clock,
   MapPin,
@@ -11,6 +14,8 @@ import {
   X,
 } from 'lucide-react';
 import {
+  HomeStorageBox,
+  InventoryItem,
   RamazonBuyerHubId,
   RamazonItemId,
   RamazonShipmentRecord,
@@ -20,14 +25,29 @@ import {
   RAMAZON_BUYER_HUBS,
   RAMAZON_CATALOG,
   RAMAZON_MONTHLY_DEAL_LIMIT,
+  RAMAZON_OFFICE_SALE_COOLDOWN_DAYS,
   RAMAZON_PRODUCT_MAP,
   WIRE_COLE_TRANCHE_CAP_NGN,
   WIRE_COLE_TRANCHE_INTERVAL_DAYS,
   btcToUsd,
+  getLiveUsdNgnRate,
+  getRamazonBulkDiscountPercent,
+  getRamazonBulkUnitUsd,
+  getRamazonCustomsDutyNaira,
   getRamazonMonthKey,
+  getRamazonOfficeResellNaira,
+  getRamazonShippingDays,
   getRamazonTrunkCapacity,
   usdToBtc,
 } from '../game/naijaVestAndUnderground';
+import {
+  BAG_MAX_ITEMS,
+  RAMAZON_STORAGE_PREFIX,
+  extractRamazonItemId,
+  getBagTotalItems,
+  getTotalHomeStorageFree,
+  makeRamazonStorageId,
+} from '../game/storageSystem';
 import { DATA_BURN_RATES_MB } from '../game/digitalEcosystem';
 import { BUS_PRESETS } from '../game/config';
 import { soundEngine } from '../audio/soundEngine';
@@ -121,8 +141,12 @@ export interface RamazonStoreViewProps {
   ramazonCargoInventory: Partial<Record<RamazonItemId, number>>;
   ramazonMonthlySales: Record<string, number>;
   ramazonMonthlyDealsUsed?: number;
+  bagInventory?: InventoryItem[];
+  homeStorageBoxes?: HomeStorageBox[];
   onOrderItem?: (itemId: RamazonItemId, qty: number) => { ok: boolean; msg: string };
-  onClaimShipment?: (shipmentId: string) => { ok: boolean; msg: string };
+  onClaimShipment?: (shipmentId: string, destination?: 'VEHICLE' | 'BAG') => { ok: boolean; msg: string };
+  onPinApapaPort?: () => void;
+  onSendToHomeStorage?: (source: 'VEHICLE' | 'BAG', itemId: RamazonItemId, qty: number) => { ok: boolean; msg: string };
   onNavigateToBuyer?: (hubId: RamazonBuyerHubId) => void;
   onOpenDataTopUp?: () => void;
   compact?: boolean;
@@ -133,12 +157,17 @@ export const RamazonStoreView: React.FC<RamazonStoreViewProps> = ({
   dayNumber,
   selectedBusId = 'KEKE_NAPEP',
   laptopBtcBalance,
+  usdtNairaPrice,
   ramazonShipments,
   ramazonCargoInventory,
   ramazonMonthlySales,
   ramazonMonthlyDealsUsed = 0,
+  bagInventory = [],
+  homeStorageBoxes = [],
   onOrderItem,
   onClaimShipment,
+  onPinApapaPort,
+  onSendToHomeStorage,
   onNavigateToBuyer,
   onOpenDataTopUp,
   compact = false,
@@ -146,12 +175,21 @@ export const RamazonStoreView: React.FC<RamazonStoreViewProps> = ({
   const [qtys, setQtys] = useState<Partial<Record<RamazonItemId, number>>>({});
   const [notice, setNotice] = useState<{ text: string; ok: boolean } | null>(null);
 
+  const liveRate = getLiveUsdNgnRate(usdtNairaPrice);
   const trunkCapacity = getRamazonTrunkCapacity(selectedBusId);
   const usedTrunkUnits = (Object.values(ramazonCargoInventory) as Array<number | undefined>).reduce<number>(
     (sum, n) => sum + (Number(n) || 0),
     0
   );
   const freeTrunkSlots = Math.max(0, trunkCapacity - usedTrunkUnits);
+  const usedBagSlots = getBagTotalItems(bagInventory);
+  const freeBagSlots = Math.max(0, BAG_MAX_ITEMS - usedBagSlots);
+  const bagRamazonItems = bagInventory
+    .filter((i) => i.id.startsWith(RAMAZON_STORAGE_PREFIX) && i.quantity > 0)
+    .map((i) => ({ itemId: extractRamazonItemId(i.id), qty: i.quantity }))
+    .filter((entry): entry is { itemId: RamazonItemId; qty: number } => Boolean(entry.itemId));
+  const freeHomeSlots = getTotalHomeStorageFree(homeStorageBoxes);
+
   const vehicleName = BUS_PRESETS[selectedBusId]?.name || selectedBusId;
   const monthKey = getRamazonMonthKey(dayNumber);
   const pendingShipments = ramazonShipments.filter((s) => s.claimedQty < s.qty);
@@ -171,15 +209,15 @@ export const RamazonStoreView: React.FC<RamazonStoreViewProps> = ({
 
   return (
     <div className="space-y-3 text-white pb-4">
-      {/* Header Wallet & Vehicle Trunk Status */}
+      {/* Header Wallet, Vehicle Trunk, Bag & Home Storage Status */}
       <div className="rounded-2xl bg-gradient-to-br from-amber-950/70 via-slate-950 to-cyan-950/60 border border-amber-400/40 p-3 space-y-2">
         <div className="flex flex-wrap items-center justify-between gap-2">
           <div>
             <div className="text-[10px] font-mono font-black uppercase tracking-wider text-amber-300 flex items-center gap-1">
-              <ShoppingBag className="w-3.5 h-3.5" /> Ramazon Global Import · BTC Only
+              <ShoppingBag className="w-3.5 h-3.5" /> Ramazon Global Import · Bulk BTC Wholesale
             </div>
             <div className="text-xs sm:text-sm font-black text-white">
-              Order Overseas Stock with BTC → 7-Day Lagos Delivery → Wholesale Resale
+              Order Bulk (2wk / 2mo) → Clear Apapa Customs → Load Vehicle/Bag → NPC Bulk or Own Office Store
             </div>
           </div>
           <div className="text-right font-mono">
@@ -195,7 +233,15 @@ export const RamazonStoreView: React.FC<RamazonStoreViewProps> = ({
         <div className="flex flex-wrap items-center justify-between gap-2 pt-1 border-t border-white/10 text-[10.5px] font-mono">
           <span className="text-cyan-200 flex items-center gap-1">
             <Truck className="w-3.5 h-3.5 text-cyan-300" />
-            Trunk ({vehicleName}): <strong>{usedTrunkUnits}/{trunkCapacity}</strong> units ({freeTrunkSlots} free)
+            Trunk ({vehicleName}): <strong>{usedTrunkUnits}/{trunkCapacity}</strong>
+          </span>
+          <span className="text-sky-200 flex items-center gap-1">
+            <Backpack className="w-3.5 h-3.5 text-sky-300" />
+            Bag: <strong>{usedBagSlots}/{BAG_MAX_ITEMS}</strong> ({freeBagSlots} free)
+          </span>
+          <span className="text-amber-200 flex items-center gap-1">
+            <Box className="w-3.5 h-3.5 text-amber-300" />
+            Home Box: <strong>{homeStorageBoxes.length > 0 ? `${freeHomeSlots} free` : 'None'}</strong>
           </span>
           <span className={monthlyDealCapHit ? 'text-rose-300 font-black' : 'text-amber-300 font-bold'}>
             Deals: {ramazonMonthlyDealsUsed}/{RAMAZON_MONTHLY_DEAL_LIMIT}/mo
@@ -215,11 +261,25 @@ export const RamazonStoreView: React.FC<RamazonStoreViewProps> = ({
         </div>
       )}
 
-      {/* 7-Day Shipping Queue & Ready-to-Claim Cargo */}
+      {/* Apapa Port Customs & Pickup Queue */}
       {pendingShipments.length > 0 && (
         <div className="rounded-2xl bg-slate-950 border border-cyan-500/40 p-3 space-y-2">
-          <div className="text-[10.5px] font-mono font-black uppercase text-cyan-300">
-            📦 Ramazon 7-Day Import Shipments ({pendingShipments.length})
+          <div className="flex items-center justify-between gap-2">
+            <div className="text-[10.5px] font-mono font-black uppercase text-cyan-300">
+              ⚓ Ramazon Port Shipments ({pendingShipments.length})
+            </div>
+            {onPinApapaPort && (
+              <button
+                type="button"
+                onClick={() => {
+                  onPinApapaPort();
+                  setNotice({ text: '📍 GPS pinned to Apapa Port Customs Wharf (5,270m)!', ok: true });
+                }}
+                className="px-2 py-1 rounded-lg bg-cyan-500/20 hover:bg-cyan-500/35 border border-cyan-400/40 text-cyan-200 text-[10px] font-mono font-bold flex items-center gap-1 cursor-pointer"
+              >
+                <Anchor className="w-3 h-3" /> Apapa Port GPS
+              </button>
+            )}
           </div>
           <div className="space-y-1.5">
             {pendingShipments.map((sh) => {
@@ -227,42 +287,94 @@ export const RamazonStoreView: React.FC<RamazonStoreViewProps> = ({
               const remainingToClaim = sh.qty - sh.claimedQty;
               const arrived = dayNumber >= sh.arrivalDay;
               const daysLeft = Math.max(0, sh.arrivalDay - dayNumber);
+              const dutyNaira =
+                sh.customsDutyNaira ?? getRamazonCustomsDutyNaira(sh.totalUsdCost, liveRate);
+              const cleared = Boolean(sh.portCleared);
+
               return (
                 <div
                   key={sh.id}
-                  className="rounded-xl bg-slate-900 border border-slate-800 p-2.5 flex flex-wrap items-center justify-between gap-2"
+                  className="rounded-xl bg-slate-900 border border-slate-800 p-2.5 space-y-2"
                 >
-                  <div className="min-w-0">
-                    <div className="text-xs font-black text-white">
-                      {spec?.icon} {sh.itemName} × {remainingToClaim}
+                  <div className="flex flex-wrap items-center justify-between gap-2">
+                    <div className="min-w-0">
+                      <div className="text-xs font-black text-white">
+                        {spec?.icon} {sh.itemName} × {remainingToClaim}
+                      </div>
+                      <div className="text-[10px] font-mono text-slate-400">
+                        Ordered Day {sh.orderedDay} ·{' '}
+                        {!arrived ? (
+                          <span className="text-amber-300">In Transit: {daysLeft}d left (Arrives Day {sh.arrivalDay})</span>
+                        ) : !cleared ? (
+                          <span className="text-rose-300 font-bold">
+                            DOCKED AT APAPA PORT · Customs Duty Due: ₦{dutyNaira.toLocaleString()}
+                          </span>
+                        ) : (
+                          <span className="text-emerald-300 font-bold">
+                            PORT CLEARED ✓ Pick up into Vehicle or Bag
+                          </span>
+                        )}
+                      </div>
                     </div>
-                    <div className="text-[10px] font-mono text-slate-400">
-                      Ordered Day {sh.orderedDay} ·{' '}
-                      {arrived ? (
-                        <span className="text-emerald-300 font-bold">ARRIVED IN LAGOS (Ready to Load Trunk)</span>
-                      ) : (
-                        <span className="text-amber-300">In Transit: {daysLeft}d left (Day {sh.arrivalDay})</span>
-                      )}
-                    </div>
+
+                    {!arrived ? (
+                      <span className="px-2.5 py-1 rounded-xl bg-slate-800 text-slate-400 font-mono font-bold text-[10px]">
+                        {daysLeft}d Wait
+                      </span>
+                    ) : !cleared ? (
+                      onPinApapaPort && (
+                        <button
+                          type="button"
+                          onClick={() => {
+                            onPinApapaPort();
+                            setNotice({
+                              text: `⚓ Drive to Apapa Port Terminal (5,270m) to pay ₦${dutyNaira.toLocaleString()} Customs Duty and pick up your goods!`,
+                              ok: true,
+                            });
+                          }}
+                          className="px-3 py-1.5 rounded-xl bg-amber-400 hover:bg-amber-300 text-slate-950 font-black text-[11px] flex items-center gap-1 cursor-pointer"
+                        >
+                          <Anchor className="w-3.5 h-3.5" />
+                          <span>Clear at Port (₦{dutyNaira.toLocaleString()})</span>
+                        </button>
+                      )
+                    ) : (
+                      <div className="flex items-center gap-1.5">
+                        <button
+                          type="button"
+                          disabled={freeTrunkSlots <= 0}
+                          onClick={() => {
+                            const res = onClaimShipment?.(sh.id, 'VEHICLE');
+                            if (res) {
+                              if (res.ok) soundEngine.playCoin();
+                              setNotice({ text: res.msg, ok: res.ok });
+                            }
+                          }}
+                          className="px-2.5 py-1.5 rounded-xl bg-emerald-500 hover:bg-emerald-400 disabled:bg-slate-800 disabled:text-slate-500 text-slate-950 font-black text-[10.5px] cursor-pointer"
+                        >
+                          {freeTrunkSlots <= 0
+                            ? 'Trunk Full'
+                            : `Load Trunk (${Math.min(remainingToClaim, freeTrunkSlots)})`}
+                        </button>
+                        <button
+                          type="button"
+                          disabled={freeBagSlots <= 0}
+                          onClick={() => {
+                            const res = onClaimShipment?.(sh.id, 'BAG');
+                            if (res) {
+                              if (res.ok) soundEngine.playCoin();
+                              setNotice({ text: res.msg, ok: res.ok });
+                            }
+                          }}
+                          className="px-2.5 py-1.5 rounded-xl bg-sky-400 hover:bg-sky-300 disabled:bg-slate-800 disabled:text-slate-500 text-slate-950 font-black text-[10.5px] cursor-pointer"
+                        >
+                          {freeBagSlots <= 0
+                            ? 'Bag Full'
+                            : `Load Bag (${Math.min(remainingToClaim, freeBagSlots)})`}
+                        </button>
+                      </div>
+                    )}
                   </div>
-                  <button
-                    type="button"
-                    disabled={!arrived || freeTrunkSlots <= 0}
-                    onClick={() => {
-                      const res = onClaimShipment?.(sh.id);
-                      if (res) {
-                        if (res.ok) soundEngine.playCoin();
-                        setNotice({ text: res.msg, ok: res.ok });
-                      }
-                    }}
-                    className="px-3 py-1.5 rounded-xl bg-emerald-500 hover:bg-emerald-400 disabled:bg-slate-800 disabled:text-slate-500 text-slate-950 font-black text-[11px] cursor-pointer"
-                  >
-                    {!arrived
-                      ? `${daysLeft}d Wait`
-                      : freeTrunkSlots <= 0
-                        ? 'Trunk Full'
-                        : `Load Trunk (${Math.min(remainingToClaim, freeTrunkSlots)})`}
-                  </button>
                 </div>
               );
             })}
@@ -270,12 +382,15 @@ export const RamazonStoreView: React.FC<RamazonStoreViewProps> = ({
         </div>
       )}
 
-      {/* Loaded Trunk Cargo Inventory + GPS Pin to Buyer */}
-      {usedTrunkUnits > 0 && (
-        <div className="rounded-2xl bg-emerald-950/30 border border-emerald-500/40 p-3 space-y-2">
-          <div className="text-[10.5px] font-mono font-black uppercase text-emerald-300">
-            🚗 Loaded in Vehicle Trunk — Drive to Buyer Hub to Sell
+      {/* Loaded Cargo Inventory (Vehicle Trunk + Driver Bag) + Send to Home Storage + Buyer GPS */}
+      {(usedTrunkUnits > 0 || bagRamazonItems.length > 0) && (
+        <div className="rounded-2xl bg-emerald-950/30 border border-emerald-500/40 p-3 space-y-2.5">
+          <div className="flex flex-wrap items-center justify-between gap-2">
+            <div className="text-[10.5px] font-mono font-black uppercase text-emerald-300">
+              🚗 Carried Cargo — Sell Bulk to NPC or Send to Home Storage (Own Office Store)
+            </div>
           </div>
+
           <div className="grid grid-cols-1 sm:grid-cols-2 gap-2">
             {(Object.entries(ramazonCargoInventory) as Array<[RamazonItemId, number | undefined]>).map(([itemId, count]) => {
               const qty = Number(count) || 0;
@@ -284,28 +399,93 @@ export const RamazonStoreView: React.FC<RamazonStoreViewProps> = ({
               if (!spec) return null;
               const hub = RAMAZON_BUYER_HUBS[spec.buyerHubId];
               const soldThisMonth = ramazonMonthlySales[`${itemId}_${monthKey}`] || 0;
+              const officePrice = getRamazonOfficeResellNaira(itemId);
               return (
-                <div key={itemId} className="rounded-xl bg-slate-950/90 border border-slate-800 p-2.5 flex items-center justify-between gap-2">
-                  <div className="min-w-0">
-                    <div className="text-xs font-black text-white truncate">
-                      {spec.icon} {spec.name} × {qty}
-                    </div>
-                    <div className="text-[10px] text-emerald-300 font-mono">
-                      ₦{spec.resellPriceNaira.toLocaleString()}/unit · {hub.shortName} ({soldThisMonth}/{spec.monthlyLimit}/mo)
+                <div key={`trunk-${itemId}`} className="rounded-xl bg-slate-950/90 border border-slate-800 p-2.5 space-y-2">
+                  <div className="flex items-start justify-between gap-2">
+                    <div className="min-w-0">
+                      <div className="text-xs font-black text-white truncate">
+                        {spec.icon} {spec.name} × {qty} <span className="text-cyan-300 font-mono text-[10px]">(Trunk)</span>
+                      </div>
+                      <div className="text-[10px] text-emerald-300 font-mono">
+                        NPC: ₦{spec.resellPriceNaira.toLocaleString()} ({soldThisMonth}/{spec.monthlyLimit}/mo) · Office: ₦{officePrice.toLocaleString()}
+                      </div>
                     </div>
                   </div>
-                  {onNavigateToBuyer && (
-                    <button
-                      type="button"
-                      onClick={() => {
-                        onNavigateToBuyer(spec.buyerHubId);
-                        setNotice({ text: `📍 GPS pinned to ${hub.name}! Drive there and tap Offload.`, ok: true });
-                      }}
-                      className="px-2.5 py-1.5 rounded-lg bg-cyan-500 hover:bg-cyan-400 text-slate-950 text-[10px] font-black flex items-center gap-1 cursor-pointer shrink-0"
-                    >
-                      <MapPin className="w-3 h-3" /> GPS
-                    </button>
-                  )}
+                  <div className="flex items-center gap-1.5">
+                    {onSendToHomeStorage && (
+                      <button
+                        type="button"
+                        onClick={() => {
+                          const r = onSendToHomeStorage('VEHICLE', itemId, qty);
+                          setNotice({ text: r.msg, ok: r.ok });
+                        }}
+                        className="flex-1 px-2 py-1.5 rounded-lg bg-amber-400/20 hover:bg-amber-400/35 border border-amber-400/40 text-amber-200 text-[10px] font-black cursor-pointer"
+                      >
+                        📦 → Home Box
+                      </button>
+                    )}
+                    {onNavigateToBuyer && (
+                      <button
+                        type="button"
+                        onClick={() => {
+                          onNavigateToBuyer(spec.buyerHubId);
+                          setNotice({ text: `📍 GPS pinned to ${hub.name}! Drive there and tap Offload.`, ok: true });
+                        }}
+                        className="px-2.5 py-1.5 rounded-lg bg-cyan-500 hover:bg-cyan-400 text-slate-950 text-[10px] font-black flex items-center gap-1 cursor-pointer shrink-0"
+                      >
+                        <MapPin className="w-3 h-3" /> Buyer GPS
+                      </button>
+                    )}
+                  </div>
+                </div>
+              );
+            })}
+
+            {bagRamazonItems.map(({ itemId, qty }) => {
+              const spec = RAMAZON_PRODUCT_MAP[itemId];
+              if (!spec) return null;
+              const hub = RAMAZON_BUYER_HUBS[spec.buyerHubId];
+              const soldThisMonth = ramazonMonthlySales[`${itemId}_${monthKey}`] || 0;
+              const officePrice = getRamazonOfficeResellNaira(itemId);
+              return (
+                <div key={`bag-${itemId}`} className="rounded-xl bg-slate-950/90 border border-sky-500/35 p-2.5 space-y-2">
+                  <div className="flex items-start justify-between gap-2">
+                    <div className="min-w-0">
+                      <div className="text-xs font-black text-white truncate">
+                        {spec.icon} {spec.name} × {qty} <span className="text-sky-300 font-mono text-[10px]">(Driver Bag)</span>
+                      </div>
+                      <div className="text-[10px] text-emerald-300 font-mono">
+                        NPC: ₦{spec.resellPriceNaira.toLocaleString()} ({soldThisMonth}/{spec.monthlyLimit}/mo) · Office: ₦{officePrice.toLocaleString()}
+                      </div>
+                    </div>
+                  </div>
+                  <div className="flex items-center gap-1.5">
+                    {onSendToHomeStorage && (
+                      <button
+                        type="button"
+                        onClick={() => {
+                          const r = onSendToHomeStorage('BAG', itemId, qty);
+                          setNotice({ text: r.msg, ok: r.ok });
+                        }}
+                        className="flex-1 px-2 py-1.5 rounded-lg bg-amber-400/20 hover:bg-amber-400/35 border border-amber-400/40 text-amber-200 text-[10px] font-black cursor-pointer"
+                      >
+                        📦 → Home Box
+                      </button>
+                    )}
+                    {onNavigateToBuyer && (
+                      <button
+                        type="button"
+                        onClick={() => {
+                          onNavigateToBuyer(spec.buyerHubId);
+                          setNotice({ text: `📍 GPS pinned to ${hub.name}!`, ok: true });
+                        }}
+                        className="px-2.5 py-1.5 rounded-lg bg-cyan-500 hover:bg-cyan-400 text-slate-950 text-[10px] font-black flex items-center gap-1 cursor-pointer shrink-0"
+                      >
+                        <MapPin className="w-3 h-3" /> Buyer GPS
+                      </button>
+                    )}
+                  </div>
                 </div>
               );
             })}
@@ -313,13 +493,20 @@ export const RamazonStoreView: React.FC<RamazonStoreViewProps> = ({
         </div>
       )}
 
-      {/* Ramazon Catalog */}
+      {/* Ramazon Catalog with Bulk Tiered Pricing & 2-Week / 2-Month Shipping */}
       <div className={`grid gap-2.5 ${compact ? 'grid-cols-1' : 'grid-cols-1 sm:grid-cols-2'}`}>
         {RAMAZON_CATALOG.map((item) => {
           const qty = Math.max(1, qtys[item.id] ?? 1);
-          const totalUsd = item.buyCostUsd * qty;
+          const unitUsd = getRamazonBulkUnitUsd(item.id, qty);
+          const discountPct = getRamazonBulkDiscountPercent(item.id, qty);
+          const shippingDays = getRamazonShippingDays(qty);
+          const totalUsd = unitUsd * qty;
           const totalBtc = usdToBtc(totalUsd);
-          const totalNairaResell = item.resellPriceNaira * qty;
+          const estDutyNaira = getRamazonCustomsDutyNaira(totalUsd, liveRate);
+          const totalNpcNaira = item.resellPriceNaira * qty;
+          const unitOfficePrice = getRamazonOfficeResellNaira(item.id);
+          const tier10Usd = getRamazonBulkUnitUsd(item.id, 10);
+          const tier50Usd = getRamazonBulkUnitUsd(item.id, 50);
           const soldThisMonth = ramazonMonthlySales[`${item.id}_${monthKey}`] || 0;
           const hub = RAMAZON_BUYER_HUBS[item.buyerHubId];
           const canAfford = btcUsdBalance + 0.5 >= totalUsd;
@@ -344,26 +531,40 @@ export const RamazonStoreView: React.FC<RamazonStoreViewProps> = ({
                   </span>
                 </div>
                 <p className="text-[11px] text-slate-400 leading-snug">{item.description}</p>
-                <div className="grid grid-cols-2 gap-1.5 pt-1 text-[10.5px] font-mono">
+
+                <div className="grid grid-cols-3 gap-1.5 pt-1 text-[10px] font-mono">
                   <div className="rounded-lg bg-slate-900 px-2 py-1">
-                    <div className="text-[9px] text-slate-400">Import Cost (BTC)</div>
-                    <div className="text-amber-300 font-black tabular-nums">${item.buyCostUsd.toLocaleString()}/u</div>
+                    <div className="text-[9px] text-slate-400">
+                      Unit BTC {discountPct > 0 ? <span className="text-emerald-300">(-{discountPct}%)</span> : null}
+                    </div>
+                    <div className="text-amber-300 font-black tabular-nums">${unitUsd.toLocaleString()}/u</div>
                   </div>
                   <div className="rounded-lg bg-slate-900 px-2 py-1">
-                    <div className="text-[9px] text-slate-400">Lagos Wholesale</div>
-                    <div className="text-emerald-300 font-black tabular-nums">₦{item.resellPriceNaira.toLocaleString()}/u</div>
+                    <div className="text-[9px] text-slate-400">NPC Bulk</div>
+                    <div className="text-emerald-300 font-black tabular-nums">₦{(item.resellPriceNaira / 1_000_000).toFixed(2)}M</div>
+                  </div>
+                  <div className="rounded-lg bg-slate-900 px-2 py-1">
+                    <div className="text-[9px] text-slate-400">Own Office (1/2d)</div>
+                    <div className="text-fuchsia-300 font-black tabular-nums">₦{(unitOfficePrice / 1_000_000).toFixed(2)}M</div>
                   </div>
                 </div>
-                <div className="flex items-center justify-between text-[10px] font-mono text-slate-400 pt-0.5">
-                  <span>Buyer: {item.buyerNpc}</span>
-                  <span>Cap: {soldThisMonth}/{item.monthlyLimit}/mo</span>
+
+                <div className="flex flex-wrap items-center justify-between gap-1 text-[9.5px] font-mono text-slate-400 pt-0.5">
+                  <span>
+                    Bulk: 10+ @ <strong className="text-amber-300">${tier10Usd}</strong> · 50+ @ <strong className="text-emerald-300">${tier50Usd}</strong> (2mo)
+                  </span>
+                  <span>Quota: {soldThisMonth}/{item.monthlyLimit}/mo</span>
+                </div>
+                <div className="flex items-center justify-between text-[9.5px] font-mono text-cyan-300/90">
+                  <span>ETA: {shippingDays >= 60 ? '2 Months (60d)' : '2 Weeks (14d)'}</span>
+                  <span>Est. Port Duty: ₦{estDutyNaira.toLocaleString()}</span>
                 </div>
               </div>
 
               <div className="space-y-2 pt-2 border-t border-slate-800/80">
                 <div className="flex items-center justify-between gap-1.5">
-                  <div className="flex items-center gap-1">
-                    {[1, 2, 5, 10].map((presetQty) => (
+                  <div className="flex items-center gap-1 flex-wrap">
+                    {[1, 5, 10, 25, 50].map((presetQty) => (
                       <button
                         key={presetQty}
                         type="button"
@@ -385,7 +586,7 @@ export const RamazonStoreView: React.FC<RamazonStoreViewProps> = ({
                         onNavigateToBuyer(item.buyerHubId);
                         setNotice({ text: `📍 GPS pinned to ${hub.name}!`, ok: true });
                       }}
-                      className="px-2 py-1 rounded-lg bg-slate-900 hover:bg-slate-800 border border-cyan-500/40 text-cyan-300 text-[10px] font-mono font-bold cursor-pointer flex items-center gap-1"
+                      className="px-2 py-1 rounded-lg bg-slate-900 hover:bg-slate-800 border border-cyan-500/40 text-cyan-300 text-[10px] font-mono font-bold cursor-pointer flex items-center gap-1 shrink-0"
                     >
                       <MapPin className="w-3 h-3" /> Buyer GPS
                     </button>
@@ -408,7 +609,7 @@ export const RamazonStoreView: React.FC<RamazonStoreViewProps> = ({
                     {monthlyDealCapHit
                       ? `MONTHLY LIMIT REACHED (${RAMAZON_MONTHLY_DEAL_LIMIT}/${RAMAZON_MONTHLY_DEAL_LIMIT})`
                       : canAfford
-                        ? `BUY ×${qty} (${totalBtc.toFixed(4)} BTC / $${totalUsd.toLocaleString()}) → +₦${totalNairaResell.toLocaleString()}`
+                        ? `BUY ×${qty} (${totalBtc.toFixed(4)} BTC / $${totalUsd.toLocaleString()}) · ${shippingDays >= 60 ? '2mo' : '2wk'} → +₦${totalNpcNaira.toLocaleString()}`
                         : `NEED $${totalUsd.toLocaleString()} BTC IN WALLET`}
                   </span>
                 </button>
@@ -416,6 +617,10 @@ export const RamazonStoreView: React.FC<RamazonStoreViewProps> = ({
             </div>
           );
         })}
+      </div>
+
+      <div className="rounded-xl bg-slate-900/75 border border-slate-800 px-3 py-2 text-[10.5px] text-slate-400">
+        💡 Tip: Send cleared Ramazon goods to a <strong className="text-amber-300">Home 3D Storage Box</strong> and sell through your leased <strong className="text-fuchsia-300">Own Office Store</strong> (1 sale every {RAMAZON_OFFICE_SALE_COOLDOWN_DAYS} days) for +32% higher payout!
       </div>
     </div>
   );
@@ -426,11 +631,13 @@ export interface RamazonOffloadModalProps {
   onClose: () => void;
   dayNumber: number;
   ramazonCargoInventory: Partial<Record<RamazonItemId, number>>;
+  bagInventory?: InventoryItem[];
   ramazonMonthlySales: Record<string, number>;
   onSellRamazonCargo: (
     itemId: RamazonItemId,
     qty: number,
-    targetAccount: 'BANK' | 'WALLET'
+    targetAccount: 'BANK' | 'WALLET',
+    source?: 'VEHICLE' | 'BAG' | 'AUTO'
   ) => { ok: boolean; earnedNaira: number; traceCooled: number; msg: string };
 }
 
@@ -439,6 +646,7 @@ export const RamazonOffloadModal: React.FC<RamazonOffloadModalProps> = ({
   onClose,
   dayNumber,
   ramazonCargoInventory,
+  bagInventory = [],
   ramazonMonthlySales,
   onSellRamazonCargo,
 }) => {
@@ -519,9 +727,11 @@ export const RamazonOffloadModal: React.FC<RamazonOffloadModalProps> = ({
           <div className="space-y-2.5">
             {matchingItems.map((item) => {
               const inTrunk = ramazonCargoInventory[item.id] || 0;
+              const inBag = bagInventory.find((i) => i.id === makeRamazonStorageId(item.id))?.quantity || 0;
+              const totalCarried = inTrunk + inBag;
               const soldThisMonth = ramazonMonthlySales[`${item.id}_${monthKey}`] || 0;
               const remainingMonthlyQuota = Math.max(0, item.monthlyLimit - soldThisMonth);
-              const sellMaxNow = Math.min(inTrunk, remainingMonthlyQuota);
+              const sellMaxNow = Math.min(totalCarried, remainingMonthlyQuota);
 
               return (
                 <div
@@ -538,7 +748,7 @@ export const RamazonOffloadModal: React.FC<RamazonOffloadModalProps> = ({
                       </div>
                     </div>
                     <span className="px-2 py-0.5 rounded-lg bg-cyan-500/15 border border-cyan-400/40 text-[10px] font-mono font-bold text-cyan-200">
-                      Trunk: {inTrunk}
+                      Trunk {inTrunk} · Bag {inBag}
                     </span>
                   </div>
 
@@ -552,7 +762,7 @@ export const RamazonOffloadModal: React.FC<RamazonOffloadModalProps> = ({
                       type="button"
                       disabled={sellMaxNow < 1}
                       onClick={() => {
-                        const r = onSellRamazonCargo(item.id, 1, targetAccount);
+                        const r = onSellRamazonCargo(item.id, 1, targetAccount, 'AUTO');
                         if (r.ok) soundEngine.playCoin();
                         setNotice({ text: r.msg, ok: r.ok });
                       }}
@@ -564,7 +774,7 @@ export const RamazonOffloadModal: React.FC<RamazonOffloadModalProps> = ({
                       type="button"
                       disabled={sellMaxNow < 1}
                       onClick={() => {
-                        const r = onSellRamazonCargo(item.id, sellMaxNow, targetAccount);
+                        const r = onSellRamazonCargo(item.id, sellMaxNow, targetAccount, 'AUTO');
                         if (r.ok) soundEngine.playCoin();
                         setNotice({ text: r.msg, ok: r.ok });
                       }}
@@ -572,8 +782,8 @@ export const RamazonOffloadModal: React.FC<RamazonOffloadModalProps> = ({
                     >
                       {sellMaxNow > 0
                         ? `Sell All ${sellMaxNow} (+₦${(sellMaxNow * item.resellPriceNaira).toLocaleString()})`
-                        : inTrunk === 0
-                          ? 'None in Trunk'
+                        : totalCarried === 0
+                          ? 'None Carried'
                           : 'Monthly Cap Full'}
                     </button>
                   </div>
@@ -586,7 +796,7 @@ export const RamazonOffloadModal: React.FC<RamazonOffloadModalProps> = ({
         <div className="p-3 bg-stone-950 border-t border-stone-800 flex items-center justify-between gap-2 text-[11px] text-stone-400">
           <span className="flex items-center gap-1">
             <Package className="w-3.5 h-3.5 text-cyan-400" />
-            Order more via Laptop or Phone Ramazon App
+            Store at Home Box &amp; sell in Own Office Store (+32%)
           </span>
           <button
             type="button"
@@ -600,3 +810,4 @@ export const RamazonOffloadModal: React.FC<RamazonOffloadModalProps> = ({
     </div>
   );
 };
+

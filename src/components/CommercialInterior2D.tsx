@@ -21,10 +21,12 @@ import {
 } from 'lucide-react';
 import {
   CbcCompanyRecord,
+  HomeStorageBox,
   LeasedOfficeRecord,
   OfficeNpcEmployeeRecord,
   OfficeSpaceSpec,
   OwnedBusinessRecord,
+  RamazonItemId,
   RentedCommercialProperty,
   RoadsideShop,
   RoadsideShopItem,
@@ -34,7 +36,14 @@ import {
   CBC_STORE_CATALOG,
   PHONE_ROOT_COST_NAIRA,
 } from '../game/economyData';
-import { btcToUsd, getRamazonMonthKey } from '../game/naijaVestAndUnderground';
+import {
+  RAMAZON_CATALOG,
+  RAMAZON_OFFICE_SALE_COOLDOWN_DAYS,
+  btcToUsd,
+  getRamazonMonthKey,
+  getRamazonOfficeResellNaira,
+} from '../game/naijaVestAndUnderground';
+import { extractRamazonItemId } from '../game/storageSystem';
 import { soundEngine } from '../audio/soundEngine';
 
 export interface WalkableBusinessSpec {
@@ -97,6 +106,14 @@ interface CommercialInterior2DProps {
     useStolenBtcWash: boolean
   ) => { ok: boolean; msg: string };
   onOpenMyBiz?: () => void;
+  homeStorageBoxes?: HomeStorageBox[];
+  lastRamazonOfficeSaleDay?: number;
+  onSellRamazonAtOwnOffice?: (
+    companyId: string,
+    boxId: string,
+    itemId: RamazonItemId,
+    qty: number
+  ) => { ok: boolean; earnedNaira: number; msg: string };
 }
 
 interface FloorStation {
@@ -149,6 +166,9 @@ export const CommercialInterior2D: React.FC<CommercialInterior2DProps> = ({
   onResellStoreStock,
   onRunAgencyBusinessSale,
   onOpenMyBiz,
+  homeStorageBoxes = [],
+  lastRamazonOfficeSaleDay = 0,
+  onSellRamazonAtOwnOffice,
 }) => {
   const [avatarPos, setAvatarPos] = useState<{ x: number; y: number }>({ x: 50, y: 80 });
   const [selectedStationId, setSelectedStationId] = useState<string>('main-catalog');
@@ -1266,6 +1286,68 @@ export const CommercialInterior2D: React.FC<CommercialInterior2DProps> = ({
                               </div>
                             );
                           })}
+                          {(() => {
+                            const storedRows = homeStorageBoxes.flatMap((box) =>
+                              box.items
+                                .map((entry) => {
+                                  const itemId = extractRamazonItemId(entry.id);
+                                  const spec = itemId ? RAMAZON_CATALOG.find((r) => r.id === itemId) : undefined;
+                                  if (!itemId || !spec || entry.quantity <= 0) return null;
+                                  return { boxId: box.id, itemId, spec, qty: entry.quantity };
+                                })
+                                .filter((r): r is NonNullable<typeof r> => Boolean(r))
+                            );
+                            if (storedRows.length === 0) return null;
+                            const firstComp = companiesAtOffice[0];
+                            const hasStaff = staffAtOffice.length > 0;
+                            const cooldownLeft =
+                              lastRamazonOfficeSaleDay > 0
+                                ? Math.max(
+                                    0,
+                                    RAMAZON_OFFICE_SALE_COOLDOWN_DAYS - (dayNumber - lastRamazonOfficeSaleDay)
+                                  )
+                                : 0;
+                            return (
+                              <div className="p-2 rounded-lg bg-cyan-950/35 border border-cyan-500/35 space-y-1.5">
+                                <div className="flex items-center justify-between text-[10px]">
+                                  <span className="font-bold text-cyan-300">
+                                    📦 Stored Ramazon Office Resale (+32%)
+                                  </span>
+                                  <span className="font-mono text-amber-300">
+                                    {cooldownLeft > 0 ? `Cooldown ${cooldownLeft}d` : '1 sale / 2d ready'}
+                                  </span>
+                                </div>
+                                {storedRows.map((row) => (
+                                  <div
+                                    key={`${row.boxId}-${row.itemId}`}
+                                    className="flex items-center justify-between gap-2 text-[10px] bg-stone-950 px-2 py-1.5 rounded border border-white/10"
+                                  >
+                                    <span className="text-white truncate">
+                                      {row.spec.icon} {row.spec.name} ×{row.qty} · ₦
+                                      {getRamazonOfficeResellNaira(row.itemId).toLocaleString()}/u
+                                    </span>
+                                    <button
+                                      type="button"
+                                      disabled={!onSellRamazonAtOwnOffice || !hasStaff || cooldownLeft > 0}
+                                      onClick={() => {
+                                        if (!onSellRamazonAtOwnOffice || !firstComp) return;
+                                        const res = onSellRamazonAtOwnOffice(
+                                          firstComp.id,
+                                          row.boxId,
+                                          row.itemId,
+                                          row.qty
+                                        );
+                                        setFeedback(res.msg);
+                                      }}
+                                      className="px-2 py-1 rounded bg-cyan-500 hover:bg-cyan-400 disabled:bg-stone-800 disabled:text-stone-500 text-slate-950 font-black cursor-pointer shrink-0"
+                                    >
+                                      Sell ×{row.qty}
+                                    </button>
+                                  </div>
+                                ))}
+                              </div>
+                            );
+                          })()}
                         </div>
                       )}
                     </div>

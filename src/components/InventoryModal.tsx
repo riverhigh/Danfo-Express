@@ -22,6 +22,7 @@ import {
   getVehicleStorageList,
   getVehicleStorageUsed,
   MAX_HOME_STORAGE_BOXES,
+  RAMAZON_STORAGE_PREFIX,
   StorageLocationTarget,
   VEHICLE_STORAGE_MAX_ITEMS,
 } from '../game/storageSystem';
@@ -992,6 +993,49 @@ export const InventoryModal: React.FC<InventoryModalProps> = ({
                       </div>
                     </div>
                   )}
+
+                  {item.id.startsWith(RAMAZON_STORAGE_PREFIX) &&
+                    atHome &&
+                    homeStorageBoxes.length > 0 &&
+                    onTransferStorageItem && (
+                      <div className="flex items-center justify-between gap-2 pt-1 border-t border-stone-800/70 text-[10px] font-mono">
+                        <span className="text-cyan-300">Store Ramazon Stock at Home:</span>
+                        <div className="flex items-center gap-1.5 shrink-0">
+                          <button
+                            type="button"
+                            onClick={() => {
+                              const res = onTransferStorageItem(
+                                { kind: 'BAG' },
+                                { kind: 'HOME_BOX', boxId: homeStorageBoxes[0].id },
+                                item.id,
+                                1
+                              );
+                              addFeedMessage(res.msg);
+                            }}
+                            className="px-2 py-1 rounded-lg bg-cyan-500/20 hover:bg-cyan-500/35 border border-cyan-400/40 text-cyan-200 font-bold cursor-pointer"
+                          >
+                            → Home Box ×1
+                          </button>
+                          {item.quantity > 1 && (
+                            <button
+                              type="button"
+                              onClick={() => {
+                                const res = onTransferStorageItem(
+                                  { kind: 'BAG' },
+                                  { kind: 'HOME_BOX', boxId: homeStorageBoxes[0].id },
+                                  item.id,
+                                  item.quantity
+                                );
+                                addFeedMessage(res.msg);
+                              }}
+                              className="px-2 py-1 rounded-lg bg-emerald-500/20 hover:bg-emerald-500/35 border border-emerald-400/40 text-emerald-200 font-bold cursor-pointer"
+                            >
+                              All ({item.quantity})
+                            </button>
+                          )}
+                        </div>
+                      </div>
+                    )}
 
                   {isEdible && item.quantity > 1 && (
                     <div className="flex items-center justify-between gap-2 pt-1.5 border-t border-stone-800/80 text-[10px] font-mono">

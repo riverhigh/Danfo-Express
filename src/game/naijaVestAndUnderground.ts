@@ -8,6 +8,7 @@ import {
   InsiderStockTip,
   LaptopPrivacyTier,
   LaptopSoftwareId,
+  LaptopTier,
   MarketAssetId,
   NaijaVestPortfolio,
   OwnedBusinessRecord,
@@ -715,12 +716,64 @@ export interface LaptopFraudScenario {
 
 export const LAPTOP_MIN_SPOIL_DAYS = 90; // 3 months minimum before random hardware spoil
 export const LAPTOP_MAX_SPOIL_DAYS = 730; // 2 years maximum before random hardware spoil
+export const HACKED_RIG_MIN_SPOIL_DAYS = 600; // 20 months minimum lifespan
+export const HACKED_RIG_MAX_SPOIL_DAYS = 1_200; // 40 months maximum lifespan
+
+export const STANDARD_PC_FRAUD_MAX_USD = 1_200;
+export const WIRE_COLE_HACKED_RIG_MILESTONE_USD = 100_000;
+export const HACKED_RIG_PRICE_USD = 8_000;
+export const HACKED_RIG_FRAUD_MIN_USD = 1_400;
+export const HACKED_RIG_FRAUD_MAX_USD = 3_000;
+export const HACKED_RIG_MONTHLY_LIMIT = 7;
+export const HACKED_RIG_DAILY_LIMIT = 3;
+export const HACKED_RIG_OP_SOLAR_DRAIN_PCT = 18;
+export const HACKED_RIG_OP_GEN_FUEL_LITERS = 1.8;
+export const HACKED_RIG_OP_NEPA_BILL_NGN = 7_500;
 
 export function rollLaptopNextSpoilDay(fromDay: number): number {
   const safeDay = Math.max(1, Math.floor(Number.isFinite(fromDay) ? fromDay : 1));
   const span = LAPTOP_MAX_SPOIL_DAYS - LAPTOP_MIN_SPOIL_DAYS;
   const offset = LAPTOP_MIN_SPOIL_DAYS + Math.floor(Math.random() * (span + 1));
   return safeDay + offset;
+}
+
+export function rollHackedRigNextSpoilDay(fromDay: number): number {
+  const safeDay = Math.max(1, Math.floor(Number.isFinite(fromDay) ? fromDay : 1));
+  const span = HACKED_RIG_MAX_SPOIL_DAYS - HACKED_RIG_MIN_SPOIL_DAYS;
+  const offset = HACKED_RIG_MIN_SPOIL_DAYS + Math.floor(Math.random() * (span + 1));
+  return safeDay + offset;
+}
+
+export function isScenarioLockedOnStarterPc(scenario: LaptopFraudScenario): boolean {
+  return Boolean(scenario.requiresFraudOS) || scenario.rewardUsdMax > 1_500;
+}
+
+export function getScenarioEffectivePayoutRange(
+  scenario: LaptopFraudScenario,
+  laptopTier: LaptopTier = 'STANDARD',
+  hasSpoofRelay = false
+): { minUsd: number; maxUsd: number; lockedOnStarter: boolean } {
+  const lockedOnStarter = laptopTier !== 'HACKED_RIG' && isScenarioLockedOnStarterPc(scenario);
+  if (laptopTier !== 'HACKED_RIG') {
+    const minUsd = Math.min(STANDARD_PC_FRAUD_MAX_USD, scenario.rewardUsdMin);
+    const rawMax = Math.round(scenario.rewardUsdMax * (hasSpoofRelay ? 1.15 : 1));
+    const maxUsd = Math.min(STANDARD_PC_FRAUD_MAX_USD, Math.max(minUsd, rawMax));
+    return { minUsd, maxUsd, lockedOnStarter };
+  }
+  if (!isScenarioLockedOnStarterPc(scenario)) {
+    const minUsd = scenario.rewardUsdMin;
+    const rawMax = Math.round(scenario.rewardUsdMax * (hasSpoofRelay ? 1.15 : 1));
+    return { minUsd, maxUsd: Math.min(HACKED_RIG_FRAUD_MAX_USD, rawMax), lockedOnStarter: false };
+  }
+  // High-tier scenarios unlocked by the Hacked PC Rig settle in the $1,400 - $3,000 band
+  const ratio = Math.max(0, Math.min(1, (scenario.rewardUsdMin - 1_100) / (4_200 - 1_100)));
+  const minUsd = Math.round((1_400 + ratio * 1_100) / 50) * 50;
+  const baseMax = Math.round((2_100 + ratio * 850) / 50) * 50;
+  const maxUsd = Math.min(
+    HACKED_RIG_FRAUD_MAX_USD,
+    Math.max(minUsd + 200, Math.round(baseMax * (hasSpoofRelay ? 1.08 : 1)))
+  );
+  return { minUsd, maxUsd, lockedOnStarter: false };
 }
 
 export const LAPTOP_FRAUD_SCENARIOS: LaptopFraudScenario[] = [
@@ -1084,7 +1137,26 @@ export const MUILOX_LOUNGE_NPCS: MuiloxLoungeNpc[] = [
 
 export const WIRE_COLE_TRANCHE_CAP_NGN = 2_000_000;
 export const WIRE_COLE_TRANCHE_INTERVAL_DAYS = 3;
-export const RAMAZON_SHIPPING_DAYS = 7;
+export const RAMAZON_STANDARD_SHIPPING_DAYS = 14; // 2 weeks for 1-49 units
+export const RAMAZON_BULK50_SHIPPING_DAYS = 60; // 2 months for 50+ bulk orders
+export const RAMAZON_SHIPPING_DAYS = RAMAZON_STANDARD_SHIPPING_DAYS;
+export const RAMAZON_OFFICE_SALE_COOLDOWN_DAYS = 2;
+export const RAMAZON_CUSTOMS_DUTY_RATE = 0.08; // 8% Apapa Port clearing customs duty
+
+export function getRamazonShippingDays(qty: number): number {
+  return Math.max(1, Math.round(qty)) >= 50 ? RAMAZON_BULK50_SHIPPING_DAYS : RAMAZON_STANDARD_SHIPPING_DAYS;
+}
+
+export function getRamazonCustomsDutyNaira(totalUsdCost: number, liveUsdNgnRate: number): number {
+  return Math.max(
+    15_000,
+    Math.round((Math.max(0, totalUsdCost) * Math.max(1_000, liveUsdNairaFallback(liveUsdNgnRate)) * RAMAZON_CUSTOMS_DUTY_RATE) / 1_000) * 1_000
+  );
+}
+
+function liveUsdNairaFallback(rate: number): number {
+  return typeof rate === 'number' && Number.isFinite(rate) && rate > 800 ? rate : 1_450;
+}
 
 export interface RamazonBuyerHubSpec {
   id: RamazonBuyerHubId;
@@ -1268,6 +1340,37 @@ export const RAMAZON_CATALOG: RamazonProductSpec[] = [
 export const RAMAZON_PRODUCT_MAP: Record<RamazonItemId, RamazonProductSpec> = Object.fromEntries(
   RAMAZON_CATALOG.map((item) => [item.id, item])
 ) as Record<RamazonItemId, RamazonProductSpec>;
+
+export function getRamazonBulkUnitUsd(itemId: RamazonItemId, qty: number): number {
+  const spec = RAMAZON_PRODUCT_MAP[itemId];
+  if (!spec) return 0;
+  const cleanQty = Math.max(1, Math.round(qty));
+  if (itemId === 'eyefon_18_ultra') {
+    if (cleanQty >= 50) return 750;
+    if (cleanQty >= 10) return 890;
+    return 950;
+  }
+  if (cleanQty >= 50) {
+    return Math.max(1, Math.round(spec.buyCostUsd * (750 / 950)));
+  }
+  if (cleanQty >= 10) {
+    return Math.max(1, Math.round(spec.buyCostUsd * (890 / 950)));
+  }
+  return spec.buyCostUsd;
+}
+
+export function getRamazonBulkDiscountPercent(itemId: RamazonItemId, qty: number): number {
+  const spec = RAMAZON_PRODUCT_MAP[itemId];
+  if (!spec || spec.buyCostUsd <= 0) return 0;
+  const unit = getRamazonBulkUnitUsd(itemId, qty);
+  return Math.max(0, Math.round((1 - unit / spec.buyCostUsd) * 100));
+}
+
+export function getRamazonOfficeResellNaira(itemId: RamazonItemId): number {
+  const spec = RAMAZON_PRODUCT_MAP[itemId];
+  if (!spec) return 0;
+  return Math.round((spec.resellPriceNaira * 1.32) / 5_000) * 5_000;
+}
 
 export const RAMAZON_MONTHLY_DEAL_LIMIT = 15;
 export const FRAUD_WEEKLY_HACK_LIMIT = 2;

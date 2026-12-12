@@ -26,8 +26,11 @@ import {
 } from 'lucide-react';
 import {
   HomePowerSummary,
+  HomeStorageBox,
+  InventoryItem,
   LaptopPrivacyTier,
   LaptopSoftwareId,
+  LaptopTier,
   OwnedBusinessRecord,
   OwnedExportBusinessRecord,
   OwnedPropertyRecord,
@@ -52,11 +55,13 @@ import {
   TRACE_SCRUB_COST_NAIRA,
   TRACE_SCRUB_REDUCTION,
   WIRE_COLE_FEE_RATE,
+  WIRE_COLE_HACKED_RIG_MILESTONE_USD,
   WIRE_COLE_MILESTONE_USD,
   WIRE_COLE_MIN_CASHOUT_USD,
   btcToUsd,
   computeLegitCoverSummary,
   getLiveUsdNgnRate,
+  getScenarioEffectivePayoutRange,
 } from '../game/naijaVestAndUnderground';
 import { soundEngine } from '../audio/soundEngine';
 import {
@@ -138,8 +143,22 @@ interface LaptopOSModalProps {
   weeklyFraudHacksUsed?: number;
   onStartFraudTry?: () => { ok: boolean; msg: string };
   onOrderRamazonItem?: (itemId: RamazonItemId, qty: number) => { ok: boolean; msg: string };
-  onClaimRamazonShipment?: (shipmentId: string) => { ok: boolean; msg: string };
+  onClaimRamazonShipment?: (
+    shipmentId: string,
+    destination?: 'VEHICLE' | 'BAG'
+  ) => { ok: boolean; msg: string };
   onNavigateToRamazonBuyer?: (hubId: RamazonBuyerHubId) => void;
+  onPinApapaPort?: () => void;
+  onSendRamazonToHomeStorage?: (
+    source: 'VEHICLE' | 'BAG',
+    itemId: RamazonItemId,
+    qty: number
+  ) => { ok: boolean; msg: string };
+  bagInventory?: InventoryItem[];
+  homeStorageBoxes?: HomeStorageBox[];
+  laptopTier?: LaptopTier;
+  hackedRigReserveCount?: number;
+  onActivateReserveHackedRig?: () => { ok: boolean; msg: string };
   onConsumeOnlineData?: (mbCost: number, opts?: { silentZero?: boolean }) => { ok: boolean; error?: string };
   onOpenDataTopUp?: () => void;
   atHome?: boolean;
@@ -225,6 +244,13 @@ export const LaptopOSModal: React.FC<LaptopOSModalProps> = ({
   onOrderRamazonItem,
   onClaimRamazonShipment,
   onNavigateToRamazonBuyer,
+  onPinApapaPort,
+  onSendRamazonToHomeStorage,
+  bagInventory = [],
+  homeStorageBoxes = [],
+  laptopTier = 'STANDARD',
+  hackedRigReserveCount = 0,
+  onActivateReserveHackedRig,
   onConsumeOnlineData,
   onOpenDataTopUp,
   atHome = false,
@@ -235,6 +261,11 @@ export const LaptopOSModal: React.FC<LaptopOSModalProps> = ({
   hotspotConnectedLaptop = false,
   onConnectHotspot,
 }) => {
+  const isHackedRig = laptopTier === 'HACKED_RIG';
+  const activeBurnRatePerMin = isHackedRig
+    ? DATA_BURN_RATES_MB.HACKED_RIG_ACTIVE_PER_MIN
+    : DATA_BURN_RATES_MB.LAPTOP_FRAUD_AND_RAMAZON_PER_MIN;
+  const fraudLaunchGbLabel = isHackedRig ? '18 GB' : '7 GB';
   const [section, setSection] = useState<DesktopAppId>('FRAUD');
   const [workspace, setWorkspace] = useState<DesktopWorkspace>('OS-1');
   const [windowExpanded, setWindowExpanded] = useState<boolean>(false);
@@ -340,7 +371,7 @@ export const LaptopOSModal: React.FC<LaptopOSModalProps> = ({
     );
     if (!homeWifi && !hotspotNet) return;
     const timer = window.setInterval(() => {
-      const perTickMb = DATA_BURN_RATES_MB.LAPTOP_FRAUD_AND_RAMAZON_PER_MIN * (2 / 60);
+      const perTickMb = activeBurnRatePerMin * (2 / 60);
       const res = onConsumeOnlineData?.(perTickMb, { silentZero: true });
       if (res && !res.ok) {
         setActiveScenario(null);
@@ -366,6 +397,7 @@ export const LaptopOSModal: React.FC<LaptopOSModalProps> = ({
     homeBroadband,
     dayNumber,
     mobileDataMb,
+    activeBurnRatePerMin,
     onConsumeOnlineData,
   ]);
 
@@ -589,8 +621,17 @@ export const LaptopOSModal: React.FC<LaptopOSModalProps> = ({
               <span>{workspace === 'TOR-2' ? 'Tor' : 'OS-1'}</span>
             </button>
 
-            <span className="text-xs font-bold text-white whitespace-nowrap truncate">
-              EkoBook Pro
+            <span className="text-xs font-bold text-white whitespace-nowrap truncate flex items-center gap-1.5">
+              <span>{isHackedRig ? 'Hacked PC Rig' : 'EkoBook Pro'}</span>
+              <span
+                className={`px-1.5 py-0.5 rounded text-[9px] font-mono ${
+                  isHackedRig
+                    ? 'bg-fuchsia-500/20 border border-fuchsia-400/40 text-fuchsia-300'
+                    : 'bg-slate-800 text-slate-300'
+                }`}
+              >
+                {isHackedRig ? '$1.4k–$3k' : 'Cap $1.2k'}
+              </span>
             </span>
 
             <span className="inline-flex items-center gap-1 text-[11px] font-medium text-amber-300/90 whitespace-nowrap min-w-0">
@@ -786,7 +827,7 @@ export const LaptopOSModal: React.FC<LaptopOSModalProps> = ({
             <div className="max-w-md space-y-1.5">
               <h3 className="text-lg font-bold text-white">Workstation Not Connected</h3>
               <p className="text-xs text-slate-400 leading-relaxed">
-                Meet <strong className="text-slate-200">&ldquo;Wire&rdquo; Cole</strong> at Oniru Beach Cabanas or a Lounge to purchase an underground laptop (₦220,000).
+                Meet <strong className="text-slate-200">&ldquo;Wire&rdquo; Cole</strong> at Oniru Beach Cabanas or a Lounge to buy a workstation with Crypto (Starter PC caps fraud at $1,200).
               </p>
             </div>
           </div>
@@ -802,6 +843,19 @@ export const LaptopOSModal: React.FC<LaptopOSModalProps> = ({
               </p>
             </div>
             <div className="flex flex-wrap items-center justify-center gap-2.5">
+              {hackedRigReserveCount > 0 && onActivateReserveHackedRig && (
+                <button
+                  type="button"
+                  onClick={() => {
+                    const res = onActivateReserveHackedRig();
+                    setFeedback({ text: res.msg, kind: res.ok ? 'ok' : 'err' });
+                  }}
+                  className="min-h-[44px] px-4 py-2.5 rounded-xl bg-fuchsia-500 hover:bg-fuchsia-400 text-white font-bold text-xs flex items-center gap-2 cursor-pointer"
+                >
+                  <Zap className="w-4 h-4" />
+                  <span>Deploy Reserve Hacked Rig ({hackedRigReserveCount})</span>
+                </button>
+              )}
               {onToggleLaptopInBag && (
                 <button
                   type="button"
@@ -850,19 +904,34 @@ export const LaptopOSModal: React.FC<LaptopOSModalProps> = ({
                 </span>
               </button>
 
-              <button
-                type="button"
-                onClick={() => {
-                  setFeedback(null);
-                  setSection('COVER');
-                }}
-                className="min-h-[36px] flex items-center gap-1.5 px-3 py-1 rounded-xl bg-slate-900/75 hover:bg-slate-900 border border-white/10 text-xs cursor-pointer transition shrink-0"
-              >
-                <span className="text-[11px] text-slate-400">Cover</span>
-                <span className="font-mono font-bold text-emerald-300 tabular-nums">
-                  {cover.legitCoverScore}/100
-                </span>
-              </button>
+              <div className="flex items-center gap-2 shrink-0">
+                {hackedRigReserveCount > 0 && onActivateReserveHackedRig && (
+                  <button
+                    type="button"
+                    onClick={() => {
+                      const res = onActivateReserveHackedRig();
+                      setFeedback({ text: res.msg, kind: res.ok ? 'ok' : 'err' });
+                    }}
+                    className="min-h-[36px] flex items-center gap-1.5 px-2.5 py-1 rounded-xl bg-fuchsia-500/20 hover:bg-fuchsia-500/35 border border-fuchsia-400/45 text-xs text-fuchsia-200 font-bold cursor-pointer transition"
+                  >
+                    <Zap className="w-3.5 h-3.5" />
+                    <span>Deploy Reserve Rig ({hackedRigReserveCount})</span>
+                  </button>
+                )}
+                <button
+                  type="button"
+                  onClick={() => {
+                    setFeedback(null);
+                    setSection('COVER');
+                  }}
+                  className="min-h-[36px] flex items-center gap-1.5 px-3 py-1 rounded-xl bg-slate-900/75 hover:bg-slate-900 border border-white/10 text-xs cursor-pointer transition shrink-0"
+                >
+                  <span className="text-[11px] text-slate-400">Cover</span>
+                  <span className="font-mono font-bold text-emerald-300 tabular-nums">
+                    {cover.legitCoverScore}/100
+                  </span>
+                </button>
+              </div>
             </div>
 
             {/* Active Rounded OS Window Frame */}
@@ -938,7 +1007,7 @@ export const LaptopOSModal: React.FC<LaptopOSModalProps> = ({
                             ? 'Home Router Not Placed Yet'
                             : mobileDataMb > 0
                               ? 'Offline — Connect Phone Personal Hotspot'
-                              : `No Data — Online Workstation Session Paused (${DATA_BURN_RATES_MB.LAPTOP_FRAUD_AND_RAMAZON_PER_MIN} MB/min)`
+                              : `No Data — Online Workstation Session Paused (${activeBurnRatePerMin} MB/min)`
                       }
                       description={
                         !atHome && phoneLeftAtHome
@@ -1010,7 +1079,7 @@ export const LaptopOSModal: React.FC<LaptopOSModalProps> = ({
                           weeklyFraudHacksUsed >= 2 ? 'text-rose-400' : 'text-amber-300'
                         }`}
                       >
-                        {weeklyFraudHacksUsed}/2 hacks/wk · 7 GB/launch
+                        {weeklyFraudHacksUsed}/2 hacks/wk · {fraudLaunchGbLabel}/launch
                       </div>
                     </div>
 
@@ -1175,9 +1244,13 @@ export const LaptopOSModal: React.FC<LaptopOSModalProps> = ({
                                 type="button"
                                 onClick={() => {
                                   if (signalCursor >= winMin && signalCursor <= winMax) {
-                                    const span = activeScenario.rewardUsdMax - activeScenario.rewardUsdMin;
-                                    const baseUsd = activeScenario.rewardUsdMin + Math.random() * span;
-                                    const rewardUsd = Math.round(baseUsd * (hasSpoofRelay ? 1.15 : 1.0));
+                                    const winRange = getScenarioEffectivePayoutRange(
+                                      activeScenario,
+                                      laptopTier,
+                                      hasSpoofRelay
+                                    );
+                                    const span = Math.max(0, winRange.maxUsd - winRange.minUsd);
+                                    const rewardUsd = Math.round(winRange.minUsd + Math.random() * span);
                                     const res = onCompleteFraudMiniGame?.(
                                       rewardUsd,
                                       activeScenario.baseTraceGain,
@@ -1219,18 +1292,22 @@ export const LaptopOSModal: React.FC<LaptopOSModalProps> = ({
                             const lockedSocks5 =
                               inspectedScenario.tierRequired === 'SOCKS5' && laptopPrivacyTier !== 'SOCKS5';
                             const lockedOs = Boolean(inspectedScenario.requiresFraudOS && !hasFraudOS);
-                            const isLocked = lockedSocks5 || lockedOs;
-                            const lockLabel = lockedOs
-                              ? 'Requires Fraud OS v4'
-                              : lockedSocks5
-                                ? 'Requires SOCKS5 Proxy'
-                                : null;
-                            const maxDisplay = Math.round(
-                              inspectedScenario.rewardUsdMax * (hasSpoofRelay ? 1.15 : 1)
+                            const effRange = getScenarioEffectivePayoutRange(
+                              inspectedScenario,
+                              laptopTier,
+                              hasSpoofRelay
                             );
-                            const minDisplay = Math.round(
-                              inspectedScenario.rewardUsdMin * (hasSpoofRelay ? 1.15 : 1)
-                            );
+                            const lockedStarterRig = effRange.lockedOnStarter;
+                            const isLocked = lockedSocks5 || lockedOs || lockedStarterRig;
+                            const lockLabel = lockedStarterRig
+                              ? 'Requires $100k Wire Cole Hacked PC Rig'
+                              : lockedOs
+                                ? 'Requires Fraud OS v4'
+                                : lockedSocks5
+                                  ? 'Requires SOCKS5 Proxy'
+                                  : null;
+                            const minDisplay = effRange.minUsd;
+                            const maxDisplay = effRange.maxUsd;
                             const traceAdd = Math.round(
                               inspectedScenario.baseTraceGain * activePrivacy.traceMultiplier
                             );
@@ -1282,12 +1359,17 @@ export const LaptopOSModal: React.FC<LaptopOSModalProps> = ({
                                   <div>
                                     <div className="text-[10px] text-slate-400">HW / Data</div>
                                     <div className="font-mono font-semibold text-slate-200 tabular-nums">
-                                      -{inspectedScenario.wearDamage}% · 7 GB
+                                      -{inspectedScenario.wearDamage}% · {fraudLaunchGbLabel}
                                     </div>
                                   </div>
                                 </div>
 
-                                {isLocked ? (
+                                {lockedStarterRig ? (
+                                  <div className="w-full min-h-[46px] py-2.5 px-4 rounded-xl bg-fuchsia-950/50 border border-fuchsia-500/40 text-fuchsia-200 font-semibold text-xs flex items-center justify-center gap-2 text-center">
+                                    <Lock className="w-4 h-4 text-fuchsia-300 shrink-0" />
+                                    <span>{lockLabel} ($1,400–$3,000 ops · $8k Crypto)</span>
+                                  </div>
+                                ) : isLocked ? (
                                   <button
                                     type="button"
                                     onClick={() => setSection('STORE')}
@@ -1309,7 +1391,7 @@ export const LaptopOSModal: React.FC<LaptopOSModalProps> = ({
                                         ? 'Offline — Top Up Data'
                                         : weeklyFraudHacksUsed >= 2
                                           ? 'Weekly Hack Cap Reached (2/2)'
-                                          : 'Launch Spoof Op (-7 GB)'}
+                                          : `Launch Spoof Op (-${fraudLaunchGbLabel})`}
                                     </span>
                                   </button>
                                 )}
@@ -1356,13 +1438,14 @@ export const LaptopOSModal: React.FC<LaptopOSModalProps> = ({
                               const lockedSocks5 =
                                 sc.tierRequired === 'SOCKS5' && laptopPrivacyTier !== 'SOCKS5';
                               const lockedOs = Boolean(sc.requiresFraudOS && !hasFraudOS);
-                              const isLocked = lockedSocks5 || lockedOs;
-                              const maxDisplay = Math.round(
-                                sc.rewardUsdMax * (hasSpoofRelay ? 1.15 : 1)
+                              const effScRange = getScenarioEffectivePayoutRange(
+                                sc,
+                                laptopTier,
+                                hasSpoofRelay
                               );
-                              const minDisplay = Math.round(
-                                sc.rewardUsdMin * (hasSpoofRelay ? 1.15 : 1)
-                              );
+                              const isLocked = lockedSocks5 || lockedOs || effScRange.lockedOnStarter;
+                              const minDisplay = effScRange.minUsd;
+                              const maxDisplay = effScRange.maxUsd;
 
                               return (
                                 <button
@@ -1665,8 +1748,15 @@ export const LaptopOSModal: React.FC<LaptopOSModalProps> = ({
                     ramazonCargoInventory={ramazonCargoInventory}
                     ramazonMonthlySales={ramazonMonthlySales}
                     ramazonMonthlyDealsUsed={ramazonMonthlyDealsUsed}
+                    bagInventory={bagInventory}
+                    homeStorageBoxes={homeStorageBoxes}
                     onOrderItem={onOrderRamazonItem}
                     onClaimShipment={onClaimRamazonShipment}
+                    onPinApapaPort={() => {
+                      onPinApapaPort?.();
+                      onClose();
+                    }}
+                    onSendToHomeStorage={onSendRamazonToHomeStorage}
                     onNavigateToBuyer={(hubId) => {
                       onNavigateToRamazonBuyer?.(hubId);
                       onClose();
@@ -1772,8 +1862,11 @@ export const LaptopOSModal: React.FC<LaptopOSModalProps> = ({
                         </div>
                         <div className="text-[11px] text-slate-400 truncate">
                           {muilox10kInviteUnlocked || wireColeTotalUsdTraded >= WIRE_COLE_MILESTONE_USD
-                            ? 'Club Muilox VIP unlocked (7,435m)'
-                            : `$${Math.max(0, WIRE_COLE_MILESTONE_USD - Math.round(wireColeTotalUsdTraded)).toLocaleString()} left for VIP invite`}
+                            ? 'Club Muilox VIP unlocked · '
+                            : `$${Math.max(0, WIRE_COLE_MILESTONE_USD - Math.round(wireColeTotalUsdTraded)).toLocaleString()} to VIP · `}
+                          {wireColeTotalUsdTraded >= WIRE_COLE_HACKED_RIG_MILESTONE_USD
+                            ? '⚡ Hacked PC Rig Unlocked ($8k Crypto)'
+                            : `$${Math.round(wireColeTotalUsdTraded).toLocaleString()} / $100k to Hacked PC Rig`}
                         </div>
                       </div>
                     </div>

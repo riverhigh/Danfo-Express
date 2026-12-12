@@ -76,6 +76,7 @@ import {
   LaptopSoftwareId,
   PhoneHardwarePartKey,
   DiyRepairSupplyId,
+  CryptoPaymentSource,
 } from './types/game';
 import {
   MARKET_ASSET_MAP,
@@ -125,6 +126,21 @@ import {
   usdToBtc,
   getLiveUsdNgnRate,
   rollLaptopNextSpoilDay,
+  rollHackedRigNextSpoilDay,
+  STANDARD_PC_FRAUD_MAX_USD,
+  WIRE_COLE_HACKED_RIG_MILESTONE_USD,
+  HACKED_RIG_PRICE_USD,
+  HACKED_RIG_FRAUD_MAX_USD,
+  HACKED_RIG_MONTHLY_LIMIT,
+  HACKED_RIG_DAILY_LIMIT,
+  HACKED_RIG_OP_SOLAR_DRAIN_PCT,
+  HACKED_RIG_OP_GEN_FUEL_LITERS,
+  HACKED_RIG_OP_NEPA_BILL_NGN,
+  getRamazonBulkUnitUsd,
+  getRamazonShippingDays,
+  getRamazonCustomsDutyNaira,
+  getRamazonOfficeResellNaira,
+  RAMAZON_OFFICE_SALE_COOLDOWN_DAYS,
 } from './game/naijaVestAndUnderground';
 import {
   BAG_MAX_ITEMS,
@@ -136,12 +152,16 @@ import {
   addStoredItemToList,
   buildDrugStoredItem,
   buildKushStoredItem,
+  buildRamazonStoredItem,
   depositIntoHomeBoxes,
   executeStorageTransfer,
+  extractRamazonItemId,
   getBagTotalItems,
   getStoredListUsed,
   getTotalHomeStorageFree,
   getVehicleStorageFree,
+  makeRamazonStorageId,
+  removeStoredItemFromList,
 } from './game/storageSystem';
 import {
   consumeIngredientsAcrossStorage,
@@ -335,6 +355,7 @@ import {
   TABLET_PURCHASE_PRICE,
   PHONE_TECH_REPAIR_FEES,
   DIY_REPAIR_SUPPLIES,
+  APAPA_PORT_TERMINAL,
 } from './game/economyData';
 import {
   Trophy,
@@ -831,6 +852,7 @@ export default function App() {
         dayNumber: saveData.dayNumber || 1,
         worldMinutes: saveData.worldMinutes ?? 480,
         nepaBillDue: saveData.nepaBillDue ?? 0,
+        hasHackedPcRig: saveData.laptopTier === 'HACKED_RIG' && Boolean(saveData.laptopOwned) && !saveData.laptopBroken,
       }),
     [
       saveData.powerBand,
@@ -853,6 +875,9 @@ export default function App() {
       saveData.dayNumber,
       saveData.worldMinutes,
       saveData.nepaBillDue,
+      saveData.laptopTier,
+      saveData.laptopOwned,
+      saveData.laptopBroken,
     ]
   );
 
@@ -1674,6 +1699,7 @@ export default function App() {
         dayNumber: nextDayNumber,
         worldMinutes: nextMins,
         nepaBillDue: dueNepa,
+        hasHackedPcRig: saveData.laptopTier === 'HACKED_RIG' && Boolean(saveData.laptopOwned) && !saveData.laptopBroken,
       });
       const phoneIssuesNow = saveData.phoneIssues || { battery: false, chargingPort: false, screen: false };
       const shouldTableChargePhone =
@@ -2280,8 +2306,10 @@ export default function App() {
 
     const currentDay = saveData.dayNumber || gameState.dayNumber || 1;
     const spoilDay = saveData.laptopNextSpoilDay;
+    const rollForTier = (day: number) =>
+      saveData.laptopTier === 'HACKED_RIG' ? rollHackedRigNextSpoilDay(day) : rollLaptopNextSpoilDay(day);
     if (!spoilDay || !Number.isFinite(spoilDay)) {
-      updateSave({ laptopNextSpoilDay: rollLaptopNextSpoilDay(currentDay) });
+      updateSave({ laptopNextSpoilDay: rollForTier(currentDay) });
       return;
     }
 
@@ -2292,12 +2320,15 @@ export default function App() {
         laptopNextSpoilDay: undefined,
       });
       addFeedMessage(
-        '💻⚠️ HARDWARE FAULT: After months of service, your EkoBook Pro motherboard randomly gave out! Pack it in your Bag and repair it at Computer Village (Ikeja).'
+        saveData.laptopTier === 'HACKED_RIG'
+          ? '🖥️⚠️ HARDWARE FAULT: After 20–40 months of heavy ops, your Hacked PC Rig gave out! Repair at Computer Village or deploy a spare unit from Wire Cole.'
+          : '💻⚠️ HARDWARE FAULT: After months of service, your EkoBook Pro motherboard randomly gave out! Pack it in your Bag and repair it at Computer Village (Ikeja).'
       );
     }
   }, [
     activeSlotId,
     saveData.laptopOwned,
+    saveData.laptopTier,
     saveData.laptopBroken,
     saveData.laptopHealth,
     saveData.laptopNextSpoilDay,
@@ -3003,7 +3034,7 @@ export default function App() {
       addFeedMessage(`⚓ APAPA PORT ARRIVAL: "${ship.title}" docked at Apapa Wharf (5270m) ready for customs clearing!`);
     });
     arrivingRamazonEod.forEach((sh) => {
-      addFeedMessage(`📦 RAMAZON DELIVERY ARRIVED: "${sh.itemName} × ${sh.qty}" landed in Lagos! Load it into your trunk via Laptop or Phone.`);
+      addFeedMessage(`⚓📦 RAMAZON AT APAPA PORT: "${sh.itemName} × ${sh.qty}" docked at Apapa Wharf! Pay customs duty at Apapa Port to load into your Vehicle or Bag.`);
     });
     if (wireDripEod.totalSettledNaira > 0) {
       addFeedMessage(`🕶️ WIRE COLE TRANCHE PAYOUT: +₦${wireDripEod.totalSettledNaira.toLocaleString()} credited from your 3-day OTC drip schedule!`);
@@ -3629,11 +3660,19 @@ export default function App() {
     [saveData.phoneHealth, saveData.phoneIssues, updateSave, addFeedMessage]
   );
 
+  const phoneBatteryDrainRemainderRef = useRef<number>(0);
+
   const handleDrainPhoneBattery = useCallback(
     (amount: number) => {
       const cur = saveData.phoneBatteryPercent ?? gameStateRef.current.phoneBatteryPercent ?? 88;
       const issues = saveData.phoneIssues || { battery: false, chargingPort: false, screen: false };
-      const effectiveDrain = issues.battery ? Math.ceil(amount * 1.5) : amount;
+      // Reduced phone battery decay speed by -30% (0.7x multiplier with fractional accumulation)
+      const baseDrain = issues.battery ? amount * 1.5 : amount;
+      const reducedDrain = baseDrain * 0.7;
+      const total = phoneBatteryDrainRemainderRef.current + reducedDrain;
+      const effectiveDrain = Math.floor(total);
+      phoneBatteryDrainRemainderRef.current = total - effectiveDrain;
+      if (effectiveDrain <= 0) return;
       const next = Math.max(0, Math.min(100, Math.round(cur - effectiveDrain)));
       if (next === cur) return;
       updateSave({ phoneBatteryPercent: next });
@@ -10106,31 +10145,103 @@ export default function App() {
     );
   }, [updateSave, addFeedMessage]);
 
+  const chargeCryptoPayment = useCallback(
+    (
+      source: CryptoPaymentSource | undefined,
+      targetNairaCost: number
+    ):
+      | {
+          ok: true;
+          label: string;
+          nextLaptopBtc?: number;
+          nextNaijaVest?: NaijaVestPortfolio;
+        }
+      | { ok: false; msg: string } => {
+      const nv = saveData.naijaVest || createDefaultNaijaVestPortfolio();
+      const liveRate = getLiveUsdNgnRate(nv.marketPricesNaira?.USDT);
+      const curLaptopBtc = saveData.laptopBtcBalance ?? 0;
+
+      // Auto-pick funded crypto source if caller did not specify one
+      let chosen: CryptoPaymentSource = source || 'USDT';
+      if (!source) {
+        const laptopNaira = btcToUsd(curLaptopBtc) * liveRate;
+        if (laptopNaira + 500 >= targetNairaCost) {
+          chosen = 'LAPTOP_BTC';
+        } else {
+          const fundedCoin = (Object.keys(nv.cryptoHoldings || {}) as CryptoSymbol[]).find((c) => {
+            const qty = nv.cryptoHoldings?.[c] || 0;
+            const px = nv.marketPricesNaira?.[c] || MARKET_ASSET_MAP[c]?.basePriceNaira || 0;
+            return qty * px + 250 >= targetNairaCost;
+          });
+          if (fundedCoin) chosen = fundedCoin;
+        }
+      }
+
+      if (chosen === 'LAPTOP_BTC') {
+        const usdNeeded = targetNairaCost / liveRate;
+        const btcNeeded = usdToBtc(usdNeeded);
+        if (curLaptopBtc + 0.000001 < btcNeeded) {
+          return {
+            ok: false,
+            msg: `Wire Cole takes CRYPTO ONLY (no cash)! Need ${btcNeeded.toFixed(6)} BTC (~₦${targetNairaCost.toLocaleString()}) in Laptop BTC or select a 9jaVest coin.`,
+          };
+        }
+        const nextBtc = Number(Math.max(0, curLaptopBtc - Math.min(curLaptopBtc, btcNeeded)).toFixed(6));
+        return {
+          ok: true,
+          label: `${btcNeeded.toFixed(5)} Laptop BTC`,
+          nextLaptopBtc: nextBtc,
+        };
+      }
+
+      const coin = chosen as CryptoSymbol;
+      const unitPx = nv.marketPricesNaira?.[coin] || MARKET_ASSET_MAP[coin]?.basePriceNaira || 0;
+      const heldQty = nv.cryptoHoldings?.[coin] || 0;
+      const heldNaira = heldQty * unitPx;
+      if (unitPx <= 0 || heldNaira + 250 < targetNairaCost) {
+        return {
+          ok: false,
+          msg: `Wire Cole takes CRYPTO ONLY (no Naira cash)! Buy at least ₦${targetNairaCost.toLocaleString()} of ${coin} on 9jaVest Crypto first.`,
+        };
+      }
+      const coinQtyNeeded = Math.min(heldQty, targetNairaCost / unitPx);
+      const remQty = Number(Math.max(0, heldQty - coinQtyNeeded).toFixed(6));
+      const nextHoldings = { ...(nv.cryptoHoldings || {}) };
+      if (remQty <= 0.000001) delete nextHoldings[coin];
+      else nextHoldings[coin] = remQty;
+      return {
+        ok: true,
+        label: `${coinQtyNeeded.toFixed(4)} ${coin}`,
+        nextNaijaVest: {
+          ...nv,
+          cryptoHoldings: nextHoldings,
+        },
+      };
+    },
+    [saveData.naijaVest, saveData.laptopBtcBalance]
+  );
+
   const handleBuyLaptop = useCallback(
-    (payFrom: 'WALLET' | 'BANK' = 'BANK'): boolean => {
+    (cryptoSource?: CryptoPaymentSource): boolean => {
       if (saveData.laptopOwned) {
-        addFeedMessage('💻 You already own the Indoor Workstation Laptop inside your apartment!');
+        addFeedMessage('💻 You already own a Workstation PC inside your apartment!');
         return true;
       }
       const hasDeskAndChair = (saveData.ownedFurniture || []).includes('desk_chair_set');
       if (!hasDeskAndChair) {
-        addFeedMessage('🪑 DESK REQUIRED: Buy the Study Desk & Office Chair Set in your house Room Furniture shop before buying a Laptop!');
+        addFeedMessage('🪑 DESK REQUIRED: Buy the Study Desk & Office Chair Set in your house Room Furniture shop before buying a PC!');
         return false;
       }
       const price = WIRE_NPC_INFO.laptopPriceNaira;
-      const avail = payFrom === 'BANK' ? bankBalanceNaira : walletNaira;
-      if (avail < price) {
-        addFeedMessage(
-          `⚠️ Need ₦${price.toLocaleString()} in ${payFrom === 'BANK' ? 'Bank' : 'Wallet'} to buy the Laptop!`
-        );
+      const payment = chargeCryptoPayment(cryptoSource, price);
+      if (!payment.ok) {
+        addFeedMessage(`🪙 ${payment.msg}`);
         return false;
       }
-      const nextWallet = payFrom === 'WALLET' ? walletNaira - price : walletNaira;
-      const nextBank = payFrom === 'BANK' ? bankBalanceNaira - price : bankBalanceNaira;
       const currentDay = saveData.dayNumber || gameState.dayNumber || 1;
       const logEntry: FinanceLogEntry = {
         id: `fin-laptop-${Date.now()}`,
-        title: 'Workstation Laptop Purchase (Wire Tech)',
+        title: `Starter Workstation PC (Crypto: ${payment.label})`,
         amount: price,
         kind: 'DEBIT',
         category: 'SHOP',
@@ -10144,23 +10255,22 @@ export default function App() {
       updateSave({
         wireStatus: 'ACCEPTED',
         laptopOwned: true,
+        laptopTier: 'STANDARD',
         laptopHealth: 100,
         laptopBroken: false,
         laptopNextSpoilDay: rollLaptopNextSpoilDay(currentDay),
         unplacedHomeItems: nextUnplaced,
-        walletNaira: nextWallet,
-        bankBalanceNaira: nextBank,
+        ...(typeof payment.nextLaptopBtc === 'number' ? { laptopBtcBalance: payment.nextLaptopBtc } : {}),
+        ...(payment.nextNaijaVest ? { naijaVest: payment.nextNaijaVest } : {}),
         financeLogs: nextLogs,
       });
       setGameState((prev) => ({
         ...prev,
-        walletNaira: nextWallet,
-        bankBalanceNaira: nextBank,
         financeLogs: nextLogs,
       }));
       soundEngine.playUpgradeChime();
       addFeedMessage(
-        '💻 LAPTOP DELIVERED: Go to your House and use "Place Items" to choose where to set up your Workstation Laptop!'
+        `💻 STARTER PC DELIVERED (Paid ${payment.label} · Max fraud $1,200): Go to your House and place your Workstation Laptop!`
       );
       return true;
     },
@@ -10171,13 +10281,151 @@ export default function App() {
       saveData.unplacedHomeItems,
       saveData.dayNumber,
       saveData.financeLogs,
-      bankBalanceNaira,
-      walletNaira,
       gameState.dayNumber,
+      chargeCryptoPayment,
       updateSave,
       addFeedMessage,
     ]
   );
+
+  const handleBuyHackedPcRig = useCallback(
+    (cryptoSource: CryptoPaymentSource = 'USDT', qty = 1): { ok: boolean; msg: string } => {
+      const unlocked =
+        Boolean(saveData.wireCole100kRigUnlocked) ||
+        (saveData.wireColeTotalUsdTraded ?? 0) >= WIRE_COLE_HACKED_RIG_MILESTONE_USD;
+      if (!unlocked) {
+        const msg = `Trade $${WIRE_COLE_HACKED_RIG_MILESTONE_USD.toLocaleString()} total volume with Wire Cole first to unlock the Hacked PC Rig!`;
+        addFeedMessage(`🔒 ${msg}`);
+        return { ok: false, msg };
+      }
+      const hasDeskAndChair = (saveData.ownedFurniture || []).includes('desk_chair_set');
+      if (!hasDeskAndChair) {
+        const msg = 'Buy the Study Desk & Office Chair Set in your House first to mount the Hacked PC Rig!';
+        addFeedMessage(`🪑 ${msg}`);
+        return { ok: false, msg };
+      }
+      const cleanQty = Math.max(1, Math.min(HACKED_RIG_DAILY_LIMIT, Math.round(qty)));
+      const currentDay = saveData.dayNumber || gameState.dayNumber || 1;
+      const monthKey = getRamazonMonthKey(currentDay);
+      const dailyRec = saveData.wireColeHackedRigDailyPurchases;
+      const dailyUsed = dailyRec && dailyRec.day === currentDay ? dailyRec.count : 0;
+      if (dailyUsed + cleanQty > HACKED_RIG_DAILY_LIMIT) {
+        const left = Math.max(0, HACKED_RIG_DAILY_LIMIT - dailyUsed);
+        const msg = `Daily limit: Wire Cole limits buyers to ${HACKED_RIG_DAILY_LIMIT} Hacked PC Rigs per day (${left} left today).`;
+        addFeedMessage(`🛑 ${msg}`);
+        return { ok: false, msg };
+      }
+      const monthlyRec = saveData.wireColeHackedRigMonthlyPurchases;
+      const monthlyUsed = monthlyRec && monthlyRec.monthKey === monthKey ? monthlyRec.count : 0;
+      if (monthlyUsed + cleanQty > HACKED_RIG_MONTHLY_LIMIT) {
+        const left = Math.max(0, HACKED_RIG_MONTHLY_LIMIT - monthlyUsed);
+        const msg = `Monthly allocation reached: Wire Cole sells max ${HACKED_RIG_MONTHLY_LIMIT} Hacked PC Rigs/month (${left} left this month).`;
+        addFeedMessage(`🛑 ${msg}`);
+        return { ok: false, msg };
+      }
+
+      const liveRate = getLiveUsdNgnRate(saveData.naijaVest?.marketPricesNaira?.USDT);
+      const totalUsdCost = HACKED_RIG_PRICE_USD * cleanQty;
+      const nairaEquiv = Math.round(totalUsdCost * liveRate);
+      const payment = chargeCryptoPayment(cryptoSource, nairaEquiv);
+      if (!payment.ok) {
+        addFeedMessage(`🪙 ${payment.msg}`);
+        return { ok: false, msg: payment.msg };
+      }
+
+      const canInstallImmediately =
+        !saveData.laptopOwned ||
+        saveData.laptopTier !== 'HACKED_RIG' ||
+        Boolean(saveData.laptopBroken) ||
+        (saveData.laptopHealth ?? 100) <= 0;
+      const installedNow = canInstallImmediately ? 1 : 0;
+      const addedReserve = cleanQty - installedNow;
+      const nextReserve = (saveData.hackedRigReserveCount ?? 0) + addedReserve;
+      const nextUnplaced =
+        !(saveData.homeFurnitureLayout || {})['wire_laptop']
+          ? Array.from(new Set([...(saveData.unplacedHomeItems || []), 'wire_laptop']))
+          : saveData.unplacedHomeItems || [];
+      const logEntry: FinanceLogEntry = {
+        id: `fin-hacked-rig-${Date.now()}`,
+        title: `Hacked PC Rig ×${cleanQty} ($${totalUsdCost.toLocaleString()} Crypto: ${payment.label})`,
+        amount: nairaEquiv,
+        kind: 'DEBIT',
+        category: 'SHOP',
+        time: gameStateRef.current.shiftClockDisplay || '08:00 AM',
+        dayNumber: currentDay,
+      };
+      const nextLogs = [logEntry, ...(saveData.financeLogs || gameStateRef.current.financeLogs || [])].slice(0, 40);
+
+      updateSave({
+        wireStatus: 'ACCEPTED',
+        laptopOwned: true,
+        ...(installedNow > 0
+          ? {
+              laptopTier: 'HACKED_RIG',
+              laptopHealth: 100,
+              laptopBroken: false,
+              laptopNextSpoilDay: rollHackedRigNextSpoilDay(currentDay),
+            }
+          : {}),
+        hackedRigReserveCount: nextReserve,
+        wireColeHackedRigDailyPurchases: { day: currentDay, count: dailyUsed + cleanQty },
+        wireColeHackedRigMonthlyPurchases: { monthKey, count: monthlyUsed + cleanQty },
+        unplacedHomeItems: nextUnplaced,
+        ...(typeof payment.nextLaptopBtc === 'number' ? { laptopBtcBalance: payment.nextLaptopBtc } : {}),
+        ...(payment.nextNaijaVest ? { naijaVest: payment.nextNaijaVest } : {}),
+        financeLogs: nextLogs,
+      });
+      setGameState((prev) => ({ ...prev, financeLogs: nextLogs }));
+      soundEngine.playUpgradeChime();
+      const msg =
+        installedNow > 0
+          ? `Hacked PC Rig ×${cleanQty} bought for $${totalUsdCost.toLocaleString()} (${payment.label})! Active on desk ($1,400–$3,000 fraud · 20–40mo lifespan${addedReserve > 0 ? ` · +${addedReserve} in reserve` : ''}).`
+          : `Added ${cleanQty}× Hacked PC Rig ($${totalUsdCost.toLocaleString()} via ${payment.label}) to your reserve (${nextReserve} spare).`;
+      addFeedMessage(`🖥️🔥 ${msg}`);
+      return { ok: true, msg };
+    },
+    [
+      saveData.wireCole100kRigUnlocked,
+      saveData.wireColeTotalUsdTraded,
+      saveData.ownedFurniture,
+      saveData.dayNumber,
+      saveData.wireColeHackedRigDailyPurchases,
+      saveData.wireColeHackedRigMonthlyPurchases,
+      saveData.naijaVest,
+      saveData.laptopOwned,
+      saveData.laptopTier,
+      saveData.laptopBroken,
+      saveData.laptopHealth,
+      saveData.hackedRigReserveCount,
+      saveData.homeFurnitureLayout,
+      saveData.unplacedHomeItems,
+      saveData.financeLogs,
+      gameState.dayNumber,
+      chargeCryptoPayment,
+      updateSave,
+      addFeedMessage,
+    ]
+  );
+
+  const handleActivateReserveHackedRig = useCallback((): { ok: boolean; msg: string } => {
+    const reserve = saveData.hackedRigReserveCount ?? 0;
+    if (reserve <= 0) {
+      return { ok: false, msg: 'No spare Hacked PC Rig in reserve.' };
+    }
+    const currentDay = saveData.dayNumber || gameState.dayNumber || 1;
+    updateSave({
+      laptopOwned: true,
+      laptopTier: 'HACKED_RIG',
+      laptopHealth: 100,
+      laptopBroken: false,
+      laptopNextSpoilDay: rollHackedRigNextSpoilDay(currentDay),
+      hackedRigReserveCount: reserve - 1,
+    });
+    soundEngine.playUpgradeChime();
+    const msg = `Deployed spare Hacked PC Rig to desk (100% health · ${reserve - 1} reserve remaining).`;
+    addFeedMessage(`🖥️ ${msg}`);
+    return { ok: true, msg };
+  }, [saveData.hackedRigReserveCount, saveData.dayNumber, gameState.dayNumber, updateSave, addFeedMessage]);
 
   const handleRefreshNaijaVestMarket = useCallback(() => {
     const currentDay = saveData.dayNumber || gameState.dayNumber || 1;
@@ -10907,7 +11155,7 @@ export default function App() {
       return { ok: false, msg };
     }
     if (saveData.laptopBroken || (saveData.laptopHealth ?? 100) <= 0) {
-      const msg = 'Laptop stopped working! Repair it at Computer Village (Ikeja) first.';
+      const msg = 'PC stopped working! Repair it at Computer Village (Ikeja) first.';
       addFeedMessage(`💥 ${msg}`);
       return { ok: false, msg };
     }
@@ -10924,9 +11172,14 @@ export default function App() {
       addFeedMessage(`🛑 ${msg}`);
       return { ok: false, msg };
     }
-    const dataUse = consumeMobileOrHomeWifiMb(DATA_BURN_RATES_MB.FRAUD_TRY_MB, { allowPartialDrain: false });
+    const isHackedRig = saveData.laptopTier === 'HACKED_RIG';
+    const requiredDataMb = isHackedRig
+      ? DATA_BURN_RATES_MB.HACKED_RIG_FRAUD_TRY_MB
+      : DATA_BURN_RATES_MB.FRAUD_TRY_MB;
+    const requiredGbLabel = isHackedRig ? '18.0 GB' : '7.0 GB';
+    const dataUse = consumeMobileOrHomeWifiMb(requiredDataMb, { allowPartialDrain: false });
     if (!dataUse.ok) {
-      const msg = dataUse.error || 'Need 7.0 GB of Data or Home Wi-Fi per Fraud Hack try!';
+      const msg = dataUse.error || `Need ${requiredGbLabel} of Data or Home Wi-Fi per Fraud Hack try!`;
       addFeedMessage(`📶 ${msg}`);
       return { ok: false, msg };
     }
@@ -10935,12 +11188,13 @@ export default function App() {
       weeklyFraudHackWeekKey: curWeek,
       weeklyFraudHackCount: nextCount,
     });
-    const msg = `Spoof tunnel locked (-7.0 GB data · Hack ${nextCount}/${FRAUD_WEEKLY_HACK_LIMIT} this week).`;
+    const msg = `${isHackedRig ? 'Hacked Rig brute-tunnel' : 'Spoof tunnel'} locked (-${requiredGbLabel} data · Hack ${nextCount}/${FRAUD_WEEKLY_HACK_LIMIT} this week).`;
     addFeedMessage(`💻 ${msg}`);
     return { ok: true, msg };
   }, [
     saveData.laptopPrivacyTier,
     saveData.laptopOwned,
+    saveData.laptopTier,
     saveData.laptopBroken,
     saveData.laptopHealth,
     saveData.dayNumber,
@@ -10967,7 +11221,7 @@ export default function App() {
         return { ok: false, btcEarned: 0, traceAdded: 0, msg };
       }
       if (saveData.laptopBroken || (saveData.laptopHealth ?? 100) <= 0) {
-        const msg = 'Laptop stopped working! Take it to Computer Village (Ikeja) for repair.';
+        const msg = 'PC stopped working! Take it to Computer Village (Ikeja) for repair.';
         addFeedMessage(`💥 ${msg}`);
         return { ok: false, btcEarned: 0, traceAdded: 0, msg, brokeLaptop: true };
       }
@@ -10975,6 +11229,34 @@ export default function App() {
         const msg = 'Power is OFF! Switch ON NEPA, Generator, or Solar Inverter to run Laptop Ops.';
         addFeedMessage(`⚡ ${msg}`);
         return { ok: false, btcEarned: 0, traceAdded: 0, msg };
+      }
+
+      const isHackedRig = saveData.laptopTier === 'HACKED_RIG';
+      const cappedRewardUsd = isHackedRig
+        ? Math.min(HACKED_RIG_FRAUD_MAX_USD, Math.max(0, Math.round(rewardUsd)))
+        : Math.min(STANDARD_PC_FRAUD_MAX_USD, Math.max(0, Math.round(rewardUsd)));
+
+      // Heavy electricity spike whenever running Hacked PC Rig ops
+      const rigPowerUpdates: Partial<SaveData> = {};
+      let powerDrawNote = '';
+      if (isHackedRig) {
+        if (homePowerSummary.solarPoweredNow) {
+          const nextBat = Math.max(0, Math.round((saveData.solarBatteryPercent ?? 100) - HACKED_RIG_OP_SOLAR_DRAIN_PCT));
+          rigPowerUpdates.solarBatteryPercent = nextBat;
+          powerDrawNote = ` · Solar -${HACKED_RIG_OP_SOLAR_DRAIN_PCT}% (${nextBat}%)`;
+        } else if (homePowerSummary.generatorPoweredNow) {
+          const nextFuel = Math.max(
+            0,
+            Number(((saveData.generatorFuelLiters ?? 0) - HACKED_RIG_OP_GEN_FUEL_LITERS).toFixed(2))
+          );
+          rigPowerUpdates.generatorFuelLiters = nextFuel;
+          if (nextFuel <= 0.05) rigPowerUpdates.generatorOn = false;
+          powerDrawNote = ` · Gen -${HACKED_RIG_OP_GEN_FUEL_LITERS}L (${nextFuel.toFixed(1)}L left)`;
+        } else {
+          const nextNepa = (saveData.nepaBillDue ?? 0) + HACKED_RIG_OP_NEPA_BILL_NGN;
+          rigPowerUpdates.nepaBillDue = nextNepa;
+          powerDrawNote = ` · NEPA +₦${HACKED_RIG_OP_NEPA_BILL_NGN.toLocaleString()}`;
+        }
       }
 
       const curHealth = saveData.laptopHealth ?? 100;
@@ -10995,11 +11277,12 @@ export default function App() {
           laptopBroken: brokeNow,
           efccTraceMeter: nextTrace,
           streetHeat: nextHeat,
+          ...rigPowerUpdates,
         });
         handleAdvanceWorldTime(20, false, false);
         const msg = brokeNow
-          ? `Spoof "${scenarioTitle}" overloaded your laptop! Board fried — put Laptop in your Bag and repair at Computer Village!`
-          : `Spoof "${scenarioTitle}" burned! Target flagged alert · Trace +${traceAdded}% · Laptop Health ${finalHealth}%.`;
+          ? `Spoof "${scenarioTitle}" overloaded your PC! Board fried — put Laptop in your Bag and repair at Computer Village!`
+          : `Spoof "${scenarioTitle}" burned! Target flagged alert · Trace +${traceAdded}% · Health ${finalHealth}%${powerDrawNote}.`;
         addFeedMessage(`💥 ${msg}`);
         if (nextTrace >= 100) {
           window.setTimeout(() => {
@@ -11009,7 +11292,7 @@ export default function App() {
         return { ok: false, btcEarned: 0, traceAdded, msg, brokeLaptop: brokeNow };
       }
 
-      const btcEarned = usdToBtc(rewardUsd);
+      const btcEarned = usdToBtc(cappedRewardUsd);
       const traceAdded = Math.max(4, Math.round(baseTraceGain * tierMult * 1.15));
       const nextBtc = Number(((saveData.laptopBtcBalance ?? 0) + btcEarned).toFixed(6));
       const nextTrace = Math.min(100, (saveData.efccTraceMeter ?? 0) + traceAdded);
@@ -11022,13 +11305,14 @@ export default function App() {
         laptopFraudRunsCompleted: nextRuns,
         laptopHealth: finalHealth,
         laptopBroken: brokeNow,
+        ...rigPowerUpdates,
       });
       handleAdvanceWorldTime(30, false, false);
       soundEngine.playCoin();
 
       const msg = brokeNow
-        ? `Spoof "${scenarioTitle}" cleared (+$${rewardUsd.toLocaleString()} BTC), but your laptop overheated & broke! Pack it in your Bag and repair at Computer Village.`
-        : `Spoof "${scenarioTitle}" cleared! +$${rewardUsd.toLocaleString()} (${btcEarned.toFixed(6)} BTC) · Trace +${traceAdded}% · Laptop ${finalHealth}%`;
+        ? `Spoof "${scenarioTitle}" cleared (+$${cappedRewardUsd.toLocaleString()} BTC), but your PC overheated & broke! Repair at Computer Village.`
+        : `Spoof "${scenarioTitle}" cleared! +$${cappedRewardUsd.toLocaleString()} (${btcEarned.toFixed(6)} BTC) · Trace +${traceAdded}% · PC ${finalHealth}%${powerDrawNote}`;
       addFeedMessage(`💻 ${msg}`);
 
       if (nextTrace >= 100) {
@@ -11041,6 +11325,7 @@ export default function App() {
     },
     [
       saveData.laptopOwned,
+      saveData.laptopTier,
       saveData.laptopBroken,
       saveData.laptopHealth,
       saveData.laptopPrivacyTier,
@@ -11048,8 +11333,13 @@ export default function App() {
       saveData.efccTraceMeter,
       saveData.streetHeat,
       saveData.laptopFraudRunsCompleted,
+      saveData.solarBatteryPercent,
+      saveData.generatorFuelLiters,
+      saveData.generatorOn,
+      saveData.nepaBillDue,
       homePowerSummary.effectivePowerOn,
-      consumeMobileOrHomeWifiMb,
+      homePowerSummary.solarPoweredNow,
+      homePowerSummary.generatorPoweredNow,
       updateSave,
       handleAdvanceWorldTime,
       addFeedMessage,
@@ -11105,7 +11395,10 @@ export default function App() {
         bankBalanceNaira: nextBank,
         laptopHealth: 100,
         laptopBroken: false,
-        laptopNextSpoilDay: rollLaptopNextSpoilDay(currentDay),
+        laptopNextSpoilDay:
+          saveData.laptopTier === 'HACKED_RIG'
+            ? rollHackedRigNextSpoilDay(currentDay)
+            : rollLaptopNextSpoilDay(currentDay),
         financeLogs: nextLogs,
       });
       setGameState((prev) => ({
@@ -11388,7 +11681,10 @@ export default function App() {
       bagInventory: nextBag,
       laptopHealth: 100,
       laptopBroken: false,
-      laptopNextSpoilDay: rollLaptopNextSpoilDay(currentDay),
+      laptopNextSpoilDay:
+        saveData.laptopTier === 'HACKED_RIG'
+          ? rollHackedRigNextSpoilDay(currentDay)
+          : rollLaptopNextSpoilDay(currentDay),
     });
     setGameState((prev) => ({ ...prev, inventory: nextBag }));
     soundEngine.playUpgradeChime();
@@ -12427,6 +12723,8 @@ export default function App() {
       const nextTotalTraded = Number(((saveData.wireColeTotalUsdTraded ?? 0) + requestedUsd).toFixed(2));
       const crossedMilestoneNow =
         nextTotalTraded >= WIRE_COLE_MILESTONE_USD && !saveData.muilox10kCallTriggered;
+      const crossed100kRigMilestone =
+        nextTotalTraded >= WIRE_COLE_HACKED_RIG_MILESTONE_USD && !saveData.wireCole100kPromptSent;
 
       const nextWallet = targetAccount === 'WALLET' ? walletNaira + immediatePayout : walletNaira;
       const nextBank = targetAccount === 'BANK' ? bankBalanceNaira + immediatePayout : bankBalanceNaira;
@@ -12480,6 +12778,20 @@ export default function App() {
             }
           : null;
 
+      const rig100kSms: PhoneMessage | null = crossed100kRigMilestone
+        ? {
+            id: `sms-wire-100k-rig-${Date.now()}`,
+            sender: 'Wire Cole (771-4092)',
+            avatar: '🕶️',
+            preview: `$100k milestone! I got a Hacked PC Rig ($8k crypto) — pulls $1.4k–$3k fraud ops!`,
+            fullText: `Boss, you just crossed $100,000 traded with me! I got my hands on a military-grade Hacked PC Rig ($8,000 in crypto ONLY, no cash). It pulls $1,400–$3,000 per fraud op, lasts 20–40 months, and eats heavy internet data + electricity. Supply is capped at 7/month (max 3/day). Pull up to Oniru Beach Cabanas when ready.`,
+            timestamp: `Day ${currentDay} · ${gameStateRef.current.shiftClockDisplay || '08:00 AM'}`,
+            unread: true,
+          }
+        : null;
+
+      const incomingWireMessages = [rig100kSms, wireSms].filter((m): m is PhoneMessage => Boolean(m));
+
       const nextWireDeals = {
         ...(saveData.wireColeMonthlyDeals || {}),
         [wireMonthKey]: wireDealsThisMonth + 1,
@@ -12498,13 +12810,18 @@ export default function App() {
         ...(crossedMilestoneNow
           ? { muilox10kCallTriggered: true, muilox10kInviteUnlocked: true }
           : {}),
+        ...(crossed100kRigMilestone
+          ? { wireCole100kRigUnlocked: true, wireCole100kPromptSent: true }
+          : {}),
       });
       setGameState((prev) => ({
         ...prev,
         walletNaira: nextWallet,
         bankBalanceNaira: nextBank,
         financeLogs: nextLogs,
-        ...(wireSms ? { messages: [wireSms, ...(prev.messages || [])].slice(0, 35) } : {}),
+        ...(incomingWireMessages.length > 0
+          ? { messages: [...incomingWireMessages, ...(prev.messages || [])].slice(0, 35) }
+          : {}),
       }));
       soundEngine.playCoin();
 
@@ -12513,6 +12830,11 @@ export default function App() {
           ? `Wire Cole sent ₦${immediatePayout.toLocaleString()} now to ${targetAccount} (₦2M/3-day cap)! Remaining ₦${queuedBalance.toLocaleString()} drips every 3 days starting Day ${nextPayoutDay}.`
           : `Wire Cole cashed $${requestedUsd.toLocaleString()} (-10% = $${netUsd.toLocaleString()} @ ₦${liveRate.toLocaleString()}/$) ➔ +₦${immediatePayout.toLocaleString()} to ${targetAccount}!`;
       addFeedMessage(`💸 ${msg}`);
+      if (crossed100kRigMilestone) {
+        addFeedMessage(
+          '🕶️📲 WIRE COLE $100K MILESTONE TEXT: Wire Cole messaged you about a Hacked PC Rig ($8,000 crypto · $1,400–$3,000 fraud ops)!'
+        );
+      }
 
       if (crossedMilestoneNow) {
         setIsLaptopOpen(false);
@@ -12544,6 +12866,7 @@ export default function App() {
       saveData.efccTraceMeter,
       saveData.wireColeTotalUsdTraded,
       saveData.muilox10kCallTriggered,
+      saveData.wireCole100kPromptSent,
       saveData.dayNumber,
       saveData.dailyBankInflowNaira,
       saveData.lastBankInflowDay,
@@ -12565,7 +12888,7 @@ export default function App() {
         (s) => s.claimedQty < s.qty && s.arrivalDay === nextDayNum
       );
       arrivingRamazon.forEach((sh) => {
-        addFeedMessage(`📦 RAMAZON DELIVERY ARRIVED: "${sh.itemName} × ${sh.qty}" landed in Lagos! Claim it to your trunk via Phone or Laptop.`);
+        addFeedMessage(`⚓📦 RAMAZON ARRIVED AT APAPA PORT: "${sh.itemName} × ${sh.qty}" docked at Apapa Wharf! Pay customs duty at Apapa Port to load into your Vehicle or Bag.`);
       });
 
       const wireDrip = processWireColeDripSettlement({
@@ -12703,6 +13026,20 @@ export default function App() {
     ]
   );
 
+  const handlePinApapaPort = useCallback(() => {
+    useDanfoStore.getState().setActiveGpsTarget({
+      id: APAPA_PORT_TERMINAL.id,
+      name: APAPA_PORT_TERMINAL.name,
+      district: APAPA_PORT_TERMINAL.district,
+      x: APAPA_PORT_TERMINAL.x,
+      z: APAPA_PORT_TERMINAL.z,
+      category: 'LANDMARK',
+    });
+    addFeedMessage(
+      `⚓ GPS LOCKED: ${APAPA_PORT_TERMINAL.name} (${APAPA_PORT_TERMINAL.district}) — clear Ramazon customs duty & load your Vehicle or Bag!`
+    );
+  }, [addFeedMessage]);
+
   const handleOrderRamazonItem = useCallback(
     (itemId: RamazonItemId, qty: number): { ok: boolean; msg: string } => {
       const cleanQty = Math.max(1, Math.round(qty));
@@ -12723,26 +13060,34 @@ export default function App() {
       if (!netCheck.ok) {
         return { ok: false, msg: netCheck.error || 'Active internet connection required.' };
       }
-      const totalUsdCost = spec.buyCostUsd * cleanQty;
+      const unitUsd = getRamazonBulkUnitUsd(itemId, cleanQty);
+      const totalUsdCost = unitUsd * cleanQty;
       const btcCost = usdToBtc(totalUsdCost);
       const curBtc = saveData.laptopBtcBalance ?? 0;
       if (btcToUsd(curBtc) + 0.5 < totalUsdCost) {
         return {
           ok: false,
-          msg: `Insufficient Laptop BTC! Need ~$${totalUsdCost.toLocaleString()} (${btcCost.toFixed(4)} BTC).`,
+          msg: `Insufficient Laptop BTC! Need ~$${totalUsdCost.toLocaleString()} (${btcCost.toFixed(4)} BTC @ $${unitUsd}/unit).`,
         };
       }
-      const arrivalDay = currentDay + RAMAZON_SHIPPING_DAYS;
+      const shippingDays = getRamazonShippingDays(cleanQty);
+      const arrivalDay = currentDay + shippingDays;
+      const liveRate = getLiveUsdNgnRate(saveData.naijaVest?.marketPricesNaira?.USDT);
+      const customsDutyNaira = getRamazonCustomsDutyNaira(totalUsdCost, liveRate);
       const nextBtc = Number(Math.max(0, curBtc - Math.min(curBtc, btcCost)).toFixed(6));
       const shipment: RamazonShipmentRecord = {
         id: `ramazon-${itemId}-${Date.now()}`,
         itemId,
         itemName: spec.name,
         qty: cleanQty,
+        unitUsdPaid: unitUsd,
         totalUsdCost,
         totalBtcPaid: btcCost,
         orderedDay: currentDay,
         arrivalDay,
+        shippingDays,
+        customsDutyNaira,
+        portCleared: false,
         claimedQty: 0,
       };
       const nextShipments = [shipment, ...(saveData.ramazonShipments || [])].slice(0, 30);
@@ -12755,7 +13100,8 @@ export default function App() {
         ramazonShipments: nextShipments,
         ramazonMonthlyDeals: nextRamDeals,
       });
-      const msg = `Ordered ${spec.name} × ${cleanQty} for ${btcCost.toFixed(4)} BTC ($${totalUsdCost.toLocaleString()}) · Deal ${ramDealsThisMonth + 1}/${RAMAZON_MONTHLY_DEAL_LIMIT} this month! Arrives Day ${arrivalDay} (7 days).`;
+      const etaLabel = shippingDays >= 60 ? '2 months (60d)' : '2 weeks (14d)';
+      const msg = `Ordered ${spec.name} × ${cleanQty} @ $${unitUsd}/unit ($${totalUsdCost.toLocaleString()} · ${btcCost.toFixed(4)} BTC) · ETA Day ${arrivalDay} (${etaLabel}) · Apapa Customs Duty ~₦${customsDutyNaira.toLocaleString()} on arrival.`;
       addFeedMessage(`📦 RAMAZON ORDER: ${msg}`);
       return { ok: true, msg };
     },
@@ -12763,6 +13109,7 @@ export default function App() {
       consumeMobileOrHomeWifiMb,
       saveData.laptopBtcBalance,
       saveData.dayNumber,
+      saveData.naijaVest,
       saveData.ramazonShipments,
       saveData.ramazonMonthlyDeals,
       gameState.dayNumber,
@@ -12771,8 +13118,79 @@ export default function App() {
     ]
   );
 
+  const handleClearRamazonAtPort = useCallback(
+    (shipmentId: string, payFrom: 'WALLET' | 'BANK' = 'BANK', expedite = false): { ok: boolean; msg: string } => {
+      const currentDay = saveData.dayNumber || gameState.dayNumber || 1;
+      const shipments = saveData.ramazonShipments || [];
+      const target = shipments.find((s) => s.id === shipmentId);
+      if (!target) return { ok: false, msg: 'Ramazon shipment not found.' };
+      if (currentDay < target.arrivalDay) {
+        return {
+          ok: false,
+          msg: `Vessel still at sea! Arrives at Apapa Port on Day ${target.arrivalDay} (${target.arrivalDay - currentDay}d left).`,
+        };
+      }
+      if (target.portCleared) {
+        return { ok: false, msg: 'Customs duty already cleared! Load cargo into your Vehicle or Bag.' };
+      }
+      const liveRate = getLiveUsdNgnRate(saveData.naijaVest?.marketPricesNaira?.USDT);
+      const baseDuty = target.customsDutyNaira ?? getRamazonCustomsDutyNaira(target.totalUsdCost, liveRate);
+      const totalFee = baseDuty + (expedite ? 15_000 : 0);
+      const avail = payFrom === 'BANK' ? bankBalanceNaira : walletNaira;
+      if (avail < totalFee) {
+        const msg = `Need ₦${totalFee.toLocaleString()} in ${payFrom === 'BANK' ? 'Bank' : 'Wallet'} to clear Ramazon Customs Duty!`;
+        addFeedMessage(`⚓❌ ${msg}`);
+        return { ok: false, msg };
+      }
+      const nextWallet = payFrom === 'WALLET' ? walletNaira - totalFee : walletNaira;
+      const nextBank = payFrom === 'BANK' ? bankBalanceNaira - totalFee : bankBalanceNaira;
+      const nextShipments = shipments.map((s) =>
+        s.id === shipmentId
+          ? { ...s, portCleared: true, clearedDay: currentDay, customsDutyNaira: baseDuty }
+          : s
+      );
+      const logEntry: FinanceLogEntry = {
+        id: `fin-ramazon-duty-${Date.now()}`,
+        title: `Apapa Customs Duty: ${target.itemName} × ${target.qty}`,
+        amount: totalFee,
+        kind: 'DEBIT',
+        category: 'IMPORT',
+        time: gameStateRef.current.shiftClockDisplay || '08:00 AM',
+        dayNumber: currentDay,
+      };
+      const nextLogs = [logEntry, ...(saveData.financeLogs || gameStateRef.current.financeLogs || [])].slice(0, 40);
+      updateSave({
+        walletNaira: nextWallet,
+        bankBalanceNaira: nextBank,
+        ramazonShipments: nextShipments,
+        financeLogs: nextLogs,
+      });
+      setGameState((prev) => ({
+        ...prev,
+        walletNaira: nextWallet,
+        bankBalanceNaira: nextBank,
+        financeLogs: nextLogs,
+      }));
+      soundEngine.playBankTellerStamp();
+      const msg = `Cleared ${target.itemName} × ${target.qty} at Apapa Port (-₦${totalFee.toLocaleString()} customs duty)! Load it into your Vehicle or Driver Bag.`;
+      addFeedMessage(`⚓✅ ${msg}`);
+      return { ok: true, msg };
+    },
+    [
+      saveData.dayNumber,
+      saveData.ramazonShipments,
+      saveData.naijaVest,
+      saveData.financeLogs,
+      bankBalanceNaira,
+      walletNaira,
+      gameState.dayNumber,
+      updateSave,
+      addFeedMessage,
+    ]
+  );
+
   const handleClaimRamazonShipment = useCallback(
-    (shipmentId: string): { ok: boolean; msg: string } => {
+    (shipmentId: string, destination: 'VEHICLE' | 'BAG' = 'VEHICLE'): { ok: boolean; msg: string } => {
       const currentDay = saveData.dayNumber || gameState.dayNumber || 1;
       const shipments = saveData.ramazonShipments || [];
       const target = shipments.find((s) => s.id === shipmentId);
@@ -12783,8 +13201,56 @@ export default function App() {
           msg: `Still in transit! Arrives Day ${target.arrivalDay} (${target.arrivalDay - currentDay}d remaining).`,
         };
       }
+      if (!target.portCleared) {
+        return {
+          ok: false,
+          msg: `Customs Duty unpaid! Drive to Apapa Port Wharf (5270m) to clear customs first.`,
+        };
+      }
       const unClaimed = Math.max(0, target.qty - target.claimedQty);
       if (unClaimed <= 0) return { ok: false, msg: 'Shipment already loaded.' };
+
+      const spec = RAMAZON_PRODUCT_MAP[target.itemId];
+      if (destination === 'BAG') {
+        const curBag = Array.isArray(saveData.bagInventory) ? saveData.bagInventory : gameStateRef.current.inventory || [];
+        const usedBag = getBagTotalItems(curBag, saveData.drugInventory || {}, saveData.kushGrams ?? 0);
+        const freeBag = Math.max(0, BAG_MAX_ITEMS - usedBag);
+        if (freeBag <= 0) {
+          return {
+            ok: false,
+            msg: `Driver Bag is full (${usedBag}/${BAG_MAX_ITEMS} items)! Load into Vehicle or offload to Home Storage.`,
+          };
+        }
+        const loadNow = Math.min(unClaimed, freeBag);
+        const storageId = makeRamazonStorageId(target.itemId);
+        const existingIdx = curBag.findIndex((i) => i.id === storageId);
+        const nextBag =
+          existingIdx >= 0
+            ? curBag.map((i, idx) => (idx === existingIdx ? { ...i, quantity: i.quantity + loadNow } : i))
+            : [
+                ...curBag,
+                {
+                  id: storageId,
+                  name: target.itemName,
+                  category: 'GEAR' as const,
+                  quantity: loadNow,
+                  icon: spec?.icon || '📦',
+                  description: `Ramazon cleared import cargo (${spec?.category || 'Cargo'})`,
+                  effect: spec ? `NPC Bulk: ₦${spec.resellPriceNaira.toLocaleString()} · Office Store: ₦${getRamazonOfficeResellNaira(target.itemId).toLocaleString()}` : undefined,
+                },
+              ];
+        const nextShipments = shipments.map((s) =>
+          s.id === shipmentId ? { ...s, claimedQty: s.claimedQty + loadNow } : s
+        );
+        updateSave({
+          bagInventory: nextBag,
+          ramazonShipments: nextShipments,
+        });
+        setGameState((prev) => ({ ...prev, inventory: nextBag }));
+        const msg = `Loaded ${target.itemName} × ${loadNow} into Driver Bag (${usedBag + loadNow}/${BAG_MAX_ITEMS})! Sell at NPC hub, store at Home, or flip at your Office Store.`;
+        addFeedMessage(`🎒 ${msg}`);
+        return { ok: true, msg };
+      }
 
       const activeBusId = saveData.selectedBusId || gameState.bus.id;
       const trunkCap = getRamazonTrunkCapacity(activeBusId);
@@ -12802,7 +13268,7 @@ export default function App() {
       if (freeSlots <= 0) {
         return {
           ok: false,
-          msg: `Vehicle trunk full (${usedUnits}/${trunkCap} units across Ramazon + Alaba cargo)! Sell stock or switch to a Danfo/Truck.`,
+          msg: `Vehicle trunk full (${usedUnits}/${trunkCap} units across Ramazon + Alaba cargo)! Load into Bag, send to Home Storage, or switch to a Danfo/Truck.`,
         };
       }
       const loadNow = Math.min(unClaimed, freeSlots);
@@ -12814,15 +13280,17 @@ export default function App() {
         ramazonCargoInventory: currentInv,
         ramazonShipments: nextShipments,
       });
-      const spec = RAMAZON_PRODUCT_MAP[target.itemId];
       const hubName = spec ? RAMAZON_BUYER_HUBS[spec.buyerHubId].shortName : 'Lagos Buyer Hub';
-      const msg = `Loaded ${target.itemName} × ${loadNow} into trunk! Drive to ${hubName} to offload.`;
+      const msg = `Loaded ${target.itemName} × ${loadNow} into Vehicle trunk! Sell bulk at ${hubName} or move to Home Storage for your Office Store.`;
       addFeedMessage(`🚗 ${msg}`);
       return { ok: true, msg };
     },
     [
       saveData.dayNumber,
       saveData.ramazonShipments,
+      saveData.bagInventory,
+      saveData.drugInventory,
+      saveData.kushGrams,
       saveData.selectedBusId,
       saveData.ramazonCargoInventory,
       saveData.alabaCargoInventory,
@@ -12833,20 +13301,107 @@ export default function App() {
     ]
   );
 
+  const handleSendRamazonToHomeStorage = useCallback(
+    (source: 'VEHICLE' | 'BAG', itemId: RamazonItemId, qty: number): { ok: boolean; msg: string } => {
+      const spec = RAMAZON_PRODUCT_MAP[itemId];
+      if (!spec) return { ok: false, msg: 'Unknown Ramazon item.' };
+      const boxes = saveData.homeStorageBoxes || [];
+      if (boxes.length === 0) {
+        const msg = 'Buy a 3D Home Storage Box (₦20,000 · 50 capacity) inside your House first!';
+        addFeedMessage(`📦 ${msg}`);
+        return { ok: false, msg };
+      }
+      const freeSpace = getTotalHomeStorageFree(boxes);
+      if (freeSpace <= 0) {
+        const msg = 'All Home 3D Storage Boxes are full! Buy another box at home or sell stock.';
+        addFeedMessage(`📦 ${msg}`);
+        return { ok: false, msg };
+      }
+      const cleanReq = Math.max(1, Math.round(qty));
+      const storageId = makeRamazonStorageId(itemId);
+      let available = 0;
+      const curInv = { ...(saveData.ramazonCargoInventory || {}) };
+      const curBag = Array.isArray(saveData.bagInventory) ? saveData.bagInventory : gameStateRef.current.inventory || [];
+      if (source === 'VEHICLE') {
+        available = curInv[itemId] || 0;
+      } else {
+        available = curBag.find((i) => i.id === storageId)?.quantity || 0;
+      }
+      if (available <= 0) {
+        return { ok: false, msg: `No ${spec.name} in ${source === 'VEHICLE' ? 'Vehicle trunk' : 'Driver Bag'}.` };
+      }
+      const moveQty = Math.min(cleanReq, available, freeSpace);
+      const record = buildRamazonStoredItem({
+        itemId,
+        name: spec.name,
+        icon: spec.icon,
+        quantity: moveQty,
+        description: spec.description,
+        effect: `Own Office Store: ₦${getRamazonOfficeResellNaira(itemId).toLocaleString()}/unit (1 sale/2d)`,
+      });
+      const dep = depositIntoHomeBoxes(boxes, record, moveQty);
+      if (dep.depositedQty <= 0) {
+        return { ok: false, msg: 'Home Storage Boxes are full.' };
+      }
+      if (source === 'VEHICLE') {
+        const rem = available - dep.depositedQty;
+        if (rem <= 0) delete curInv[itemId];
+        else curInv[itemId] = rem;
+        updateSave({
+          ramazonCargoInventory: curInv,
+          homeStorageBoxes: dep.updatedBoxes,
+        });
+      } else {
+        const rem = available - dep.depositedQty;
+        const nextBag =
+          rem > 0
+            ? curBag.map((i) => (i.id === storageId ? { ...i, quantity: rem } : i))
+            : curBag.filter((i) => i.id !== storageId);
+        updateSave({
+          bagInventory: nextBag,
+          homeStorageBoxes: dep.updatedBoxes,
+        });
+        setGameState((prev) => ({ ...prev, inventory: nextBag }));
+      }
+      soundEngine.playCoin();
+      const msg = `Sent ${spec.name} × ${dep.depositedQty} to Home Storage! Sell at your Own Office Store for ₦${getRamazonOfficeResellNaira(itemId).toLocaleString()}/unit (1 sale every 2 days).`;
+      addFeedMessage(`🏠📦 ${msg}`);
+      return { ok: true, msg };
+    },
+    [
+      saveData.homeStorageBoxes,
+      saveData.ramazonCargoInventory,
+      saveData.bagInventory,
+      updateSave,
+      addFeedMessage,
+    ]
+  );
+
   const handleSellRamazonCargo = useCallback(
     (
       itemId: RamazonItemId,
       qty: number,
-      targetAccount: 'BANK' | 'WALLET'
+      targetAccount: 'BANK' | 'WALLET',
+      source: 'VEHICLE' | 'BAG' | 'AUTO' = 'AUTO'
     ): { ok: boolean; earnedNaira: number; traceCooled: number; msg: string } => {
       const spec = RAMAZON_PRODUCT_MAP[itemId];
       if (!spec) {
         return { ok: false, earnedNaira: 0, traceCooled: 0, msg: 'Unknown cargo item.' };
       }
       const currentInv = { ...(saveData.ramazonCargoInventory || {}) };
+      const curBag = Array.isArray(saveData.bagInventory) ? saveData.bagInventory : gameStateRef.current.inventory || [];
+      const bagId = makeRamazonStorageId(itemId);
       const inTrunk = currentInv[itemId] || 0;
-      if (inTrunk <= 0) {
-        return { ok: false, earnedNaira: 0, traceCooled: 0, msg: `No ${spec.name} in your vehicle trunk.` };
+      const inBag = curBag.find((i) => i.id === bagId)?.quantity || 0;
+      const avail =
+        source === 'VEHICLE' ? inTrunk : source === 'BAG' ? inBag : inTrunk + inBag;
+      if (avail <= 0) {
+        return {
+          ok: false,
+          earnedNaira: 0,
+          traceCooled: 0,
+          msg: `No ${spec.name} in your ${source === 'BAG' ? 'Driver Bag' : source === 'VEHICLE' ? 'vehicle trunk' : 'vehicle trunk or bag'}.`,
+        };
       }
       const currentDay = saveData.dayNumber || gameState.dayNumber || 1;
       const monthKey = getRamazonMonthKey(currentDay);
@@ -12859,16 +13414,36 @@ export default function App() {
           ok: false,
           earnedNaira: 0,
           traceCooled: 0,
-          msg: `Monthly buyer quota reached for ${spec.name} (${spec.monthlyLimit}/month)! Resets next 30-day cycle.`,
+          msg: `Monthly NPC buyer quota reached for ${spec.name} (${spec.monthlyLimit}/month)! Send excess to Home Storage & sell in your Own Office Store.`,
         };
       }
-      const sellQty = Math.min(Math.max(1, Math.round(qty)), inTrunk, remainingQuota);
+      const sellQty = Math.min(Math.max(1, Math.round(qty)), avail, remainingQuota);
+      let takeFromTrunk = 0;
+      let takeFromBag = 0;
+      if (source === 'VEHICLE') {
+        takeFromTrunk = sellQty;
+      } else if (source === 'BAG') {
+        takeFromBag = sellQty;
+      } else {
+        takeFromTrunk = Math.min(inTrunk, sellQty);
+        takeFromBag = Math.max(0, sellQty - takeFromTrunk);
+      }
       const earnedNaira = sellQty * spec.resellPriceNaira;
       const traceCooled = Math.min(saveData.efccTraceMeter ?? 0, sellQty * spec.traceCoolingPerUnit);
 
-      const nextInvQty = inTrunk - sellQty;
-      if (nextInvQty <= 0) delete currentInv[itemId];
-      else currentInv[itemId] = nextInvQty;
+      if (takeFromTrunk > 0) {
+        const nextInvQty = inTrunk - takeFromTrunk;
+        if (nextInvQty <= 0) delete currentInv[itemId];
+        else currentInv[itemId] = nextInvQty;
+      }
+      let nextBag = curBag;
+      if (takeFromBag > 0) {
+        const nextBagQty = inBag - takeFromBag;
+        nextBag =
+          nextBagQty > 0
+            ? curBag.map((i) => (i.id === bagId ? { ...i, quantity: nextBagQty } : i))
+            : curBag.filter((i) => i.id !== bagId);
+      }
       monthlySales[salesKey] = soldThisMonth + sellQty;
 
       const nextWallet = targetAccount === 'WALLET' ? walletNaira + earnedNaira : walletNaira;
@@ -12885,7 +13460,7 @@ export default function App() {
 
       const logEntry: FinanceLogEntry = {
         id: `fin-ramazon-sell-${Date.now()}`,
-        title: `Wholesale Resale: ${spec.name} × ${sellQty} (${hub.shortName})`,
+        title: `Bulk NPC Sale: ${spec.name} × ${sellQty} (${hub.shortName})`,
         amount: earnedNaira,
         kind: 'CREDIT',
         category: 'BUSINESS',
@@ -12896,6 +13471,7 @@ export default function App() {
 
       updateSave({
         ramazonCargoInventory: currentInv,
+        ...(takeFromBag > 0 ? { bagInventory: nextBag } : {}),
         ramazonMonthlySales: monthlySales,
         walletNaira: nextWallet,
         bankBalanceNaira: nextBank,
@@ -12905,18 +13481,20 @@ export default function App() {
       });
       setGameState((prev) => ({
         ...prev,
+        ...(takeFromBag > 0 ? { inventory: nextBag } : {}),
         walletNaira: nextWallet,
         bankBalanceNaira: nextBank,
         financeLogs: nextLogs,
       }));
       soundEngine.playCoin();
 
-      const msg = `Sold ${spec.name} × ${sellQty} to ${hub.shortName} for +₦${earnedNaira.toLocaleString()} (LFCC Trace -${traceCooled}%)!`;
+      const msg = `Sold ${spec.name} × ${sellQty} in bulk to ${hub.shortName} for +₦${earnedNaira.toLocaleString()} (LFCC Trace -${traceCooled}%)!`;
       addFeedMessage(`💻 ${msg}`);
       return { ok: true, earnedNaira, traceCooled, msg };
     },
     [
       saveData.ramazonCargoInventory,
+      saveData.bagInventory,
       saveData.dayNumber,
       saveData.ramazonMonthlySales,
       saveData.efccTraceMeter,
@@ -12925,6 +13503,111 @@ export default function App() {
       walletNaira,
       bankBalanceNaira,
       evaluateBankMassGainAudit,
+      updateSave,
+      addFeedMessage,
+    ]
+  );
+
+  const handleSellRamazonAtOwnOffice = useCallback(
+    (
+      companyId: string,
+      boxId: string,
+      itemId: RamazonItemId,
+      qty: number
+    ): { ok: boolean; earnedNaira: number; msg: string } => {
+      const spec = RAMAZON_PRODUCT_MAP[itemId];
+      if (!spec) return { ok: false, earnedNaira: 0, msg: 'Unknown Ramazon SKU.' };
+      const companies = saveData.cbcCompanies || [];
+      const comp = companies.find((c) => c.id === companyId);
+      if (!comp) {
+        return { ok: false, earnedNaira: 0, msg: 'Register a CBC Company first to sell from your Own Office Store!' };
+      }
+      const hasOffice =
+        Boolean(comp.assignedOfficeId) &&
+        (saveData.leasedOffices || []).some((o) => o.officeId === comp.assignedOfficeId);
+      if (!hasOffice) {
+        return {
+          ok: false,
+          earnedNaira: 0,
+          msg: `Lease an Office & assign it as HQ to ${comp.name} before selling Ramazon stock there.`,
+        };
+      }
+      const currentDay = saveData.dayNumber || gameState.dayNumber || 1;
+      const lastSaleDay = saveData.lastRamazonOfficeSaleDay ?? 0;
+      if (lastSaleDay > 0 && currentDay - lastSaleDay < RAMAZON_OFFICE_SALE_COOLDOWN_DAYS) {
+        const nextDayAvail = lastSaleDay + RAMAZON_OFFICE_SALE_COOLDOWN_DAYS;
+        const msg = `Own Office Store cooldown: 1 Ramazon retail sale allowed every 2 days (Next sale available Day ${nextDayAvail}).`;
+        addFeedMessage(`⏳ ${msg}`);
+        return { ok: false, earnedNaira: 0, msg };
+      }
+      const boxes = saveData.homeStorageBoxes || [];
+      const boxIdx = boxes.findIndex((b) => b.id === boxId);
+      if (boxIdx < 0) return { ok: false, earnedNaira: 0, msg: 'Selected Home Storage Box not found.' };
+      const storageId = makeRamazonStorageId(itemId);
+      const removedRes = removeStoredItemFromList(boxes[boxIdx].items || [], storageId, Math.max(1, Math.round(qty)));
+      if (!removedRes.removed || removedRes.takenQty <= 0) {
+        return { ok: false, earnedNaira: 0, msg: `No ${spec.name} found in ${boxes[boxIdx].label}.` };
+      }
+      const soldQty = removedRes.takenQty;
+      const unitOfficePrice = getRamazonOfficeResellNaira(itemId);
+      const earnedNaira = soldQty * unitOfficePrice;
+      const updatedBoxes = boxes.map((b, idx) => (idx === boxIdx ? { ...b, items: removedRes.next } : b));
+
+      const traceCooled = Math.min(saveData.efccTraceMeter ?? 0, soldQty * spec.traceCoolingPerUnit);
+      const nextTrace = Math.max(0, (saveData.efccTraceMeter ?? 0) - traceCooled);
+      const creditToCompanyBank = Boolean(comp.hasCompanyBankAccount);
+      const nextCompanies = companies.map((c) =>
+        c.id === comp.id
+          ? {
+              ...c,
+              companyBankBalanceNaira: creditToCompanyBank
+                ? c.companyBankBalanceNaira + earnedNaira
+                : c.companyBankBalanceNaira,
+              totalRevenueNaira: c.totalRevenueNaira + earnedNaira,
+            }
+          : c
+      );
+      const nextBank = creditToCompanyBank ? bankBalanceNaira : bankBalanceNaira + earnedNaira;
+      const logEntry: FinanceLogEntry = {
+        id: `fin-ramazon-office-${Date.now()}`,
+        title: `Own Office Store Sale (${comp.name}): ${spec.name} × ${soldQty}`,
+        amount: earnedNaira,
+        kind: 'CREDIT',
+        category: 'BUSINESS',
+        time: gameStateRef.current.shiftClockDisplay || '08:00 AM',
+        dayNumber: currentDay,
+      };
+      const nextLogs = [logEntry, ...(saveData.financeLogs || gameStateRef.current.financeLogs || [])].slice(0, 40);
+
+      updateSave({
+        homeStorageBoxes: updatedBoxes,
+        cbcCompanies: nextCompanies,
+        bankBalanceNaira: nextBank,
+        efccTraceMeter: nextTrace,
+        lastRamazonOfficeSaleDay: currentDay,
+        financeLogs: nextLogs,
+      });
+      setGameState((prev) => ({
+        ...prev,
+        bankBalanceNaira: nextBank,
+        financeLogs: nextLogs,
+      }));
+      soundEngine.playCoin();
+      const destLabel = creditToCompanyBank ? `${comp.name} Company Bank` : 'Personal Bank';
+      const msg = `Sold ${spec.name} × ${soldQty} at ${comp.name} Office Store (+₦${earnedNaira.toLocaleString()} @ ₦${unitOfficePrice.toLocaleString()}/unit -> ${destLabel})! Next Office Store sale on Day ${currentDay + RAMAZON_OFFICE_SALE_COOLDOWN_DAYS}.`;
+      addFeedMessage(`🏢💰 ${msg}`);
+      return { ok: true, earnedNaira, msg };
+    },
+    [
+      saveData.cbcCompanies,
+      saveData.leasedOffices,
+      saveData.dayNumber,
+      saveData.lastRamazonOfficeSaleDay,
+      saveData.homeStorageBoxes,
+      saveData.efccTraceMeter,
+      saveData.financeLogs,
+      gameState.dayNumber,
+      bankBalanceNaira,
       updateSave,
       addFeedMessage,
     ]
@@ -14254,8 +14937,14 @@ export default function App() {
     ramazonMonthlyDealsUsed,
     wireColeMonthlyDealsUsed,
     alabaCargoInventory: saveData.alabaCargoInventory || {},
+    bagInventory: Array.isArray(saveData.bagInventory) ? saveData.bagInventory : gameState.inventory || [],
+    homeStorageBoxes: saveData.homeStorageBoxes || [],
+    lastRamazonOfficeSaleDay: saveData.lastRamazonOfficeSaleDay ?? 0,
     onOrderRamazonItem: handleOrderRamazonItem,
     onClaimRamazonShipment: handleClaimRamazonShipment,
+    onPinApapaPort: handlePinApapaPort,
+    onSendRamazonToHomeStorage: handleSendRamazonToHomeStorage,
+    onSellRamazonAtOwnOffice: handleSellRamazonAtOwnOffice,
     onNavigateToRamazonBuyer: handleNavigateToRamazonBuyer,
     onNavigateToAlabaBuyer: handleNavigateToAlabaBuyer,
     cbcCompanies: saveData.cbcCompanies || [],
@@ -14377,6 +15066,9 @@ export default function App() {
     wireColeMonthlyDealsUsed,
     ramazonMonthlyDealsUsed,
     usdtNairaPrice: saveData.naijaVest?.marketPricesNaira?.USDT,
+    laptopTier: saveData.laptopTier ?? 'STANDARD',
+    hackedRigReserveCount: saveData.hackedRigReserveCount ?? 0,
+    onActivateReserveHackedRig: handleActivateReserveHackedRig,
     onStartFraudTry: handleStartFraudTry,
     onCompleteFraudMiniGame: handleCompleteFraudMiniGame,
     onWireColeCashout: handleWireColeCashout,
@@ -14386,9 +15078,13 @@ export default function App() {
     ramazonShipments: saveData.ramazonShipments || [],
     ramazonCargoInventory: saveData.ramazonCargoInventory || {},
     ramazonMonthlySales: saveData.ramazonMonthlySales || {},
+    bagInventory: Array.isArray(saveData.bagInventory) ? saveData.bagInventory : gameState.inventory || [],
+    homeStorageBoxes: saveData.homeStorageBoxes || [],
     alabaWholesaleRevenueTotal: saveData.alabaWholesaleRevenueTotal ?? 0,
     onOrderRamazonItem: handleOrderRamazonItem,
     onClaimRamazonShipment: handleClaimRamazonShipment,
+    onPinApapaPort: handlePinApapaPort,
+    onSendRamazonToHomeStorage: handleSendRamazonToHomeStorage,
     onNavigateToRamazonBuyer: handleNavigateToRamazonBuyer,
     laptopBroken: Boolean(saveData.laptopBroken),
     laptopHealth: saveData.laptopHealth ?? 100,
@@ -16472,9 +17168,14 @@ export default function App() {
             onTalkMuiloxNpc={handleTalkMuiloxNpc}
             onWorkSideStreetCorner={handleWorkSideStreetCorner}
             onWorldDayRolloverTick={handleWorldDayRolloverTick}
+            ramazonShipments={saveData.ramazonShipments || []}
             ramazonCargoInventory={saveData.ramazonCargoInventory || {}}
             ramazonMonthlySales={saveData.ramazonMonthlySales || {}}
+            onClearRamazonAtPort={handleClearRamazonAtPort}
+            onClaimRamazonShipment={handleClaimRamazonShipment}
             onSellRamazonCargo={handleSellRamazonCargo}
+            onSellRamazonAtOwnOffice={handleSellRamazonAtOwnOffice}
+            lastRamazonOfficeSaleDay={saveData.lastRamazonOfficeSaleDay ?? 0}
             alabaCargoInventory={saveData.alabaCargoInventory || {}}
             onBuyAlabaGoodsToVehicle={handleBuyAlabaGoodsToVehicle}
             onSellAlabaCargoAtHub={handleSellAlabaCargoAtHub}
@@ -16521,6 +17222,26 @@ export default function App() {
             onAcceptWire={handleAcceptWire}
             onDeclineWire={handleDeclineWire}
             onBuyLaptop={handleBuyLaptop}
+            onBuyHackedPcRig={handleBuyHackedPcRig}
+            wireCole100kRigUnlocked={
+              Boolean(saveData.wireCole100kRigUnlocked) ||
+              (saveData.wireColeTotalUsdTraded ?? 0) >= WIRE_COLE_HACKED_RIG_MILESTONE_USD
+            }
+            wireColeHackedRigMonthlyCount={
+              saveData.wireColeHackedRigMonthlyPurchases?.monthKey ===
+              getRamazonMonthKey(saveData.dayNumber || gameState.dayNumber || 1)
+                ? saveData.wireColeHackedRigMonthlyPurchases.count
+                : 0
+            }
+            wireColeHackedRigDailyCount={
+              saveData.wireColeHackedRigDailyPurchases?.day ===
+              (saveData.dayNumber || gameState.dayNumber || 1)
+                ? saveData.wireColeHackedRigDailyPurchases.count
+                : 0
+            }
+            hackedRigReserveCount={saveData.hackedRigReserveCount ?? 0}
+            naijaVest={saveData.naijaVest || createDefaultNaijaVestPortfolio()}
+            usdtNairaPrice={saveData.naijaVest?.marketPricesNaira?.USDT}
             onNdleaOutcome={handleNdleaOutcome}
             stepOutHouseDoorNonce={stepOutHouseDoorNonce}
             spawnVehicleAtHouseApron={spawnVehicleAtHouseApron}
@@ -16537,9 +17258,11 @@ export default function App() {
             onServiceGenerator={handleServiceGenerator}
             hasMoonlinkDish={hasActiveMoonlinkDish}
             laptopOwned={Boolean(saveData.laptopOwned)}
+            laptopTier={saveData.laptopTier ?? 'STANDARD'}
             laptopBroken={Boolean(saveData.laptopBroken)}
             laptopHealth={saveData.laptopHealth ?? 100}
             laptopInBag={Boolean(saveData.laptopInBag)}
+            laptopBtcBalance={saveData.laptopBtcBalance ?? 0}
             onToggleLaptopInBag={handleToggleLaptopInBag}
             onRepairLaptopAtComputerVillage={handleRepairLaptopAtComputerVillage}
             phoneLeftAtHome={Boolean(saveData.phoneLeftAtHome)}
@@ -16575,7 +17298,6 @@ export default function App() {
             officeEmployees={saveData.officeEmployees || []}
             cbcCompanies={saveData.cbcCompanies || []}
             businessMonthlyWashes={saveData.businessMonthlyWashes || {}}
-            laptopBtcBalance={saveData.laptopBtcBalance ?? 0}
             dayNumber={saveData.dayNumber || gameState.dayNumber || 1}
             onLeaseOfficeSpace={handleLeaseOfficeSpace}
             onBuyWholesaleStoreStock={handleBuyWholesaleStoreStock}

@@ -15,8 +15,10 @@ import {
 import {
   CbcBusinessCategory,
   CbcCompanyRecord,
+  HomeStorageBox,
   LeasedOfficeRecord,
   OfficeNpcEmployeeRecord,
+  RamazonItemId,
 } from '../types/game';
 import {
   MAX_CBC_COMPANIES,
@@ -27,7 +29,14 @@ import {
   OFFICE_SPACES_FOR_RENT,
   OFFICE_NPC_CANDIDATES,
 } from '../game/economyData';
-import { btcToUsd, getRamazonMonthKey } from '../game/naijaVestAndUnderground';
+import {
+  RAMAZON_CATALOG,
+  RAMAZON_OFFICE_SALE_COOLDOWN_DAYS,
+  btcToUsd,
+  getRamazonMonthKey,
+  getRamazonOfficeResellNaira,
+} from '../game/naijaVestAndUnderground';
+import { extractRamazonItemId } from '../game/storageSystem';
 
 interface MyBizAppViewProps {
   walletNaira: number;
@@ -77,6 +86,14 @@ interface MyBizAppViewProps {
   onPinMapLandmark?: (landmarkId: string) => void;
   dayNumber?: number;
   onEnterOffice2D?: (officeId: string) => void;
+  homeStorageBoxes?: HomeStorageBox[];
+  lastRamazonOfficeSaleDay?: number;
+  onSellRamazonAtOwnOffice?: (
+    companyId: string,
+    boxId: string,
+    itemId: RamazonItemId,
+    qty: number
+  ) => { ok: boolean; earnedNaira: number; msg: string };
 }
 
 type MyBizTab = 'CBC' | 'STORE' | 'OFFICES' | 'HR';
@@ -100,6 +117,9 @@ export const MyBizAppView: React.FC<MyBizAppViewProps> = ({
   onPinMapLandmark,
   dayNumber = 1,
   onEnterOffice2D,
+  homeStorageBoxes = [],
+  lastRamazonOfficeSaleDay = 0,
+  onSellRamazonAtOwnOffice,
 }) => {
   const [tab, setTab] = useState<MyBizTab>('CBC');
   const [newName, setNewName] = useState('');
@@ -662,6 +682,111 @@ export const MyBizAppView: React.FC<MyBizAppViewProps> = ({
                                 );
                               })}
                             </div>
+
+                            {/* Own Office Storefront: Sell Stored Ramazon Stock (+32% Retail, 1 sale every 2 days) */}
+                            {(() => {
+                              const storedRamazonRows = homeStorageBoxes.flatMap((box) =>
+                                box.items
+                                  .map((entry) => {
+                                    const itemId = extractRamazonItemId(entry.id);
+                                    const spec = itemId ? RAMAZON_CATALOG.find((r) => r.id === itemId) : undefined;
+                                    if (!itemId || !spec || entry.quantity <= 0) return null;
+                                    return { boxId: box.id, boxLabel: box.label, itemId, spec, qty: entry.quantity };
+                                  })
+                                  .filter((r): r is NonNullable<typeof r> => Boolean(r))
+                              );
+                              const cooldownLeft =
+                                lastRamazonOfficeSaleDay > 0
+                                  ? Math.max(0, RAMAZON_OFFICE_SALE_COOLDOWN_DAYS - (dayNumber - lastRamazonOfficeSaleDay))
+                                  : 0;
+                              return (
+                                <div className="rounded-xl bg-gradient-to-br from-cyan-950/50 to-slate-900 border border-cyan-500/35 p-3 space-y-2">
+                                  <div className="flex items-center justify-between gap-2">
+                                    <div>
+                                      <div className="text-[11px] font-black text-cyan-300 uppercase">
+                                        📦 Own Office Store · Ramazon Stock (+32%)
+                                      </div>
+                                      <div className="text-[10px] text-slate-300">
+                                        Sell Ramazon cargo stored in your Home Storage Boxes for higher retail profit. Max 1 sale every 2 days.
+                                      </div>
+                                    </div>
+                                    <span
+                                      className={`px-2 py-0.5 rounded text-[10px] font-mono font-bold shrink-0 ${
+                                        cooldownLeft > 0
+                                          ? 'bg-amber-500/20 text-amber-300'
+                                          : 'bg-emerald-500/20 text-emerald-300'
+                                      }`}
+                                    >
+                                      {cooldownLeft > 0 ? `Wait ${cooldownLeft}d` : 'Ready'}
+                                    </span>
+                                  </div>
+                                  {storedRamazonRows.length === 0 ? (
+                                    <div className="text-[10px] text-slate-400">
+                                      No Ramazon items in Home Storage Boxes yet. Clear orders at Apapa Port and move them into a Home Storage Box first.
+                                    </div>
+                                  ) : (
+                                    <div className="space-y-1.5">
+                                      {storedRamazonRows.map((row) => {
+                                        const officeUnitNgn = getRamazonOfficeResellNaira(row.itemId);
+                                        return (
+                                          <div
+                                            key={`${row.boxId}-${row.itemId}`}
+                                            className="p-2 rounded-lg bg-slate-950 border border-white/10 flex items-center justify-between gap-2"
+                                          >
+                                            <div className="min-w-0">
+                                              <div className="text-xs font-bold text-white truncate">
+                                                {row.spec.icon} {row.spec.name} ×{row.qty}
+                                              </div>
+                                              <div className="text-[10px] text-cyan-300 font-mono">
+                                                ₦{officeUnitNgn.toLocaleString()}/u · {row.boxLabel}
+                                              </div>
+                                            </div>
+                                            <div className="flex items-center gap-1 shrink-0">
+                                              <button
+                                                type="button"
+                                                disabled={!onSellRamazonAtOwnOffice || !canOperateSales || cooldownLeft > 0}
+                                                onClick={() => {
+                                                  if (!onSellRamazonAtOwnOffice) return;
+                                                  const res = onSellRamazonAtOwnOffice(
+                                                    activeCompany.id,
+                                                    row.boxId,
+                                                    row.itemId,
+                                                    1
+                                                  );
+                                                  showResult(res);
+                                                }}
+                                                className="px-2 py-1 rounded bg-cyan-500 hover:bg-cyan-400 disabled:bg-slate-800 disabled:text-slate-500 text-slate-950 font-black text-[10px] cursor-pointer"
+                                              >
+                                                Sell ×1
+                                              </button>
+                                              {row.qty > 1 && (
+                                                <button
+                                                  type="button"
+                                                  disabled={!onSellRamazonAtOwnOffice || !canOperateSales || cooldownLeft > 0}
+                                                  onClick={() => {
+                                                    if (!onSellRamazonAtOwnOffice) return;
+                                                    const res = onSellRamazonAtOwnOffice(
+                                                      activeCompany.id,
+                                                      row.boxId,
+                                                      row.itemId,
+                                                      row.qty
+                                                    );
+                                                    showResult(res);
+                                                  }}
+                                                  className="px-2 py-1 rounded bg-emerald-500 hover:bg-emerald-400 disabled:bg-slate-800 disabled:text-slate-500 text-slate-950 font-black text-[10px] cursor-pointer"
+                                                >
+                                                  All ({row.qty})
+                                                </button>
+                                              )}
+                                            </div>
+                                          </div>
+                                        );
+                                      })}
+                                    </div>
+                                  )}
+                                </div>
+                              );
+                            })()}
                           </div>
                         );
                       })()}

@@ -1,8 +1,22 @@
 import React from 'react';
-import { Anchor, Car, CheckCircle2, Clock, Package, ShieldAlert, Ship, Wrench, X } from 'lucide-react';
-import { ImportOrderRecord } from '../types/game';
+import { Anchor, Backpack, Car, CheckCircle2, Clock, Package, ShieldAlert, Ship, Truck, Wrench, X } from 'lucide-react';
+import {
+  AlabaGoodsId,
+  DrugItemId,
+  ImportOrderRecord,
+  InventoryItem,
+  RamazonItemId,
+  RamazonShipmentRecord,
+} from '../types/game';
 import { APAPA_PORT_TERMINAL, REPAIR_PART_MAP } from '../game/economyData';
 import { DEALERSHIP_VEHICLE_MAP } from '../game/dealershipData';
+import {
+  RAMAZON_PRODUCT_MAP,
+  getLiveUsdNgnRate,
+  getRamazonCustomsDutyNaira,
+  getRamazonTrunkCapacity,
+} from '../game/naijaVestAndUnderground';
+import { BAG_MAX_ITEMS, getBagTotalItems } from '../game/storageSystem';
 import { formatGameDate } from '../hooks/useGameSave';
 import { soundEngine } from '../audio/soundEngine';
 
@@ -14,6 +28,23 @@ interface ApapaPortModalProps {
   bankBalanceNaira: number;
   importOrders: ImportOrderRecord[];
   onClearImportOrder: (orderId: string, payFrom: 'WALLET' | 'BANK', expedite?: boolean) => boolean;
+  selectedBusId?: string;
+  ramazonShipments?: RamazonShipmentRecord[];
+  ramazonCargoInventory?: Partial<Record<RamazonItemId, number>>;
+  alabaCargoInventory?: Partial<Record<AlabaGoodsId, number>>;
+  bagInventory?: InventoryItem[];
+  drugInventory?: Partial<Record<DrugItemId, number>>;
+  kushGrams?: number;
+  usdtNairaPrice?: number;
+  onClearRamazonAtPort?: (
+    shipmentId: string,
+    payFrom: 'WALLET' | 'BANK',
+    expedite?: boolean
+  ) => { ok: boolean; msg: string };
+  onClaimRamazonShipment?: (
+    shipmentId: string,
+    destination?: 'VEHICLE' | 'BAG'
+  ) => { ok: boolean; msg: string };
 }
 
 export const ApapaPortModal: React.FC<ApapaPortModalProps> = ({
@@ -24,14 +55,41 @@ export const ApapaPortModal: React.FC<ApapaPortModalProps> = ({
   bankBalanceNaira,
   importOrders,
   onClearImportOrder,
+  selectedBusId = 'KEKE_NAPEP',
+  ramazonShipments = [],
+  ramazonCargoInventory = {},
+  alabaCargoInventory = {},
+  bagInventory = [],
+  drugInventory = {},
+  kushGrams = 0,
+  usdtNairaPrice,
+  onClearRamazonAtPort,
+  onClaimRamazonShipment,
 }) => {
   const [payFrom, setPayFrom] = React.useState<'WALLET' | 'BANK'>('BANK');
+  const [ramazonNotice, setRamazonNotice] = React.useState<{ text: string; ok: boolean } | null>(null);
 
   if (!isOpen) return null;
 
   const pendingOrders = importOrders.filter((o) => !o.cleared);
   const clearedOrders = importOrders.filter((o) => o.cleared);
+  const unclaimedRamazon = ramazonShipments.filter((s) => s.claimedQty < s.qty);
   const availFunds = payFrom === 'BANK' ? bankBalanceNaira : walletNaira;
+
+  const liveRate = getLiveUsdNgnRate(usdtNairaPrice);
+  const trunkCap = getRamazonTrunkCapacity(selectedBusId);
+  const usedTrunk =
+    (Object.values(ramazonCargoInventory) as Array<number | undefined>).reduce<number>(
+      (s, n) => s + (Number(n) || 0),
+      0
+    ) +
+    (Object.values(alabaCargoInventory) as Array<number | undefined>).reduce<number>(
+      (s, n) => s + (Number(n) || 0),
+      0
+    );
+  const freeTrunkSlots = Math.max(0, trunkCap - usedTrunk);
+  const usedBag = getBagTotalItems(bagInventory, drugInventory, kushGrams);
+  const freeBagSlots = Math.max(0, BAG_MAX_ITEMS - usedBag);
 
   return (
     <div
@@ -56,7 +114,7 @@ export const ApapaPortModal: React.FC<ApapaPortModalProps> = ({
                 {APAPA_PORT_TERMINAL.name}
               </h2>
               <p className="text-[11px] text-stone-400 truncate">
-                Clear imported clean/accidented cars, container cargo, &amp; replacement engines
+                Clear imported cars, containers, engines &amp; Ramazon cargo into Vehicle or Bag
               </p>
             </div>
           </div>
@@ -103,12 +161,151 @@ export const ApapaPortModal: React.FC<ApapaPortModalProps> = ({
 
         {/* Manifest List */}
         <div className="flex-1 overflow-y-auto p-4 space-y-3">
-          {pendingOrders.length === 0 ? (
+          {ramazonNotice && (
+            <div
+              className={`rounded-xl px-3 py-2 text-xs font-bold border ${
+                ramazonNotice.ok
+                  ? 'bg-emerald-950/60 border-emerald-400/50 text-emerald-200'
+                  : 'bg-rose-950/70 border-rose-500/60 text-rose-200'
+              }`}
+            >
+              {ramazonNotice.text}
+            </div>
+          )}
+
+          {/* Ramazon Overseas Imports — Customs Duty & Pickup */}
+          {unclaimedRamazon.length > 0 && (
+            <div className="p-3.5 rounded-2xl bg-amber-950/25 border-2 border-amber-400/50 space-y-2.5">
+              <div className="flex flex-wrap items-center justify-between gap-2">
+                <div className="text-xs font-black font-['Bungee'] text-amber-300 flex items-center gap-1.5">
+                  <Package className="w-4 h-4" />
+                  <span>Ramazon Customs &amp; Cargo Pickup ({unclaimedRamazon.length})</span>
+                </div>
+                <div className="flex items-center gap-2 text-[10px] font-mono text-stone-300">
+                  <span className="flex items-center gap-1">
+                    <Truck className="w-3 h-3 text-cyan-300" />
+                    Veh {freeTrunkSlots}/{trunkCap} free
+                  </span>
+                  <span className="flex items-center gap-1">
+                    <Backpack className="w-3 h-3 text-sky-300" />
+                    Bag {freeBagSlots}/{BAG_MAX_ITEMS} free
+                  </span>
+                </div>
+              </div>
+
+              <div className="space-y-2">
+                {unclaimedRamazon.map((sh) => {
+                  const spec = RAMAZON_PRODUCT_MAP[sh.itemId];
+                  const remaining = Math.max(0, sh.qty - sh.claimedQty);
+                  const arrived = dayNumber >= sh.arrivalDay;
+                  const daysLeft = Math.max(0, sh.arrivalDay - dayNumber);
+                  const dutyNaira =
+                    sh.customsDutyNaira ?? getRamazonCustomsDutyNaira(sh.totalUsdCost, liveRate);
+                  const cleared = Boolean(sh.portCleared);
+                  const canAffordDuty = availFunds >= dutyNaira;
+
+                  return (
+                    <div
+                      key={sh.id}
+                      className={`p-3 rounded-xl border space-y-2 ${
+                        cleared
+                          ? 'bg-stone-950 border-emerald-400/60'
+                          : arrived
+                            ? 'bg-stone-950 border-amber-400/60'
+                            : 'bg-stone-950/75 border-stone-800'
+                      }`}
+                    >
+                      <div className="flex items-start justify-between gap-2">
+                        <div>
+                          <div className="text-xs font-black text-white">
+                            {spec?.icon} {sh.itemName} × {remaining}
+                          </div>
+                          <div className="text-[10px] font-mono text-stone-400">
+                            Ordered {formatGameDate(sh.orderedDay, 'short')} ·{' '}
+                            {!arrived ? (
+                              <span className="text-amber-300">
+                                At Sea: Arrives {formatGameDate(sh.arrivalDay, 'short')} ({daysLeft}d left)
+                              </span>
+                            ) : !cleared ? (
+                              <span className="text-rose-300 font-bold">
+                                ⚓ Berthed — Customs Duty Unpaid
+                              </span>
+                            ) : (
+                              <span className="text-emerald-300 font-bold">
+                                ✓ Port Cleared — Ready to load into Vehicle or Bag
+                              </span>
+                            )}
+                          </div>
+                        </div>
+                        <div className="text-right font-mono shrink-0">
+                          <div className="text-[9.5px] text-stone-400">Customs Duty</div>
+                          <div className={`text-xs font-black ${cleared ? 'text-emerald-300' : 'text-amber-300'}`}>
+                            {cleared ? 'PAID ✓' : `₦${dutyNaira.toLocaleString()}`}
+                          </div>
+                        </div>
+                      </div>
+
+                      {arrived && !cleared && onClearRamazonAtPort && (
+                        <button
+                          type="button"
+                          disabled={!canAffordDuty}
+                          onClick={() => {
+                            const res = onClearRamazonAtPort(sh.id, payFrom);
+                            setRamazonNotice({ text: res.msg, ok: res.ok });
+                          }}
+                          className="w-full py-2 rounded-xl bg-amber-400 hover:bg-amber-300 disabled:bg-stone-800 disabled:text-stone-500 text-stone-950 font-black font-['Bungee'] text-[11px] cursor-pointer"
+                        >
+                          {canAffordDuty
+                            ? `PAY CUSTOMS DUTY & CLEAR · ₦${dutyNaira.toLocaleString()}`
+                            : `NEED ₦${dutyNaira.toLocaleString()} IN ${payFrom === 'BANK' ? 'BANK' : 'CASH'}`}
+                        </button>
+                      )}
+
+                      {cleared && onClaimRamazonShipment && (
+                        <div className="grid grid-cols-2 gap-2">
+                          <button
+                            type="button"
+                            disabled={freeTrunkSlots <= 0}
+                            onClick={() => {
+                              const res = onClaimRamazonShipment(sh.id, 'VEHICLE');
+                              if (res.ok) soundEngine.playCoin();
+                              setRamazonNotice({ text: res.msg, ok: res.ok });
+                            }}
+                            className="py-2 px-2 rounded-xl bg-emerald-400 hover:bg-emerald-300 disabled:bg-stone-800 disabled:text-stone-500 text-stone-950 font-black text-[11px] cursor-pointer"
+                          >
+                            {freeTrunkSlots <= 0
+                              ? 'Vehicle Trunk Full'
+                              : `Load Vehicle (${Math.min(remaining, freeTrunkSlots)})`}
+                          </button>
+                          <button
+                            type="button"
+                            disabled={freeBagSlots <= 0}
+                            onClick={() => {
+                              const res = onClaimRamazonShipment(sh.id, 'BAG');
+                              if (res.ok) soundEngine.playCoin();
+                              setRamazonNotice({ text: res.msg, ok: res.ok });
+                            }}
+                            className="py-2 px-2 rounded-xl bg-sky-400 hover:bg-sky-300 disabled:bg-stone-800 disabled:text-stone-500 text-stone-950 font-black text-[11px] cursor-pointer"
+                          >
+                            {freeBagSlots <= 0
+                              ? 'Driver Bag Full'
+                              : `Load Bag (${Math.min(remaining, freeBagSlots)})`}
+                          </button>
+                        </div>
+                      )}
+                    </div>
+                  );
+                })}
+              </div>
+            </div>
+          )}
+
+          {pendingOrders.length === 0 && unclaimedRamazon.length === 0 ? (
             <div className="p-6 rounded-2xl bg-stone-950 border border-stone-800 text-center space-y-2">
               <Ship className="w-10 h-10 text-cyan-400/70 mx-auto" />
               <div className="text-sm font-black text-white">No Pending Customs Clearances</div>
               <p className="text-xs text-stone-400 max-w-md mx-auto leading-relaxed">
-                Open the <strong className="text-cyan-300">Car Import</strong> app on your Phone to order Tokunbo or Accidented cars, container goods, or replacement engines shipped to Apapa Wharf!
+                Open the <strong className="text-cyan-300">Car Import</strong> or <strong className="text-amber-300">Ramazon</strong> app on your Phone/Laptop to ship Tokunbo cars, container goods, engines, or overseas bulk cargo to Apapa Wharf!
               </p>
             </div>
           ) : (
@@ -256,3 +453,4 @@ export const ApapaPortModal: React.FC<ApapaPortModalProps> = ({
     </div>
   );
 };
+

@@ -5009,6 +5009,7 @@ export function computeHomePowerSummary(params: {
   generatorFuelCapacityLiters?: number;
   generatorHealth?: number;
   generatorOn?: boolean;
+  hasHackedPcRig?: boolean;
 }): HomePowerSummary {
   const band: PowerBandId =
     params.band === 'A' || params.band === 'B' || params.band === 'C' || params.band === 'D' ? params.band : 'C';
@@ -5047,16 +5048,18 @@ export function computeHomePowerSummary(params: {
 
   const evCount = (params.ownedVehicles || []).filter((id) => isElectricVehicleId(id)).length;
   const evChargingUnits = evCount * 5.0;
+  const hackedRigUnits = params.hasHackedPcRig && electronicsOn ? 16.0 : 0;
 
-  const totalDailyUnits = Number((baseHomeUnits + applianceUnits + evChargingUnits).toFixed(1));
+  const totalDailyUnits = Number((baseHomeUnits + applianceUnits + evChargingUnits + hackedRigUnits).toFixed(1));
   const monthlyUnits = Math.round(totalDailyUnits * 15);
   const rawMonthlyCostNaira = Math.round((monthlyUnits * bandConfig.tariffPerUnitNaira) / 50) * 50;
 
-  // Instantaneous active home load in kW (reflects switched-ON lights, fans, TV, AC, electronics, and room tier)
+  // Instantaneous active home load in kW (reflects switched-ON lights, fans, TV, AC, electronics, Hacked Rig, and room tier)
   const baseLoadKw = (lightsOn ? 0.08 : 0.03) + tierIdx * 0.09;
   const applianceLoadKw = applianceUnits * 0.12 + (ownedSet.has('split_ac') && acOn ? 0.95 : 0);
   const evStandbyKw = evCount * 0.25;
-  const activeLoadKw = Math.max(0.08, Number((baseLoadKw + applianceLoadKw + evStandbyKw).toFixed(2)));
+  const hackedRigKw = params.hasHackedPcRig && electronicsOn ? 1.45 : 0;
+  const activeLoadKw = Math.max(0.08, Number((baseLoadKw + applianceLoadKw + evStandbyKw + hackedRigKw).toFixed(2)));
 
   const solarPkg = SOLAR_PACKAGE_SPECS.find((p) => p.id === params.solarPackageId) || null;
   const solarTier = getSolarTierFromPackageId(solarPkg?.id);
@@ -5195,6 +5198,7 @@ export function simulateSolarBatteryStep(params: {
   solarInverterOn?: boolean;
   homeAppliances?: { fansOn?: boolean; tvOn?: boolean; acOn?: boolean; lightsOn?: boolean; electronicsOn?: boolean } | null;
   nepaBillDue?: number;
+  hasHackedPcRig?: boolean;
 }): { nextSolarBatteryPercent: number; ranOutDuringStep: boolean } {
   const pkg = SOLAR_PACKAGE_SPECS.find((p) => p.id === params.solarPackageId) || null;
   if (!pkg || params.elapsedMinutes <= 0) {

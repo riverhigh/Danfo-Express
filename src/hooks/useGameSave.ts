@@ -34,6 +34,7 @@ import {
   WireIntroStatus,
   LaptopPrivacyTier,
   LaptopSoftwareId,
+  LaptopTier,
   NaijaVestPortfolio,
   EfccRaidRecord,
   HomeAppliancesState,
@@ -285,6 +286,13 @@ export interface SaveData {
   tabletOwned?: boolean;
   tabletInBag?: boolean;
   unplacedHomeItems?: string[];
+  laptopTier?: LaptopTier;
+  hackedRigReserveCount?: number;
+  wireCole100kRigUnlocked?: boolean;
+  wireCole100kPromptSent?: boolean;
+  wireColeHackedRigMonthlyPurchases?: { monthKey: number; count: number };
+  wireColeHackedRigDailyPurchases?: { day: number; count: number };
+  lastRamazonOfficeSaleDay?: number;
 }
 
 export const MONTHLY_BILL_CYCLE_DAYS = 30;
@@ -585,6 +593,13 @@ export const DEFAULT_SAVE: SaveData = {
   tabletOwned: false,
   tabletInBag: false,
   unplacedHomeItems: [],
+  laptopTier: 'STANDARD',
+  hackedRigReserveCount: 0,
+  wireCole100kRigUnlocked: false,
+  wireCole100kPromptSent: false,
+  wireColeHackedRigMonthlyPurchases: { monthKey: 0, count: 0 },
+  wireColeHackedRigDailyPurchases: { day: 0, count: 0 },
+  lastRamazonOfficeSaleDay: 0,
 };
 
 const SLOTS_KEY = 'danfo_express_slots_v2';
@@ -1194,6 +1209,17 @@ function normalizeSave(raw: any): SaveData {
       ? parsed.ramazonShipments
           .filter((s: any) => s && typeof s.id === 'string' && typeof s.itemId === 'string')
           .slice(0, 40)
+          .map((s: any) => ({
+            ...s,
+            portCleared:
+              typeof s.portCleared === 'boolean'
+                ? s.portCleared
+                : (Number(s.claimedQty) || 0) > 0,
+            customsDutyNaira:
+              typeof s.customsDutyNaira === 'number' && Number.isFinite(s.customsDutyNaira)
+                ? Math.max(0, Math.round(s.customsDutyNaira))
+                : Math.max(15_000, Math.round((((Number(s.totalUsdCost) || 500) * 1400 * 0.08) / 1000)) * 1000),
+          }))
       : [],
     ramazonCargoInventory:
       parsed.ramazonCargoInventory && typeof parsed.ramazonCargoInventory === 'object'
@@ -1300,6 +1326,36 @@ function normalizeSave(raw: any): SaveData {
       typeof parsed.laptopNextSpoilDay === 'number' && Number.isFinite(parsed.laptopNextSpoilDay)
         ? Math.max(1, Math.floor(parsed.laptopNextSpoilDay))
         : undefined,
+    laptopTier: parsed.laptopTier === 'HACKED_RIG' ? 'HACKED_RIG' : 'STANDARD',
+    hackedRigReserveCount:
+      typeof parsed.hackedRigReserveCount === 'number' && Number.isFinite(parsed.hackedRigReserveCount)
+        ? Math.max(0, Math.round(parsed.hackedRigReserveCount))
+        : 0,
+    wireCole100kRigUnlocked:
+      Boolean(parsed.wireCole100kRigUnlocked) ||
+      (typeof parsed.wireColeTotalUsdTraded === 'number' && parsed.wireColeTotalUsdTraded >= 100_000) ||
+      parsed.laptopTier === 'HACKED_RIG',
+    wireCole100kPromptSent: Boolean(parsed.wireCole100kPromptSent),
+    wireColeHackedRigMonthlyPurchases:
+      parsed.wireColeHackedRigMonthlyPurchases &&
+      typeof parsed.wireColeHackedRigMonthlyPurchases === 'object'
+        ? {
+            monthKey: Math.max(0, Math.round(Number(parsed.wireColeHackedRigMonthlyPurchases.monthKey) || 0)),
+            count: Math.max(0, Math.round(Number(parsed.wireColeHackedRigMonthlyPurchases.count) || 0)),
+          }
+        : { monthKey: 0, count: 0 },
+    wireColeHackedRigDailyPurchases:
+      parsed.wireColeHackedRigDailyPurchases &&
+      typeof parsed.wireColeHackedRigDailyPurchases === 'object'
+        ? {
+            day: Math.max(0, Math.round(Number(parsed.wireColeHackedRigDailyPurchases.day) || 0)),
+            count: Math.max(0, Math.round(Number(parsed.wireColeHackedRigDailyPurchases.count) || 0)),
+          }
+        : { day: 0, count: 0 },
+    lastRamazonOfficeSaleDay:
+      typeof parsed.lastRamazonOfficeSaleDay === 'number' && Number.isFinite(parsed.lastRamazonOfficeSaleDay)
+        ? Math.max(0, Math.round(parsed.lastRamazonOfficeSaleDay))
+        : 0,
     cbcCompanies: Array.isArray(parsed.cbcCompanies)
       ? parsed.cbcCompanies
           .filter((c: any) => c && typeof c.id === 'string' && typeof c.name === 'string')

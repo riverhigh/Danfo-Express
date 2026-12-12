@@ -2,6 +2,7 @@ import {
   DrugItemId,
   HomeStorageBox,
   InventoryItem,
+  RamazonItemId,
   StoredItemCategory,
   StoredItemRecord,
 } from '../types/game';
@@ -17,9 +18,39 @@ export const VEHICLE_HIDDEN_STORAGE_PRICE_NAIRA = 35_000;
 
 export const KUSH_STORAGE_ITEM_ID = 'kush-grams';
 export const DRUG_STORAGE_PREFIX = 'drug:';
+export const RAMAZON_STORAGE_PREFIX = 'ramazon:';
 
 export function makeDrugStorageId(drugId: DrugItemId): string {
   return `${DRUG_STORAGE_PREFIX}${drugId}`;
+}
+
+export function makeRamazonStorageId(itemId: RamazonItemId): string {
+  return `${RAMAZON_STORAGE_PREFIX}${itemId}`;
+}
+
+export function extractRamazonItemId(storageId: string): RamazonItemId | null {
+  if (!storageId.startsWith(RAMAZON_STORAGE_PREFIX)) return null;
+  return storageId.slice(RAMAZON_STORAGE_PREFIX.length) as RamazonItemId;
+}
+
+export function buildRamazonStoredItem(params: {
+  itemId: RamazonItemId;
+  name: string;
+  icon: string;
+  quantity: number;
+  description?: string;
+  effect?: string;
+}): StoredItemRecord {
+  return {
+    id: makeRamazonStorageId(params.itemId),
+    name: params.name,
+    icon: params.icon,
+    category: 'RAMAZON_CARGO',
+    quantity: Math.max(0, Math.round(params.quantity)),
+    description: params.description || 'Ramazon imported retail cargo',
+    effect: params.effect,
+    ramazonItemId: params.itemId,
+  };
 }
 
 export function buildDrugStoredItem(drugId: DrugItemId, quantity: number): StoredItemRecord {
@@ -50,14 +81,16 @@ export function buildKushStoredItem(grams: number): StoredItemRecord {
 }
 
 export function inventoryItemToStored(item: InventoryItem): StoredItemRecord {
+  const ramId = extractRamazonItemId(item.id);
   return {
     id: item.id,
     name: item.name,
     icon: item.icon,
-    category: item.category,
+    category: ramId ? 'RAMAZON_CARGO' : item.category,
     quantity: Math.max(0, Math.round(item.quantity)),
     description: item.description,
     effect: item.effect,
+    ...(ramId ? { ramazonItemId: ramId } : {}),
     ...(item.isCookedFood ? { isCookedFood: true } : {}),
     ...(typeof item.cookedDay === 'number' ? { cookedDay: item.cookedDay } : {}),
     ...(typeof item.spoilDay === 'number' ? { spoilDay: item.spoilDay } : {}),
@@ -317,6 +350,9 @@ export function executeStorageTransfer(
     if (itemId === KUSH_STORAGE_ITEM_ID || itemId.startsWith(DRUG_STORAGE_PREFIX)) {
       return fail('Keep contraband out of your Fridge! Use Home 3D Boxes or Vehicle Storage.');
     }
+    if (itemId.startsWith(RAMAZON_STORAGE_PREFIX)) {
+      return fail('Ramazon electronics & cargo belong in Home 3D Storage Boxes, not your Fridge!');
+    }
     const fridgeUsed = getStoredListUsed(fridgeItems);
     destFree = Math.max(0, fridgeCap - fridgeUsed);
     if (destFree <= 0) {
@@ -325,6 +361,9 @@ export function executeStorageTransfer(
   } else if (to.kind === 'CUPBOARD') {
     if (itemId === KUSH_STORAGE_ITEM_ID || itemId.startsWith(DRUG_STORAGE_PREFIX)) {
       return fail('Keep contraband out of your Kitchen Cupboard! Use Home 3D Boxes or Vehicle Storage.');
+    }
+    if (itemId.startsWith(RAMAZON_STORAGE_PREFIX)) {
+      return fail('Ramazon cargo belongs in Home 3D Storage Boxes, not your Kitchen Cupboard!');
     }
     const cupboardUsed = getStoredListUsed(cupboardItems);
     destFree = Math.max(0, cupboardCap - cupboardUsed);
@@ -472,13 +511,25 @@ export function executeStorageTransfer(
       b.id === to.boxId ? { ...b, items: addStoredItemToList(b.items, movedItem!, movedQty) } : b
     );
   } else if (to.kind === 'FRIDGE') {
-    if (movedItem.isKush || movedItem.drugId || movedItem.category === 'CONTRABAND') {
-      return fail('Contraband cannot be placed in the Fridge.');
+    if (
+      movedItem.isKush ||
+      movedItem.drugId ||
+      movedItem.category === 'CONTRABAND' ||
+      movedItem.category === 'RAMAZON_CARGO' ||
+      movedItem.id.startsWith(RAMAZON_STORAGE_PREFIX)
+    ) {
+      return fail('Only food and groceries can be placed in the Fridge.');
     }
     nextFridge = addStoredItemToList(nextFridge, movedItem, movedQty);
   } else if (to.kind === 'CUPBOARD') {
-    if (movedItem.isKush || movedItem.drugId || movedItem.category === 'CONTRABAND') {
-      return fail('Contraband cannot be placed in the Kitchen Cupboard.');
+    if (
+      movedItem.isKush ||
+      movedItem.drugId ||
+      movedItem.category === 'CONTRABAND' ||
+      movedItem.category === 'RAMAZON_CARGO' ||
+      movedItem.id.startsWith(RAMAZON_STORAGE_PREFIX)
+    ) {
+      return fail('Only dry food and groceries can be placed in the Kitchen Cupboard.');
     }
     nextCupboard = addStoredItemToList(nextCupboard, movedItem, movedQty);
   }

@@ -67,6 +67,11 @@ import {
   PhoneHardwareIssues,
   PhoneHardwarePartKey,
   DiyRepairSupplyId,
+  CryptoPaymentSource,
+  CryptoSymbol,
+  LaptopTier,
+  NaijaVestPortfolio,
+  RamazonShipmentRecord,
 } from '../types/game';
 import {
   DRIVING_CONTROL_EVENT,
@@ -97,6 +102,14 @@ import {
   MuiloxLoungeNpc,
   RAMAZON_BUYER_HUBS,
   ALABA_WHOLESALE_BUYER_HUBS,
+  HACKED_RIG_DAILY_LIMIT,
+  HACKED_RIG_MONTHLY_LIMIT,
+  HACKED_RIG_PRICE_USD,
+  MARKET_ASSET_MAP,
+  NAIJAVEST_CRYPTO,
+  WIRE_COLE_HACKED_RIG_MILESTONE_USD,
+  btcToUsd,
+  getLiveUsdNgnRate,
 } from '../game/naijaVestAndUnderground';
 import { RamazonOffloadModal } from './RamazonAndPayoutViews';
 import { AlabaMarketModal } from './AlabaMarketModal';
@@ -558,7 +571,18 @@ interface ThreeDrivingSimulatorProps {
   hasDeskAndChair?: boolean;
   onAcceptWire?: () => void;
   onDeclineWire?: () => void;
-  onBuyLaptop?: (payFrom?: 'WALLET' | 'BANK') => boolean;
+  onBuyLaptop?: (cryptoSource?: CryptoPaymentSource) => boolean;
+  onBuyHackedPcRig?: (
+    cryptoSource: CryptoPaymentSource,
+    qty: number
+  ) => { ok: boolean; msg: string };
+  laptopTier?: LaptopTier;
+  hackedRigReserveCount?: number;
+  wireCole100kRigUnlocked?: boolean;
+  wireColeHackedRigMonthlyCount?: number;
+  wireColeHackedRigDailyCount?: number;
+  naijaVest?: NaijaVestPortfolio;
+  usdtNairaPrice?: number;
   onNdleaOutcome?: (outcome: {
     action: 'SEARCH' | 'SETTLE' | 'FLEE';
     caught: boolean;
@@ -582,13 +606,31 @@ interface ThreeDrivingSimulatorProps {
   onChangeGraphicsQuality?: (preset: GraphicsQualityPreset) => void;
   hasMoonlinkDish?: boolean;
   onWorldDayRolloverTick?: (nextDayNum: number, nextClock: string) => void;
+  ramazonShipments?: RamazonShipmentRecord[];
   ramazonCargoInventory?: Partial<Record<RamazonItemId, number>>;
   ramazonMonthlySales?: Record<string, number>;
+  lastRamazonOfficeSaleDay?: number;
+  onClearRamazonAtPort?: (
+    shipmentId: string,
+    payFrom?: 'WALLET' | 'BANK',
+    expedite?: boolean
+  ) => { ok: boolean; msg: string };
+  onClaimRamazonShipment?: (
+    shipmentId: string,
+    destination?: 'VEHICLE' | 'BAG'
+  ) => { ok: boolean; msg: string };
   onSellRamazonCargo?: (
     itemId: RamazonItemId,
     qty: number,
-    targetAccount: 'BANK' | 'WALLET'
+    targetAccount: 'BANK' | 'WALLET',
+    source?: 'VEHICLE' | 'BAG' | 'AUTO'
   ) => { ok: boolean; earnedNaira: number; traceCooled: number; msg: string };
+  onSellRamazonAtOwnOffice?: (
+    companyId: string,
+    boxId: string,
+    itemId: RamazonItemId,
+    qty: number
+  ) => { ok: boolean; earnedNaira: number; msg: string };
   alabaCargoInventory?: Partial<Record<AlabaGoodsId, number>>;
   onBuyAlabaGoodsToVehicle?: (
     itemId: AlabaGoodsId,
@@ -828,6 +870,14 @@ export const ThreeDrivingSimulator: React.FC<ThreeDrivingSimulatorProps> = ({
   onAcceptWire,
   onDeclineWire,
   onBuyLaptop,
+  onBuyHackedPcRig,
+  laptopTier = 'STANDARD',
+  hackedRigReserveCount = 0,
+  wireCole100kRigUnlocked = false,
+  wireColeHackedRigMonthlyCount = 0,
+  wireColeHackedRigDailyCount = 0,
+  naijaVest,
+  usdtNairaPrice,
   onNdleaOutcome,
   stepOutHouseDoorNonce = 0,
   spawnVehicleAtHouseApron = false,
@@ -845,9 +895,14 @@ export const ThreeDrivingSimulator: React.FC<ThreeDrivingSimulatorProps> = ({
   onChangeGraphicsQuality,
   hasMoonlinkDish = false,
   onWorldDayRolloverTick,
+  ramazonShipments = [],
   ramazonCargoInventory = {},
   ramazonMonthlySales = {},
+  lastRamazonOfficeSaleDay = 0,
+  onClearRamazonAtPort,
+  onClaimRamazonShipment,
   onSellRamazonCargo,
+  onSellRamazonAtOwnOffice,
   alabaCargoInventory = {},
   onBuyAlabaGoodsToVehicle,
   onSellAlabaCargoAtHub,
@@ -957,6 +1012,9 @@ export const ThreeDrivingSimulator: React.FC<ThreeDrivingSimulatorProps> = ({
   const [isSteppedDown, setIsSteppedDown] = useState<boolean>(startOnFootInPark);
   const [miniMapZoom, setMiniMapZoom] = useState<'CLOSE' | 'WIDE'>('CLOSE');
   const [showObjectivesModal, setShowObjectivesModal] = useState<boolean>(false);
+  const [wireNpcCryptoSource, setWireNpcCryptoSource] = useState<CryptoPaymentSource>('USDT');
+  const [wireNpcRigQty, setWireNpcRigQty] = useState<number>(1);
+  const [wireNpcFeedback, setWireNpcFeedback] = useState<{ ok: boolean; text: string } | null>(null);
   const [isWalkSprinting, setIsWalkSprinting] = useState<boolean>(false);
   const walkSprintRef = useRef<boolean>(false);
   const walkEnergyAccRef = useRef<number>(0);
@@ -15425,6 +15483,15 @@ export const ThreeDrivingSimulator: React.FC<ThreeDrivingSimulatorProps> = ({
           onAcceptWire={onAcceptWire}
           onDeclineWire={onDeclineWire}
           onBuyLaptop={onBuyLaptop}
+          onBuyHackedPcRig={onBuyHackedPcRig}
+          laptopTier={laptopTier}
+          hackedRigReserveCount={hackedRigReserveCount}
+          wireCole100kRigUnlocked={wireCole100kRigUnlocked}
+          wireColeHackedRigMonthlyCount={wireColeHackedRigMonthlyCount}
+          wireColeHackedRigDailyCount={wireColeHackedRigDailyCount}
+          naijaVest={naijaVest}
+          laptopBtcBalance={laptopBtcBalance}
+          usdtNairaPrice={usdtNairaPrice}
           wireColeTotalUsdTraded={wireColeTotalUsdTraded}
           muilox10kInviteUnlocked={muilox10kInviteUnlocked}
           onOrderMuiloxVipTable={onOrderMuiloxVipTable}
@@ -15498,10 +15565,20 @@ export const ThreeDrivingSimulator: React.FC<ThreeDrivingSimulatorProps> = ({
         dayNumber={gameState.dayNumber || 1}
         walletNaira={gameState.walletNaira}
         bankBalanceNaira={gameState.bankBalanceNaira ?? 0}
+        selectedBusId={gameState.bus.id}
         importOrders={importOrders}
+        ramazonShipments={ramazonShipments}
+        ramazonCargoInventory={ramazonCargoInventory}
+        alabaCargoInventory={alabaCargoInventory}
+        bagInventory={bagInventory}
+        drugInventory={drugInventory}
+        kushGrams={kushGrams}
+        usdtNairaPrice={naijaVest?.marketPricesNaira?.USDT ?? usdtNairaPrice}
         onClearImportOrder={(orderId, payFrom, expedite) =>
           onClearImportOrder ? onClearImportOrder(orderId, payFrom, expedite) : false
         }
+        onClearRamazonAtPort={onClearRamazonAtPort}
+        onClaimRamazonShipment={onClaimRamazonShipment}
       />
 
       {/* ✈️ IKEJA NACHO BUS STOP — NAHCO EXPORT BUSINESS TERMINAL */}
@@ -15534,10 +15611,11 @@ export const ThreeDrivingSimulator: React.FC<ThreeDrivingSimulatorProps> = ({
         onClose={closeAllVenueModals}
         dayNumber={gameState.dayNumber || 1}
         ramazonCargoInventory={ramazonCargoInventory}
+        bagInventory={bagInventory}
         ramazonMonthlySales={ramazonMonthlySales}
         onSellRamazonCargo={(itemId, qty, targetAccount) =>
           onSellRamazonCargo
-            ? onSellRamazonCargo(itemId, qty, targetAccount)
+            ? onSellRamazonCargo(itemId, qty, targetAccount, 'AUTO')
             : { ok: false, earnedNaira: 0, traceCooled: 0, msg: 'Offload desk unavailable.' }
         }
       />
@@ -16151,44 +16229,175 @@ export const ThreeDrivingSimulator: React.FC<ThreeDrivingSimulatorProps> = ({
                             Change mind &amp; link up with Wire
                           </button>
                         </div>
-                      ) : (
-                        <div className="space-y-2">
-                          {laptopOwned ? (
-                            <div className="text-xs text-purple-200 font-bold">
-                              💻 Workstation Delivered! Open Laptop OS inside your apartment (needs NEPA / Gen / Solar power).
-                            </div>
-                          ) : (
-                            <div className="flex flex-col gap-1.5">
-                              <div className="text-xs text-stone-200">
-                                Buy Home Workstation Laptop (<strong className="text-amber-300">₦{WIRE_NPC_INFO.laptopPriceNaira.toLocaleString()}</strong>)
+                      ) : (() => {
+                        const liveUsdRate = getLiveUsdNgnRate(naijaVest?.marketPricesNaira?.USDT ?? usdtNairaPrice);
+                        const getWireCryptoUsd = (src: CryptoPaymentSource): number => {
+                          if (src === 'LAPTOP_BTC') return btcToUsd(laptopBtcBalance);
+                          const units = naijaVest?.cryptoHoldings?.[src] || 0;
+                          const priceNgn =
+                            naijaVest?.marketPricesNaira?.[src] || MARKET_ASSET_MAP[src]?.basePriceNaira || 0;
+                          return (units * priceNgn) / Math.max(1, liveUsdRate);
+                        };
+                        const starterUsdCost =
+                          Math.round((WIRE_NPC_INFO.laptopPriceNaira / Math.max(1, liveUsdRate)) * 100) / 100;
+                        const selectedBalUsd = getWireCryptoUsd(wireNpcCryptoSource);
+                        const rigUnlocked =
+                          wireCole100kRigUnlocked ||
+                          wireColeTotalUsdTraded >= WIRE_COLE_HACKED_RIG_MILESTONE_USD;
+
+                        return (
+                          <div className="space-y-2.5">
+                            {/* Crypto-Only Wallet Selector */}
+                            <div className="p-2 rounded-xl bg-stone-900 border border-purple-500/35 space-y-1.5">
+                              <div className="flex items-center justify-between text-[10px] font-mono">
+                                <span className="font-bold text-purple-300 uppercase">Crypto-Only Payment</span>
+                                <span className="text-amber-300 font-bold">
+                                  ${selectedBalUsd.toFixed(2)}
+                                </span>
                               </div>
-                              {!hasDeskAndChair && (
-                                <div className="px-2.5 py-1.5 rounded-lg bg-amber-950/60 border border-amber-400/50 text-[11px] text-amber-200 font-semibold">
-                                  🪑 Desk &amp; Chair Set required first: Buy it in your house Room Furniture shop before buying a Laptop.
+                              <div className="flex flex-wrap gap-1">
+                                {(
+                                  ['LAPTOP_BTC', ...NAIJAVEST_CRYPTO.map((c) => c.id as CryptoSymbol)] as CryptoPaymentSource[]
+                                ).map((src) => {
+                                  const bal = getWireCryptoUsd(src);
+                                  return (
+                                    <button
+                                      key={src}
+                                      type="button"
+                                      onClick={() => setWireNpcCryptoSource(src)}
+                                      className={`px-2 py-0.5 rounded text-[10px] font-mono font-bold border cursor-pointer ${
+                                        wireNpcCryptoSource === src
+                                          ? 'bg-purple-500 text-white border-purple-300'
+                                          : bal > 0
+                                            ? 'bg-stone-950 text-emerald-300 border-emerald-500/35'
+                                            : 'bg-stone-950 text-stone-500 border-stone-800'
+                                      }`}
+                                    >
+                                      {src === 'LAPTOP_BTC' ? 'PC BTC' : src} ${Math.floor(bal).toLocaleString()}
+                                    </button>
+                                  );
+                                })}
+                              </div>
+                            </div>
+
+                            {laptopOwned ? (
+                              <div className="text-xs text-purple-200 font-bold">
+                                💻 {laptopTier === 'HACKED_RIG' ? 'Hacked PC Rig' : 'Starter EkoBook'} active on desk! Open indoors with power ON.
+                              </div>
+                            ) : (
+                              <div className="flex flex-col gap-1.5">
+                                <div className="text-xs text-stone-200">
+                                  Starter Workstation Laptop (Crypto only ·{' '}
+                                  <strong className="text-amber-300">
+                                    ~${starterUsdCost.toLocaleString()} / ₦{WIRE_NPC_INFO.laptopPriceNaira.toLocaleString()}
+                                  </strong>
+                                  · Fraud max $1,200)
+                                </div>
+                                {!hasDeskAndChair && (
+                                  <div className="px-2.5 py-1.5 rounded-lg bg-amber-950/60 border border-amber-400/50 text-[11px] text-amber-200 font-semibold">
+                                    🪑 Desk &amp; Chair Set required first: Buy it in your house Room Furniture shop before buying a Laptop.
+                                  </div>
+                                )}
+                                <button
+                                  type="button"
+                                  disabled={!hasDeskAndChair || selectedBalUsd + 0.5 < starterUsdCost}
+                                  onClick={() => {
+                                    const ok = onBuyLaptop?.(wireNpcCryptoSource);
+                                    setWireNpcFeedback({
+                                      ok: Boolean(ok),
+                                      text: ok
+                                        ? `Starter EkoBook purchased with ${wireNpcCryptoSource === 'LAPTOP_BTC' ? 'PC BTC' : wireNpcCryptoSource}!`
+                                        : `Need ~$${starterUsdCost.toLocaleString()} in ${wireNpcCryptoSource === 'LAPTOP_BTC' ? 'PC BTC' : wireNpcCryptoSource} (Crypto only).`,
+                                    });
+                                  }}
+                                  className="w-full py-2 rounded-xl bg-purple-600 hover:bg-purple-500 disabled:bg-stone-800 disabled:text-stone-500 text-white font-black text-[11px] cursor-pointer"
+                                >
+                                  {hasDeskAndChair
+                                    ? `Buy Starter PC (~$${starterUsdCost.toLocaleString()} Crypto)`
+                                    : 'Need Desk Set'}
+                                </button>
+                              </div>
+                            )}
+
+                            {/* Hacked PC Rig ($100k OTC Milestone) */}
+                            <div className="p-2.5 rounded-xl bg-fuchsia-950/35 border border-fuchsia-500/40 space-y-1.5">
+                              <div className="flex items-center justify-between text-[11px] font-black text-fuchsia-300">
+                                <span>⚡ Hacked PC Rig (${HACKED_RIG_PRICE_USD.toLocaleString()} Crypto)</span>
+                                {hackedRigReserveCount > 0 && (
+                                  <span className="text-[10px] font-mono text-emerald-300">
+                                    Reserve: {hackedRigReserveCount}
+                                  </span>
+                                )}
+                              </div>
+                              <div className="text-[10px] text-stone-300">
+                                $1,400–$3,000 fraud · 20–40mo lifespan · Heavy internet data &amp; electricity load.
+                              </div>
+                              {!rigUnlocked ? (
+                                <div className="text-[10px] font-mono text-amber-300">
+                                  Trade ${Math.round(wireColeTotalUsdTraded).toLocaleString()} / $
+                                  {WIRE_COLE_HACKED_RIG_MILESTONE_USD.toLocaleString()} with Wire Cole to unlock.
+                                </div>
+                              ) : (
+                                <div className="space-y-1.5">
+                                  <div className="flex items-center justify-between text-[10px] font-mono text-stone-300">
+                                    <span>
+                                      {wireColeHackedRigDailyCount}/{HACKED_RIG_DAILY_LIMIT}/day ·{' '}
+                                      {wireColeHackedRigMonthlyCount}/{HACKED_RIG_MONTHLY_LIMIT}/mo
+                                    </span>
+                                    <div className="flex gap-1">
+                                      {[1, 2, 3].map((q) => (
+                                        <button
+                                          key={q}
+                                          type="button"
+                                          onClick={() => setWireNpcRigQty(q)}
+                                          className={`px-2 py-0.5 rounded font-bold cursor-pointer ${
+                                            wireNpcRigQty === q
+                                              ? 'bg-fuchsia-500 text-white'
+                                              : 'bg-stone-900 text-stone-400 border border-stone-700'
+                                          }`}
+                                        >
+                                          ×{q}
+                                        </button>
+                                      ))}
+                                    </div>
+                                  </div>
+                                  <button
+                                    type="button"
+                                    disabled={
+                                      !hasDeskAndChair ||
+                                      !onBuyHackedPcRig ||
+                                      selectedBalUsd + 0.5 < HACKED_RIG_PRICE_USD * wireNpcRigQty ||
+                                      wireColeHackedRigDailyCount + wireNpcRigQty > HACKED_RIG_DAILY_LIMIT ||
+                                      wireColeHackedRigMonthlyCount + wireNpcRigQty > HACKED_RIG_MONTHLY_LIMIT
+                                    }
+                                    onClick={() => {
+                                      if (!onBuyHackedPcRig) return;
+                                      const res = onBuyHackedPcRig(wireNpcCryptoSource, wireNpcRigQty);
+                                      setWireNpcFeedback({ ok: res.ok, text: res.msg });
+                                    }}
+                                    className="w-full py-2 rounded-xl bg-fuchsia-600 hover:bg-fuchsia-500 disabled:bg-stone-800 disabled:text-stone-500 text-white font-black text-[11px] cursor-pointer"
+                                  >
+                                    Buy {wireNpcRigQty} Hacked Rig{wireNpcRigQty > 1 ? 's' : ''} ($
+                                    {(HACKED_RIG_PRICE_USD * wireNpcRigQty).toLocaleString()} Crypto)
+                                  </button>
                                 </div>
                               )}
-                              <div className="grid grid-cols-2 gap-2">
-                                <button
-                                  type="button"
-                                  disabled={!hasDeskAndChair || gameState.walletNaira < WIRE_NPC_INFO.laptopPriceNaira}
-                                  onClick={() => onBuyLaptop?.('WALLET')}
-                                  className="py-2 rounded-xl bg-amber-400 hover:bg-amber-300 disabled:bg-stone-800 disabled:text-stone-500 text-stone-950 font-black text-[11px] cursor-pointer"
-                                >
-                                  {hasDeskAndChair ? 'Pay Wallet' : 'Need Desk Set'}
-                                </button>
-                                <button
-                                  type="button"
-                                  disabled={!hasDeskAndChair || (gameState.bankBalanceNaira ?? 0) < WIRE_NPC_INFO.laptopPriceNaira}
-                                  onClick={() => onBuyLaptop?.('BANK')}
-                                  className="py-2 rounded-xl bg-purple-600 hover:bg-purple-500 disabled:bg-stone-800 disabled:text-stone-500 text-white font-black text-[11px] cursor-pointer"
-                                >
-                                  {hasDeskAndChair ? 'Pay Bank' : 'Need Desk Set'}
-                                </button>
-                              </div>
                             </div>
-                          )}
-                        </div>
-                      )}
+
+                            {wireNpcFeedback && (
+                              <div
+                                className={`px-2.5 py-1.5 rounded-lg text-[10px] font-mono border ${
+                                  wireNpcFeedback.ok
+                                    ? 'bg-emerald-950/60 border-emerald-500/40 text-emerald-200'
+                                    : 'bg-rose-950/60 border-rose-500/40 text-rose-200'
+                                }`}
+                              >
+                                {wireNpcFeedback.text}
+                              </div>
+                            )}
+                          </div>
+                        );
+                      })()}
                     </div>
                   )}
 
@@ -16582,6 +16791,9 @@ export const ThreeDrivingSimulator: React.FC<ThreeDrivingSimulatorProps> = ({
               businessMonthlyWashes={businessMonthlyWashes}
               ownedBusinesses={ownedBusinesses}
               rentedCommercial={rentedCommercial}
+              homeStorageBoxes={homeStorageBoxes}
+              lastRamazonOfficeSaleDay={lastRamazonOfficeSaleDay}
+              onSellRamazonAtOwnOffice={onSellRamazonAtOwnOffice}
               onClose={closeAllVenueModals}
               onBuyShopItem={(item, eatNow) => handleBuyShopItem(item, eatNow)}
               onWashHandsFree={() => {

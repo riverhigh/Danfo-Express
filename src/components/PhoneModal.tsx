@@ -38,6 +38,7 @@ import {
   RamazonShipmentRecord,
   RamazonItemId,
   RamazonBuyerHubId,
+  HomeStorageBox,
   AlabaGoodsId,
   AlabaWholesaleHubId,
   ExportPayoutTicket,
@@ -469,8 +470,26 @@ interface PhoneModalProps {
   ramazonCargoInventory?: Partial<Record<RamazonItemId, number>>;
   ramazonMonthlySales?: Record<string, number>;
   onOrderRamazonItem?: (itemId: RamazonItemId, qty: number) => { ok: boolean; msg: string };
-  onClaimRamazonShipment?: (shipmentId: string) => { ok: boolean; msg: string };
+  onClaimRamazonShipment?: (
+    shipmentId: string,
+    destination?: 'VEHICLE' | 'BAG'
+  ) => { ok: boolean; msg: string };
   onNavigateToRamazonBuyer?: (hubId: RamazonBuyerHubId) => void;
+  onPinApapaPort?: () => void;
+  onSendRamazonToHomeStorage?: (
+    source: 'VEHICLE' | 'BAG',
+    itemId: RamazonItemId,
+    qty: number
+  ) => { ok: boolean; msg: string };
+  bagInventory?: InventoryItem[];
+  homeStorageBoxes?: HomeStorageBox[];
+  lastRamazonOfficeSaleDay?: number;
+  onSellRamazonAtOwnOffice?: (
+    companyId: string,
+    boxId: string,
+    itemId: RamazonItemId,
+    qty: number
+  ) => { ok: boolean; earnedNaira: number; msg: string };
   exportPayoutTickets?: ExportPayoutTicket[];
   alabaCargoInventory?: Partial<Record<AlabaGoodsId, number>>;
   onNavigateToAlabaBuyer?: (hubId: AlabaWholesaleHubId) => void;
@@ -845,6 +864,12 @@ export const PhoneModal: React.FC<PhoneModalProps> = ({
   onOrderRamazonItem,
   onClaimRamazonShipment,
   onNavigateToRamazonBuyer,
+  onPinApapaPort,
+  onSendRamazonToHomeStorage,
+  bagInventory = [],
+  homeStorageBoxes = [],
+  lastRamazonOfficeSaleDay = 0,
+  onSellRamazonAtOwnOffice,
   exportPayoutTickets = [],
   alabaCargoInventory = {},
   onNavigateToAlabaBuyer,
@@ -9255,8 +9280,15 @@ export const PhoneModal: React.FC<PhoneModalProps> = ({
                       ramazonCargoInventory={ramazonCargoInventory}
                       ramazonMonthlySales={ramazonMonthlySales}
                       ramazonMonthlyDealsUsed={ramazonMonthlyDealsUsed}
+                      bagInventory={bagInventory}
+                      homeStorageBoxes={homeStorageBoxes}
                       onOrderItem={onOrderRamazonItem}
                       onClaimShipment={onClaimRamazonShipment}
+                      onPinApapaPort={() => {
+                        onPinApapaPort?.();
+                        onClose();
+                      }}
+                      onSendToHomeStorage={onSendRamazonToHomeStorage}
                       onNavigateToBuyer={(hubId) => {
                         onNavigateToRamazonBuyer?.(hubId);
                         onClose();
@@ -9373,6 +9405,9 @@ export const PhoneModal: React.FC<PhoneModalProps> = ({
                   officeEmployees={officeEmployees}
                   dayNumber={gameState.dayNumber || 1}
                   onEnterOffice2D={onEnterOffice2D}
+                  homeStorageBoxes={homeStorageBoxes}
+                  lastRamazonOfficeSaleDay={lastRamazonOfficeSaleDay}
+                  onSellRamazonAtOwnOffice={onSellRamazonAtOwnOffice}
                   onRegisterCbcCompany={
                     onRegisterCbcCompany || (() => ({ ok: false, msg: 'Service unavailable.' }))
                   }

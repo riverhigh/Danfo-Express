@@ -1,13 +1,30 @@
 import React, { useState } from 'react';
 import { X, Sparkles, Music, Beer, Utensils, Bath, Users, ShieldCheck, Flame, Download, CheckCircle2, Laptop, Wine, MessageCircle } from 'lucide-react';
-import { CrimePathChoice, GameState, SupplierErrandState, WireIntroStatus } from '../types/game';
 import {
+  CrimePathChoice,
+  CryptoPaymentSource,
+  CryptoSymbol,
+  GameState,
+  LaptopTier,
+  NaijaVestPortfolio,
+  SupplierErrandState,
+  WireIntroStatus,
+} from '../types/game';
+import {
+  HACKED_RIG_DAILY_LIMIT,
+  HACKED_RIG_MONTHLY_LIMIT,
+  HACKED_RIG_PRICE_USD,
+  MARKET_ASSET_MAP,
   MUILOX_LOUNGE_NPCS,
   MUILOX_VIP_TABLES,
   MuiloxLoungeNpc,
   MuiloxVipTableSpec,
+  NAIJAVEST_CRYPTO,
+  WIRE_COLE_HACKED_RIG_MILESTONE_USD,
   WIRE_COLE_MILESTONE_USD,
   WIRE_NPC_INFO,
+  btcToUsd,
+  getLiveUsdNgnRate,
 } from '../game/naijaVestAndUnderground';
 
 export interface LoungeMenuItem {
@@ -127,7 +144,19 @@ interface LoungeModalProps {
   homeTierIndex?: number;
   onAcceptWire?: () => void;
   onDeclineWire?: () => void;
-  onBuyLaptop?: (payFrom?: 'WALLET' | 'BANK') => boolean;
+  onBuyLaptop?: (cryptoSource?: CryptoPaymentSource) => boolean;
+  onBuyHackedPcRig?: (
+    cryptoSource: CryptoPaymentSource,
+    qty: number
+  ) => { ok: boolean; msg: string };
+  laptopTier?: LaptopTier;
+  hackedRigReserveCount?: number;
+  wireCole100kRigUnlocked?: boolean;
+  wireColeHackedRigMonthlyCount?: number;
+  wireColeHackedRigDailyCount?: number;
+  naijaVest?: NaijaVestPortfolio;
+  laptopBtcBalance?: number;
+  usdtNairaPrice?: number;
   wireColeTotalUsdTraded?: number;
   muilox10kInviteUnlocked?: boolean;
   onOrderMuiloxVipTable?: (table: MuiloxVipTableSpec) => boolean;
@@ -162,6 +191,15 @@ export const LoungeModal: React.FC<LoungeModalProps> = ({
   onAcceptWire,
   onDeclineWire,
   onBuyLaptop,
+  onBuyHackedPcRig,
+  laptopTier = 'STANDARD',
+  hackedRigReserveCount = 0,
+  wireCole100kRigUnlocked = false,
+  wireColeHackedRigMonthlyCount = 0,
+  wireColeHackedRigDailyCount = 0,
+  naijaVest,
+  laptopBtcBalance = 0,
+  usdtNairaPrice,
   wireColeTotalUsdTraded = 0,
   muilox10kInviteUnlocked = false,
   onOrderMuiloxVipTable,
@@ -170,8 +208,22 @@ export const LoungeModal: React.FC<LoungeModalProps> = ({
   onClearHeatAtLounge,
 }) => {
   const [muiloxSocialFeed, setMuiloxSocialFeed] = useState<string | null>(null);
+  const [selectedCryptoSource, setSelectedCryptoSource] = useState<CryptoPaymentSource>('USDT');
+  const [rigBuyQty, setRigBuyQty] = useState<number>(1);
+  const [wireNotice, setWireNotice] = useState<{ ok: boolean; text: string } | null>(null);
 
   if (!isOpen) return null;
+
+  const usdNgnRate = getLiveUsdNgnRate(naijaVest?.marketPricesNaira?.USDT ?? usdtNairaPrice);
+  const getCryptoSourceUsd = (src: CryptoPaymentSource): number => {
+    if (src === 'LAPTOP_BTC') return btcToUsd(laptopBtcBalance);
+    const units = naijaVest?.cryptoHoldings?.[src] || 0;
+    const priceNgn = naijaVest?.marketPricesNaira?.[src] || MARKET_ASSET_MAP[src]?.basePriceNaira || 0;
+    return (units * priceNgn) / Math.max(1, usdNgnRate);
+  };
+  const starterUsdCost = Math.round((WIRE_NPC_INFO.laptopPriceNaira / Math.max(1, usdNgnRate)) * 100) / 100;
+  const rigUnlocked = wireCole100kRigUnlocked || wireColeTotalUsdTraded >= WIRE_COLE_HACKED_RIG_MILESTONE_USD;
+  const selectedSourceUsd = getCryptoSourceUsd(selectedCryptoSource);
 
   const isMuilox = loungeName.toLowerCase().includes('muilox');
   const hasWire10kInvite = muilox10kInviteUnlocked || wireColeTotalUsdTraded >= WIRE_COLE_MILESTONE_USD;
@@ -402,15 +454,50 @@ export const LoungeModal: React.FC<LoungeModalProps> = ({
             )}
 
             {wireStatus === 'ACCEPTED' && (
-              <div className="space-y-2">
+              <div className="space-y-2.5">
+                {/* Crypto-Only Payment Selector for Wire Cole Hardware */}
+                <div className="p-2.5 rounded-xl bg-stone-950/90 border border-purple-500/35 space-y-1.5">
+                  <div className="flex items-center justify-between text-[10px] font-mono">
+                    <span className="font-bold text-purple-300 uppercase">Wire Cole Crypto-Only Wallet</span>
+                    <span className="text-amber-300 font-bold tabular-nums">
+                      Bal: ${selectedSourceUsd.toFixed(2)}
+                    </span>
+                  </div>
+                  <div className="flex flex-wrap gap-1">
+                    {(['LAPTOP_BTC', ...NAIJAVEST_CRYPTO.map((c) => c.id as CryptoSymbol)] as CryptoPaymentSource[]).map(
+                      (src) => {
+                        const balUsd = getCryptoSourceUsd(src);
+                        const label = src === 'LAPTOP_BTC' ? 'PC BTC' : src;
+                        const active = selectedCryptoSource === src;
+                        return (
+                          <button
+                            key={src}
+                            type="button"
+                            onClick={() => setSelectedCryptoSource(src)}
+                            className={`px-2 py-1 rounded-lg text-[10px] font-mono font-bold border cursor-pointer transition ${
+                              active
+                                ? 'bg-purple-500 text-white border-purple-300'
+                                : balUsd > 0
+                                  ? 'bg-stone-900 text-emerald-300 border-emerald-500/35 hover:border-emerald-400'
+                                  : 'bg-stone-900 text-stone-500 border-stone-800 hover:text-stone-300'
+                            }`}
+                          >
+                            {label} ${Math.floor(balUsd).toLocaleString()}
+                          </button>
+                        );
+                      }
+                    )}
+                  </div>
+                </div>
+
                 {laptopOwned ? (
                   <div className="text-[11px] font-mono text-purple-200">
-                    ✓ Laptop delivered to your apartment desk! Open it indoors while NEPA, Generator, or Solar power is ON.
+                    ✓ {laptopTier === 'HACKED_RIG' ? 'Hacked PC Rig' : 'Starter Laptop'} active on apartment desk! Open indoors with power ON.
                   </div>
                 ) : (
                   <>
                     <p className="text-[11px] text-purple-100 leading-snug">
-                      Wire slides a matte black case across the table: &ldquo;Put am on your Desk &amp; Chair Set inside your apartment when NEPA, Gen, or Solar dey on. Start with EkoBrowse — install VPN or SOCKS5 before touching .onion links!&rdquo;
+                      Wire slides a matte black case across the table: &ldquo;No Naira cash or bank transfer — strictly crypto (~${starterUsdCost.toLocaleString()}). Starter EkoBook caps fraud at $1,200 max.&rdquo;
                     </p>
                     {!hasDeskAndChair && (
                       <div className="px-2.5 py-1.5 rounded-xl bg-amber-950/60 border border-amber-400/50 text-[11px] text-amber-200 font-semibold">
@@ -419,18 +506,121 @@ export const LoungeModal: React.FC<LoungeModalProps> = ({
                     )}
                     <button
                       type="button"
-                      disabled={!hasDeskAndChair || !onBuyLaptop || (walletNaira + bankBalanceNaira) < WIRE_NPC_INFO.laptopPriceNaira}
-                      onClick={() => onBuyLaptop?.(bankBalanceNaira >= WIRE_NPC_INFO.laptopPriceNaira ? 'BANK' : 'WALLET')}
+                      disabled={!hasDeskAndChair || !onBuyLaptop || selectedSourceUsd + 0.5 < starterUsdCost}
+                      onClick={() => {
+                        const ok = onBuyLaptop?.(selectedCryptoSource);
+                        setWireNotice({
+                          ok: Boolean(ok),
+                          text: ok
+                            ? `Starter EkoBook purchased with ${selectedCryptoSource === 'LAPTOP_BTC' ? 'PC BTC' : selectedCryptoSource}!`
+                            : `Need ~$${starterUsdCost.toLocaleString()} in ${selectedCryptoSource === 'LAPTOP_BTC' ? 'Laptop BTC' : selectedCryptoSource} (Crypto only).`,
+                        });
+                      }}
                       className="w-full py-2 rounded-xl bg-purple-500 hover:bg-purple-400 disabled:bg-stone-800 disabled:text-stone-500 text-white font-black text-[11px] font-['Bungee'] flex items-center justify-center gap-1.5 cursor-pointer"
                     >
                       <Laptop className="w-3.5 h-3.5" />
                       <span>
                         {!hasDeskAndChair
                           ? 'BUY DESK & CHAIR SET AT HOME FIRST'
-                          : `BUY UNDERGROUND LAPTOP (₦${WIRE_NPC_INFO.laptopPriceNaira.toLocaleString()})`}
+                          : `BUY STARTER LAPTOP (~$${starterUsdCost.toLocaleString()} CRYPTO · ₦${WIRE_NPC_INFO.laptopPriceNaira.toLocaleString()})`}
                       </span>
                     </button>
                   </>
+                )}
+
+                {/* $100k Milestone Hacked PC Rig Panel */}
+                <div className="p-2.5 rounded-xl bg-gradient-to-br from-fuchsia-950/60 to-stone-950 border border-fuchsia-500/40 space-y-2">
+                  <div className="flex items-center justify-between gap-2">
+                    <span className="text-[11px] font-black text-fuchsia-300">
+                      ⚡ HACKED PC RIG (${HACKED_RIG_PRICE_USD.toLocaleString()} CRYPTO)
+                    </span>
+                    {hackedRigReserveCount > 0 && (
+                      <span className="px-1.5 py-0.5 rounded bg-emerald-500/20 border border-emerald-400/40 text-[10px] font-mono text-emerald-300">
+                        Reserve: {hackedRigReserveCount}
+                      </span>
+                    )}
+                  </div>
+                  <div className="text-[10px] text-stone-300 leading-snug">
+                    Unlocked at $100k Wire Cole OTC · Does $1,400–$3,000 ops · Lasts 20–40 months · Heavy internet data &amp; electricity load.
+                  </div>
+                  {!rigUnlocked ? (
+                    <div className="space-y-1">
+                      <div className="flex items-center justify-between text-[10px] font-mono text-amber-300">
+                        <span>$100k OTC Milestone</span>
+                        <span>
+                          ${Math.round(wireColeTotalUsdTraded).toLocaleString()} / $
+                          {WIRE_COLE_HACKED_RIG_MILESTONE_USD.toLocaleString()}
+                        </span>
+                      </div>
+                      <div className="h-1.5 rounded-full bg-stone-900 overflow-hidden">
+                        <div
+                          className="h-full bg-fuchsia-400 transition-all"
+                          style={{
+                            width: `${Math.min(
+                              100,
+                              Math.round((wireColeTotalUsdTraded / WIRE_COLE_HACKED_RIG_MILESTONE_USD) * 100)
+                            )}%`,
+                          }}
+                        />
+                      </div>
+                    </div>
+                  ) : (
+                    <div className="space-y-1.5">
+                      <div className="flex items-center justify-between text-[10px] font-mono text-stone-300">
+                        <span>
+                          Limits: {wireColeHackedRigDailyCount}/{HACKED_RIG_DAILY_LIMIT} today ·{' '}
+                          {wireColeHackedRigMonthlyCount}/{HACKED_RIG_MONTHLY_LIMIT}/mo
+                        </span>
+                        <div className="flex items-center gap-1">
+                          {[1, 2, 3].map((q) => (
+                            <button
+                              key={q}
+                              type="button"
+                              onClick={() => setRigBuyQty(q)}
+                              className={`px-2 py-0.5 rounded text-[10px] font-bold cursor-pointer ${
+                                rigBuyQty === q
+                                  ? 'bg-fuchsia-500 text-white'
+                                  : 'bg-stone-900 text-stone-400 border border-stone-700'
+                              }`}
+                            >
+                              ×{q}
+                            </button>
+                          ))}
+                        </div>
+                      </div>
+                      <button
+                        type="button"
+                        disabled={
+                          !hasDeskAndChair ||
+                          !onBuyHackedPcRig ||
+                          selectedSourceUsd + 0.5 < HACKED_RIG_PRICE_USD * rigBuyQty ||
+                          wireColeHackedRigDailyCount + rigBuyQty > HACKED_RIG_DAILY_LIMIT ||
+                          wireColeHackedRigMonthlyCount + rigBuyQty > HACKED_RIG_MONTHLY_LIMIT
+                        }
+                        onClick={() => {
+                          if (!onBuyHackedPcRig) return;
+                          const res = onBuyHackedPcRig(selectedCryptoSource, rigBuyQty);
+                          setWireNotice({ ok: res.ok, text: res.msg });
+                        }}
+                        className="w-full py-2 rounded-xl bg-fuchsia-600 hover:bg-fuchsia-500 disabled:bg-stone-800 disabled:text-stone-500 text-white font-black text-[11px] cursor-pointer"
+                      >
+                        BUY {rigBuyQty} HACKED RIG{rigBuyQty > 1 ? 'S' : ''} ($
+                        {(HACKED_RIG_PRICE_USD * rigBuyQty).toLocaleString()} CRYPTO)
+                      </button>
+                    </div>
+                  )}
+                </div>
+
+                {wireNotice && (
+                  <div
+                    className={`px-2.5 py-1.5 rounded-lg text-[10px] font-mono border ${
+                      wireNotice.ok
+                        ? 'bg-emerald-950/60 border-emerald-500/40 text-emerald-200'
+                        : 'bg-rose-950/60 border-rose-500/40 text-rose-200'
+                    }`}
+                  >
+                    {wireNotice.text}
+                  </div>
                 )}
               </div>
             )}

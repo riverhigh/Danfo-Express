@@ -1125,6 +1125,8 @@ export interface CabinEvent {
 export type WireIntroStatus = 'UNMET' | 'DECLINED' | 'ACCEPTED';
 
 export type LaptopPrivacyTier = 'NONE' | 'VPN' | 'SOCKS5';
+export type LaptopTier = 'STANDARD' | 'HACKED_RIG';
+export type CryptoPaymentSource = 'LAPTOP_BTC' | CryptoSymbol;
 
 export type StockSymbol =
   | 'BANGOTE_CEMENT'
@@ -1216,10 +1218,15 @@ export interface RamazonShipmentRecord {
   itemId: RamazonItemId;
   itemName: string;
   qty: number;
+  unitUsdPaid?: number;
   totalUsdCost: number;
   totalBtcPaid: number;
   orderedDay: number;
   arrivalDay: number;
+  shippingDays?: number;
+  customsDutyNaira?: number;
+  portCleared?: boolean;
+  clearedDay?: number;
   claimedQty: number;
 }
 
@@ -1238,7 +1245,13 @@ export type AlabaWholesaleHubId =
   | 'PURPLE_MARYLAND'
   | 'LEKKI_PHASE_1';
 
-export type StoredItemCategory = 'GROCERY' | 'MEAL' | 'SPARE_PART' | 'GEAR' | 'CONTRABAND';
+export type StoredItemCategory =
+  | 'GROCERY'
+  | 'MEAL'
+  | 'SPARE_PART'
+  | 'GEAR'
+  | 'CONTRABAND'
+  | 'RAMAZON_CARGO';
 
 export interface StoredItemRecord {
   id: string;
@@ -1249,6 +1262,7 @@ export interface StoredItemRecord {
   description?: string;
   effect?: string;
   drugId?: DrugItemId;
+  ramazonItemId?: RamazonItemId;
   isKush?: boolean;
   isCookedFood?: boolean;
   cookedDay?: number;
