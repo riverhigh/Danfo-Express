@@ -10,6 +10,11 @@ import {
 import { BusModelId, DrivingControlMode, SaveSlotId } from '../types/game';
 import { BUS_PRESETS } from '../game/config';
 import { NewGameSlotPayload } from '../hooks/useGameSave';
+import {
+  DRIVING_CONTROL_MENU_OPTIONS,
+  getStoredDrivingControlMode,
+  setStoredDrivingControlMode,
+} from '../game/drivingControls';
 
 interface CharacterCreationProps {
   slotId: SaveSlotId;
@@ -35,7 +40,9 @@ export const CharacterCreation: React.FC<CharacterCreationProps> = ({
   const [name, setName] = useState('');
   const [gender, setGender] = useState<'MALE' | 'FEMALE'>('MALE');
   const [selectedBusId, setSelectedBusId] = useState<BusModelId>('KEKE_NAPEP');
-  const [drivingControlMode] = useState<DrivingControlMode>('BUTTONS');
+  const [drivingControlMode, setDrivingControlMode] = useState<DrivingControlMode>(() =>
+    getStoredDrivingControlMode()
+  );
 
   const handleSubmit = () => {
     const cleanName = name.trim();
@@ -151,6 +158,39 @@ export const CharacterCreation: React.FC<CharacterCreationProps> = ({
                 >
                   Female Driver
                 </button>
+              </div>
+            </div>
+
+            <div>
+              <label className="block text-xs font-bold text-stone-300 uppercase tracking-wider mb-2">
+                Steering Control Mode
+              </label>
+              <div className="grid grid-cols-2 gap-2.5">
+                {DRIVING_CONTROL_MENU_OPTIONS.map((opt) => {
+                  const active = drivingControlMode === opt.id;
+                  return (
+                    <button
+                      key={opt.id}
+                      type="button"
+                      onClick={() => {
+                        setDrivingControlMode(opt.id);
+                        setStoredDrivingControlMode(opt.id);
+                      }}
+                      className={`p-2.5 rounded-xl border-2 text-left transition-all cursor-pointer ${
+                        active
+                          ? 'bg-amber-400/15 border-amber-400 text-white'
+                          : 'bg-stone-950 border-stone-800 text-stone-400 hover:border-stone-700'
+                      }`}
+                    >
+                      <div className={`text-xs font-black ${active ? 'text-amber-300' : 'text-white'}`}>
+                        {opt.label}
+                      </div>
+                      <div className="text-[10px] text-stone-400 mt-0.5 leading-snug">
+                        {opt.description}
+                      </div>
+                    </button>
+                  );
+                })}
               </div>
             </div>
 

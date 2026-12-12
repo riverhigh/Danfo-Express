@@ -17,13 +17,19 @@ import {
 import { soundEngine } from '../audio/soundEngine';
 import { afrobeatRadio } from '../audio/afrobeatRadio';
 import { BillboardAdminModal } from './BillboardAdminModal';
-import { GraphicsQualityPreset } from '../types/game';
+import { DrivingControlMode, GraphicsQualityPreset } from '../types/game';
 import {
   GRAPHICS_QUALITY_EVENT,
   GRAPHICS_QUALITY_MENU_OPTIONS,
   getStoredGraphicsQuality,
   setStoredGraphicsQuality,
 } from '../game/graphicsSettings';
+import {
+  DRIVING_CONTROL_EVENT,
+  DRIVING_CONTROL_MENU_OPTIONS,
+  getStoredDrivingControlMode,
+  setStoredDrivingControlMode,
+} from '../game/drivingControls';
 
 interface StartMenuProps {
   isMuted: boolean;
@@ -32,6 +38,8 @@ interface StartMenuProps {
   savedSlotsCount: number;
   graphicsQuality?: GraphicsQualityPreset;
   onChangeGraphicsQuality?: (preset: GraphicsQualityPreset) => void;
+  drivingControlMode?: DrivingControlMode;
+  onChangeDrivingControlMode?: (mode: DrivingControlMode) => void;
   onNewGame: () => void;
   onLoadGame: () => void;
   onCoopRace?: () => void;
@@ -141,6 +149,8 @@ export const StartMenu: React.FC<StartMenuProps> = ({
   savedSlotsCount,
   graphicsQuality,
   onChangeGraphicsQuality,
+  drivingControlMode,
+  onChangeDrivingControlMode,
   onNewGame,
   onLoadGame,
   onCoopRace,
@@ -153,6 +163,9 @@ export const StartMenu: React.FC<StartMenuProps> = ({
   const [localGraphicsQuality, setLocalGraphicsQuality] = useState<GraphicsQualityPreset>(() =>
     graphicsQuality || getStoredGraphicsQuality()
   );
+  const [localDrivingMode, setLocalDrivingMode] = useState<DrivingControlMode>(() =>
+    drivingControlMode || getStoredDrivingControlMode()
+  );
   const [showSettingsModal, setShowSettingsModal] = useState<boolean>(false);
   const [showCreditsModal, setShowCreditsModal] = useState<boolean>(false);
   const [showBillboardAdmin, setShowBillboardAdmin] = useState<boolean>(false);
@@ -164,23 +177,45 @@ export const StartMenu: React.FC<StartMenuProps> = ({
   }, [graphicsQuality]);
 
   useEffect(() => {
+    if (drivingControlMode) {
+      setLocalDrivingMode(drivingControlMode);
+    }
+  }, [drivingControlMode]);
+
+  useEffect(() => {
     const onQualityChanged = (ev: Event) => {
       const detail = (ev as CustomEvent<GraphicsQualityPreset>).detail;
       if (detail) setLocalGraphicsQuality(detail);
     };
+    const onControlChanged = (ev: Event) => {
+      const detail = (ev as CustomEvent<DrivingControlMode>).detail;
+      if (detail) setLocalDrivingMode(detail);
+    };
     window.addEventListener(GRAPHICS_QUALITY_EVENT, onQualityChanged);
-    return () => window.removeEventListener(GRAPHICS_QUALITY_EVENT, onQualityChanged);
+    window.addEventListener(DRIVING_CONTROL_EVENT, onControlChanged);
+    return () => {
+      window.removeEventListener(GRAPHICS_QUALITY_EVENT, onQualityChanged);
+      window.removeEventListener(DRIVING_CONTROL_EVENT, onControlChanged);
+    };
   }, []);
 
   const activeGraphicsQuality = graphicsQuality || localGraphicsQuality;
   const activeGraphicsOption =
     GRAPHICS_QUALITY_MENU_OPTIONS.find((opt) => opt.id === activeGraphicsQuality) ||
     GRAPHICS_QUALITY_MENU_OPTIONS[1];
+  const activeDrivingMode = drivingControlMode || localDrivingMode;
 
   const handleSelectGraphicsQuality = (preset: GraphicsQualityPreset) => {
     setLocalGraphicsQuality(preset);
     setStoredGraphicsQuality(preset);
     onChangeGraphicsQuality?.(preset);
+  };
+
+  const handleSelectDrivingMode = (mode: DrivingControlMode) => {
+    setLocalDrivingMode(mode);
+    setStoredDrivingControlMode(mode);
+    onChangeDrivingControlMode?.(mode);
+    soundEngine.playCoin();
   };
 
   const handleToggleMusic = () => {
@@ -580,6 +615,46 @@ export const StartMenu: React.FC<StartMenuProps> = ({
                           <span className="text-[10px] font-mono font-bold text-emerald-400 shrink-0">
                             {opt.fpsLabel}
                           </span>
+                        </div>
+                        <div className="text-[10px] text-stone-400 mt-0.5 leading-snug line-clamp-2">
+                          {opt.description}
+                        </div>
+                      </button>
+                    );
+                  })}
+                </div>
+              </div>
+
+              {/* Steering Control Mode */}
+              <div className="space-y-2.5 pb-3 border-b border-stone-800">
+                <div className="flex items-center justify-between gap-2">
+                  <div>
+                    <div className="text-sm font-bold text-white">Steering Mode</div>
+                    <div className="text-xs text-stone-400">
+                      Choose tight touch Steering Wheel or Left/Right Buttons
+                    </div>
+                  </div>
+                  <span className="px-2.5 py-1 rounded-lg bg-emerald-500/15 border border-emerald-400/40 text-emerald-300 text-[11px] font-mono font-black shrink-0 whitespace-nowrap">
+                    {activeDrivingMode === 'STEERING_WHEEL' ? 'Wheel' : 'Buttons'}
+                  </span>
+                </div>
+                <div className="grid grid-cols-2 gap-2">
+                  {DRIVING_CONTROL_MENU_OPTIONS.map((opt) => {
+                    const isSelected = activeDrivingMode === opt.id;
+                    return (
+                      <button
+                        key={opt.id}
+                        type="button"
+                        onClick={() => handleSelectDrivingMode(opt.id)}
+                        aria-pressed={isSelected}
+                        className={`p-2.5 rounded-2xl border text-left transition-all cursor-pointer ${
+                          isSelected
+                            ? 'bg-emerald-400/15 border-emerald-400 text-white shadow'
+                            : 'bg-stone-950 border-stone-800 text-stone-300 hover:border-stone-700'
+                        }`}
+                      >
+                        <div className={`text-xs font-black font-mono ${isSelected ? 'text-emerald-300' : 'text-white'}`}>
+                          {opt.label}
                         </div>
                         <div className="text-[10px] text-stone-400 mt-0.5 leading-snug line-clamp-2">
                           {opt.description}

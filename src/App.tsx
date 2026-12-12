@@ -203,6 +203,13 @@ import {
   isValidGraphicsQuality,
   setStoredGraphicsQuality,
 } from './game/graphicsSettings';
+import {
+  DRIVING_CONTROL_EVENT,
+  DRIVING_CONTROL_MENU_OPTIONS,
+  getStoredDrivingControlMode,
+  isValidDrivingControlMode,
+  setStoredDrivingControlMode,
+} from './game/drivingControls';
 import type { PhoneApp } from './components/PhoneModal';
 import {
   AppMarketItem,
@@ -579,6 +586,9 @@ export default function App() {
   const [globalGraphicsQuality, setGlobalGraphicsQuality] = useState<GraphicsQualityPreset>(() =>
     getStoredGraphicsQuality()
   );
+  const [globalDrivingControlMode, setGlobalDrivingControlMode] = useState<DrivingControlMode>(() =>
+    getStoredDrivingControlMode()
+  );
 
   // Clear one-time chunk reload guard once app remains healthy after mount
   useEffect(() => {
@@ -597,8 +607,18 @@ export default function App() {
         setGlobalGraphicsQuality(next);
       }
     };
+    const onControlEvent = (ev: Event) => {
+      const next = (ev as CustomEvent<DrivingControlMode>).detail;
+      if (isValidDrivingControlMode(next)) {
+        setGlobalDrivingControlMode(next);
+      }
+    };
     window.addEventListener(GRAPHICS_QUALITY_EVENT, onQualityEvent);
-    return () => window.removeEventListener(GRAPHICS_QUALITY_EVENT, onQualityEvent);
+    window.addEventListener(DRIVING_CONTROL_EVENT, onControlEvent);
+    return () => {
+      window.removeEventListener(GRAPHICS_QUALITY_EVENT, onQualityEvent);
+      window.removeEventListener(DRIVING_CONTROL_EVENT, onControlEvent);
+    };
   }, []);
 
   const handleChangeGraphicsQuality = useCallback(
@@ -609,6 +629,17 @@ export default function App() {
         updateSave({ graphicsQuality: safe });
       }
       setGameState((prev) => ({ ...prev, graphicsQuality: safe }));
+    },
+    [activeSlotId, updateSave]
+  );
+
+  const handleChangeDrivingControlMode = useCallback(
+    (mode: DrivingControlMode) => {
+      const safe = setStoredDrivingControlMode(mode);
+      setGlobalDrivingControlMode(safe);
+      if (activeSlotId !== null) {
+        updateSave({ drivingControlMode: safe });
+      }
     },
     [activeSlotId, updateSave]
   );
@@ -12760,6 +12791,8 @@ export default function App() {
               savedSlotsCount={savedSlotsCount}
               graphicsQuality={globalGraphicsQuality}
               onChangeGraphicsQuality={handleChangeGraphicsQuality}
+              drivingControlMode={globalDrivingControlMode}
+              onChangeDrivingControlMode={handleChangeDrivingControlMode}
               onNewGame={() => {
                 const firstEmpty = slotIds.find((id) => !slots[id]);
                 if (firstEmpty) {
@@ -14738,6 +14771,55 @@ export default function App() {
                       </div>
                     </div>
 
+                    {/* Steering Control Mode */}
+                    <div className="pt-2 border-t border-stone-800 space-y-2">
+                      <div className="flex items-center justify-between gap-2">
+                        <div>
+                          <div className="text-xs font-bold text-white">Steering Control Mode</div>
+                          <div className="text-[11px] text-stone-400">
+                            Tight rotary touch Steering Wheel or Left/Right Buttons
+                          </div>
+                        </div>
+                        <span className="px-2 py-0.5 rounded-lg bg-emerald-400/15 border border-emerald-400/40 text-emerald-300 text-[10px] font-mono font-bold shrink-0">
+                          {(saveData.drivingControlMode || globalDrivingControlMode) === 'STEERING_WHEEL'
+                            ? 'Wheel'
+                            : 'Buttons'}
+                        </span>
+                      </div>
+                      <div className="grid grid-cols-2 gap-2">
+                        {DRIVING_CONTROL_MENU_OPTIONS.map((opt) => {
+                          const isSelected =
+                            (saveData.drivingControlMode || globalDrivingControlMode) === opt.id;
+                          return (
+                            <button
+                              key={opt.id}
+                              type="button"
+                              onClick={() => {
+                                handleChangeDrivingControlMode(opt.id);
+                                soundEngine.playCoin();
+                              }}
+                              className={`p-2.5 rounded-2xl border text-left transition-all cursor-pointer ${
+                                isSelected
+                                  ? 'bg-emerald-400/15 border-emerald-400 text-white shadow'
+                                  : 'bg-stone-950 border-stone-800 text-stone-300 hover:border-stone-700'
+                              }`}
+                            >
+                              <div
+                                className={`text-xs font-black font-mono ${
+                                  isSelected ? 'text-emerald-300' : 'text-white'
+                                }`}
+                              >
+                                {opt.label}
+                              </div>
+                              <div className="text-[10px] text-stone-500 leading-snug mt-0.5">
+                                {opt.description}
+                              </div>
+                            </button>
+                          );
+                        })}
+                      </div>
+                    </div>
+
                     {/* Switch Save Slot */}
                     <div className="pt-2 border-t border-stone-800 flex flex-wrap sm:flex-nowrap items-center justify-between gap-3">
                       <div>
@@ -14835,8 +14917,8 @@ export default function App() {
             }}
             busColorHex={saveData.busColorHex}
             busStripeColorHex={saveData.busStripeColorHex}
-            drivingControlMode={saveData.drivingControlMode}
-            onChangeDrivingControlMode={(mode: DrivingControlMode) => updateSave({ drivingControlMode: mode })}
+            drivingControlMode={saveData.drivingControlMode || globalDrivingControlMode}
+            onChangeDrivingControlMode={(mode: DrivingControlMode) => handleChangeDrivingControlMode(mode)}
             onOpenInventory={() => setIsInventoryOpen(true)}
             onOpenMap={() => setIsMapOpen(true)}
             onGoHome={handleGoHomeFromDrive}

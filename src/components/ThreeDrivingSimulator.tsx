@@ -61,7 +61,15 @@ import {
   OfficeNpcEmployeeRecord,
   CbcCompanyRecord,
   ImportedResaleVehicleUnit,
+  DrivingControlMode,
 } from '../types/game';
+import {
+  DRIVING_CONTROL_EVENT,
+  DRIVING_CONTROL_MENU_OPTIONS,
+  getStoredDrivingControlMode,
+  isValidDrivingControlMode,
+  setStoredDrivingControlMode,
+} from '../game/drivingControls';
 import {
   BAG_MAX_ITEMS,
   VEHICLE_STORAGE_MAX_ITEMS,
@@ -230,6 +238,7 @@ import {
   Signal,
   Backpack,
   GraduationCap,
+  MoreVertical,
 } from 'lucide-react';
 import { NeedsPanel } from './NeedsPanel';
 import { formatWorldClock, isNightWorldMinutes, formatGameDate } from '../hooks/useGameSave';
@@ -660,6 +669,8 @@ export const ThreeDrivingSimulator: React.FC<ThreeDrivingSimulatorProps> = ({
   isOverlayOpen = false,
   busColorHex = '#facc15',
   busStripeColorHex = '#111317',
+  drivingControlMode,
+  onChangeDrivingControlMode,
   onOpenInventory,
   onOpenMap,
   onGoHome,
@@ -1155,6 +1166,51 @@ export const ThreeDrivingSimulator: React.FC<ThreeDrivingSimulatorProps> = ({
   const [showAlertsDrawer, setShowAlertsDrawer] = useState<boolean>(false);
   const [showPassengersDrawer, setShowPassengersDrawer] = useState<boolean>(false);
   const [showNeedsDrawer, setShowNeedsDrawer] = useState<boolean>(false);
+  const [showCarActionsMenu, setShowCarActionsMenu] = useState<boolean>(false);
+  const [activeDrivingMode, setActiveDrivingMode] = useState<DrivingControlMode>(() =>
+    isValidDrivingControlMode(drivingControlMode) ? drivingControlMode : getStoredDrivingControlMode()
+  );
+  useEffect(() => {
+    if (isValidDrivingControlMode(drivingControlMode)) {
+      setActiveDrivingMode(drivingControlMode);
+    }
+  }, [drivingControlMode]);
+  useEffect(() => {
+    const onModeEvent = (ev: Event) => {
+      const detail = (ev as CustomEvent<DrivingControlMode>).detail;
+      if (isValidDrivingControlMode(detail)) {
+        setActiveDrivingMode(detail);
+      }
+    };
+    window.addEventListener(DRIVING_CONTROL_EVENT, onModeEvent);
+    return () => window.removeEventListener(DRIVING_CONTROL_EVENT, onModeEvent);
+  }, []);
+  const handleSelectDrivingMode = useCallback(
+    (nextMode: DrivingControlMode) => {
+      const safe = setStoredDrivingControlMode(nextMode);
+      setActiveDrivingMode(safe);
+      onChangeDrivingControlMode?.(safe);
+    },
+    [onChangeDrivingControlMode]
+  );
+  const wheelVisualElRef = useRef<HTMLDivElement | null>(null);
+  const wheelSteerRef = useRef<{
+    active: boolean;
+    pointerId: number | null;
+    centerX: number;
+    centerY: number;
+    lastAngleDeg: number;
+    lastClientX: number;
+    angleDeg: number;
+  }>({
+    active: false,
+    pointerId: null,
+    centerX: 0,
+    centerY: 0,
+    lastAngleDeg: 0,
+    lastClientX: 0,
+    angleDeg: 0,
+  });
   const [bootCargoPrompt, setBootCargoPrompt] = useState<{
     stopUid: string;
     stopName: string;
@@ -2558,10 +2614,17 @@ export const ThreeDrivingSimulator: React.FC<ThreeDrivingSimulatorProps> = ({
     if (hideDrivingHud) {
       setShowAlertsDrawer(false);
       setShowPassengersDrawer(false);
+      setShowCarActionsMenu(false);
       inputsRef.current.gas = false;
       inputsRef.current.brake = false;
       inputsRef.current.steerLeft = false;
       inputsRef.current.steerRight = false;
+      wheelSteerRef.current.active = false;
+      wheelSteerRef.current.pointerId = null;
+      wheelSteerRef.current.angleDeg = 0;
+      if (wheelVisualElRef.current) {
+        wheelVisualElRef.current.style.transform = 'rotate(0deg)';
+      }
       setSteerBtnActive(null);
       setIsGasPressed(false);
       setIsBrakePressed(false);
@@ -4115,8 +4178,15 @@ export const ThreeDrivingSimulator: React.FC<ThreeDrivingSimulatorProps> = ({
     const nextStep = !simRef.current.isSteppedDown;
     simRef.current.isSteppedDown = nextStep;
     setIsSteppedDown(nextStep);
+    setShowCarActionsMenu(false);
     walkSprintRef.current = false;
     setIsWalkSprinting(false);
+    wheelSteerRef.current.active = false;
+    wheelSteerRef.current.pointerId = null;
+    wheelSteerRef.current.angleDeg = 0;
+    if (wheelVisualElRef.current) {
+      wheelVisualElRef.current.style.transform = 'rotate(0deg)';
+    }
     if (!nextStep) {
       setIsBoutiqueOpen(false);
       setPreviewOutfitId(null);
@@ -6172,20 +6242,29 @@ export const ThreeDrivingSimulator: React.FC<ThreeDrivingSimulatorProps> = ({
         inp.brake = false;
       }
 
-      // 1. Snappy Steering Input & Responsive Return-to-Center Spring ([-100, 100])
-      const steerRate = sim.speed > 55 ? 190 : sim.speed > 25 ? 235 : 270;
+      // 1. Tight Snappy Steering Input & Fast Return-to-Center Spring ([-100, 100])
+      const steerRate = sim.speed > 55 ? 245 : sim.speed > 25 ? 300 : 350;
       if (!isCoopAiDriverActive) {
-        if (inp.steerLeft) {
+        if (wheelSteerRef.current.active) {
+          sim.steeringAngle = THREE.MathUtils.clamp((wheelSteerRef.current.angleDeg / 135) * 100, -100, 100);
+        } else if (inp.steerLeft) {
           sim.steeringAngle = Math.max(-100, sim.steeringAngle - steerRate * dt);
         } else if (inp.steerRight) {
           sim.steeringAngle = Math.min(100, sim.steeringAngle + steerRate * dt);
         } else {
-          sim.steeringAngle = THREE.MathUtils.damp(sim.steeringAngle, 0, 11.5, dt);
+          sim.steeringAngle = THREE.MathUtils.damp(sim.steeringAngle, 0, 16.5, dt);
           if (Math.abs(sim.steeringAngle) < 0.25) sim.steeringAngle = 0;
         }
       }
+      if (!wheelSteerRef.current.active) {
+        const nextVisualDeg = (sim.steeringAngle / 100) * 135;
+        wheelSteerRef.current.angleDeg = nextVisualDeg;
+        if (wheelVisualElRef.current) {
+          wheelVisualElRef.current.style.transform = `rotate(${nextVisualDeg.toFixed(1)}deg)`;
+        }
+      }
       const rawSteer = sim.steeringAngle / 100;
-      const steerFactor = Math.sign(rawSteer) * Math.pow(Math.abs(rawSteer), 1.15);
+      const steerFactor = Math.sign(rawSteer) * Math.pow(Math.abs(rawSteer), 1.05);
 
       // 2. Acceleration, Overtake Boost & Strict Engine-Off / Fuel / Health Lockout Physics
       if (boostTimerRef.current > 0) {
@@ -6463,11 +6542,11 @@ export const ThreeDrivingSimulator: React.FC<ThreeDrivingSimulatorProps> = ({
             : currentGameState.bus.id === 'HIGH_RISER_COASTER'
             ? 3.25
             : 2.72;
-        const handlingMult = 0.90 + (currentGameState.bus.handling || 0.65) * 0.35;
+        const handlingMult = 1.0 + (currentGameState.bus.handling || 0.65) * 0.42;
 
         if (isReversing) {
-          const steerAngleRad = steerFactor * 0.56;
-          const yawRate = sim.speed > 0.35 ? (speedMps / wheelbase) * Math.tan(steerAngleRad) * 1.15 * handlingMult : 0;
+          const steerAngleRad = steerFactor * 0.62;
+          const yawRate = sim.speed > 0.35 ? (speedMps / wheelbase) * Math.tan(steerAngleRad) * 1.24 * handlingMult : 0;
           sim.headingYaw += yawRate * dt;
 
           const twoPi = Math.PI * 2;
@@ -6476,11 +6555,11 @@ export const ThreeDrivingSimulator: React.FC<ThreeDrivingSimulatorProps> = ({
           sim.laneOffset -= Math.sin(sim.headingYaw) * speedMps * dt;
           sim.distanceTraveled = Math.max(0, sim.distanceTraveled - Math.cos(sim.headingYaw) * speedMps * dt);
         } else {
-          // Progressive Ackermann steer: tight low-speed turn radius with responsive highway lane change
+          // Progressive Ackermann steer: tight low-speed turn radius with crisp highway lane change
           const speedRatio = Math.min(1.0, sim.speed / 85);
-          const maxSteerAngle = THREE.MathUtils.lerp(0.66, 0.18, Math.pow(speedRatio, 0.78));
+          const maxSteerAngle = THREE.MathUtils.lerp(0.74, 0.25, Math.pow(speedRatio, 0.82));
           const steerAngleRad = steerFactor * maxSteerAngle;
-          const yawRate = sim.speed > 0.35 ? -(speedMps / wheelbase) * Math.tan(steerAngleRad) * 1.18 * handlingMult : 0;
+          const yawRate = sim.speed > 0.35 ? -(speedMps / wheelbase) * Math.tan(steerAngleRad) * 1.26 * handlingMult : 0;
           sim.headingYaw += yawRate * dt;
 
           const twoPi = Math.PI * 2;
@@ -10037,9 +10116,9 @@ export const ThreeDrivingSimulator: React.FC<ThreeDrivingSimulatorProps> = ({
           }`}
         >
           <div className="max-w-[520px] mx-auto w-full flex flex-col gap-2">
-            {/* 1. Single Clean Top Status Bar */}
-            <div className="pointer-events-auto h-10 px-1.5 rounded-2xl bg-stone-950/92 border border-white/15 shadow-xl flex items-center justify-between gap-1">
-              <div className="flex items-center gap-1 min-w-0">
+            {/* 1. Single Clean Top Status Bar (Zero overlap/clipping on 360px portrait) */}
+            <div className="pointer-events-auto h-10 px-1.5 rounded-2xl bg-stone-950/92 border border-white/15 shadow-xl flex items-center justify-between gap-1.5 overflow-hidden">
+              <div className="flex items-center gap-1 min-w-0 flex-1 overflow-hidden">
                 {onGoHome && (
                   <button
                     onClick={() => onGoHome(getShiftSummary())}
@@ -10052,35 +10131,30 @@ export const ThreeDrivingSimulator: React.FC<ThreeDrivingSimulatorProps> = ({
 
                 <button
                   onClick={() => setShowAlertsDrawer((v) => !v)}
-                  className="h-7 px-2 rounded-xl bg-white/5 hover:bg-white/10 border border-white/10 flex items-center gap-1 text-[11px] font-semibold text-white active:scale-95 transition-transform shrink-0"
-                  title={`${formatGameDate(gameState.dayNumber || 1, 'full')} · ${gameState.shiftClockDisplay || '08:00 AM'}`}
+                  className="h-7 px-1.5 sm:px-2 rounded-xl bg-white/5 hover:bg-white/10 border border-white/10 flex items-center gap-1 text-[10.5px] sm:text-[11px] font-semibold text-white active:scale-95 transition-transform min-w-0 max-w-[140px] sm:max-w-[200px] overflow-hidden"
+                  title={`${formatGameDate(gameState.dayNumber || 1, 'full')} · ${gameState.shiftClockDisplay || '08:00 AM'} (Tap for Alerts, Radio & Steering Mode)`}
                 >
                   {gameState.isNightTrip ? (
                     <Moon className="w-3 h-3 text-indigo-300 shrink-0" />
                   ) : (
                     <Sun className="w-3 h-3 text-amber-400 shrink-0" />
                   )}
-                  <span className="hidden sm:inline text-stone-300 whitespace-nowrap">
+                  <span className="hidden sm:inline text-stone-300 whitespace-nowrap truncate">
                     {formatGameDate(gameState.dayNumber || 1, 'compact')} ·
                   </span>
-                  <span className="tabular-nums whitespace-nowrap">{gameState.shiftClockDisplay || '08:00 AM'}</span>
-                </button>
-
-                <button
-                  onClick={() => setShowAlertsDrawer((v) => !v)}
-                  className="relative h-7 px-2 rounded-xl bg-white/5 hover:bg-white/10 border border-white/10 flex items-center justify-center gap-1 text-stone-200 hover:text-white active:scale-95 transition-transform shrink-0"
-                  title="Toggle Street Alerts & Feed"
-                >
-                  {showAlertsDrawer ? <ChevronUp className="w-3.5 h-3.5" /> : <ChevronDown className="w-3.5 h-3.5" />}
+                  <span className="tabular-nums whitespace-nowrap truncate">{gameState.shiftClockDisplay || '08:00 AM'}</span>
                   {(actionFeed.length > 0 || unreadMessagesCount > 0) && (
-                    <span className="min-w-[16px] h-4 px-1 rounded-full bg-violet-300 text-stone-950 text-[9px] font-black flex items-center justify-center tabular-nums">
+                    <span className="min-w-[14px] h-3.5 px-1 rounded-full bg-violet-300 text-stone-950 text-[8.5px] font-black flex items-center justify-center tabular-nums shrink-0">
                       {Math.min(9, actionFeed.length + unreadMessagesCount)}
                     </span>
                   )}
+                  {showAlertsDrawer ? (
+                    <ChevronUp className="w-3 h-3 text-stone-400 shrink-0" />
+                  ) : (
+                    <ChevronDown className="w-3 h-3 text-stone-400 shrink-0" />
+                  )}
                 </button>
-              </div>
 
-              <div className="flex items-center gap-1 shrink-0">
                 {(() => {
                   const n = gameState.needs;
                   const minNeed = Math.min(n.hunger, n.energy, n.hygiene, n.bladder, n.fun, n.social);
@@ -10088,7 +10162,7 @@ export const ThreeDrivingSimulator: React.FC<ThreeDrivingSimulatorProps> = ({
                   return (
                     <button
                       onClick={() => setShowNeedsDrawer((v) => !v)}
-                      className={`h-7 px-2 rounded-xl border flex items-center gap-1 text-[11px] font-bold active:scale-95 transition-transform shrink-0 ${
+                      className={`h-7 px-1.5 sm:px-2 rounded-xl border flex items-center gap-1 text-[10.5px] font-bold active:scale-95 transition-transform shrink-0 ${
                         low
                           ? 'bg-rose-950/90 border-rose-400 text-rose-200 animate-pulse'
                           : showNeedsDrawer
@@ -10097,45 +10171,49 @@ export const ThreeDrivingSimulator: React.FC<ThreeDrivingSimulatorProps> = ({
                       }`}
                       title="Check Driver Needs (Energy, Hunger, Hygiene)"
                     >
-                      <Activity className="w-3 h-3 shrink-0" />
-                      <span>Needs</span>
+                      <Activity className="w-3.5 h-3.5 shrink-0" />
+                      <span className="hidden min-[440px]:inline whitespace-nowrap">Needs</span>
                       {low && <span className="text-[10px] font-black">!</span>}
                     </button>
                   );
                 })()}
+              </div>
 
-                <button
-                  type="button"
-                  onClick={handleToggleRadio}
-                  className={`h-7 w-7 rounded-xl border flex items-center justify-center active:scale-95 transition-transform shrink-0 ${
-                    isRadioOn
-                      ? 'bg-emerald-500/25 border-emerald-400 text-emerald-300'
-                      : 'bg-white/5 border-white/10 text-stone-300 hover:bg-white/10'
-                  }`}
-                  title={isRadioOn ? 'Afrobeat FM Playing (+Fun) · Tap to stop' : 'Play Afrobeat FM Radio (+Fun)'}
-                >
-                  <Radio className="w-3.5 h-3.5" />
-                </button>
-
+              <div className="flex items-center gap-1 shrink-0">
                 <button
                   type="button"
                   onClick={() => (onOpenDataTopUp ? onOpenDataTopUp() : onOpenPhone())}
                   title={`${MOBILE_CARRIERS[mobileCarrierId].name} SIM Data (${formatMbCompact(mobileDataMb)}) — Tap to Top Up`}
-                  className={`h-7 px-2 rounded-xl border flex items-center gap-1 text-[10px] font-mono font-bold tabular-nums active:scale-95 transition-transform shrink-0 cursor-pointer ${
+                  className={`h-7 px-1.5 rounded-xl border flex items-center gap-1 text-[10px] font-mono font-bold tabular-nums active:scale-95 transition-transform shrink-0 max-w-[82px] overflow-hidden cursor-pointer ${
                     mobileDataMb <= 0
                       ? 'bg-rose-950/90 border-rose-400 text-rose-200 animate-pulse'
                       : 'bg-white/5 border-white/10 text-sky-200 hover:bg-white/10'
                   }`}
                 >
                   <Signal className={`w-3 h-3 shrink-0 ${mobileDataMb <= 0 ? 'text-rose-400' : 'text-amber-300'}`} />
-                  <span className="hidden sm:inline">{MOBILE_CARRIERS[mobileCarrierId].name}</span>
-                  <span>{formatMbCompact(mobileDataMb)}</span>
+                  <span className="hidden md:inline truncate">{MOBILE_CARRIERS[mobileCarrierId].name}</span>
+                  <span className="whitespace-nowrap truncate">{formatMbCompact(mobileDataMb)}</span>
+                </button>
+
+                <button
+                  type="button"
+                  onClick={onOpenPhone}
+                  className="relative h-7 px-1.5 sm:px-2 rounded-xl bg-violet-300 hover:bg-violet-200 text-stone-950 flex items-center gap-1 text-[10.5px] font-bold active:scale-95 transition-transform shrink-0 cursor-pointer"
+                  title="Open Lagos Smartphone & Bank App (P)"
+                >
+                  <Smartphone className="w-3.5 h-3.5 stroke-[2.25] shrink-0" />
+                  <span className="hidden sm:inline whitespace-nowrap">Phone</span>
+                  {unreadMessagesCount > 0 && (
+                    <span className="absolute -top-0.5 -right-0.5 w-3.5 h-3.5 rounded-full bg-rose-500 text-white text-[8px] font-black flex items-center justify-center">
+                      {unreadMessagesCount}
+                    </span>
+                  )}
                 </button>
 
                 <button
                   type="button"
                   onClick={onOpenInventory}
-                  className={`relative h-7 px-2 rounded-xl border flex items-center gap-1 text-[11px] font-bold active:scale-95 transition-transform shrink-0 cursor-pointer ${
+                  className={`relative h-7 px-1.5 sm:px-2 rounded-xl border flex items-center gap-1 text-[10.5px] font-bold active:scale-95 transition-transform shrink-0 cursor-pointer ${
                     laptopBroken
                       ? 'bg-rose-950/90 border-rose-400 text-rose-200 animate-pulse'
                       : 'bg-amber-400/15 hover:bg-amber-400/25 border-amber-400/50 text-amber-200'
@@ -10143,22 +10221,22 @@ export const ThreeDrivingSimulator: React.FC<ThreeDrivingSimulatorProps> = ({
                   title="Open Driver Bag & Laptop Carry"
                 >
                   <Backpack className="w-3.5 h-3.5 shrink-0" />
-                  <span>Bag</span>
+                  <span className="hidden md:inline whitespace-nowrap">Bag</span>
                   <span className="px-1 rounded bg-black/35 text-[9px] font-mono tabular-nums">
                     {getBagTotalItems(gameState.inventory, drugInventory, kushGrams) + (laptopInBag ? 1 : 0)}
                   </span>
                 </button>
 
-                <div className="h-7 pl-2 pr-0.5 rounded-xl bg-white/5 border border-white/10 flex items-center gap-1.5 shrink-0">
-                  <span className="text-[11px] font-bold text-white tabular-nums whitespace-nowrap">
+                <div className="h-7 pl-1.5 pr-0.5 rounded-xl bg-white/5 border border-white/10 flex items-center gap-1 shrink-0">
+                  <span className="text-[10.5px] font-bold text-white tabular-nums whitespace-nowrap">
                     {formatNairaCompact(gameState.walletNaira)}
                   </span>
                   <button
                     onClick={() => (onOpenPosOrBank ? onOpenPosOrBank('POS_KIOSK', false) : onOpenPhone())}
-                    className="w-6 h-6 rounded-lg bg-violet-300 hover:bg-violet-200 text-stone-950 flex items-center justify-center shadow active:scale-95 transition-transform"
+                    className="w-5 h-5 sm:w-6 sm:h-6 rounded-lg bg-violet-300 hover:bg-violet-200 text-stone-950 flex items-center justify-center shadow active:scale-95 transition-transform"
                     title="Roadside POS Kiosk (Withdraw or Min ₦20k Deposit)"
                   >
-                    <Plus className="w-3.5 h-3.5 stroke-[2.5]" />
+                    <Plus className="w-3 h-3 stroke-[2.5]" />
                   </button>
                 </div>
               </div>
@@ -10217,6 +10295,65 @@ export const ThreeDrivingSimulator: React.FC<ThreeDrivingSimulatorProps> = ({
                       className="p-1 rounded-lg text-stone-400 hover:text-white"
                     >
                       <X className="w-3.5 h-3.5" />
+                    </button>
+                  </div>
+                </div>
+                <div className="flex items-center justify-between gap-1.5 pt-1 border-t border-white/10">
+                  <span className="text-[10px] font-mono font-bold text-stone-400 uppercase tracking-wider shrink-0">
+                    Steering Mode
+                  </span>
+                  <div className="flex items-center gap-1">
+                    {DRIVING_CONTROL_MENU_OPTIONS.map((opt) => {
+                      const active = activeDrivingMode === opt.id;
+                      return (
+                        <button
+                          key={opt.id}
+                          type="button"
+                          onClick={() => {
+                            handleSelectDrivingMode(opt.id);
+                            soundEngine.playCoin();
+                          }}
+                          className={`px-2 py-1 rounded-lg text-[10px] font-mono font-black border transition-colors cursor-pointer ${
+                            active
+                              ? 'bg-emerald-400 text-stone-950 border-emerald-300 shadow'
+                              : 'bg-stone-900 text-stone-300 border-stone-700 hover:border-stone-500'
+                          }`}
+                          title={opt.description}
+                        >
+                          {opt.shortLabel}
+                        </button>
+                      );
+                    })}
+                  </div>
+                </div>
+                <div className="flex items-center justify-between gap-1.5 pt-1 border-t border-white/10">
+                  <span className="text-[10px] font-mono font-bold text-stone-400 uppercase tracking-wider shrink-0">
+                    Afrobeat FM & Audio
+                  </span>
+                  <div className="flex items-center gap-1">
+                    <button
+                      type="button"
+                      onClick={handleToggleRadio}
+                      className={`px-2 py-1 rounded-lg text-[10px] font-mono font-black border flex items-center gap-1 cursor-pointer ${
+                        isRadioOn
+                          ? 'bg-emerald-500 text-stone-950 border-emerald-300'
+                          : 'bg-stone-900 text-stone-300 border-stone-700'
+                      }`}
+                    >
+                      <Radio className="w-3 h-3" />
+                      <span>{isRadioOn ? 'FM ON' : 'FM OFF'}</span>
+                    </button>
+                    <button
+                      type="button"
+                      onClick={toggleAudioMute}
+                      className={`px-2 py-1 rounded-lg text-[10px] font-mono font-black border flex items-center gap-1 cursor-pointer ${
+                        isAudioMuted
+                          ? 'bg-rose-950 text-rose-300 border-rose-500/50'
+                          : 'bg-stone-900 text-stone-200 border-stone-700'
+                      }`}
+                    >
+                      {isAudioMuted ? <VolumeX className="w-3 h-3" /> : <Volume2 className="w-3 h-3" />}
+                      <span>{isAudioMuted ? 'Muted' : 'Sound'}</span>
                     </button>
                   </div>
                 </div>
@@ -13536,146 +13673,187 @@ export const ThreeDrivingSimulator: React.FC<ThreeDrivingSimulatorProps> = ({
             {/* Bottom-Right Aligned Cluster: Vertical Action Rail + Telemetry Card + D/R + BRAKE/GAS */}
             {!isDashHidden && !(coopActive && coopRole === 'CONDUCTOR') && (
               <div className="flex flex-col items-end gap-1.5 min-h-0 flex-1 justify-end">
-                {/* Vertical Action Rail (Aligned neatly right above telemetry with zero gap/overlap) */}
-                <div className="pointer-events-auto w-9 rounded-xl bg-stone-950/92 border border-white/15 shadow-2xl py-1 flex flex-col items-center gap-0.5 min-h-0 overflow-y-auto">
-                  {/* 0. Engine Ignition Toggle */}
-                  <button
-                    type="button"
-                    onClick={toggleEngine}
-                    className={`w-7 h-7 rounded-lg flex flex-col items-center justify-center transition-all active:scale-90 shrink-0 ${
-                      isEngineRunning
-                        ? 'bg-emerald-500/25 text-emerald-300 border border-emerald-400/50'
-                        : 'bg-amber-400 text-stone-950 animate-pulse shadow-md'
-                    }`}
-                    title={isEngineRunning ? 'Turn Off Engine (K)' : 'Start Engine (K)'}
-                  >
-                    <KeyRound className="w-3 h-3" />
-                    <span className="text-[6.5px] font-black leading-none mt-0.5">{isEngineRunning ? 'ON' : 'START'}</span>
-                  </button>
+                {/* Compact Driving Rail (Shout, Horn, Exit + Collapsible Car Actions Menu) */}
+                <div className="relative flex items-end gap-1.5">
+                  {showCarActionsMenu && (
+                    <div className="pointer-events-auto w-44 rounded-2xl bg-stone-950/95 border border-white/15 shadow-2xl p-2 space-y-1.5 animate-in fade-in slide-in-from-right-2 duration-150">
+                      <div className="flex items-center justify-between px-1">
+                        <span className="text-[9.5px] font-mono font-black uppercase tracking-wider text-amber-300">
+                          Vehicle Controls
+                        </span>
+                        <button
+                          type="button"
+                          onClick={() => setShowCarActionsMenu(false)}
+                          className="p-0.5 rounded text-stone-400 hover:text-white cursor-pointer"
+                        >
+                          <X className="w-3 h-3" />
+                        </button>
+                      </div>
+                      <div className="grid grid-cols-2 gap-1">
+                        <button
+                          type="button"
+                          onClick={() => {
+                            toggleEngine();
+                            setShowCarActionsMenu(false);
+                          }}
+                          className={`px-2 py-1.5 rounded-lg text-[10px] font-bold flex items-center gap-1 cursor-pointer ${
+                            isEngineRunning
+                              ? 'bg-emerald-500/20 text-emerald-300 border border-emerald-400/40'
+                              : 'bg-amber-400 text-stone-950'
+                          }`}
+                        >
+                          <KeyRound className="w-3 h-3 shrink-0" />
+                          <span>{isEngineRunning ? 'Engine ON' : 'Start'}</span>
+                        </button>
+                        {!isKekeRide && (
+                          <button
+                            type="button"
+                            onClick={toggleDoor}
+                            className={`px-2 py-1.5 rounded-lg text-[10px] font-bold flex items-center gap-1 cursor-pointer ${
+                              doorState === 'OPEN'
+                                ? 'bg-amber-400 text-stone-950'
+                                : 'bg-white/5 text-stone-200 hover:bg-white/10'
+                            }`}
+                          >
+                            {doorState === 'OPEN' ? <DoorOpen className="w-3 h-3 shrink-0" /> : <DoorClosed className="w-3 h-3 shrink-0" />}
+                            <span>{doorState === 'OPEN' ? 'Close Door' : 'Door'}</span>
+                          </button>
+                        )}
+                        {!isKekeRide && (
+                          <button
+                            type="button"
+                            onClick={toggleBoot}
+                            className={`px-2 py-1.5 rounded-lg text-[10px] font-bold flex items-center gap-1 cursor-pointer ${
+                              bootState === 'OPEN'
+                                ? 'bg-emerald-400 text-stone-950'
+                                : 'bg-white/5 text-stone-200 hover:bg-white/10'
+                            }`}
+                          >
+                            <Luggage className="w-3 h-3 shrink-0" />
+                            <span>{bootState === 'OPEN' ? 'Close Boot' : 'Boot'}</span>
+                          </button>
+                        )}
+                        <button
+                          type="button"
+                          onClick={cycleCameraMode}
+                          className="px-2 py-1.5 rounded-lg bg-white/5 hover:bg-white/10 text-stone-200 text-[10px] font-bold flex items-center gap-1 cursor-pointer"
+                        >
+                          <Camera className="w-3 h-3 shrink-0" />
+                          <span>Cam</span>
+                        </button>
+                        <button
+                          type="button"
+                          onClick={() =>
+                            handleSelectDrivingMode(
+                              activeDrivingMode === 'STEERING_WHEEL' ? 'BUTTONS' : 'STEERING_WHEEL'
+                            )
+                          }
+                          className="px-2 py-1.5 rounded-lg bg-white/5 hover:bg-white/10 text-cyan-200 text-[10px] font-bold flex items-center gap-1 cursor-pointer"
+                        >
+                          <Car className="w-3 h-3 shrink-0" />
+                          <span>{activeDrivingMode === 'STEERING_WHEEL' ? 'Wheel' : 'Buttons'}</span>
+                        </button>
+                        <button
+                          type="button"
+                          onClick={handleToggleRadio}
+                          className={`px-2 py-1.5 rounded-lg text-[10px] font-bold flex items-center gap-1 cursor-pointer ${
+                            isRadioOn
+                              ? 'bg-emerald-500/20 text-emerald-300 border border-emerald-400/40'
+                              : 'bg-white/5 text-stone-200 hover:bg-white/10'
+                          }`}
+                        >
+                          <Radio className="w-3 h-3 shrink-0" />
+                          <span>{isRadioOn ? 'FM ON' : 'Radio'}</span>
+                        </button>
+                        {onOpenLeaderboard && (
+                          <button
+                            type="button"
+                            onClick={() => {
+                              setShowCarActionsMenu(false);
+                              onOpenLeaderboard();
+                            }}
+                            className="px-2 py-1.5 rounded-lg bg-white/5 hover:bg-white/10 text-amber-300 text-[10px] font-bold flex items-center gap-1 cursor-pointer"
+                          >
+                            <Trophy className="w-3 h-3 shrink-0" />
+                            <span>Ranks</span>
+                          </button>
+                        )}
+                        <button
+                          type="button"
+                          onClick={toggleAudioMute}
+                          className={`px-2 py-1.5 rounded-lg text-[10px] font-bold flex items-center gap-1 cursor-pointer ${
+                            isAudioMuted
+                              ? 'bg-rose-950/80 text-rose-300 border border-rose-500/40'
+                              : 'bg-white/5 text-stone-200 hover:bg-white/10'
+                          }`}
+                        >
+                          {isAudioMuted ? <VolumeX className="w-3 h-3 shrink-0" /> : <Volume2 className="w-3 h-3 shrink-0" />}
+                          <span>{isAudioMuted ? 'Muted' : 'Audio'}</span>
+                        </button>
+                      </div>
+                    </div>
+                  )}
 
-                  {/* 1. Passenger Door Toggle (Hidden on open-sided Keke) */}
-                  {!isKekeRide && (
+                  <div className="pointer-events-auto w-9 rounded-xl bg-stone-950/92 border border-white/15 shadow-2xl py-1 flex flex-col items-center gap-0.5 shrink-0">
+                    {/* Shout for Passengers */}
                     <button
                       type="button"
-                      onClick={toggleDoor}
+                      onClick={() => {
+                        triggerConductorShout();
+                        onConductorAction('CALLING');
+                      }}
                       className={`w-7 h-7 rounded-lg flex flex-col items-center justify-center transition-all active:scale-90 shrink-0 ${
-                        doorState === 'OPEN'
-                          ? 'bg-amber-400 text-stone-950 shadow-md'
+                        conductorShoutText
+                          ? 'bg-amber-400 text-stone-950 shadow-[0_0_10px_rgba(250,204,21,0.55)] animate-pulse'
+                          : 'text-amber-300 hover:bg-white/10'
+                      }`}
+                      title="Shout for Passengers & Summon Commuters (Q)"
+                    >
+                      <Megaphone className="w-3 h-3" />
+                      <span className="text-[6.5px] font-bold leading-none mt-0.5">Shout</span>
+                    </button>
+
+                    {/* Vehicle Horn */}
+                    <button
+                      type="button"
+                      onClick={handleHorn}
+                      className="w-7 h-7 rounded-lg text-amber-300 hover:bg-amber-400/20 active:bg-amber-400 active:text-stone-950 flex flex-col items-center justify-center transition-all active:scale-90 shrink-0 cursor-pointer"
+                      title={isKekeRide ? 'Keke Horn (Space)' : 'Danfo Air Horn (Space)'}
+                    >
+                      <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2.1" strokeLinecap="round" strokeLinejoin="round" className="w-3 h-3">
+                        <path d="M3 10v4a1 1 0 0 0 1 1h3l7 4V5L7 9H4a1 1 0 0 0-1 1z" />
+                        <path d="M17.5 8.5a5 5 0 0 1 0 7" />
+                        <path d="M20 6a8.5 8.5 0 0 1 0 12" />
+                      </svg>
+                      <span className="text-[6.5px] font-bold leading-none mt-0.5">Horn</span>
+                    </button>
+
+                    {/* Step Out / Walk Mode */}
+                    <button
+                      type="button"
+                      onClick={toggleStepDown}
+                      className="w-7 h-7 rounded-lg text-stone-200 hover:bg-white/10 flex flex-col items-center justify-center transition-all active:scale-90 shrink-0"
+                      title="Step Out of Vehicle (F)"
+                    >
+                      <Footprints className="w-3 h-3" />
+                      <span className="text-[6.5px] font-bold leading-none mt-0.5">Exit</span>
+                    </button>
+
+                    {/* Collapsible Car Actions Menu Toggle */}
+                    <button
+                      type="button"
+                      onClick={() => setShowCarActionsMenu((v) => !v)}
+                      className={`w-7 h-7 rounded-lg flex flex-col items-center justify-center transition-all active:scale-90 shrink-0 cursor-pointer ${
+                        showCarActionsMenu
+                          ? 'bg-amber-400 text-stone-950'
                           : 'text-stone-200 hover:bg-white/10'
                       }`}
-                      title="Toggle Passenger Door (O)"
+                      title="More Vehicle Controls (Door, Boot, Cam, Engine, Steer Mode)"
                     >
-                      {doorState === 'OPEN' ? <DoorOpen className="w-3 h-3" /> : <DoorClosed className="w-3 h-3" />}
-                      <span className="text-[6.5px] font-bold leading-none mt-0.5">{doorState === 'OPEN' ? 'Open' : 'Door'}</span>
+                      <MoreVertical className="w-3.5 h-3.5" />
+                      <span className="text-[6.5px] font-bold leading-none mt-0.5">Car</span>
                     </button>
-                  )}
-
-                  {/* 2. Step Out / Walk Mode */}
-                  <button
-                    type="button"
-                    onClick={toggleStepDown}
-                    className="w-7 h-7 rounded-lg text-stone-200 hover:bg-white/10 flex flex-col items-center justify-center transition-all active:scale-90 shrink-0"
-                    title="Step Out of Bus (F)"
-                  >
-                    <Footprints className="w-3 h-3" />
-                    <span className="text-[6.5px] font-bold leading-none mt-0.5">Exit</span>
-                  </button>
-
-                  {/* 3. Shout for Passengers */}
-                  <button
-                    type="button"
-                    onClick={() => {
-                      triggerConductorShout();
-                      onConductorAction('CALLING');
-                    }}
-                    className={`w-7 h-7 rounded-lg flex flex-col items-center justify-center transition-all active:scale-90 shrink-0 ${
-                      conductorShoutText
-                        ? 'bg-amber-400 text-stone-950 shadow-[0_0_10px_rgba(250,204,21,0.55)] animate-pulse'
-                        : 'text-amber-300 hover:bg-white/10'
-                    }`}
-                    title="Shout for Passengers & Summon Commuters (Q)"
-                  >
-                    <Megaphone className="w-3 h-3" />
-                    <span className="text-[6.5px] font-bold leading-none mt-0.5">Shout</span>
-                  </button>
-
-                  {/* 3b. Vehicle Horn (Peep-peep for Keke, Air Horn for Danfo) */}
-                  <button
-                    type="button"
-                    onClick={handleHorn}
-                    className="w-7 h-7 rounded-lg text-amber-300 hover:bg-amber-400/20 active:bg-amber-400 active:text-stone-950 flex flex-col items-center justify-center transition-all active:scale-90 shrink-0 cursor-pointer"
-                    title={isKekeRide ? 'Keke Horn (Space)' : 'Danfo Air Horn (Space)'}
-                  >
-                    <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2.1" strokeLinecap="round" strokeLinejoin="round" className="w-3 h-3">
-                      <path d="M3 10v4a1 1 0 0 0 1 1h3l7 4V5L7 9H4a1 1 0 0 0-1 1z" />
-                      <path d="M17.5 8.5a5 5 0 0 1 0 7" />
-                      <path d="M20 6a8.5 8.5 0 0 1 0 12" />
-                    </svg>
-                    <span className="text-[6.5px] font-bold leading-none mt-0.5">Horn</span>
-                  </button>
-
-                  {/* 4. Highlighted Lavender Dispatch / Phone Button */}
-                  <button
-                    type="button"
-                    onClick={onOpenPhone}
-                    className="relative w-7 h-7 rounded-lg bg-violet-300 hover:bg-violet-200 text-stone-950 shadow-[0_0_10px_rgba(196,181,253,0.45)] flex items-center justify-center transition-all active:scale-90 shrink-0"
-                    title="Open Lagos Smartphone & Bank App (P)"
-                  >
-                    <Smartphone className="w-3.5 h-3.5 stroke-[2.25]" />
-                    {unreadMessagesCount > 0 && (
-                      <span className="absolute -top-1 -right-1 w-3.5 h-3.5 rounded-full bg-rose-500 text-white text-[8px] font-black flex items-center justify-center">
-                        {unreadMessagesCount}
-                      </span>
-                    )}
-                  </button>
-
-                  {/* 4b. Prominent Bag Button in Driving Action Rail */}
-                  <button
-                    type="button"
-                    onClick={onOpenInventory}
-                    className={`relative w-7 h-7 rounded-lg flex items-center justify-center transition-all active:scale-90 shrink-0 cursor-pointer ${
-                      laptopBroken
-                        ? 'bg-rose-500/30 text-rose-200 border border-rose-400 animate-pulse'
-                        : 'bg-amber-400/20 hover:bg-amber-400/35 text-amber-300 border border-amber-400/40'
-                    }`}
-                    title="Open Driver Bag & Laptop Carry"
-                  >
-                    <Backpack className="w-3.5 h-3.5" />
-                  </button>
-
-                  {/* 5. Camera Mode Switcher */}
-                  <button
-                    type="button"
-                    onClick={cycleCameraMode}
-                    className="w-7 h-7 rounded-lg text-stone-200 hover:bg-white/10 flex items-center justify-center transition-all active:scale-90 shrink-0"
-                    title="Switch Camera Angle (V)"
-                  >
-                    <Camera className="w-3.5 h-3.5" />
-                  </button>
-
-                  {/* 5b. Lagos Drivers Leaderboard */}
-                  {onOpenLeaderboard && (
-                    <button
-                      type="button"
-                      onClick={onOpenLeaderboard}
-                      className="w-7 h-7 rounded-lg text-amber-300 hover:bg-white/10 flex items-center justify-center transition-all active:scale-90 shrink-0"
-                      title="Lagos Drivers Leaderboard"
-                    >
-                      <Trophy className="w-3.5 h-3.5" />
-                    </button>
-                  )}
-
-                  {/* 6. Audio Mute Toggle */}
-                  <button
-                    type="button"
-                    onClick={toggleAudioMute}
-                    className={`w-7 h-7 rounded-lg flex items-center justify-center transition-all active:scale-90 shrink-0 ${
-                      isAudioMuted ? 'text-rose-400 bg-rose-950/50' : 'text-stone-200 hover:bg-white/10'
-                    }`}
-                    title={isAudioMuted ? 'Unmute Audio' : 'Mute Audio'}
-                  >
-                    {isAudioMuted ? <VolumeX className="w-3.5 h-3.5" /> : <Volume2 className="w-3.5 h-3.5" />}
-                  </button>
+                  </div>
                 </div>
 
                 {/* Prominent Engine Start Pill when Engine is OFF */}
@@ -13969,146 +14147,179 @@ export const ThreeDrivingSimulator: React.FC<ThreeDrivingSimulatorProps> = ({
               <div />
             )}
 
-            {/* Bottom-Right: Slim Vertical Walk Action Rail + Single Primary GET IN Button */}
+            {/* Bottom-Right: Compact Walk Action Rail (Shout, Talk, Car Actions Menu) + Primary Enter CTA */}
             {!isDashHidden && (
               <div className="flex flex-col items-end gap-1.5 min-h-0 flex-1 justify-end">
-                <div className="pointer-events-auto w-9 rounded-xl bg-stone-950/92 border border-white/15 shadow-2xl py-1 flex flex-col items-center gap-0.5 min-h-0 overflow-y-auto">
-                  {/* Walk Camera Cycle (3rd Person / Above / Eyes) */}
-                  <button
-                    type="button"
-                    onClick={cycleCameraMode}
-                    className="w-7 h-7 rounded-lg text-stone-200 hover:bg-white/10 flex flex-col items-center justify-center transition-all active:scale-90 shrink-0 cursor-pointer"
-                    title="Cycle Walk Camera View (V)"
-                  >
-                    <Camera className="w-3 h-3" />
-                    <span className="text-[6.5px] font-bold leading-none mt-0.5">
-                      {walkCameraMode === 'EYES' ? 'Eyes' : walkCameraMode === 'ABOVE' ? 'Top' : 'Cam'}
-                    </span>
-                  </button>
-
-                  {/* Face Vehicle */}
-                  <button
-                    type="button"
-                    onClick={() => {
-                      if (engineRef.current) {
-                        lookRef.current.yaw = engineRef.current.getYawOffsetToBus();
-                        lookRef.current.pitch = -0.04;
-                      } else {
-                        lookRef.current.yaw = 0;
-                        lookRef.current.pitch = -0.04;
-                      }
-                      addFeedMessage(
-                        isKekeRide ? '🎯 Facing your parked Keke!' : '🎯 Facing your parked vehicle!'
-                      );
-                    }}
-                    className="w-7 h-7 rounded-lg text-amber-300 hover:bg-white/10 flex flex-col items-center justify-center transition-all active:scale-90 shrink-0 cursor-pointer"
-                    title={isKekeRide ? 'Face Keke' : 'Face Vehicle'}
-                  >
-                    <Car className="w-3 h-3" />
-                    <span className="text-[6.5px] font-bold leading-none mt-0.5">{isKekeRide ? 'Keke' : 'Bus'}</span>
-                  </button>
-
-                  {/* Door & Boot Toggles (for Buses/Cars) */}
-                  {!isKekeRide && (
-                    <>
-                      <button
-                        type="button"
-                        onClick={toggleDoor}
-                        className={`w-7 h-7 rounded-lg flex flex-col items-center justify-center transition-all active:scale-90 shrink-0 cursor-pointer ${
-                          doorState === 'OPEN'
-                            ? 'bg-amber-400 text-stone-950 shadow-md'
-                            : 'text-stone-200 hover:bg-white/10'
-                        }`}
-                        title="Toggle Door (O)"
-                      >
-                        {doorState === 'OPEN' ? <DoorOpen className="w-3 h-3" /> : <DoorClosed className="w-3 h-3" />}
-                        <span className="text-[6.5px] font-bold leading-none mt-0.5">{doorState === 'OPEN' ? 'Open' : 'Door'}</span>
-                      </button>
-
-                      <button
-                        type="button"
-                        onClick={toggleBoot}
-                        className={`w-7 h-7 rounded-lg flex flex-col items-center justify-center transition-all active:scale-90 shrink-0 cursor-pointer ${
-                          bootState === 'OPEN'
-                            ? 'bg-emerald-400 text-stone-950 shadow-md'
-                            : 'text-stone-200 hover:bg-white/10'
-                        }`}
-                        title="Toggle Boot"
-                      >
-                        <Luggage className="w-3 h-3" />
-                        <span className="text-[6.5px] font-bold leading-none mt-0.5">Boot</span>
-                      </button>
-                    </>
+                <div className="relative flex items-end gap-1.5">
+                  {showCarActionsMenu && (
+                    <div className="pointer-events-auto w-44 rounded-2xl bg-stone-950/95 border border-white/15 shadow-2xl p-2 space-y-1.5 animate-in fade-in slide-in-from-right-2 duration-150">
+                      <div className="flex items-center justify-between px-1">
+                        <span className="text-[9.5px] font-mono font-black uppercase tracking-wider text-amber-300">
+                          {isKekeRide ? 'Keke Actions' : 'Car Actions'}
+                        </span>
+                        <button
+                          type="button"
+                          onClick={() => setShowCarActionsMenu(false)}
+                          className="p-0.5 rounded text-stone-400 hover:text-white cursor-pointer"
+                        >
+                          <X className="w-3 h-3" />
+                        </button>
+                      </div>
+                      <div className="grid grid-cols-2 gap-1">
+                        <button
+                          type="button"
+                          onClick={() => {
+                            if (engineRef.current) {
+                              lookRef.current.yaw = engineRef.current.getYawOffsetToBus();
+                              lookRef.current.pitch = -0.04;
+                            } else {
+                              lookRef.current.yaw = 0;
+                              lookRef.current.pitch = -0.04;
+                            }
+                            addFeedMessage(
+                              isKekeRide ? '🎯 Facing your parked Keke!' : '🎯 Facing your parked vehicle!'
+                            );
+                            setShowCarActionsMenu(false);
+                          }}
+                          className="px-2 py-1.5 rounded-lg bg-white/5 hover:bg-white/10 text-amber-300 text-[10px] font-bold flex items-center gap-1 cursor-pointer"
+                        >
+                          <Car className="w-3 h-3 shrink-0" />
+                          <span>Face {isKekeRide ? 'Keke' : 'Bus'}</span>
+                        </button>
+                        <button
+                          type="button"
+                          onClick={cycleCameraMode}
+                          className="px-2 py-1.5 rounded-lg bg-white/5 hover:bg-white/10 text-stone-200 text-[10px] font-bold flex items-center gap-1 cursor-pointer"
+                        >
+                          <Camera className="w-3 h-3 shrink-0" />
+                          <span>{walkCameraMode === 'EYES' ? 'Eyes' : walkCameraMode === 'ABOVE' ? 'Top' : 'Cam'}</span>
+                        </button>
+                        {!isKekeRide && (
+                          <>
+                            <button
+                              type="button"
+                              onClick={toggleDoor}
+                              className={`px-2 py-1.5 rounded-lg text-[10px] font-bold flex items-center gap-1 cursor-pointer ${
+                                doorState === 'OPEN'
+                                  ? 'bg-amber-400 text-stone-950'
+                                  : 'bg-white/5 text-stone-200 hover:bg-white/10'
+                              }`}
+                            >
+                              {doorState === 'OPEN' ? <DoorOpen className="w-3 h-3 shrink-0" /> : <DoorClosed className="w-3 h-3 shrink-0" />}
+                              <span>{doorState === 'OPEN' ? 'Close Door' : 'Door'}</span>
+                            </button>
+                            <button
+                              type="button"
+                              onClick={toggleBoot}
+                              className={`px-2 py-1.5 rounded-lg text-[10px] font-bold flex items-center gap-1 cursor-pointer ${
+                                bootState === 'OPEN'
+                                  ? 'bg-emerald-400 text-stone-950'
+                                  : 'bg-white/5 text-stone-200 hover:bg-white/10'
+                              }`}
+                            >
+                              <Luggage className="w-3 h-3 shrink-0" />
+                              <span>{bootState === 'OPEN' ? 'Close Boot' : 'Boot'}</span>
+                            </button>
+                          </>
+                        )}
+                        {repairKitCount > 0 && hudHealth < 100 && (
+                          <button
+                            type="button"
+                            onClick={() => {
+                              handleUseRepairKit();
+                              setShowCarActionsMenu(false);
+                            }}
+                            className="col-span-2 px-2 py-1.5 rounded-lg bg-sky-500/20 border border-sky-400/50 text-sky-200 text-[10px] font-bold flex items-center justify-center gap-1 cursor-pointer"
+                          >
+                            <Wrench className="w-3 h-3 shrink-0" />
+                            <span>Repair +{REPAIR_KIT_REPAIR_PERCENT}% ({repairKitCount})</span>
+                          </button>
+                        )}
+                        <button
+                          type="button"
+                          onClick={handleToggleRadio}
+                          className={`px-2 py-1.5 rounded-lg text-[10px] font-bold flex items-center gap-1 cursor-pointer ${
+                            isRadioOn
+                              ? 'bg-emerald-500/20 text-emerald-300 border border-emerald-400/40'
+                              : 'bg-white/5 text-stone-200 hover:bg-white/10'
+                          }`}
+                        >
+                          <Radio className="w-3 h-3 shrink-0" />
+                          <span>{isRadioOn ? 'FM ON' : 'Radio'}</span>
+                        </button>
+                        {onOpenLeaderboard && (
+                          <button
+                            type="button"
+                            onClick={() => {
+                              setShowCarActionsMenu(false);
+                              onOpenLeaderboard();
+                            }}
+                            className="px-2 py-1.5 rounded-lg bg-white/5 hover:bg-white/10 text-amber-300 text-[10px] font-bold flex items-center gap-1 cursor-pointer"
+                          >
+                            <Trophy className="w-3 h-3 shrink-0" />
+                            <span>Ranks</span>
+                          </button>
+                        )}
+                        <button
+                          type="button"
+                          onClick={toggleAudioMute}
+                          className={`px-2 py-1.5 rounded-lg text-[10px] font-bold flex items-center gap-1 cursor-pointer ${
+                            isAudioMuted
+                              ? 'bg-rose-950/80 text-rose-300 border border-rose-500/40'
+                              : 'bg-white/5 text-stone-200 hover:bg-white/10'
+                          }`}
+                        >
+                          {isAudioMuted ? <VolumeX className="w-3 h-3 shrink-0" /> : <Volume2 className="w-3 h-3 shrink-0" />}
+                          <span>{isAudioMuted ? 'Muted' : 'Audio'}</span>
+                        </button>
+                      </div>
+                    </div>
                   )}
 
-                  {/* Shout for Passengers on Foot */}
-                  <button
-                    type="button"
-                    onClick={() => {
-                      triggerConductorShout();
-                      onConductorAction('CALLING');
-                    }}
-                    className="w-7 h-7 rounded-lg bg-amber-400/90 hover:bg-amber-300 text-stone-950 flex flex-col items-center justify-center transition-all active:scale-90 shrink-0 cursor-pointer shadow"
-                    title="Shout for Passengers (Q)"
-                  >
-                    <Megaphone className="w-3 h-3" />
-                    <span className="text-[6.5px] font-black leading-none mt-0.5">Shout</span>
-                  </button>
+                  <div className="pointer-events-auto w-9 rounded-xl bg-stone-950/92 border border-white/15 shadow-2xl py-1 flex flex-col items-center gap-0.5 shrink-0">
+                    {/* Shout for Passengers on Foot */}
+                    <button
+                      type="button"
+                      onClick={() => {
+                        triggerConductorShout();
+                        onConductorAction('CALLING');
+                      }}
+                      className="w-7 h-7 rounded-lg bg-amber-400/90 hover:bg-amber-300 text-stone-950 flex flex-col items-center justify-center transition-all active:scale-90 shrink-0 cursor-pointer shadow"
+                      title="Shout for Passengers (Q)"
+                    >
+                      <Megaphone className="w-3 h-3" />
+                      <span className="text-[6.5px] font-black leading-none mt-0.5">Shout</span>
+                    </button>
 
-                  {/* Talk NPC */}
-                  <button
-                    type="button"
-                    onClick={() => {
-                      const randomNpc = LAGOS_NPCS[Math.floor(Math.random() * LAGOS_NPCS.length)];
-                      setActiveNpc(randomNpc);
-                    }}
-                    className="w-7 h-7 rounded-lg text-sky-300 hover:bg-white/10 flex flex-col items-center justify-center transition-all active:scale-90 shrink-0 cursor-pointer"
-                    title="Talk to Street NPC"
-                  >
-                    <Users className="w-3 h-3" />
-                    <span className="text-[6.5px] font-bold leading-none mt-0.5">Talk</span>
-                  </button>
+                    {/* Talk NPC */}
+                    <button
+                      type="button"
+                      onClick={() => {
+                        const randomNpc = LAGOS_NPCS[Math.floor(Math.random() * LAGOS_NPCS.length)];
+                        setActiveNpc(randomNpc);
+                      }}
+                      className="w-7 h-7 rounded-lg text-sky-300 hover:bg-white/10 flex flex-col items-center justify-center transition-all active:scale-90 shrink-0 cursor-pointer"
+                      title="Talk to Street NPC"
+                    >
+                      <Users className="w-3 h-3" />
+                      <span className="text-[6.5px] font-bold leading-none mt-0.5">Talk</span>
+                    </button>
 
-                  {/* Phone Button */}
-                  <button
-                    type="button"
-                    onClick={onOpenPhone}
-                    className="relative w-7 h-7 rounded-lg bg-violet-300 hover:bg-violet-200 text-stone-950 shadow-[0_0_10px_rgba(196,181,253,0.45)] flex items-center justify-center transition-all active:scale-90 shrink-0 cursor-pointer"
-                    title="Open Lagos Smartphone & Bank App (P)"
-                  >
-                    <Smartphone className="w-3.5 h-3.5 stroke-[2.25]" />
-                    {unreadMessagesCount > 0 && (
-                      <span className="absolute -top-1 -right-1 w-3.5 h-3.5 rounded-full bg-rose-500 text-white text-[8px] font-black flex items-center justify-center">
-                        {unreadMessagesCount}
-                      </span>
-                    )}
-                  </button>
-
-                  {/* Prominent Bag Button in Walk Action Rail */}
-                  <button
-                    type="button"
-                    onClick={onOpenInventory}
-                    className={`relative w-7 h-7 rounded-lg flex items-center justify-center transition-all active:scale-90 shrink-0 cursor-pointer ${
-                      laptopBroken
-                        ? 'bg-rose-500/30 text-rose-200 border border-rose-400 animate-pulse'
-                        : 'bg-amber-400/20 hover:bg-amber-400/35 text-amber-300 border border-amber-400/40'
-                    }`}
-                    title="Open Driver Bag & Laptop Carry"
-                  >
-                    <Backpack className="w-3.5 h-3.5" />
-                  </button>
-
-                  {/* Audio Mute Toggle */}
-                  <button
-                    type="button"
-                    onClick={toggleAudioMute}
-                    className={`w-7 h-7 rounded-lg flex items-center justify-center transition-all active:scale-90 shrink-0 cursor-pointer ${
-                      isAudioMuted ? 'text-rose-400 bg-rose-950/50' : 'text-stone-200 hover:bg-white/10'
-                    }`}
-                    title={isAudioMuted ? 'Unmute Audio' : 'Mute Audio'}
-                  >
-                    {isAudioMuted ? <VolumeX className="w-3.5 h-3.5" /> : <Volume2 className="w-3.5 h-3.5" />}
-                  </button>
+                    {/* Collapsible Car Actions Menu */}
+                    <button
+                      type="button"
+                      onClick={() => setShowCarActionsMenu((v) => !v)}
+                      className={`w-7 h-7 rounded-lg flex flex-col items-center justify-center transition-all active:scale-90 shrink-0 cursor-pointer ${
+                        showCarActionsMenu
+                          ? 'bg-amber-400 text-stone-950'
+                          : 'text-stone-200 hover:bg-white/10'
+                      }`}
+                      title="Vehicle Actions (Door, Boot, Cam, Repair, Audio)"
+                    >
+                      <MoreVertical className="w-3.5 h-3.5" />
+                      <span className="text-[6.5px] font-bold leading-none mt-0.5">Car</span>
+                    </button>
+                  </div>
                 </div>
 
                 {/* Single Primary Enter Vehicle / Dismount Horse / Pay Impound Action */}
@@ -14190,7 +14401,90 @@ export const ThreeDrivingSimulator: React.FC<ThreeDrivingSimulatorProps> = ({
                 )}
               </div>
 
-              {!isDashHidden && (
+              {!isDashHidden && activeDrivingMode === 'STEERING_WHEEL' && (
+                <div
+                  onPointerDown={(e) => {
+                    e.stopPropagation();
+                    try { (e.currentTarget as HTMLElement).setPointerCapture(e.pointerId); } catch {}
+                    const rect = e.currentTarget.getBoundingClientRect();
+                    const cx = rect.left + rect.width / 2;
+                    const cy = rect.top + rect.height / 2;
+                    const startAngle = (Math.atan2(e.clientY - cy, e.clientX - cx) * 180) / Math.PI;
+                    wheelSteerRef.current = {
+                      active: true,
+                      pointerId: e.pointerId,
+                      centerX: cx,
+                      centerY: cy,
+                      lastAngleDeg: startAngle,
+                      lastClientX: e.clientX,
+                      angleDeg: wheelSteerRef.current.angleDeg || 0,
+                    };
+                    inputsRef.current.steerLeft = false;
+                    inputsRef.current.steerRight = false;
+                    setSteerBtnActive(null);
+                  }}
+                  onPointerMove={(e) => {
+                    if (!wheelSteerRef.current.active || wheelSteerRef.current.pointerId !== e.pointerId) return;
+                    e.stopPropagation();
+                    const dx = e.clientX - wheelSteerRef.current.centerX;
+                    const dy = e.clientY - wheelSteerRef.current.centerY;
+                    const radius = Math.hypot(dx, dy);
+                    const curAngle = (Math.atan2(dy, dx) * 180) / Math.PI;
+                    let deltaDeg = 0;
+                    if (radius >= 14) {
+                      deltaDeg = ((curAngle - wheelSteerRef.current.lastAngleDeg + 540) % 360) - 180;
+                    } else {
+                      deltaDeg = (e.clientX - wheelSteerRef.current.lastClientX) * 1.45;
+                    }
+                    wheelSteerRef.current.lastAngleDeg = curAngle;
+                    wheelSteerRef.current.lastClientX = e.clientX;
+                    const nextDeg = THREE.MathUtils.clamp(wheelSteerRef.current.angleDeg + deltaDeg, -135, 135);
+                    wheelSteerRef.current.angleDeg = nextDeg;
+                    simRef.current.steeringAngle = (nextDeg / 135) * 100;
+                    if (wheelVisualElRef.current) {
+                      wheelVisualElRef.current.style.transform = `rotate(${nextDeg.toFixed(1)}deg)`;
+                    }
+                  }}
+                  onPointerUp={(e) => {
+                    if (wheelSteerRef.current.pointerId !== e.pointerId) return;
+                    e.stopPropagation();
+                    try { (e.currentTarget as HTMLElement).releasePointerCapture(e.pointerId); } catch {}
+                    wheelSteerRef.current.active = false;
+                    wheelSteerRef.current.pointerId = null;
+                  }}
+                  onPointerCancel={(e) => {
+                    if (wheelSteerRef.current.pointerId !== e.pointerId) return;
+                    wheelSteerRef.current.active = false;
+                    wheelSteerRef.current.pointerId = null;
+                  }}
+                  className="relative w-[124px] h-[124px] sm:w-[144px] sm:h-[144px] rounded-full bg-stone-950/70 border border-white/15 shadow-2xl flex items-center justify-center select-none touch-none cursor-grab active:cursor-grabbing"
+                  title="Drag Steering Wheel Left / Right"
+                >
+                  <div
+                    ref={wheelVisualElRef}
+                    className="w-[112px] h-[112px] sm:w-[130px] sm:h-[130px] pointer-events-none will-change-transform"
+                  >
+                    <svg viewBox="0 0 120 120" className="w-full h-full drop-shadow-[0_6px_14px_rgba(0,0,0,0.85)]">
+                      {/* Outer Leather/Rubber Rim */}
+                      <circle cx="60" cy="60" r="49" fill="none" stroke="#1c1917" strokeWidth="14" />
+                      <circle cx="60" cy="60" r="49" fill="none" stroke="#44403c" strokeWidth="1.5" strokeOpacity="0.6" />
+                      <circle cx="60" cy="60" r="42" fill="none" stroke="#0c0a09" strokeWidth="1.5" strokeOpacity="0.85" />
+                      {/* Top-Center Lagos Amber Alignment Stripe */}
+                      <path d="M 54 11 A 49 49 0 0 1 66 11" fill="none" stroke="#facc15" strokeWidth="14" strokeLinecap="butt" />
+                      {/* 3 Metallic Spokes */}
+                      <rect x="13" y="55" width="32" height="10" rx="4" fill="#292524" stroke="#57534e" strokeWidth="1" />
+                      <rect x="75" y="55" width="32" height="10" rx="4" fill="#292524" stroke="#57534e" strokeWidth="1" />
+                      <rect x="55" y="72" width="10" height="35" rx="4" fill="#292524" stroke="#57534e" strokeWidth="1" />
+                      {/* Center Hub Cap */}
+                      <circle cx="60" cy="60" r="19" fill="#1c1917" stroke="#facc15" strokeWidth="2.5" />
+                      <circle cx="60" cy="60" r="11" fill="#0c0a09" />
+                      <circle cx="60" cy="60" r="4.5" fill="#facc15" />
+                    </svg>
+                  </div>
+                </div>
+              )}
+
+              {!isDashHidden && activeDrivingMode !== 'STEERING_WHEEL' && (
                 <div className="relative w-[168px] min-[400px]:w-[188px] sm:w-[216px] h-[72px] sm:h-[82px] rounded-xl bg-stone-950/90 border border-white/18 shadow-xl flex items-center justify-between gap-2.5 p-1.5 select-none touch-none">
                   {/* Steer Left Button */}
                   <button

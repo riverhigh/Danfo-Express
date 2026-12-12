@@ -61,6 +61,10 @@ import {
   setStoredGraphicsQuality,
 } from '../game/graphicsSettings';
 import {
+  getStoredDrivingControlMode,
+  isValidDrivingControlMode,
+} from '../game/drivingControls';
+import {
   MobileCarrierId,
   DownloadableAppId,
   HomeBroadbandState,
@@ -629,7 +633,9 @@ function normalizeSave(raw: any): SaveData {
         ? parsed.busStripeColorHex
         : DEFAULT_SAVE.busStripeColorHex,
     busUpgrades: { ...DEFAULT_UPGRADES, ...(parsed.busUpgrades && typeof parsed.busUpgrades === 'object' ? parsed.busUpgrades : {}) },
-    drivingControlMode: 'BUTTONS',
+    drivingControlMode: isValidDrivingControlMode(parsed.drivingControlMode)
+      ? parsed.drivingControlMode
+      : getStoredDrivingControlMode(),
     totalShiftsCompleted:
       typeof parsed.totalShiftsCompleted === 'number' && Number.isFinite(parsed.totalShiftsCompleted)
         ? Math.max(0, Math.round(parsed.totalShiftsCompleted))
@@ -1653,7 +1659,9 @@ export function useGameSave() {
         busColorHex: '#facc15',
         busStripeColorHex: payload.busStripeColorHex || '#111317',
         busUpgrades: upgrades,
-        drivingControlMode: 'BUTTONS',
+        drivingControlMode: isValidDrivingControlMode(payload.drivingControlMode)
+          ? payload.drivingControlMode
+          : getStoredDrivingControlMode(),
         totalShiftsCompleted: 0,
         homeTierIndex: 0,
         ownedFurniture: [],

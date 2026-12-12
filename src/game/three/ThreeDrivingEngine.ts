@@ -28372,13 +28372,13 @@ export class ThreeDrivingEngine {
     this.smoothedSteerNorm = THREE.MathUtils.lerp(
       this.smoothedSteerNorm,
       steerNorm,
-      expAlpha(26.0)
+      expAlpha(34.0)
     );
 
     if (params.headingYaw !== undefined && Number.isFinite(params.headingYaw)) {
       const twoPi = Math.PI * 2;
       const yawDiff = (((params.headingYaw - this.busHeadingYaw + Math.PI) % twoPi + twoPi) % twoPi) - Math.PI;
-      this.busHeadingYaw = (((this.busHeadingYaw + yawDiff * expAlpha(30.0) + Math.PI) % twoPi + twoPi) % twoPi) - Math.PI;
+      this.busHeadingYaw = (((this.busHeadingYaw + yawDiff * expAlpha(36.0) + Math.PI) % twoPi + twoPi) % twoPi) - Math.PI;
     }
 
     const prevBusGroundY =
