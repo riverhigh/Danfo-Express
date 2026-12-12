@@ -72,6 +72,10 @@ import {
   LaptopTier,
   NaijaVestPortfolio,
   RamazonShipmentRecord,
+  PortStoredVehicle,
+  AccidentRepairTask,
+  MechanicRepairJob,
+  IslandDealershipState,
 } from '../types/game';
 import {
   DRIVING_CONTROL_EVENT,
@@ -727,6 +731,27 @@ interface ThreeDrivingSimulatorProps {
   onToggleTabletInBag?: () => { ok: boolean; inBag: boolean; msg: string };
   onOpenLaptop?: () => void;
   onOpenTablet?: () => void;
+  portStoredVehicles?: PortStoredVehicle[];
+  ownedAutoParts?: Record<string, number>;
+  accidentRepairTasks?: AccidentRepairTask[];
+  mechanicRepairJobs?: MechanicRepairJob[];
+  islandDealership?: IslandDealershipState;
+  onDrivePortVehicle?: (portVehicleId: string) => { ok: boolean; msg: string };
+  onTowPortVehicle?: (
+    portVehicleId: string,
+    destination: 'GARAGE' | 'MECHANIC' | 'ISLAND_DEALERSHIP',
+    payFrom: 'WALLET' | 'BANK'
+  ) => { ok: boolean; msg: string };
+  onSellPortVehicle?: (
+    portVehicleId: string,
+    payoutTarget: 'BANK' | 'WALLET'
+  ) => { ok: boolean; msg: string };
+  onBuyAutoPartLocal?: (partId: string, payFrom: 'WALLET' | 'BANK') => { ok: boolean; msg: string };
+  onStartMechanicWeekRepair?: (taskId: string, payFrom: 'WALLET' | 'BANK') => { ok: boolean; msg: string };
+  onClaimMechanicVehicle?: (
+    jobId: string,
+    destination: 'EQUIP' | 'GARAGE' | 'ISLAND_DEALERSHIP'
+  ) => { ok: boolean; msg: string };
 }
 
 export const ThreeDrivingSimulator: React.FC<ThreeDrivingSimulatorProps> = ({
@@ -974,6 +999,17 @@ export const ThreeDrivingSimulator: React.FC<ThreeDrivingSimulatorProps> = ({
   onToggleTabletInBag: _onToggleTabletInBag,
   onOpenLaptop,
   onOpenTablet,
+  portStoredVehicles = [],
+  ownedAutoParts = {},
+  accidentRepairTasks = [],
+  mechanicRepairJobs = [],
+  islandDealership,
+  onDrivePortVehicle,
+  onTowPortVehicle,
+  onSellPortVehicle,
+  onBuyAutoPartLocal,
+  onStartMechanicWeekRepair,
+  onClaimMechanicVehicle,
 }) => {
   const mountRef = useRef<HTMLDivElement | null>(null);
   const engineRef = useRef<ThreeDrivingEngine | null>(null);
@@ -13674,6 +13710,15 @@ export const ThreeDrivingSimulator: React.FC<ThreeDrivingSimulatorProps> = ({
           }
           streetHeat={streetHeat}
           onResprayVehicleClearHeat={onResprayVehicleClearHeat}
+          bankBalanceNaira={gameState.bankBalanceNaira ?? 0}
+          ownedAutoParts={ownedAutoParts}
+          accidentRepairTasks={accidentRepairTasks}
+          mechanicRepairJobs={mechanicRepairJobs}
+          portStoredVehicles={portStoredVehicles}
+          hasIslandDealership={Boolean(islandDealership && islandDealership.ownership !== 'NONE')}
+          onBuyAutoPartLocal={onBuyAutoPartLocal}
+          onStartMechanicWeekRepair={onStartMechanicWeekRepair}
+          onClaimMechanicVehicle={onClaimMechanicVehicle}
           onServiceApplied={({
             newHeat,
             newComfort,
@@ -15579,6 +15624,12 @@ export const ThreeDrivingSimulator: React.FC<ThreeDrivingSimulatorProps> = ({
         }
         onClearRamazonAtPort={onClearRamazonAtPort}
         onClaimRamazonShipment={onClaimRamazonShipment}
+        portStoredVehicles={portStoredVehicles}
+        ownedAutoParts={ownedAutoParts}
+        hasIslandDealership={Boolean(islandDealership && islandDealership.ownership !== 'NONE')}
+        onDrivePortVehicle={onDrivePortVehicle}
+        onTowPortVehicle={onTowPortVehicle}
+        onSellPortVehicle={onSellPortVehicle}
       />
 
       {/* ✈️ IKEJA NACHO BUS STOP — NAHCO EXPORT BUSINESS TERMINAL */}

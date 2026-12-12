@@ -35,174 +35,135 @@ export const BILLBOARD_CACHE_READY_EVENT = 'lagos-express-billboard-cache-ready'
 
 export const DEFAULT_BILLBOARDS: BillboardAd[] = [
   {
-    id: 'ad-opay',
+    id: 'ad-wa-1',
     slot: 'HIGHWAY',
-    brandName: 'OPAY BEYOND BANKING',
-    tagline: 'Instant Transfers • Zero Failure Rate • Save with OWealth',
-    bgColor: '#16a34a',
-    textColor: '#ffffff',
-    accentColor: '#4ade80',
-    distanceMarkerMeters: 450,
-  },
-  {
-    id: 'ad-chowdeck',
-    slot: 'HIGHWAY',
-    brandName: 'CHOWDECK EXPRESS',
-    tagline: 'Hot Smokey Jollof Delivered in 20 Mins Flat!',
-    bgColor: '#ea580c',
+    brandName: 'ADVERTISE WITH US',
+    tagline: 'DM ON WHATSAPP 08114247388 • HIGHWAY LED BILLBOARDS',
+    bgColor: '#065f46',
     textColor: '#ffffff',
     accentColor: '#facc15',
-    distanceMarkerMeters: 1100,
+    distanceMarkerMeters: 450,
+    showLights: true,
   },
   {
-    id: 'ad-flutterwave',
+    id: 'ad-wa-2',
     slot: 'HIGHWAY',
-    brandName: 'FLUTTERWAVE PAYMENTS',
-    tagline: 'Endless Possibilities • Global Commerce from Lagos',
-    bgColor: '#f97316',
+    brandName: 'PROMOTE YOUR BRAND HERE',
+    tagline: 'DM ON WHATSAPP 08114247388 • REACH MILLIONS IN LAGOS',
+    bgColor: '#0f172a',
     textColor: '#ffffff',
-    accentColor: '#fed7aa',
-    distanceMarkerMeters: 1900,
+    accentColor: '#4ade80',
+    distanceMarkerMeters: 1100,
+    showLights: true,
   },
   {
-    id: 'ad-indomie',
+    id: 'ad-wa-3',
     slot: 'HIGHWAY',
-    brandName: 'INDOMIE NOODLES',
-    tagline: "Delicious Taste of Mama's Love • Super Pack Onion",
-    bgColor: '#dc2626',
+    brandName: 'ADVERTISE WITH US',
+    tagline: 'WHATSAPP 08114247388 • PRIME EXPRESSWAY PLACEMENT',
+    bgColor: '#1e1b4b',
+    textColor: '#ffffff',
+    accentColor: '#38bdf8',
+    distanceMarkerMeters: 1900,
+    showLights: true,
+  },
+  {
+    id: 'ad-wa-4',
+    slot: 'HIGHWAY',
+    brandName: 'YOUR AD BELONGS HERE',
+    tagline: 'DM ON WHATSAPP 08114247388 • INSTANT 7-DAY CAMPAIGNS',
+    bgColor: '#7c2d12',
     textColor: '#ffffff',
     accentColor: '#facc15',
     distanceMarkerMeters: 2500,
+    showLights: true,
   },
 ];
 
 export const DEFAULT_TOLL_GATE_ADS: BillboardAd[] = [
   {
-    id: 'toll-ad-muilox',
+    id: 'toll-ad-wa-1',
     slot: 'TOLL_GATE',
-    brandName: 'CLUB MUILOX • LEKKI',
-    tagline: 'VIP Nightlife Right Past the Toll Gate • Open Tonight!',
-    bgColor: '#4c1d95',
-    textColor: '#ffffff',
-    accentColor: '#f472b6',
-    distanceMarkerMeters: 7350,
-    showLights: true,
-  },
-  {
-    id: 'toll-ad-bangote',
-    slot: 'TOLL_GATE',
-    brandName: 'BANGOTE REFINERY & CEMENT',
-    tagline: 'Powering Epe, Lekki & Nigeria • 650,000 BPD Complex',
-    bgColor: '#14532d',
+    brandName: 'ADVERTISE WITH US',
+    tagline: 'DM ON WHATSAPP 08114247388 • LEKKI TOLL PLAZA GANTRY',
+    bgColor: '#064e3b',
     textColor: '#ffffff',
     accentColor: '#facc15',
     distanceMarkerMeters: 7350,
     showLights: true,
   },
   {
-    id: 'toll-ad-shpell',
+    id: 'toll-ad-wa-2',
     slot: 'TOLL_GATE',
-    brandName: 'SHPELL PETROLEUM • V-POWER',
-    tagline: 'Clean Synergy PMS & Diesel Right Past Chevron 2nd Toll Gate!',
-    bgColor: '#991b1b',
-    textColor: '#fef08a',
-    accentColor: '#facc15',
+    brandName: 'BOOK THIS TOLL BILLBOARD',
+    tagline: 'WHATSAPP 08114247388 • HIGH-VISIBILITY ISLAND TRAFFIC',
+    bgColor: '#1e1b4b',
+    textColor: '#ffffff',
+    accentColor: '#4ade80',
+    distanceMarkerMeters: 7350,
+    showLights: true,
+  },
+  {
+    id: 'toll-ad-wa-3',
+    slot: 'TOLL_GATE',
+    brandName: 'ADVERTISE WITH US',
+    tagline: 'DM ON WHATSAPP 08114247388 • CHEVRON 2ND TOLL GATE',
+    bgColor: '#0f172a',
+    textColor: '#ffffff',
+    accentColor: '#38bdf8',
     distanceMarkerMeters: 9235,
     showLights: true,
   },
 ];
 
 const BRIDGE_WATER_BRAND_PRESETS: Array<Omit<BillboardAd, 'id' | 'slot' | 'distanceMarkerMeters'>> = [
-  { brandName: 'MTN 5G LAGOS', tagline: 'Everywhere You Go • Blazing Fast Lagoon Coverage', bgColor: '#ca8a04', textColor: '#111827', accentColor: '#fef08a', showLights: true },
-  { brandName: 'AIRTEL SMARTTRYBE', tagline: 'More Data, Better Hustle • 4G+ Island to Mainland', bgColor: '#b91c1c', textColor: '#ffffff', accentColor: '#fca5a5', showLights: true },
-  { brandName: 'ZENITH BANK PLC', tagline: 'In Your Best Interest • EazyBanking Across Eko', bgColor: '#991b1b', textColor: '#ffffff', accentColor: '#facc15', showLights: true },
-  { brandName: 'GTCO • SQUAD', tagline: 'Banking & Payments Built for Nigerian Founders', bgColor: '#c2410c', textColor: '#ffffff', accentColor: '#fed7aa', showLights: true },
-  { brandName: 'PEAK MILK', tagline: 'It’s In You • Start Every Lagos Morning Strong', bgColor: '#1d4ed8', textColor: '#ffffff', accentColor: '#93c5fd', showLights: true },
-  { brandName: 'MALTINA SHARING HAPPINESS', tagline: 'Rich Vitamins, Ice-Cold Refreshment in Traffic', bgColor: '#1e1b4b', textColor: '#ffffff', accentColor: '#fbbf24', showLights: true },
-  { brandName: 'COWBELL OUR MILK', tagline: 'Nourishing Every Mainland & Island Family', bgColor: '#0369a1', textColor: '#ffffff', accentColor: '#7dd3fc', showLights: true },
-  { brandName: 'MONIEPOINT MFB', tagline: 'Powering Dreams • Reliable POS Everywhere in Eko', bgColor: '#0f172a', textColor: '#ffffff', accentColor: '#38bdf8', showLights: true },
-  { brandName: 'BANGOTE SUGAR & SALT', tagline: 'Pure Quality Across Every Market in Nigeria', bgColor: '#166534', textColor: '#ffffff', accentColor: '#fde047', showLights: true },
-  { brandName: 'GLO UNLIMITED', tagline: 'Grandmasters of Data • Zero Buffering on 3MB', bgColor: '#15803d', textColor: '#ffffff', accentColor: '#86efac', showLights: true },
-  { brandName: 'ACCESS BANK MORE', tagline: 'More Than Banking • Speed Through Lekki Toll', bgColor: '#0f766e', textColor: '#ffffff', accentColor: '#f97316', showLights: true },
-  { brandName: 'LAGOS FERRY • LAGFERRY', tagline: 'Beat the Hold-Up • Ride the Lagoon Blue Line', bgColor: '#0284c7', textColor: '#ffffff', accentColor: '#facc15', showLights: true },
-  { brandName: 'CHEVRON & TEXACO', tagline: 'Clean Fuel & Synthetic Engine Protection', bgColor: '#1e3a8a', textColor: '#ffffff', accentColor: '#ef4444', showLights: true },
-  { brandName: 'TOTALENERGIES QUARTZ', tagline: 'Keep Your Danfo & Whip Running Cooler Longer', bgColor: '#be123c', textColor: '#ffffff', accentColor: '#fde047', showLights: true },
-  { brandName: 'PAYSTACK COMMERCE', tagline: 'Modern Online & In-Store Checkout for Africa', bgColor: '#0c4a6e', textColor: '#ffffff', accentColor: '#22d3ee', showLights: true },
-  { brandName: 'DANGOTE PORT & LOGISTICS', tagline: 'Moving West Africa Forward Day & Night', bgColor: '#1e293b', textColor: '#ffffff', accentColor: '#f59e0b', showLights: true },
-  { brandName: 'TROPHY LAGER', tagline: 'Honourable Taste • Chill Responsibly After Your Shift', bgColor: '#065f46', textColor: '#ffffff', accentColor: '#fbbf24', showLights: true },
-  { brandName: 'JUMIA NIGERIA', tagline: 'Everything You Need Delivered Express to Ikeja & VI', bgColor: '#ea580c', textColor: '#ffffff', accentColor: '#ffffff', showLights: true },
-  { brandName: 'PIGGYVEST SAVINGS', tagline: 'Save & Invest Automatically • Build Your Empire', bgColor: '#1d4ed8', textColor: '#ffffff', accentColor: '#60a5fa', showLights: true },
-  { brandName: 'KUDA • BANK OF THE FREE', tagline: 'Zero Card Maintenance • Free Transfers Daily', bgColor: '#581c87', textColor: '#ffffff', accentColor: '#c084fc', showLights: true },
-  { brandName: 'STERLING ONE BANK', tagline: 'Green Energy, Trade & Real Estate Financing', bgColor: '#7f1d1d', textColor: '#ffffff', accentColor: '#fca5a5', showLights: true },
-  { brandName: 'EKO HOTEL & SUITES', tagline: 'Luxury Stay, Ocean Views & Fine Dining in VI', bgColor: '#312e81', textColor: '#ffffff', accentColor: '#fbbf24', showLights: true },
-  { brandName: 'CLUB MUILOX VIP', tagline: 'Exclusive Island Sound & Bottle Service Past Toll Gate', bgColor: '#4c1d95', textColor: '#ffffff', accentColor: '#f472b6', showLights: true },
-  { brandName: 'CHECKERS CUSTARD', tagline: 'Creamy, Smooth Energy Before Morning Rush', bgColor: '#9a3412', textColor: '#ffffff', accentColor: '#fde047', showLights: true },
-  { brandName: 'GIG LOGISTICS', tagline: 'Door-to-Door Cargo Across Mainland & Island', bgColor: '#27272a', textColor: '#ffffff', accentColor: '#ef4444', showLights: true },
-  { brandName: 'UBA AFRICASH', tagline: 'Africa’s Global Bank • Fast FX & Business Credit', bgColor: '#991b1b', textColor: '#ffffff', accentColor: '#ffffff', showLights: true },
-  { brandName: 'INNOSON MOTORS NIGERIA', tagline: 'Pride of African Roads • Tough Pickups & Coaches', bgColor: '#0f172a', textColor: '#ffffff', accentColor: '#22c55e', showLights: true },
-  { brandName: 'PALMPAY NIGERIA', tagline: 'Smart Cashback on Airtime, NEPA & Fuel Bills', bgColor: '#4338ca', textColor: '#ffffff', accentColor: '#a78bfa', showLights: true },
-  { brandName: 'GOLDEN PENNY PASTA', tagline: 'Feeding Lagos Hustlers Since Day One', bgColor: '#b45309', textColor: '#fef08a', accentColor: '#fef08a', showLights: true },
-  { brandName: 'LAGOS EXPRESS MEDIA', tagline: 'Put Your Brand on Third Mainland • Book in My Ads App!', bgColor: '#09090b', textColor: '#ffffff', accentColor: '#facc15', showLights: true },
-  { brandName: 'FLUTTERWAVE AFRICA', tagline: 'Endless Possibilities • Global Payments for Nigerian Businesses', bgColor: '#0a0e27', textColor: '#ffffff', accentColor: '#f59e0b', showLights: true },
-  { brandName: 'FIRSTBANK NIGERIA', tagline: 'You First Since 1894 • FirstMobile & FastMonie Across Lagos', bgColor: '#002b5c', textColor: '#ffffff', accentColor: '#eab308', showLights: true },
-  { brandName: 'PEPSI NAIJA REFRESH', tagline: 'No Chill Like Naija Chill • Grab Ice-Cold Longthroat', bgColor: '#1d4ed8', textColor: '#ffffff', accentColor: '#ef4444', showLights: true },
-  { brandName: 'GUINNESS FOREIGN EXTRA', tagline: 'Black Shines Brightest • Enjoy Responsibly Off the Wheel', bgColor: '#111827', textColor: '#ffffff', accentColor: '#facc15', showLights: true },
-  { brandName: 'INDOMIE BELLEFULL', tagline: 'No One Does It Better • Fuel Up Before Third Mainland', bgColor: '#b91c1c', textColor: '#ffffff', accentColor: '#fde047', showLights: true },
-  { brandName: 'AIR PEACE AIRLINES', tagline: 'Fly London, Johannesburg & Abuja Direct from MMIA Ikeja', bgColor: '#0f172a', textColor: '#ffffff', accentColor: '#38bdf8', showLights: true },
-  { brandName: 'SPAR NIGERIA HYPERMARKET', tagline: 'Better Choices Every Day • VI, Lekki & Ilupeju Stores', bgColor: '#15803d', textColor: '#ffffff', accentColor: '#ef4444', showLights: true },
-  { brandName: 'FIDELITY BANK PLC', tagline: 'We Are Fidelity • We Keep Our Word on Mainland & Island', bgColor: '#1e3a8a', textColor: '#ffffff', accentColor: '#22c55e', showLights: true },
-  { brandName: 'LAGOS RIDE • LAG-RIDE', tagline: 'Clean AC Sedans • Regulated Fares Across Every LGA', bgColor: '#1d4ed8', textColor: '#ffffff', accentColor: '#fbbf24', showLights: true },
-  { brandName: 'AMSTEL MALTA', tagline: 'Live Life Golden • Zero Alcohol Malt Refreshment', bgColor: '#991b1b', textColor: '#ffffff', accentColor: '#facc15', showLights: true },
-  { brandName: 'BOLT LAGOS EXPRESS', tagline: 'Tap, Ride & Earn • Low Commission Drives for Hustlers', bgColor: '#065f46', textColor: '#ffffff', accentColor: '#34d399', showLights: true },
-  { brandName: 'BOKUAA SUPERMARKETS', tagline: 'Fresh Agege Bread, Gala & Groceries at 8 Lagos Stops!', bgColor: '#1e293b', textColor: '#ffffff', accentColor: '#f59e0b', showLights: true },
-  { brandName: 'YOKOYA BUKKA PALACE', tagline: 'Authentic Firewood Amala, Abula & Pounded Yam Hot Daily', bgColor: '#7c2d12', textColor: '#fef08a', accentColor: '#fbbf24', showLights: true },
-  { brandName: 'ACCESS PENSION & WEALTH', tagline: 'Retire Strong • Grow Your Naira With Automated Yields', bgColor: '#0f766e', textColor: '#ffffff', accentColor: '#a7f3d0', showLights: true },
-  { brandName: 'PURPLE MARYLAND MALL', tagline: 'Luxury Shopping, Genesis Cinema & Ikorodu Rd Dining Hub', bgColor: '#3b0764', textColor: '#ffffff', accentColor: '#c084fc', showLights: true },
-  { brandName: 'DANO FULL CREAM MILK', tagline: 'Go For It • Wholesome Dairy Nutrition Every Morning', bgColor: '#0284c7', textColor: '#ffffff', accentColor: '#fde047', showLights: true },
-  { brandName: 'CHI EXOTIC NECTAR', tagline: 'Pineapple & Coconut Goodness • Ice Cold All Day', bgColor: '#166534', textColor: '#ffffff', accentColor: '#facc15', showLights: true },
-  { brandName: 'LUSAKA TO LEKKI MOTORS', tagline: 'Certified Tokunbo & Brand-New Rides With Warranty', bgColor: '#18181b', textColor: '#ffffff', accentColor: '#38bdf8', showLights: true },
+  { brandName: 'ADVERTISE WITH US', tagline: 'DM on WhatsApp 08114247388 • Third Mainland Lagoon LED', bgColor: '#065f46', textColor: '#ffffff', accentColor: '#facc15', showLights: true },
+  { brandName: 'YOUR BRAND ON 3MB', tagline: 'DM on WhatsApp 08114247388 • Prime Bridge Visibility', bgColor: '#0f172a', textColor: '#ffffff', accentColor: '#4ade80', showLights: true },
+  { brandName: 'ADVERTISE WITH US', tagline: 'WhatsApp 08114247388 • Book Daily & Weekly Slots', bgColor: '#1e3a8a', textColor: '#ffffff', accentColor: '#fde047', showLights: true },
+  { brandName: 'REACH LAGOS COMMUTERS', tagline: 'DM on WhatsApp 08114247388 • Mainland to Island Route', bgColor: '#312e81', textColor: '#ffffff', accentColor: '#38bdf8', showLights: true },
+  { brandName: 'ADVERTISE WITH US', tagline: 'DM on WhatsApp 08114247388 • Call or Chat for Rates', bgColor: '#14532d', textColor: '#ffffff', accentColor: '#facc15', showLights: true },
+  { brandName: 'PROMOTE YOUR BUSINESS', tagline: 'DM on WhatsApp 08114247388 • 24/7 Illuminated Boards', bgColor: '#7c2d12', textColor: '#ffffff', accentColor: '#fde047', showLights: true },
 ];
 
 // 15 spacious illuminated billboards mounted on deep water pillars along the left (+X) Lagoon side of 3rd Mainland Bridge (~215m apart)
-const SPACED_BRIDGE_INDICES = [0, 2, 4, 7, 9, 11, 14, 17, 21, 24, 28, 31, 35, 39, 44];
-export const DEFAULT_BRIDGE_WATER_ADS: BillboardAd[] = SPACED_BRIDGE_INDICES.map((presetIdx, idx) => ({
-  id: `tmb-water-${idx + 1}`,
-  slot: 'BRIDGE_WATER',
-  ...(BRIDGE_WATER_BRAND_PRESETS[presetIdx] || BRIDGE_WATER_BRAND_PRESETS[idx % BRIDGE_WATER_BRAND_PRESETS.length]),
+export const DEFAULT_BRIDGE_WATER_ADS: BillboardAd[] = Array.from({ length: 15 }, (_, idx) => ({
+  id: `tmb-water-wa-${idx + 1}`,
+  slot: 'BRIDGE_WATER' as const,
+  ...BRIDGE_WATER_BRAND_PRESETS[idx % BRIDGE_WATER_BRAND_PRESETS.length],
   distanceMarkerMeters: Math.round(2260 + idx * 215), // z = 2260m to z = 5270m
 }));
 
 export const DEFAULT_BRT_ADS: BillboardAd[] = [
   {
-    id: 'brt-ad-blueline',
+    id: 'brt-ad-wa-1',
     slot: 'BRT',
-    brandName: 'LAGOS BRT EXPRESS',
-    tagline: 'Beat Hold-Up Every Day • Custom BRT Coach Ads in My Ads App!',
-    bgColor: '#0369a1',
+    brandName: 'ADVERTISE WITH US',
+    tagline: 'DM on WhatsApp 08114247388 • BRT Transit Coach Wraps',
+    bgColor: '#065f46',
     textColor: '#ffffff',
     accentColor: '#facc15',
     distanceMarkerMeters: 0,
     showLights: true,
   },
   {
-    id: 'brt-ad-bangote',
+    id: 'brt-ad-wa-2',
     slot: 'BRT',
-    brandName: 'BANGOTE REFINERY FUEL',
-    tagline: 'Pure AGO & PMS From Epe Mega Refinery • Powering Lagos Transit',
-    bgColor: '#14532d',
+    brandName: 'BOOK BRT BANNER SPACE',
+    tagline: 'DM on WhatsApp 08114247388 • Ikeja • Oshodi • CMS • Lekki',
+    bgColor: '#0f172a',
     textColor: '#ffffff',
     accentColor: '#4ade80',
     distanceMarkerMeters: 0,
     showLights: true,
   },
   {
-    id: 'brt-ad-opay',
+    id: 'brt-ad-wa-3',
     slot: 'BRT',
-    brandName: 'OPAY COWRY TAP',
-    tagline: 'Tap & Ride Instantly Across Ikeja, Oshodi, TBS & Lekki',
-    bgColor: '#065f46',
+    brandName: 'ADVERTISE WITH US',
+    tagline: 'WhatsApp 08114247388 • Moving Billboards Across Lagos',
+    bgColor: '#1e3a8a',
     textColor: '#ffffff',
-    accentColor: '#facc15',
+    accentColor: '#38bdf8',
     distanceMarkerMeters: 0,
     showLights: true,
   },
@@ -210,35 +171,35 @@ export const DEFAULT_BRT_ADS: BillboardAd[] = [
 
 export const DEFAULT_BUS_STOP_ADS: BillboardAd[] = [
   {
-    id: 'busstop-ad-indomie',
+    id: 'busstop-ad-wa-1',
     slot: 'BUS_STOP',
-    brandName: 'INDOMIE ON THE GO',
-    tagline: 'Hot Noodles at Every Stop • Upload Custom Bus Stop Ads in My Ads!',
-    bgColor: '#991b1b',
+    brandName: 'ADVERTISE WITH US',
+    tagline: 'DM on WhatsApp 08114247388 • Bus Shelter Digital Panels',
+    bgColor: '#064e3b',
     textColor: '#ffffff',
     accentColor: '#facc15',
     distanceMarkerMeters: 0,
     showLights: true,
   },
   {
-    id: 'busstop-ad-mtn',
+    id: 'busstop-ad-wa-2',
     slot: 'BUS_STOP',
-    brandName: 'MTN 5G HOTSPOT',
-    tagline: 'Blazing Fast Waiting Zone Wi-Fi Across All Lagos Bus Shelters',
-    bgColor: '#ca8a04',
-    textColor: '#111827',
-    accentColor: '#fef08a',
+    brandName: 'YOUR BANNER HERE',
+    tagline: 'DM on WhatsApp 08114247388 • Reach Daily Commuters',
+    bgColor: '#18181b',
+    textColor: '#ffffff',
+    accentColor: '#4ade80',
     distanceMarkerMeters: 0,
     showLights: true,
   },
   {
-    id: 'busstop-ad-moniepoint',
+    id: 'busstop-ad-wa-3',
     slot: 'BUS_STOP',
-    brandName: 'MONIEPOINT POS',
-    tagline: 'Instant Transfers & Cashout Right Beside Your Bus Stop',
-    bgColor: '#0f172a',
+    brandName: 'ADVERTISE WITH US',
+    tagline: 'WhatsApp 08114247388 • Mainland & Island Shelters',
+    bgColor: '#0c4a6e',
     textColor: '#ffffff',
-    accentColor: '#38bdf8',
+    accentColor: '#facc15',
     distanceMarkerMeters: 0,
     showLights: true,
   },
@@ -246,25 +207,11 @@ export const DEFAULT_BUS_STOP_ADS: BillboardAd[] = [
 
 export const DEFAULT_MALL_NETWORK_ADS: BillboardAd[] = [
   {
-    id: 'mall-ad-purple-maryland',
+    id: 'mall-ad-wa-1',
     slot: 'MALL_NETWORK',
-    brandName: 'PURPLE MARYLAND • LAGOS LUXURY',
-    tagline: 'Genesis Cinemas • Shoprite U-Save • Essenza • The Place • Ikorodu Rd',
-    bgColor: '#111317',
-    textColor: '#ffffff',
-    accentColor: '#a855f7',
-    distanceMarkerMeters: 2708,
-    showLights: true,
-    durationDays: AD_CAMPAIGN_DURATION_DAYS,
-    startDay: 1,
-    expiresDay: 8,
-  },
-  {
-    id: 'mall-ad-bangote',
-    slot: 'MALL_NETWORK',
-    brandName: 'BANGOTE CEMENT & EPE REFINERY',
-    tagline: 'Building Nigeria’s Mega Bridges, Skylines & Clean Fuel · Nationwide',
-    bgColor: '#14532d',
+    brandName: 'ADVERTISE WITH US',
+    tagline: 'DM on WhatsApp 08114247388 • Purple Maryland & Mall LED Screens',
+    bgColor: '#064e3b',
     textColor: '#ffffff',
     accentColor: '#facc15',
     distanceMarkerMeters: 2708,
@@ -274,13 +221,13 @@ export const DEFAULT_MALL_NETWORK_ADS: BillboardAd[] = [
     expiresDay: 8,
   },
   {
-    id: 'mall-ad-tundeheadbutt',
+    id: 'mall-ad-wa-2',
     slot: 'MALL_NETWORK',
-    brandName: 'TUNDEHEADBUTT BREAKING GOSSIP',
-    tagline: 'Hot Lagos Island Nightlife, Celeb Moves & Mainland Gist 24/7!',
-    bgColor: '#4c1d95',
+    brandName: 'BOOK MALL LED BANNERS',
+    tagline: 'DM on WhatsApp 08114247388 • Ikeja • Maryland • Lekki Malls',
+    bgColor: '#0f172a',
     textColor: '#ffffff',
-    accentColor: '#f472b6',
+    accentColor: '#4ade80',
     distanceMarkerMeters: 2708,
     showLights: true,
     durationDays: AD_CAMPAIGN_DURATION_DAYS,
@@ -288,13 +235,27 @@ export const DEFAULT_MALL_NETWORK_ADS: BillboardAd[] = [
     expiresDay: 8,
   },
   {
-    id: 'mall-ad-outdrive',
+    id: 'mall-ad-wa-3',
     slot: 'MALL_NETWORK',
-    brandName: 'OUTDRIVE & DANFO HUSTLE',
-    tagline: 'Zero Surge Rides from Purple Maryland to VI, Lekki & Sangotedo Malls',
-    bgColor: '#0f172a',
+    brandName: 'ADVERTISE WITH US',
+    tagline: 'WhatsApp 08114247388 • Showcase Your Brand to Lagos Shoppers',
+    bgColor: '#1e1b4b',
     textColor: '#ffffff',
     accentColor: '#38bdf8',
+    distanceMarkerMeters: 2708,
+    showLights: true,
+    durationDays: AD_CAMPAIGN_DURATION_DAYS,
+    startDay: 1,
+    expiresDay: 8,
+  },
+  {
+    id: 'mall-ad-wa-4',
+    slot: 'MALL_NETWORK',
+    brandName: 'DM ON WHATSAPP 08114247388',
+    tagline: 'Advertise With Us • Prime Lagos Digital Billboard Network',
+    bgColor: '#7c2d12',
+    textColor: '#ffffff',
+    accentColor: '#facc15',
     distanceMarkerMeters: 2708,
     showLights: true,
     durationDays: AD_CAMPAIGN_DURATION_DAYS,
@@ -550,8 +511,39 @@ export function subscribeBillboardCacheReady(listener: () => void): () => void {
   return () => window.removeEventListener(BILLBOARD_CACHE_READY_EVENT, handler);
 }
 
+const BILLBOARDS_WA_MIGRATION_KEY = 'danfo_billboards_wa_08114247388_v1';
+
 function readAdsList(storageKey: string, defaults: BillboardAd[], currentDay: number = 1): BillboardAd[] {
   purgeLegacyAdsDb();
+  try {
+    if (typeof localStorage !== 'undefined' && localStorage.getItem(BILLBOARDS_WA_MIGRATION_KEY) !== '1') {
+      [
+        BILLBOARD_STORAGE_KEY,
+        TOLL_BILLBOARD_STORAGE_KEY,
+        BRIDGE_WATER_BILLBOARD_STORAGE_KEY,
+        BRT_BILLBOARD_STORAGE_KEY,
+        BUS_STOP_BILLBOARD_STORAGE_KEY,
+        MALL_NETWORK_STORAGE_KEY,
+      ].forEach((k) => {
+        try {
+          const prevRaw = localStorage.getItem(k);
+          if (prevRaw) {
+            const prevArr = JSON.parse(prevRaw);
+            if (Array.isArray(prevArr)) {
+              const keptPlayer = prevArr.filter((a: any) => a && a.isPlayerCampaign);
+              if (keptPlayer.length > 0) {
+                localStorage.setItem(k, JSON.stringify(keptPlayer));
+              } else {
+                localStorage.removeItem(k);
+              }
+            }
+          }
+        } catch {}
+      });
+      localStorage.setItem(BILLBOARDS_WA_MIGRATION_KEY, '1');
+      latestSavedAdsByKey.clear();
+    }
+  } catch {}
   const mergeMissingBridgeDefaults = (list: BillboardAd[]): BillboardAd[] => {
     if (storageKey !== BRIDGE_WATER_BILLBOARD_STORAGE_KEY) return list;
     // Detect old 48-board clustered layout and reset non-player defaults to spaced 215m presets
@@ -588,7 +580,11 @@ function readAdsList(storageKey: string, defaults: BillboardAd[], currentDay: nu
             ? { ...ad, imageUrl: undefined }
             : ad
         );
-        const normalized = mergeMissingBridgeDefaults(cleanedList).map((ad) =>
+        const hasPlayerOnly = cleanedList.every((a: BillboardAd) => a.isPlayerCampaign);
+        const mergedWithDefaults = hasPlayerOnly
+          ? [...cleanedList, ...defaults.slice(0, Math.max(0, defaults.length - cleanedList.length))]
+          : cleanedList;
+        const normalized = mergeMissingBridgeDefaults(mergedWithDefaults).map((ad) =>
           normalizeAdLifecycle(ad, currentDay)
         );
         latestSavedAdsByKey.set(storageKey, normalized);
@@ -891,7 +887,7 @@ function drawFallbackBillboard(
   ctx.shadowOffsetX = 4;
   ctx.shadowOffsetY = 4;
   ctx.fillText(
-    ad.brandName || 'ADVERTISE HERE',
+    ad.brandName || 'ADVERTISE WITH US',
     padX,
     Math.round(h * (isPanoramic ? 0.56 : 0.49)),
     w - padX * 2
@@ -904,15 +900,15 @@ function drawFallbackBillboard(
   const subSize = isPanoramic ? Math.max(26, Math.round(h * 0.115)) : Math.max(24, Math.round(h * 0.064));
   ctx.font = `700 ${subSize}px "Plus Jakarta Sans", sans-serif`;
   ctx.fillText(
-    ad.tagline || 'Set custom 7-day campaigns in Phone My Ads',
+    ad.tagline || 'DM on WhatsApp 08114247388',
     padX,
     Math.round(h * (isPanoramic ? 0.77 : 0.67)),
     w - padX * 2
   );
 
-  ctx.fillStyle = 'rgba(248, 250, 252, 0.85)';
+  ctx.fillStyle = 'rgba(248, 250, 252, 0.9)';
   ctx.font = `700 ${Math.max(16, Math.round(h * (isPanoramic ? 0.065 : 0.036)))}px monospace`;
-  ctx.fillText('⚡ MANAGE LIVE 7-DAY CAMPAIGNS IN PHONE ➔ MY ADS', padX, h - Math.max(22, Math.round(h * 0.055)), w - padX * 2);
+  ctx.fillText('📲 ADVERTISE WITH US · DM ON WHATSAPP 08114247388', padX, h - Math.max(22, Math.round(h * 0.055)), w - padX * 2);
 }
 
 export function drawAdSlideOntoCanvas(

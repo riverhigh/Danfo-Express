@@ -794,8 +794,10 @@ export interface HiredStreetDealer {
 
 export interface ImportOrderRecord {
   id: string;
-  kind: 'VEHICLE' | 'GOODS' | 'ENGINE';
+  kind: 'VEHICLE' | 'GOODS' | 'ENGINE' | 'PART';
   vehicleId?: BusModelId;
+  partId?: string;
+  partQty?: number;
   forResale?: boolean;
   title: string;
   isAccidented?: boolean;
@@ -806,6 +808,136 @@ export interface ImportOrderRecord {
   orderedDay: number;
   arrivalDay: number;
   cleared: boolean;
+}
+
+export interface PortStoredVehicle {
+  id: string;
+  vehicleId: BusModelId;
+  title: string;
+  source: 'IMPORT' | 'BOUGHT';
+  costPaidNaira: number;
+  clearingFeeNaira: number;
+  mileageKm: number;
+  isAccidented: boolean;
+  damagedParts: string[];
+  clearedDay: number;
+  forResale?: boolean;
+  specs?: {
+    topSpeedKmh: number;
+    capacity: number;
+    hasAC: boolean;
+    isElectric?: boolean;
+    category: string;
+  };
+}
+
+export interface AccidentRepairTask {
+  id: string;
+  vehicleId: BusModelId;
+  portUnitId?: string;
+  vehicleName: string;
+  missingParts: string[];
+  createdDay: number;
+  location?: 'PORT_YARD' | 'GARAGE' | 'MECHANIC';
+  source?: 'IMPORT' | 'BOUGHT';
+  mileageKm?: number;
+  costPaidNaira?: number;
+  status: 'AWAITING_PARTS' | 'AT_MECHANIC' | 'COMPLETED';
+}
+
+export interface MechanicRepairJob {
+  id: string;
+  vehicleId: BusModelId;
+  portUnitId?: string;
+  vehicleName: string;
+  workshopName: string;
+  partsUsed: string[];
+  deliveredDay: number;
+  readyDay: number;
+  repairFeeNaira: number;
+  completed: boolean;
+  dmSent: boolean;
+  claimed: boolean;
+}
+
+export interface DealershipLotVehicle {
+  id: string;
+  vehicleId: BusModelId;
+  title: string;
+  vehicleName: string;
+  source: 'BOUGHT' | 'IMPORTED';
+  mileageKm: number;
+  conditionLabel: 'CLEAN' | 'RESTORED' | 'ACCIDENTED';
+  isAccidented: boolean;
+  wasRestoredAccidented?: boolean;
+  costBasisNaira: number;
+  askingPriceNaira: number;
+  listedDay: number;
+  specs: {
+    topSpeedKmh: number;
+    capacity: number;
+    hasAC: boolean;
+    category: string;
+    isElectric?: boolean;
+  };
+}
+
+export interface NpcCarImportOrder {
+  id: string;
+  buyerName: string;
+  buyerRole: string;
+  npcAvatar: string;
+  isHighSpender: boolean;
+  vehicleId: BusModelId;
+  vehicleName: string;
+  baseOfferNaira: number;
+  currentOfferNaira: number;
+  maxAcceptableOfferNaira: number;
+  upsells: Array<{ id: string; label: string; priceNaira: number }>;
+  maxUpsellsCount: number;
+  patience: number;
+  status: 'NEGOTIATING' | 'ACTIVE_CONTRACT' | 'COMPLETED' | 'WALKED_AWAY' | 'FAILED_OVERDUE';
+  createdDay: number;
+  acceptedDay?: number;
+  deadlineDay: number;
+  paidToCompanyAccountNaira: number;
+}
+
+export interface IslandDealershipState {
+  ownership: 'NONE' | 'RENTED' | 'OWNED';
+  name: string;
+  companyBankAccountNumber: string;
+  acquiredDay?: number;
+  nextRentDueDay?: number;
+  companyBankBalanceNaira: number;
+  lotStock: DealershipLotVehicle[];
+  npcImportOrders: NpcCarImportOrder[];
+  totalSalesCount: number;
+  totalRevenueNaira: number;
+  lastNpcSpawnDay?: number;
+}
+
+export type BusinessAdChannel = 'RADIO' | 'INFLUENCER';
+export type BusinessAdTargetType =
+  | 'ISLAND_DEALERSHIP'
+  | 'CBC_STORE'
+  | 'AGENCY_BIZ'
+  | 'COMMERCIAL_RENTAL'
+  | 'EXPORT_BIZ';
+
+export interface BusinessWeeklyAdCampaign {
+  id: string;
+  businessId: string;
+  businessName: string;
+  businessType: BusinessAdTargetType;
+  channel: BusinessAdChannel;
+  packageId: string;
+  packageName: string;
+  weeklyCostNaira: number;
+  salesBoostPercent: number;
+  dailyRevenueBonusNaira: number;
+  startDay: number;
+  expiresDay: number;
 }
 
 export interface ImportedResaleVehicleUnit {
@@ -1124,7 +1256,7 @@ export interface CabinEvent {
 
 export type WireIntroStatus = 'UNMET' | 'DECLINED' | 'ACCEPTED';
 
-export type LaptopPrivacyTier = 'NONE' | 'VPN' | 'SOCKS5';
+export type LaptopPrivacyTier = 'NONE' | 'VPN' | 'SOCKS5' | 'PROXY_SOCKS_MONTHLY';
 export type LaptopTier = 'STANDARD' | 'HACKED_RIG';
 export type CryptoPaymentSource = 'LAPTOP_BTC' | CryptoSymbol;
 
@@ -1406,6 +1538,7 @@ export interface HomeFurniturePlacement {
 export type LaptopSoftwareId =
   | 'VPN'
   | 'SOCKS5'
+  | 'PROXY_SOCKS_MONTHLY'
   | 'FRAUD_OS'
   | 'SPOOF_RELAY'
   | 'TRACE_SCRUBBER';

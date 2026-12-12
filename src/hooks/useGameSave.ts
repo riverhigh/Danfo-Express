@@ -52,6 +52,12 @@ import {
   HomeFurniturePlacement,
   ImportedResaleVehicleUnit,
   InsiderStockTip,
+  PortStoredVehicle,
+  AccidentRepairTask,
+  MechanicRepairJob,
+  IslandDealershipState,
+  BusinessWeeklyAdCampaign,
+  PhoneMessage,
 } from '../types/game';
 import { getRareBnbBillingMode } from '../game/economyData';
 import type { NpcPurchaseRecord } from '../game/dealershipData';
@@ -293,6 +299,19 @@ export interface SaveData {
   wireColeHackedRigMonthlyPurchases?: { monthKey: number; count: number };
   wireColeHackedRigDailyPurchases?: { day: number; count: number };
   lastRamazonOfficeSaleDay?: number;
+  laptopTunnelConnected?: boolean;
+  laptopTunnelNode?: string;
+  laptopTunnelIp?: string;
+  proxySocksExpiresDay?: number;
+  proxySocksAutoRenew?: boolean;
+  portStoredVehicles?: PortStoredVehicle[];
+  ownedAutoParts?: Record<string, number>;
+  accidentRepairTasks?: AccidentRepairTask[];
+  mechanicRepairJobs?: MechanicRepairJob[];
+  islandDealership?: IslandDealershipState;
+  businessWeeklyAds?: BusinessWeeklyAdCampaign[];
+  dynamicPhoneMessages?: PhoneMessage[];
+  lastGlobalRolloverProcessedDay?: number;
 }
 
 export const MONTHLY_BILL_CYCLE_DAYS = 30;
@@ -600,6 +619,29 @@ export const DEFAULT_SAVE: SaveData = {
   wireColeHackedRigMonthlyPurchases: { monthKey: 0, count: 0 },
   wireColeHackedRigDailyPurchases: { day: 0, count: 0 },
   lastRamazonOfficeSaleDay: 0,
+  laptopTunnelConnected: false,
+  laptopTunnelNode: 'nl-ams',
+  laptopTunnelIp: '185.220.101.42',
+  proxySocksExpiresDay: 0,
+  proxySocksAutoRenew: true,
+  portStoredVehicles: [],
+  ownedAutoParts: {},
+  accidentRepairTasks: [],
+  mechanicRepairJobs: [],
+  islandDealership: {
+    ownership: 'NONE',
+    name: 'Eko Island Motors',
+    companyBankAccountNumber: '309-884-2019',
+    companyBankBalanceNaira: 0,
+    lotStock: [],
+    npcImportOrders: [],
+    totalSalesCount: 0,
+    totalRevenueNaira: 0,
+    lastNpcSpawnDay: 0,
+  },
+  businessWeeklyAds: [],
+  dynamicPhoneMessages: [],
+  lastGlobalRolloverProcessedDay: 1,
 };
 
 const SLOTS_KEY = 'danfo_express_slots_v2';
@@ -1138,9 +1180,93 @@ function normalizeSave(raw: any): SaveData {
         : 'UNMET',
     laptopOwned: Boolean(parsed.laptopOwned),
     laptopPrivacyTier:
-      parsed.laptopPrivacyTier === 'VPN' || parsed.laptopPrivacyTier === 'SOCKS5'
+      parsed.laptopPrivacyTier === 'VPN' ||
+      parsed.laptopPrivacyTier === 'SOCKS5' ||
+      parsed.laptopPrivacyTier === 'PROXY_SOCKS_MONTHLY'
         ? parsed.laptopPrivacyTier
         : 'NONE',
+    laptopTunnelConnected: Boolean(parsed.laptopTunnelConnected),
+    laptopTunnelNode:
+      typeof parsed.laptopTunnelNode === 'string' &&
+      ['nl-ams', 'de-fra', 'ch-zrh', 'uk-lon', 'sg-sin', 'ca-yyz'].includes(parsed.laptopTunnelNode)
+        ? parsed.laptopTunnelNode
+        : 'nl-ams',
+    laptopTunnelIp:
+      typeof parsed.laptopTunnelIp === 'string' && parsed.laptopTunnelIp
+        ? parsed.laptopTunnelIp
+        : '185.220.101.42',
+    proxySocksExpiresDay:
+      typeof parsed.proxySocksExpiresDay === 'number' && Number.isFinite(parsed.proxySocksExpiresDay)
+        ? Math.max(0, Math.round(parsed.proxySocksExpiresDay))
+        : 0,
+    proxySocksAutoRenew: parsed.proxySocksAutoRenew !== false,
+    portStoredVehicles: Array.isArray(parsed.portStoredVehicles)
+      ? parsed.portStoredVehicles.filter((v: any) => v && typeof v.id === 'string' && typeof v.vehicleId === 'string')
+      : [],
+    ownedAutoParts:
+      parsed.ownedAutoParts && typeof parsed.ownedAutoParts === 'object'
+        ? Object.fromEntries(
+            Object.entries(parsed.ownedAutoParts)
+              .filter(([, q]) => typeof q === 'number' && Number.isFinite(q) && q > 0)
+              .map(([k, q]) => [k, Math.round(q as number)])
+          )
+        : {},
+    accidentRepairTasks: Array.isArray(parsed.accidentRepairTasks)
+      ? parsed.accidentRepairTasks.filter((t: any) => t && typeof t.id === 'string' && typeof t.vehicleId === 'string')
+      : [],
+    mechanicRepairJobs: Array.isArray(parsed.mechanicRepairJobs)
+      ? parsed.mechanicRepairJobs.filter((j: any) => j && typeof j.id === 'string' && typeof j.vehicleId === 'string')
+      : [],
+    islandDealership: (() => {
+      const idl = parsed.islandDealership && typeof parsed.islandDealership === 'object' ? parsed.islandDealership : {};
+      const rawName = typeof idl.name === 'string' ? idl.name : typeof idl.dealershipName === 'string' ? idl.dealershipName : '';
+      const rawBal =
+        typeof idl.companyBankBalanceNaira === 'number'
+          ? idl.companyBankBalanceNaira
+          : typeof idl.companyAccountBalanceNaira === 'number'
+            ? idl.companyAccountBalanceNaira
+            : 0;
+      const rawSales =
+        typeof idl.totalSalesCount === 'number'
+          ? idl.totalSalesCount
+          : typeof idl.totalVehiclesSold === 'number'
+            ? idl.totalVehiclesSold
+            : 0;
+      return {
+        ownership: idl.ownership === 'OWNED' || idl.ownership === 'RENTED' ? idl.ownership : 'NONE',
+        name: rawName.trim() ? rawName : 'Eko Island Motors',
+        companyBankAccountNumber:
+          typeof idl.companyBankAccountNumber === 'string' && idl.companyBankAccountNumber.trim()
+            ? idl.companyBankAccountNumber
+            : '309-884-2019',
+        acquiredDay: typeof idl.acquiredDay === 'number' ? idl.acquiredDay : undefined,
+        nextRentDueDay: typeof idl.nextRentDueDay === 'number' ? idl.nextRentDueDay : undefined,
+        companyBankBalanceNaira: Number.isFinite(rawBal) ? Math.max(0, Math.round(rawBal)) : 0,
+        lotStock: Array.isArray(idl.lotStock) ? idl.lotStock.filter((c: any) => c && typeof c.id === 'string') : [],
+        npcImportOrders: Array.isArray(idl.npcImportOrders)
+          ? idl.npcImportOrders.filter((o: any) => o && typeof o.id === 'string')
+          : [],
+        totalSalesCount: Number.isFinite(rawSales) ? Math.max(0, Math.round(rawSales)) : 0,
+        totalRevenueNaira:
+          typeof idl.totalRevenueNaira === 'number' && Number.isFinite(idl.totalRevenueNaira)
+            ? Math.max(0, Math.round(idl.totalRevenueNaira))
+            : 0,
+        lastNpcSpawnDay:
+          typeof idl.lastNpcSpawnDay === 'number' && Number.isFinite(idl.lastNpcSpawnDay)
+            ? Math.max(0, Math.round(idl.lastNpcSpawnDay))
+            : 0,
+      };
+    })(),
+    businessWeeklyAds: Array.isArray(parsed.businessWeeklyAds)
+      ? parsed.businessWeeklyAds.filter((a: any) => a && typeof a.id === 'string' && typeof a.businessId === 'string')
+      : [],
+    dynamicPhoneMessages: Array.isArray(parsed.dynamicPhoneMessages)
+      ? parsed.dynamicPhoneMessages.filter((m: any) => m && typeof m.id === 'string').slice(0, 30)
+      : [],
+    lastGlobalRolloverProcessedDay:
+      typeof parsed.lastGlobalRolloverProcessedDay === 'number' && Number.isFinite(parsed.lastGlobalRolloverProcessedDay)
+        ? Math.max(1, Math.round(parsed.lastGlobalRolloverProcessedDay))
+        : 1,
     laptopBtcBalance:
       typeof parsed.laptopBtcBalance === 'number' && Number.isFinite(parsed.laptopBtcBalance)
         ? Math.max(0, Number(parsed.laptopBtcBalance.toFixed(6)))
@@ -1296,6 +1422,7 @@ function normalizeSave(raw: any): SaveData {
       const validSoft = new Set<LaptopSoftwareId>([
         'VPN',
         'SOCKS5',
+        'PROXY_SOCKS_MONTHLY',
         'FRAUD_OS',
         'SPOOF_RELAY',
         'TRACE_SCRUBBER',
@@ -1309,6 +1436,11 @@ function normalizeSave(raw: any): SaveData {
       if (parsed.laptopPrivacyTier === 'SOCKS5') {
         if (!base.includes('VPN')) base.push('VPN');
         if (!base.includes('SOCKS5')) base.push('SOCKS5');
+      }
+      if (parsed.laptopPrivacyTier === 'PROXY_SOCKS_MONTHLY') {
+        if (!base.includes('VPN')) base.push('VPN');
+        if (!base.includes('SOCKS5')) base.push('SOCKS5');
+        if (!base.includes('PROXY_SOCKS_MONTHLY')) base.push('PROXY_SOCKS_MONTHLY');
       }
       return Array.from(new Set(base));
     })(),

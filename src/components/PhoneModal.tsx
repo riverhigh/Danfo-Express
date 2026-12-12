@@ -52,6 +52,12 @@ import {
   InsiderStockTip,
   PhoneHardwareHealth,
   PhoneHardwareIssues,
+  PortStoredVehicle,
+  AccidentRepairTask,
+  OwnedExportBusinessRecord,
+  IslandDealershipState,
+  BusinessWeeklyAdCampaign,
+  BusinessAdTargetType,
 } from '../types/game';
 import {
   NAIJAVEST_STOCKS,
@@ -137,6 +143,8 @@ import {
   DARKWEB_ILLEGAL_DEALS,
   DRUG_BUYER_HOTSPOTS,
   getRareBnbBillingMode,
+  AUTO_PART_IMPORT_CATALOG,
+  AUTO_PART_IMPORT_MAP,
 } from '../game/economyData';
 import { 
   X, 
@@ -310,8 +318,10 @@ interface PhoneModalProps {
   onToggleAc?: () => void;
   onPlaceImportOrder?: (
     order: {
-      kind: 'VEHICLE' | 'GOODS' | 'ENGINE';
+      kind: 'VEHICLE' | 'GOODS' | 'ENGINE' | 'PART';
       vehicleId?: BusModelId;
+      partId?: string;
+      partQty?: number;
       forResale?: boolean;
       title: string;
       isAccidented?: boolean;
@@ -565,6 +575,19 @@ interface PhoneModalProps {
   onToggleHotspot?: (next?: boolean) => boolean;
   onToggleHotspotDevice?: (device: 'LAPTOP' | 'TABLET', next?: boolean) => boolean;
   onOpenTablet?: () => void;
+  ownedExportBusinesses?: OwnedExportBusinessRecord[];
+  islandDealership?: IslandDealershipState;
+  businessWeeklyAds?: BusinessWeeklyAdCampaign[];
+  onLaunchBusinessWeeklyAd?: (
+    businessId: string,
+    businessName: string,
+    businessType: BusinessAdTargetType,
+    packageId: string,
+    payFrom: 'BANK' | 'WALLET'
+  ) => { ok: boolean; msg: string };
+  portStoredVehicles?: PortStoredVehicle[];
+  accidentRepairTasks?: AccidentRepairTask[];
+  ownedAutoParts?: Record<string, number>;
 }
 
 export type PhoneApp =
@@ -914,6 +937,13 @@ export const PhoneModal: React.FC<PhoneModalProps> = ({
   onToggleHotspot,
   onToggleHotspotDevice,
   onOpenTablet,
+  ownedExportBusinesses = [],
+  islandDealership,
+  businessWeeklyAds = [],
+  onLaunchBusinessWeeklyAd,
+  portStoredVehicles = [],
+  accidentRepairTasks = [],
+  ownedAutoParts = {},
 }) => {
   const [careerShiftNotice, setCareerShiftNotice] = useState<{ ok: boolean; msg: string } | null>(null);
   const [outDriveRegFeedback, setOutDriveRegFeedback] = useState<string | null>(null);
@@ -1019,7 +1049,7 @@ export const PhoneModal: React.FC<PhoneModalProps> = ({
   }, [activeGpsTarget?.uid]);
   const [selectedHireBusId, setSelectedHireBusId] = useState<string>('KEKE_NAPEP');
   const [selectedLesseePreset, setSelectedLesseePreset] = useState<number>(0);
-  const [importTab, setImportTab] = useState<'CARS' | 'GOODS' | 'ENGINES' | 'MANIFEST'>('CARS');
+  const [importTab, setImportTab] = useState<'CARS' | 'PARTS' | 'GOODS' | 'ENGINES' | 'MANIFEST'>('CARS');
   const [importConditionFilter, setImportConditionFilter] = useState<'CLEAN' | 'ACCIDENTED'>('CLEAN');
   const [importPayFrom, setImportPayFrom] = useState<'WALLET' | 'BANK'>('BANK');
   const [importSearch, setImportSearch] = useState<string>('');
@@ -6875,17 +6905,18 @@ export const PhoneModal: React.FC<PhoneModalProps> = ({
                   </div>
                 </div>
 
-                <div className="grid grid-cols-4 gap-1 p-1.5 bg-stone-900 border-b border-stone-800 text-[9.5px] font-black shrink-0">
+                <div className="grid grid-cols-5 gap-1 p-1.5 bg-stone-900 border-b border-stone-800 text-[9px] font-black shrink-0">
                   {([
                     ['CARS', '🚗 Cars'],
+                    ['PARTS', '🔩 Parts'],
                     ['GOODS', '📦 Goods'],
-                    ['ENGINES', '⚙️ Engines'],
-                    ['MANIFEST', `⚓ Port (${importOrders.filter((o) => !o.cleared).length})`],
+                    ['ENGINES', '⚙️ Eng'],
+                    ['MANIFEST', `⚓ (${importOrders.filter((o) => !o.cleared).length})`],
                   ] as const).map(([key, label]) => (
                     <button
                       key={key}
                       onClick={() => setImportTab(key)}
-                      className={`py-1.5 rounded-lg cursor-pointer ${
+                      className={`py-1.5 rounded-lg cursor-pointer truncate ${
                         importTab === key ? 'bg-cyan-400 text-stone-950' : 'bg-stone-800 text-stone-300'
                       }`}
                     >
@@ -6899,6 +6930,25 @@ export const PhoneModal: React.FC<PhoneModalProps> = ({
                     <span className="text-stone-400">{importPayFrom === 'BANK' ? 'Bank Funds' : 'Pocket Cash'}</span>
                     <span className="text-emerald-400 font-black">₦{availBalance.toLocaleString()}</span>
                   </div>
+
+                  {(portStoredVehicles.length > 0 || accidentRepairTasks.some((t) => t.status !== 'COMPLETED')) && (
+                    <div className="p-2.5 rounded-xl bg-amber-950/40 border border-amber-400/45 text-[10px] text-amber-200 space-y-1">
+                      {portStoredVehicles.length > 0 && (
+                        <div>
+                          ⚓ <strong>{portStoredVehicles.length} cleared car(s)</strong> waiting in Apapa Port Storage Yard until you drive or tow them away.
+                        </div>
+                      )}
+                      {accidentRepairTasks
+                        .filter((t) => t.status !== 'COMPLETED')
+                        .slice(0, 2)
+                        .map((t) => (
+                          <div key={t.id} className="text-rose-200">
+                            🛠️ <strong>{t.vehicleName}</strong> needs:{' '}
+                            {t.missingParts.map((pid) => AUTO_PART_IMPORT_MAP[pid]?.name || REPAIR_PART_MAP[pid]?.name || pid).join(', ')}
+                          </div>
+                        ))}
+                    </div>
+                  )}
 
                   {importTab === 'CARS' && (
                     <>
@@ -7005,6 +7055,89 @@ export const PhoneModal: React.FC<PhoneModalProps> = ({
                         );
                       })}
                     </>
+                  )}
+
+                  {importTab === 'PARTS' && (
+                    <div className="space-y-2">
+                      <div className="p-2.5 rounded-xl bg-cyan-950/35 border border-cyan-500/35 text-[10.5px] text-cyan-200">
+                        Import missing parts for accidented cars cheaper than local shops! Clear at Apapa Port (5270m), then deliver car + parts to a Mechanic (1-week fix).
+                      </div>
+                      {AUTO_PART_IMPORT_CATALOG.map((part) => {
+                        const ownedQty = ownedAutoParts[part.id] || 0;
+                        const neededByTasks = accidentRepairTasks.filter(
+                          (t) => t.status !== 'COMPLETED' && t.missingParts.includes(part.id)
+                        ).length;
+                        const canAfford = availBalance >= part.importCostNaira;
+                        return (
+                          <div
+                            key={part.id}
+                            className={`p-3 rounded-xl border space-y-1.5 ${
+                              neededByTasks > 0
+                                ? 'bg-rose-950/25 border-rose-500/50'
+                                : 'bg-stone-900 border-stone-800'
+                            }`}
+                          >
+                            <div className="flex items-start justify-between gap-2">
+                              <div className="min-w-0">
+                                <div className="flex items-center gap-1.5 flex-wrap">
+                                  <span className="text-xs font-black text-white">
+                                    {part.icon} {part.name}
+                                  </span>
+                                  {neededByTasks > 0 && (
+                                    <span className="px-1.5 py-0.5 rounded bg-rose-500/20 text-rose-300 text-[9px] font-mono font-black">
+                                      NEEDED ({neededByTasks})
+                                    </span>
+                                  )}
+                                  {ownedQty > 0 && (
+                                    <span className="px-1.5 py-0.5 rounded bg-emerald-500/20 text-emerald-300 text-[9px] font-mono font-black">
+                                      OWNED ×{ownedQty}
+                                    </span>
+                                  )}
+                                </div>
+                                <div className="text-[10px] text-stone-400 mt-0.5">{part.desc}</div>
+                                <div className="text-[9.5px] font-mono text-stone-400 mt-0.5">
+                                  Port Clearing: ₦{part.importClearingFeeNaira.toLocaleString()} · Local Shop Price: ₦{part.localPriceNaira.toLocaleString()}
+                                </div>
+                              </div>
+                              <div className="text-right font-mono shrink-0">
+                                <div className="text-xs font-black text-cyan-300">
+                                  ₦{part.importCostNaira.toLocaleString()}
+                                </div>
+                              </div>
+                            </div>
+                            <button
+                              type="button"
+                              disabled={!canAfford || !onPlaceImportOrder}
+                              onClick={() => {
+                                if (!onPlaceImportOrder) return;
+                                const ok = onPlaceImportOrder(
+                                  {
+                                    kind: 'PART',
+                                    partId: part.id,
+                                    partQty: 1,
+                                    title: `${part.name} (Import Part)`,
+                                    costNaira: part.importCostNaira,
+                                    clearingFeeNaira: part.importClearingFeeNaira,
+                                  },
+                                  importPayFrom
+                                );
+                                if (ok) {
+                                  soundEngine.playUpgradeChime();
+                                  setImportTab('MANIFEST');
+                                }
+                              }}
+                              className={`w-full py-2 rounded-lg text-[10px] font-black font-['Bungee'] cursor-pointer ${
+                                canAfford
+                                  ? 'bg-cyan-400 hover:bg-cyan-300 text-stone-950'
+                                  : 'bg-stone-800 text-stone-500 cursor-not-allowed'
+                              }`}
+                            >
+                              IMPORT TO APAPA PORT · ₦{part.importCostNaira.toLocaleString()}
+                            </button>
+                          </div>
+                        );
+                      })}
+                    </div>
                   )}
 
                   {importTab === 'GOODS' &&
@@ -9408,6 +9541,12 @@ export const PhoneModal: React.FC<PhoneModalProps> = ({
                   homeStorageBoxes={homeStorageBoxes}
                   lastRamazonOfficeSaleDay={lastRamazonOfficeSaleDay}
                   onSellRamazonAtOwnOffice={onSellRamazonAtOwnOffice}
+                  ownedBusinesses={ownedBusinesses}
+                  rentedCommercial={rentedCommercial}
+                  ownedExportBusinesses={ownedExportBusinesses}
+                  islandDealership={islandDealership}
+                  businessWeeklyAds={businessWeeklyAds}
+                  onLaunchBusinessWeeklyAd={onLaunchBusinessWeeklyAd}
                   onRegisterCbcCompany={
                     onRegisterCbcCompany || (() => ({ ok: false, msg: 'Service unavailable.' }))
                   }

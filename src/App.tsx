@@ -77,6 +77,14 @@ import {
   PhoneHardwarePartKey,
   DiyRepairSupplyId,
   CryptoPaymentSource,
+  PortStoredVehicle,
+  AccidentRepairTask,
+  MechanicRepairJob,
+  IslandDealershipState,
+  DealershipLotVehicle,
+  NpcCarImportOrder,
+  BusinessWeeklyAdCampaign,
+  BusinessAdTargetType,
 } from './types/game';
 import {
   MARKET_ASSET_MAP,
@@ -141,6 +149,9 @@ import {
   getRamazonCustomsDutyNaira,
   getRamazonOfficeResellNaira,
   RAMAZON_OFFICE_SALE_COOLDOWN_DAYS,
+  PROXY_SOCKS_MONTHLY_PRICE_NAIRA,
+  PROXY_TUNNEL_NODES,
+  ProxyTunnelNodeId,
 } from './game/naijaVestAndUnderground';
 import {
   BAG_MAX_ITEMS,
@@ -356,6 +367,13 @@ import {
   PHONE_TECH_REPAIR_FEES,
   DIY_REPAIR_SUPPLIES,
   APAPA_PORT_TERMINAL,
+  AUTO_PART_IMPORT_CATALOG,
+  AUTO_PART_IMPORT_MAP,
+  REPAIR_PART_MAP,
+  ISLAND_CAR_DEALERSHIP_CONFIG,
+  DEALERSHIP_UPSELL_OPTIONS,
+  WEEKLY_BUSINESS_AD_PACKAGES,
+  NPC_IMPORT_BUYER_POOL,
 } from './game/economyData';
 import {
   Trophy,
@@ -409,6 +427,7 @@ import {
   getOutDriveEligibility,
   computeVehicleResaleValuation,
   computeImportedUnitResaleValuation,
+  DEALERSHIP_VEHICLES,
 } from './game/dealershipData';
 
 type MainMenuSection = 'SINGLE_PLAYER' | 'MULTIPLAYER' | 'SETTINGS';
@@ -591,6 +610,343 @@ function reconcileBillMessages(
     }
     return nextMsg;
   });
+}
+
+function mergePhoneMessages(dynamicMsgs: PhoneMessage[], billMessages: PhoneMessage[]): PhoneMessage[] {
+  const seen = new Set<string>();
+  const out: PhoneMessage[] = [];
+  [...(dynamicMsgs || []), ...(billMessages || [])].forEach((m) => {
+    if (!m || !m.id || seen.has(m.id)) return;
+    seen.add(m.id);
+    out.push(m);
+  });
+  return out.slice(0, 40);
+}
+
+function getBusinessWeeklyAdBoost(
+  ads: BusinessWeeklyAdCampaign[] | undefined,
+  businessId: string,
+  dayNumber: number,
+  businessType?: BusinessAdTargetType
+): { salesMultiplier: number; dailyBonusNaira: number; totalBoostPct: number } {
+  const active = (ads || []).filter(
+    (a) =>
+      dayNumber < a.expiresDay &&
+      (a.businessId === businessId || (businessType && a.businessType === businessType))
+  );
+  const totalBoostPct = active.reduce((s, a) => s + (a.salesBoostPercent || 0), 0);
+  const dailyBonusNaira = active.reduce((s, a) => s + (a.dailyRevenueBonusNaira || 0), 0);
+  return {
+    salesMultiplier: 1 + Math.min(1.5, totalBoostPct / 100),
+    dailyBonusNaira,
+    totalBoostPct,
+  };
+}
+
+function createNpcImportOrder(
+  dayNumber: number,
+  lotStock: DealershipLotVehicle[] = []
+): NpcCarImportOrder {
+  const lotIds = new Set(lotStock.filter((c) => c.conditionLabel !== 'ACCIDENTED').map((c) => c.vehicleId));
+  const candidates = DEALERSHIP_VEHICLES.filter((v) => !lotIds.has(v.id) && (v.importOnly || v.price >= 8_000_000));
+  const pool = candidates.length > 0 ? candidates : DEALERSHIP_VEHICLES;
+  const car = pool[Math.floor(Math.random() * pool.length)] || DEALERSHIP_VEHICLES[0];
+  const buyer = NPC_IMPORT_BUYER_POOL[Math.floor(Math.random() * NPC_IMPORT_BUYER_POOL.length)];
+  const baseOffer = Math.round((car.price * (buyer.isHighSpender ? 1.24 : 1.15)) / 50_000) * 50_000;
+  const tol =
+    buyer.toleranceMin + Math.random() * Math.max(0.05, buyer.toleranceMax - buyer.toleranceMin);
+  return {
+    id: `npc-ord-${Date.now()}-${Math.floor(Math.random() * 999)}`,
+    buyerName: buyer.name,
+    buyerRole: buyer.role,
+    npcAvatar: buyer.avatar,
+    isHighSpender: buyer.isHighSpender,
+    vehicleId: car.id,
+    vehicleName: car.name,
+    baseOfferNaira: baseOffer,
+    currentOfferNaira: baseOffer,
+    maxAcceptableOfferNaira: Math.round((baseOffer * tol) / 25_000) * 25_000,
+    upsells: [],
+    maxUpsellsCount: buyer.isHighSpender ? 3 : 2,
+    patience: 100,
+    status: 'NEGOTIATING',
+    createdDay: dayNumber,
+    deadlineDay: dayNumber + ISLAND_CAR_DEALERSHIP_CONFIG.npcImportDeadlineDays,
+    paidToCompanyAccountNaira: 0,
+  };
+}
+
+function computeGlobalDayRolloverEffects(params: {
+  save: SaveData;
+  targetDay: number;
+  clockDisplay: string;
+  bankBalanceNaira: number;
+}): {
+  didRun: boolean;
+  nextBankBalanceNaira: number;
+  patch: Partial<SaveData>;
+  logs: FinanceLogEntry[];
+  smsNotices: PhoneMessage[];
+  feedMessages: string[];
+} {
+  const { save, targetDay, clockDisplay, bankBalanceNaira } = params;
+  if ((save.lastGlobalRolloverProcessedDay ?? 1) >= targetDay) {
+    return {
+      didRun: false,
+      nextBankBalanceNaira: bankBalanceNaira,
+      patch: {},
+      logs: [],
+      smsNotices: [],
+      feedMessages: [],
+    };
+  }
+
+  let nextBank = bankBalanceNaira;
+  const logs: FinanceLogEntry[] = [];
+  const smsNotices: PhoneMessage[] = [];
+  const feedMessages: string[] = [];
+  const patch: Partial<SaveData> = {
+    lastGlobalRolloverProcessedDay: targetDay,
+  };
+
+  // 1. Proxy SOCKS Monthly Renewal (₦1,000,000 / 30d)
+  if (
+    save.laptopPrivacyTier === 'PROXY_SOCKS_MONTHLY' &&
+    (save.proxySocksExpiresDay ?? 0) > 0 &&
+    targetDay >= (save.proxySocksExpiresDay ?? 0)
+  ) {
+    if (save.proxySocksAutoRenew !== false && nextBank >= PROXY_SOCKS_MONTHLY_PRICE_NAIRA) {
+      nextBank -= PROXY_SOCKS_MONTHLY_PRICE_NAIRA;
+      const nextExp = targetDay + MONTHLY_BILL_CYCLE_DAYS;
+      patch.proxySocksExpiresDay = nextExp;
+      logs.push({
+        id: `fin-proxysocks-ren-${targetDay}`,
+        title: 'Proxy SOCKS Monthly Renewal (30d)',
+        amount: PROXY_SOCKS_MONTHLY_PRICE_NAIRA,
+        kind: 'DEBIT',
+        category: 'SHOP',
+        time: clockDisplay,
+        dayNumber: targetDay,
+      });
+      feedMessages.push(
+        `🛡️ PROXY SOCKS RENEWED: -₦${PROXY_SOCKS_MONTHLY_PRICE_NAIRA.toLocaleString()} auto-debited for another 30 days (next due Day ${nextExp}).`
+      );
+    } else {
+      const hasSocks5 = (save.ownedLaptopSoftware || []).includes('SOCKS5');
+      const hasVpn = (save.ownedLaptopSoftware || []).includes('VPN');
+      const fallbackTier = hasSocks5 ? 'SOCKS5' : hasVpn ? 'VPN' : 'NONE';
+      patch.laptopPrivacyTier = fallbackTier;
+      patch.laptopTunnelConnected = false;
+      patch.proxySocksExpiresDay = 0;
+      patch.ownedLaptopSoftware = (save.ownedLaptopSoftware || []).filter((s) => s !== 'PROXY_SOCKS_MONTHLY');
+      const msg: PhoneMessage = {
+        id: `dm-proxy-exp-${targetDay}`,
+        sender: 'EkoBrowse NetSec',
+        avatar: '🛰️',
+        preview: 'Proxy SOCKS Monthly subscription expired',
+        fullText: `Your ₦1,000,000/mo Dedicated Proxy SOCKS subscription expired on Day ${targetDay}. Tunnel disconnected — renew inside Software Market.`,
+        timestamp: clockDisplay,
+        unread: true,
+      };
+      smsNotices.push(msg);
+      feedMessages.push('⚠️ PROXY SOCKS EXPIRED: Dedicated Proxy SOCKS disconnected — renew for ₦1M/mo in Laptop Software Market.');
+    }
+  }
+
+  // 2. 1-Week Mechanic Restoration Completion & Phone DM
+  let nextJobs = [...(save.mechanicRepairJobs || [])];
+  let nextTasks = [...(save.accidentRepairTasks || [])];
+  let nextMaint = { ...(save.vehicleMaintenance || {}) };
+  let nextPortStored = [...(save.portStoredVehicles || [])];
+  let jobsUpdated = false;
+  nextJobs = nextJobs.map((job) => {
+    if (!job.completed && targetDay >= job.readyDay) {
+      jobsUpdated = true;
+      const curM = nextMaint[job.vehicleId];
+      if (curM) {
+        nextMaint[job.vehicleId] = {
+          ...curM,
+          isAccidented: false,
+          damagedParts: [],
+          wasRestoredAccidented: true,
+          engineHealth: 100,
+          engineKnocked: false,
+          acWorking: true,
+          acCompressorHealth: 100,
+          lastServicedDay: targetDay,
+        };
+      }
+      nextTasks = nextTasks.map((t) =>
+        (job.portUnitId && t.portUnitId === job.portUnitId) ||
+        (t.vehicleId === job.vehicleId && t.status !== 'COMPLETED')
+          ? { ...t, status: 'COMPLETED' }
+          : t
+      );
+      if (job.portUnitId) {
+        nextPortStored = nextPortStored.map((pv) =>
+          pv.id === job.portUnitId ? { ...pv, isAccidented: false, damagedParts: [] } : pv
+        );
+      }
+      const dm: PhoneMessage = {
+        id: `dm-mech-done-${job.id}`,
+        sender: `Mechanic (${job.workshopName})`,
+        avatar: '🔧',
+        preview: `${job.vehicleName} 1-week rebuild DONE! Ready for pickup.`,
+        fullText: `Oga, your ${job.vehicleName} has completed its 7-day full accident restoration! All parts & engine calibrated 100%. Pull into Mechanic Service bay to Drive, Garage, or send it straight to your Island Dealership lot.`,
+        timestamp: clockDisplay,
+        unread: true,
+      };
+      smsNotices.push(dm);
+      feedMessages.push(`🔧📩 MECHANIC DM: "${job.vehicleName}" 1-week rebuild is complete! Check Phone Messages or visit Mechanic to claim it.`);
+      return { ...job, completed: true, dmSent: true };
+    }
+    return job;
+  });
+  if (jobsUpdated) {
+    patch.mechanicRepairJobs = nextJobs;
+    patch.accidentRepairTasks = nextTasks;
+    patch.vehicleMaintenance = nextMaint;
+    patch.portStoredVehicles = nextPortStored;
+  }
+
+  // 3. Weekly Business Ads (Radio & Influencers): daily lift + 7-day expiry
+  const activeAds: BusinessWeeklyAdCampaign[] = [];
+  let adDailyTotal = 0;
+  const expiredAdLabels: string[] = [];
+  (save.businessWeeklyAds || []).forEach((ad) => {
+    if (targetDay >= ad.expiresDay) {
+      expiredAdLabels.push(`${ad.businessName} (${ad.channel})`);
+    } else {
+      activeAds.push(ad);
+      adDailyTotal += ad.dailyRevenueBonusNaira || 0;
+    }
+  });
+  if ((save.businessWeeklyAds || []).length > 0) {
+    patch.businessWeeklyAds = activeAds;
+  }
+  if (adDailyTotal > 0) {
+    nextBank += adDailyTotal;
+    logs.push({
+      id: `fin-bizads-daily-${targetDay}`,
+      title: `Radio & Influencer Weekly Business Ads (${activeAds.length} running)`,
+      amount: adDailyTotal,
+      kind: 'CREDIT',
+      category: 'BUSINESS',
+      time: clockDisplay,
+      dayNumber: targetDay,
+    });
+    feedMessages.push(`📻🤳 BUSINESS ADS LIFT: +₦${adDailyTotal.toLocaleString()} extra daily customer revenue from ${activeAds.length} active radio/influencer campaign(s)!`);
+  }
+  if (expiredAdLabels.length > 0) {
+    feedMessages.push(`⏳ WEEKLY AD COMPLETED: ${expiredAdLabels.join(', ')} finished its 7-day run.`);
+  }
+
+  // 4. Island Car Dealership: Monthly ₦3M Rent, Overdue NPC Orders & VIP Walk-In Spawns
+  const dealer = save.islandDealership;
+  if (dealer && dealer.ownership !== 'NONE') {
+    let nextDealer: IslandDealershipState = { ...dealer };
+    let dealerDirty = false;
+
+    if (
+      nextDealer.ownership === 'RENTED' &&
+      nextDealer.nextRentDueDay &&
+      targetDay >= nextDealer.nextRentDueDay
+    ) {
+      const rent = ISLAND_CAR_DEALERSHIP_CONFIG.monthlyRentNaira;
+      if (nextBank >= rent) {
+        nextBank -= rent;
+      } else if (nextDealer.companyBankBalanceNaira >= rent) {
+        nextDealer.companyBankBalanceNaira -= rent;
+      } else {
+        nextBank = Math.max(0, nextBank - rent);
+      }
+      nextDealer.nextRentDueDay += ISLAND_CAR_DEALERSHIP_CONFIG.rentCycleDays;
+      dealerDirty = true;
+      logs.push({
+        id: `fin-vi-dealer-rent-${targetDay}`,
+        title: `${nextDealer.name} Monthly Showroom Rent`,
+        amount: rent,
+        kind: 'DEBIT',
+        category: 'RENT',
+        time: clockDisplay,
+        dayNumber: targetDay,
+      });
+      feedMessages.push(`🏢 ISLAND DEALERSHIP RENT: -₦${rent.toLocaleString()} monthly showroom lease billed.`);
+    }
+
+    const updatedOrders = nextDealer.npcImportOrders.map((ord) => {
+      if (ord.status === 'ACTIVE_CONTRACT' && targetDay > ord.deadlineDay) {
+        dealerDirty = true;
+        const penalty = Math.round((ord.paidToCompanyAccountNaira || ord.currentOfferNaira) * 1.1);
+        if (nextDealer.companyBankBalanceNaira >= penalty) {
+          nextDealer.companyBankBalanceNaira -= penalty;
+        } else {
+          const rem = penalty - nextDealer.companyBankBalanceNaira;
+          nextDealer.companyBankBalanceNaira = 0;
+          nextBank = Math.max(0, nextBank - rem);
+        }
+        logs.push({
+          id: `fin-npc-overdue-${ord.id}`,
+          title: `Overdue Import Order Penalty (${ord.buyerName})`,
+          amount: penalty,
+          kind: 'DEBIT',
+          category: 'BUSINESS',
+          time: clockDisplay,
+          dayNumber: targetDay,
+        });
+        smsNotices.push({
+          id: `dm-npc-overdue-${ord.id}`,
+          sender: ord.buyerName,
+          avatar: ord.npcAvatar || '💼',
+          preview: `1-month deadline missed for ${ord.vehicleName}!`,
+          fullText: `We agreed on a 1-month delivery for ${ord.vehicleName} and today is Day ${targetDay}. My company clawed back ₦${penalty.toLocaleString()} refund + late penalty!`,
+          timestamp: clockDisplay,
+          unread: true,
+        });
+        feedMessages.push(`⚠️ IMPORT ORDER OVERDUE: Missed 1-month deadline for ${ord.buyerName}'s ${ord.vehicleName}! Refunded ₦${penalty.toLocaleString()}.`);
+        return { ...ord, status: 'FAILED_OVERDUE' as const };
+      }
+      return ord;
+    });
+    nextDealer.npcImportOrders = updatedOrders;
+
+    const adBoost = getBusinessWeeklyAdBoost(activeAds, 'island_dealership', targetDay, 'ISLAND_DEALERSHIP');
+    const negotiatingCount = nextDealer.npcImportOrders.filter((o) => o.status === 'NEGOTIATING').length;
+    const daysSinceSpawn = targetDay - (nextDealer.lastNpcSpawnDay ?? 0);
+    if (negotiatingCount < 3 && (daysSinceSpawn >= 2 || (adBoost.totalBoostPct > 0 && daysSinceSpawn >= 1))) {
+      const freshOrder = createNpcImportOrder(targetDay, nextDealer.lotStock);
+      nextDealer.npcImportOrders = [freshOrder, ...nextDealer.npcImportOrders].slice(0, 14);
+      nextDealer.lastNpcSpawnDay = targetDay;
+      dealerDirty = true;
+      smsNotices.push({
+        id: `dm-npc-lead-${freshOrder.id}`,
+        sender: `${nextDealer.name} Desk`,
+        avatar: freshOrder.npcAvatar,
+        preview: `${freshOrder.buyerName} wants to import ${freshOrder.vehicleName}`,
+        fullText: `${freshOrder.buyerName} (${freshOrder.buyerRole}) walked into your Island showroom requesting a custom import of ${freshOrder.vehicleName} (starting offer ₦${freshOrder.baseOfferNaira.toLocaleString()}). Negotiate & upsell inside Dealership → Island Dealer!`,
+        timestamp: clockDisplay,
+        unread: true,
+      });
+      feedMessages.push(`🤝 NEW DEALER WALK-IN: ${freshOrder.buyerName} wants to order ${freshOrder.vehicleName} (₦${freshOrder.baseOfferNaira.toLocaleString()})!`);
+    }
+
+    if (dealerDirty) {
+      patch.islandDealership = nextDealer;
+    }
+  }
+
+  if (smsNotices.length > 0) {
+    patch.dynamicPhoneMessages = mergePhoneMessages(smsNotices, save.dynamicPhoneMessages || []);
+  }
+
+  return {
+    didRun: true,
+    nextBankBalanceNaira: nextBank,
+    patch,
+    logs,
+    smsNotices,
+    feedMessages,
+  };
 }
 
 export default function App() {
@@ -1066,14 +1422,17 @@ export default function App() {
         targetMeters: SAFEHOUSE_TUTORIAL_METERS,
         completed: Boolean(saveData.tutorialDriveCompleted),
       },
-      messages: reconcileBillMessages(DEFAULT_MESSAGES, {
-        rentDue: saveData.rentDue ?? (HOUSE_TIERS[saveData.homeTierIndex ?? 0]?.rentCost || DEFAULT_HOUSE.rentCost || 10000),
-        nepaBillDue: saveData.nepaBillDue ?? 4500,
-        nextRentDueDay: saveData.nextRentDueDay ?? 1,
-        nextNepaDueDay: saveData.nextNepaDueDay ?? 1,
-        danfoDealAccepted: Boolean(saveData.danfoDealAccepted),
-        readMessageIds: saveData.readMessageIds || [],
-      }),
+      messages: mergePhoneMessages(
+        saveData.dynamicPhoneMessages || [],
+        reconcileBillMessages(DEFAULT_MESSAGES, {
+          rentDue: saveData.rentDue ?? (HOUSE_TIERS[saveData.homeTierIndex ?? 0]?.rentCost || DEFAULT_HOUSE.rentCost || 10000),
+          nepaBillDue: saveData.nepaBillDue ?? 4500,
+          nextRentDueDay: saveData.nextRentDueDay ?? 1,
+          nextNepaDueDay: saveData.nextNepaDueDay ?? 1,
+          danfoDealAccepted: Boolean(saveData.danfoDealAccepted),
+          readMessageIds: saveData.readMessageIds || [],
+        })
+      ),
       nepaBillDue: saveData.nepaBillDue ?? 4500,
       rentDue: saveData.rentDue ?? (HOUSE_TIERS[saveData.homeTierIndex ?? 0]?.rentCost || DEFAULT_HOUSE.rentCost || 10000),
       nextNepaDueDay: saveData.nextNepaDueDay ?? 1,
@@ -1317,14 +1676,17 @@ export default function App() {
         ownedProperties: loaded.ownedProperties || [],
         activePropertyId: loaded.activePropertyId,
         hasPortableSolarGen: Boolean(loaded.hasPortableSolarGen),
-        messages: reconcileBillMessages(DEFAULT_MESSAGES, {
-          rentDue: rentInterestEval.rentDue,
-          nepaBillDue: loaded.nepaBillDue ?? 4500,
-          nextRentDueDay: loaded.nextRentDueDay ?? 1,
-          nextNepaDueDay: loaded.nextNepaDueDay ?? 1,
-          danfoDealAccepted: Boolean(loaded.danfoDealAccepted),
-          readMessageIds: loaded.readMessageIds || [],
-        }),
+        messages: mergePhoneMessages(
+          loaded.dynamicPhoneMessages || [],
+          reconcileBillMessages(DEFAULT_MESSAGES, {
+            rentDue: rentInterestEval.rentDue,
+            nepaBillDue: loaded.nepaBillDue ?? 4500,
+            nextRentDueDay: loaded.nextRentDueDay ?? 1,
+            nextNepaDueDay: loaded.nextNepaDueDay ?? 1,
+            danfoDealAccepted: Boolean(loaded.danfoDealAccepted),
+            readMessageIds: loaded.readMessageIds || [],
+          })
+        ),
         dailyTicketPaid: Boolean(
           loaded.dailyTicketPaid && (loaded.dailyTicketPaidDay ?? loadedDay) === loadedDay
         ),
@@ -1636,6 +1998,19 @@ export default function App() {
           rolloverSmsNotices.push(...exportWeekly.smsNotices);
         }
       }
+      const globalRoll = didRollDay
+        ? computeGlobalDayRolloverEffects({
+            save: saveData,
+            targetDay: nextDayNumber,
+            clockDisplay: nextClock,
+            bankBalanceNaira: rolloverBank,
+          })
+        : null;
+      if (globalRoll?.didRun) {
+        rolloverBank = globalRoll.nextBankBalanceNaira;
+        if (globalRoll.logs.length > 0) rolloverLogs.push(...globalRoll.logs);
+        if (globalRoll.smsNotices.length > 0) rolloverSmsNotices.push(...globalRoll.smsNotices);
+      }
 
       const elapsedMins = isAbsoluteTarget
         ? advanceDay
@@ -1799,6 +2174,7 @@ export default function App() {
               ...(updatedExportPayoutTickets ? { exportPayoutTickets: updatedExportPayoutTickets } : {}),
               ...(updatedVehicleStash ? { vehicleHiddenStorage: updatedVehicleStash } : {}),
               ...(nextFinanceLogs ? { financeLogs: nextFinanceLogs } : {}),
+              ...(globalRoll?.didRun ? globalRoll.patch : {}),
             }
           : {}),
       });
@@ -1836,7 +2212,7 @@ export default function App() {
               streetCred: nextStreetCred,
               ...(nextFinanceLogs ? { financeLogs: nextFinanceLogs } : {}),
               ...(rolloverSmsNotices.length > 0
-                ? { messages: [...rolloverSmsNotices, ...(prev.messages || [])].slice(0, 35) }
+                ? { messages: mergePhoneMessages(rolloverSmsNotices, prev.messages || []) }
                 : {}),
             }
           : {}),
@@ -1882,6 +2258,9 @@ export default function App() {
       });
       if (wireColeDripSettledTotal > 0) {
         addFeedMessage(`🕶️ WIRE COLE TRANCHE PAYOUT: +₦${wireColeDripSettledTotal.toLocaleString()} credited from your 3-day OTC drip schedule!`);
+      }
+      if (globalRoll?.didRun) {
+        globalRoll.feedMessages.forEach((msg) => addFeedMessage(msg));
       }
       if (fuelEval.changed) {
         addFeedMessage(
@@ -2908,6 +3287,19 @@ export default function App() {
       extraLogs.push(...exportWeeklyEod.logs);
     }
 
+    const globalRollEod = computeGlobalDayRolloverEffects({
+      save: saveData,
+      targetDay: nextDay,
+      clockDisplay: gameState.shiftClockDisplay || '08:00 AM',
+      bankBalanceNaira: finalBankEod,
+    });
+    if (globalRollEod.didRun) {
+      finalBankEod = globalRollEod.nextBankBalanceNaira;
+      if (globalRollEod.logs.length > 0) {
+        extraLogs.push(...globalRollEod.logs);
+      }
+    }
+
     const nextLogs: FinanceLogEntry[] = [
       ...extraLogs,
       ...(depositAmount > 0
@@ -2958,6 +3350,7 @@ export default function App() {
       0,
       baseTraceEod - coverSummaryEod.dailyTraceCooling
     );
+    const eodAllSms = [...(globalRollEod.smsNotices || []), ...(wireDripEod.smsNotices || [])];
 
     updateSave({
       walletNaira: finalWalletEod,
@@ -2988,6 +3381,7 @@ export default function App() {
       ...(updatedEodDealers ? { hiredDealers: updatedEodDealers } : {}),
       wireColePayoutTickets: wireDripEod.updatedTickets,
       exportPayoutTickets: exportWeeklyEod.updatedTickets,
+      ...(globalRollEod.didRun ? globalRollEod.patch : {}),
     });
     setGameState((prev) => ({
       ...prev,
@@ -3005,8 +3399,8 @@ export default function App() {
       rentInterestTotalNaira: interestEval.rentInterestTotalNaira,
       gasStations: fuelEval.stations,
       nextFuelPriceChangeDay: fuelEval.nextChangeDay,
-      ...(wireDripEod.smsNotices.length > 0
-        ? { messages: [...wireDripEod.smsNotices, ...(prev.messages || [])].slice(0, 35) }
+      ...(eodAllSms.length > 0
+        ? { messages: mergePhoneMessages(eodAllSms, prev.messages || []) }
         : {}),
     }));
     addFeedMessage(
@@ -3038,6 +3432,9 @@ export default function App() {
     });
     if (wireDripEod.totalSettledNaira > 0) {
       addFeedMessage(`🕶️ WIRE COLE TRANCHE PAYOUT: +₦${wireDripEod.totalSettledNaira.toLocaleString()} credited from your 3-day OTC drip schedule!`);
+    }
+    if (globalRollEod.didRun) {
+      globalRollEod.feedMessages.forEach((msg) => addFeedMessage(msg));
     }
     (saveData.exportShipments || [])
       .filter((s) => !s.collected && s.arrivalDay === nextDay)
@@ -4685,13 +5082,20 @@ export default function App() {
   );
 
   const handlePurchaseVehicle = useCallback(
-    (vehicle: { id: string; name: string; price: number }) => {
+    (vehicle: {
+      id: string;
+      name: string;
+      price: number;
+      isAccidented?: boolean;
+      damagedParts?: string[];
+    }) => {
       if (walletNaira + bankBalanceNaira < vehicle.price) {
         addFeedMessage(
           `⚠️ Insufficient funds for ${vehicle.name} (Need ₦${vehicle.price.toLocaleString()} across Wallet + Bank).`
         );
         return;
       }
+      const currentDay = saveData.dayNumber || gameStateRef.current.dayNumber || 1;
       const fromBank = Math.min(bankBalanceNaira, vehicle.price);
       const fromWallet = vehicle.price - fromBank;
       const nextBank = bankBalanceNaira - fromBank;
@@ -4704,36 +5108,59 @@ export default function App() {
       const nextBus: typeof baseBus = JSON.parse(JSON.stringify(baseBus));
       nextBus.id = targetId;
       nextBus.upgrades = { ...nextBus.upgrades, ...(saveData.busUpgrades || {}) };
-      nextBus.durability = 100;
-      nextBus.fuelPercent = 100;
+      const isAccidented = Boolean(vehicle.isAccidented);
+      const damagedParts = isAccidented
+        ? vehicle.damagedParts && vehicle.damagedParts.length > 0
+          ? vehicle.damagedParts
+          : ['ENGINE_BLOCK', 'RADIATOR', 'BUMPER_FRAME']
+        : [];
+      const initialMileageKm = isAccidented ? Math.round(62_000 + Math.random() * 58_000) : 0;
+      nextBus.durability = isAccidented ? 55 : 100;
+      nextBus.fuelPercent = isAccidented ? 35 : 100;
       nextBus.passengers = [];
       const isKeke = isThreeWheelerId(targetId) || nextBus.capacity <= 4;
       const spec = DEALERSHIP_VEHICLE_MAP[targetId];
       const nextMaintMap: Record<string, VehicleMaintenanceState> = {
         ...(saveData.vehicleMaintenance || {}),
         [targetId]: {
-          lastServicedDay: saveData.dayNumber || 1,
-          engineHealth: 100,
+          lastServicedDay: currentDay,
+          engineHealth: isAccidented ? 45 : 100,
           engineKnocked: false,
-          acWorking: Boolean(spec ? spec.hasAC : nextBus.hasAC),
-          acCompressorHealth: Boolean(spec ? spec.hasAC : nextBus.hasAC) ? 100 : 0,
-          isAccidented: false,
-          damagedParts: [],
-          mileageKm: 0,
+          acWorking: isAccidented ? false : Boolean(spec ? spec.hasAC : nextBus.hasAC),
+          acCompressorHealth: isAccidented ? 20 : Boolean(spec ? spec.hasAC : nextBus.hasAC) ? 100 : 0,
+          isAccidented,
+          damagedParts,
+          mileageKm: initialMileageKm,
           acquiredCostNaira: vehicle.price,
           wasRestoredAccidented: false,
-          washShinePercent: 100,
+          washShinePercent: isAccidented ? 45 : 100,
         },
       };
 
+      const nextAccidentTasks: AccidentRepairTask[] = [...(saveData.accidentRepairTasks || [])];
+      if (isAccidented) {
+        nextAccidentTasks.unshift({
+          id: `acctask-buy-${targetId}-${Date.now()}`,
+          vehicleId: targetId,
+          vehicleName: vehicle.name,
+          missingParts: damagedParts,
+          createdDay: currentDay,
+          location: 'GARAGE',
+          source: 'BOUGHT',
+          mileageKm: initialMileageKm,
+          costPaidNaira: vehicle.price,
+          status: 'AWAITING_PARTS',
+        });
+      }
+
       const dealLog: FinanceLogEntry = {
         id: `fin-deal-${Date.now()}`,
-        title: `Vehicle Purchase: ${vehicle.name}`,
+        title: `Vehicle Purchase${isAccidented ? ' (Accidented Salvage)' : ''}: ${vehicle.name}`,
         amount: vehicle.price,
         kind: 'DEBIT',
         category: 'VEHICLE',
         time: gameStateRef.current.shiftClockDisplay || '08:00 AM',
-        dayNumber: saveData.dayNumber || 1,
+        dayNumber: currentDay,
       };
       const nextLogs = [dealLog, ...(saveData.financeLogs || gameStateRef.current.financeLogs || [])].slice(0, 40);
 
@@ -4765,8 +5192,9 @@ export default function App() {
         bankBalanceNaira: nextBank,
         ownedVehicles: nextOwned,
         selectedBusId: targetId,
-        busDurability: 100,
+        busDurability: nextBus.durability,
         vehicleMaintenance: nextMaintMap,
+        accidentRepairTasks: nextAccidentTasks,
         financeLogs: nextLogs,
         ...(luxuryFlagMsg ? { efccTraceMeter: nextTraceVeh } : {}),
       });
@@ -4784,9 +5212,18 @@ export default function App() {
         },
       }));
       soundEngine.playUpgradeChime();
-      addFeedMessage(
-        `🚘 DEALERSHIP PURCHASE: Bought & equipped ${vehicle.name} (Rent rate: ₦${getVehicleWeeklyRentalRate(targetId).toLocaleString()}/wk)${targetId === 'COROLLA_2007' ? ' — open Out Drive app to register as an Out Drive Pro Driver!' : isElectricVehicleId(targetId) ? ' — Electric EV ready! Charge with Solar Gen or EV Solar Bay!' : '!'}${luxuryFlagMsg}`
-      );
+      if (isAccidented) {
+        const partsText = damagedParts
+          .map((pid) => AUTO_PART_IMPORT_MAP[pid]?.name || REPAIR_PART_MAP[pid]?.name || pid)
+          .join(', ');
+        addFeedMessage(
+          `🚧 ACCIDENTED TASK CREATED: Bought ${vehicle.name} missing [${partsText}]. Buy parts locally at Mechanic OR import via Phone → Car Import & pick up at Apapa Port, then deliver to Mechanic for a 1-week rebuild!${luxuryFlagMsg}`
+        );
+      } else {
+        addFeedMessage(
+          `🚘 DEALERSHIP PURCHASE: Bought & equipped ${vehicle.name} (Rent rate: ₦${getVehicleWeeklyRentalRate(targetId).toLocaleString()}/wk)${targetId === 'COROLLA_2007' ? ' — open Out Drive app to register as an Out Drive Pro Driver!' : isElectricVehicleId(targetId) ? ' — Electric EV ready! Charge with Solar Gen or EV Solar Bay!' : '!'}${luxuryFlagMsg}`
+        );
+      }
     },
     [
       walletNaira,
@@ -4795,7 +5232,20 @@ export default function App() {
       saveData.busUpgrades,
       saveData.dayNumber,
       saveData.vehicleMaintenance,
+      saveData.accidentRepairTasks,
       saveData.financeLogs,
+      saveData.wireStatus,
+      saveData.laptopOwned,
+      saveData.ownedBusinesses,
+      saveData.rentedCommercial,
+      saveData.ownedExportBusinesses,
+      saveData.ownedProperties,
+      saveData.hiredOutBus,
+      saveData.solarPackageId,
+      saveData.hasPortableSolarGen,
+      saveData.isUberRegistered,
+      saveData.alabaWholesaleRevenueTotal,
+      saveData.efccTraceMeter,
       updateSave,
       addFeedMessage,
     ]
@@ -6335,8 +6785,10 @@ export default function App() {
   const handlePlaceImportOrder = useCallback(
     (
       order: {
-        kind: 'VEHICLE' | 'GOODS' | 'ENGINE';
+        kind: 'VEHICLE' | 'GOODS' | 'ENGINE' | 'PART';
         vehicleId?: BusModelId;
+        partId?: string;
+        partQty?: number;
         forResale?: boolean;
         title: string;
         isAccidented?: boolean;
@@ -6364,6 +6816,8 @@ export default function App() {
         id: `imp-${Date.now()}-${Math.random().toString(36).slice(2, 6)}`,
         kind: order.kind,
         vehicleId: order.vehicleId,
+        partId: order.partId,
+        partQty: order.partQty,
         forResale: isResaleFlag,
         title: order.title,
         isAccidented: Boolean(order.isAccidented),
@@ -6434,11 +6888,11 @@ export default function App() {
       let nextBank = payFrom === 'BANK' ? bankBalanceNaira - totalFee : bankBalanceNaira;
       const currentDay = saveData.dayNumber || gameState.dayNumber || 1;
       const updatedOrders = orders.map((o) => (o.id === orderId ? { ...o, cleared: true } : o));
-      let nextOwned = saveData.ownedVehicles || ['KEKE_NAPEP'];
-      let nextSelectedBusId = saveData.selectedBusId;
       let nextMaintMap = { ...(saveData.vehicleMaintenance || {}) };
-      let nextResaleUnits = saveData.importedResaleUnits || [];
-      let clearedAsResaleUnit: ImportedResaleVehicleUnit | null = null;
+      let nextPortStored = [...(saveData.portStoredVehicles || [])];
+      let nextAccidentTasks = [...(saveData.accidentRepairTasks || [])];
+      let nextOwnedParts = { ...(saveData.ownedAutoParts || {}) };
+      let clearedPortUnit: PortStoredVehicle | null = null;
       const logs: FinanceLogEntry[] = [
         {
           id: `fin-clear-${Date.now()}`,
@@ -6451,53 +6905,58 @@ export default function App() {
         },
       ];
 
-      let newBusToEquip: GameState['bus'] | null = null;
       if (target.kind === 'VEHICLE' && target.vehicleId) {
         const vId = target.vehicleId;
-        const alreadyOwned = nextOwned.includes(vId);
-        if (target.forResale || alreadyOwned) {
-          const val = computeImportedUnitResaleValuation({
-            vehicleId: vId,
-            costPaidNaira: target.costPaidNaira || 0,
-            clearingFeeNaira: totalFee,
-            isAccidented: Boolean(target.isAccidented),
-            damagedParts: target.damagedParts || [],
-          });
-          clearedAsResaleUnit = {
-            id: `resale-${vId}-${Date.now()}-${Math.floor(Math.random() * 999)}`,
-            vehicleId: vId,
-            title: target.title,
-            costPaidNaira: target.costPaidNaira || 0,
-            clearingFeeNaira: totalFee,
-            isAccidented: Boolean(target.isAccidented),
-            damagedParts: target.damagedParts || [],
-            clearedDay: currentDay,
-            resaleValueNaira: val.resalePriceNaira,
-          };
-          nextResaleUnits = [clearedAsResaleUnit, ...nextResaleUnits];
-        } else {
-          nextOwned = Array.from(new Set([...nextOwned, vId])) as BusModelId[];
-          nextSelectedBusId = vId;
-          const spec = DEALERSHIP_VEHICLE_MAP[vId];
-          nextMaintMap[vId] = {
-            lastServicedDay: currentDay,
-            engineHealth: target.isAccidented ? 65 : 100,
-            engineKnocked: false,
-            acWorking: target.isAccidented ? false : Boolean(spec ? spec.hasAC : true),
-            isAccidented: Boolean(target.isAccidented),
-            damagedParts: target.damagedParts || [],
-            mileageKm: 0,
-            acquiredCostNaira: (target.costPaidNaira || 0) + totalFee,
-            wasRestoredAccidented: false,
-            washShinePercent: target.isAccidented ? 55 : 100,
-          };
-          const baseBus = BUS_PRESETS[vId] || BUS_PRESETS.COROLLA_2007;
-          const clonedBus = JSON.parse(JSON.stringify(baseBus));
-          clonedBus.id = vId;
-          clonedBus.upgrades = { ...clonedBus.upgrades, ...(saveData.busUpgrades || {}) };
-          clonedBus.durability = target.isAccidented ? 68 : 100;
-          clonedBus.passengers = [];
-          newBusToEquip = clonedBus;
+        const spec = DEALERSHIP_VEHICLE_MAP[vId];
+        const preset = BUS_PRESETS[vId] || BUS_PRESETS.COROLLA_2007;
+        const isAcc = Boolean(target.isAccidented);
+        const parts = isAcc
+          ? target.damagedParts && target.damagedParts.length > 0
+            ? target.damagedParts
+            : ['ENGINE_BLOCK', 'RADIATOR', 'BUMPER_FRAME']
+          : [];
+        const mileageKm = isAcc
+          ? Math.round(78_000 + Math.random() * 82_000)
+          : Math.round(28_000 + Math.random() * 52_000);
+        clearedPortUnit = {
+          id: `port-${vId}-${Date.now()}-${Math.floor(Math.random() * 999)}`,
+          vehicleId: vId,
+          title: target.title,
+          source: 'IMPORT',
+          costPaidNaira: target.costPaidNaira || 0,
+          clearingFeeNaira: totalFee,
+          mileageKm,
+          isAccidented: isAcc,
+          damagedParts: parts,
+          clearedDay: currentDay,
+          forResale: Boolean(target.forResale),
+          specs: {
+            topSpeedKmh: spec?.speed ?? preset.maxSpeed ?? 120,
+            capacity: spec?.capacity ?? preset.capacity ?? 4,
+            hasAC: Boolean(spec?.hasAC ?? preset.hasAC),
+            isElectric: Boolean(spec?.isElectric),
+            category: spec?.category ?? 'CAR',
+          },
+        };
+        nextPortStored = [clearedPortUnit, ...nextPortStored];
+
+        if (isAcc) {
+          nextAccidentTasks = [
+            {
+              id: `acctask-imp-${vId}-${Date.now()}`,
+              vehicleId: vId,
+              portUnitId: clearedPortUnit.id,
+              vehicleName: target.title,
+              missingParts: parts,
+              createdDay: currentDay,
+              location: 'PORT_YARD',
+              source: 'IMPORT',
+              mileageKm,
+              costPaidNaira: (target.costPaidNaira || 0) + totalFee,
+              status: 'AWAITING_PARTS',
+            },
+            ...nextAccidentTasks,
+          ];
         }
       } else if (target.kind === 'GOODS') {
         const profit = target.expectedProfitNaira || 0;
@@ -6511,6 +6970,10 @@ export default function App() {
           time: gameStateRef.current.shiftClockDisplay || '08:00 AM',
           dayNumber: currentDay,
         });
+      } else if (target.kind === 'PART') {
+        const pId = target.partId || 'RADIATOR';
+        const pQty = Math.max(1, target.partQty || 1);
+        nextOwnedParts[pId] = (nextOwnedParts[pId] || 0) + pQty;
       } else if (target.kind === 'ENGINE') {
         const engVid = target.vehicleId || saveData.selectedBusId;
         const prevM = nextMaintMap[engVid] || {
@@ -6534,56 +6997,43 @@ export default function App() {
         walletNaira: nextWallet,
         bankBalanceNaira: nextBank,
         importOrders: updatedOrders,
-        ownedVehicles: nextOwned,
-        selectedBusId: nextSelectedBusId,
         vehicleMaintenance: nextMaintMap,
-        importedResaleUnits: nextResaleUnits,
+        portStoredVehicles: nextPortStored,
+        accidentRepairTasks: nextAccidentTasks,
+        ownedAutoParts: nextOwnedParts,
         financeLogs: nextLogs,
       });
 
-      setGameState((prev) => {
-        const isKeke =
-          newBusToEquip &&
-          (newBusToEquip.id === 'KEKE_NAPEP' ||
-            newBusToEquip.id === 'KEKE_EV' ||
-            newBusToEquip.id === 'BOLT_RIDE' ||
-            newBusToEquip.capacity <= 5);
-        return {
-          ...prev,
-          walletNaira: nextWallet,
-          bankBalanceNaira: nextBank,
-          financeLogs: nextLogs,
-          ...(newBusToEquip
-            ? {
-                bus: newBusToEquip,
-                conductor: {
-                  ...prev.conductor,
-                  hasConductor: !isKeke,
-                  name: isKeke ? 'Solo Rider' : 'Rasaki Catch-It',
-                  nickname: isKeke ? 'Owner-Rider' : 'Agbero Pro',
-                },
-              }
-            : {}),
-        };
-      });
+      setGameState((prev) => ({
+        ...prev,
+        walletNaira: nextWallet,
+        bankBalanceNaira: nextBank,
+        financeLogs: nextLogs,
+      }));
 
       soundEngine.playBankTellerStamp();
       soundEngine.playUpgradeChime();
-      if (target.kind === 'VEHICLE') {
-        if (clearedAsResaleUnit) {
+      if (target.kind === 'VEHICLE' && clearedPortUnit) {
+        if (clearedPortUnit.isAccidented) {
+          const partsLabel = clearedPortUnit.damagedParts
+            .map((p) => AUTO_PART_IMPORT_MAP[p]?.name || REPAIR_PART_MAP[p]?.name || p)
+            .join(', ');
           addFeedMessage(
-            `⚓ CLEARED FOR RESALE: ${target.title} added to your Imported Resale Lot (Est. Value: ₦${clearedAsResaleUnit.resaleValueNaira.toLocaleString()})! Flip it at the Dealership or Car Import app.`
+            `⚓ STORED AT APAPA PORT (SALVAGE): ${target.title} (${clearedPortUnit.mileageKm.toLocaleString()} km) is parked in Port Yard missing [${partsLabel}]. Collect/import parts, tow to Mechanic for 1-week fix, drive away, or sell at Port!`
           );
         } else {
           addFeedMessage(
-            target.isAccidented
-              ? `⚓ CLEARED SALVAGE: ${target.title} released! Drive straight to a Mechanic Bay to fix damaged parts & AC.`
-              : `⚓ CLEARED IMPORT: ${target.title} released from Apapa Customs & parked ready to drive!`
+            `⚓ STORED AT APAPA PORT: ${target.title} (${clearedPortUnit.mileageKm.toLocaleString()} km) cleared customs and is stored in the Port Yard until you drive it away, tow it, or sell at Port!`
           );
         }
       } else if (target.kind === 'GOODS') {
         addFeedMessage(
           `⚓ CONTAINER SOLD: Cleared ${target.title} & banked +₦${(target.expectedProfitNaira || 0).toLocaleString()} wholesale payout!`
+        );
+      } else if (target.kind === 'PART') {
+        const pName = AUTO_PART_IMPORT_MAP[target.partId || 'RADIATOR']?.name || target.title;
+        addFeedMessage(
+          `🔩 PART PICKED UP AT PORT: ${target.partQty || 1}× ${pName} added to your Parts Crate! Deliver with your car to any Mechanic Bay for 1-week rebuild.`
         );
       } else {
         addFeedMessage(`🔧 ENGINE CLEARED: Replacement engine installed & restored to 100% health!`);
@@ -6592,11 +7042,11 @@ export default function App() {
     },
     [
       saveData.importOrders,
-      saveData.ownedVehicles,
       saveData.selectedBusId,
       saveData.vehicleMaintenance,
-      saveData.importedResaleUnits,
-      saveData.busUpgrades,
+      saveData.portStoredVehicles,
+      saveData.accidentRepairTasks,
+      saveData.ownedAutoParts,
       saveData.dayNumber,
       saveData.financeLogs,
       gameState.dayNumber,
@@ -9042,6 +9492,633 @@ export default function App() {
     [walletNaira, saveData.selectedBusId, saveData.dayNumber, saveData.vehicleMaintenance, saveData.busDurability, gameState.dayNumber, updateSave, addFeedMessage]
   );
 
+  const handleDrivePortVehicle = useCallback(
+    (portVehicleId: string): { ok: boolean; msg: string } => {
+      const stored = saveData.portStoredVehicles || [];
+      const pv = stored.find((p) => p.id === portVehicleId);
+      if (!pv) {
+        return { ok: false, msg: 'Vehicle not found in Apapa Port Storage Yard.' };
+      }
+      const currentDay = saveData.dayNumber || gameStateRef.current.dayNumber || 1;
+      const vId = pv.vehicleId;
+      const nextPort = stored.filter((p) => p.id !== portVehicleId);
+      const nextOwned = Array.from(new Set([...(saveData.ownedVehicles || ['KEKE_NAPEP']), vId])) as BusModelId[];
+      const nextMaint = {
+        ...(saveData.vehicleMaintenance || {}),
+        [vId]: {
+          lastServicedDay: currentDay,
+          engineHealth: pv.isAccidented ? 48 : 96,
+          engineKnocked: false,
+          acWorking: !pv.isAccidented && Boolean(pv.specs?.hasAC ?? true),
+          acCompressorHealth: pv.isAccidented ? 25 : 100,
+          isAccidented: pv.isAccidented,
+          damagedParts: pv.damagedParts,
+          mileageKm: pv.mileageKm,
+          acquiredCostNaira: pv.costPaidNaira + pv.clearingFeeNaira,
+          wasRestoredAccidented: false,
+          washShinePercent: pv.isAccidented ? 50 : 98,
+        },
+      };
+      const nextTasks = (saveData.accidentRepairTasks || []).map((t) =>
+        t.portUnitId === pv.id ? { ...t, location: 'GARAGE' as const } : t
+      );
+      const baseBus = BUS_PRESETS[vId] || BUS_PRESETS.COROLLA_2007;
+      const clonedBus: GameState['bus'] = JSON.parse(JSON.stringify(baseBus));
+      clonedBus.id = vId;
+      clonedBus.upgrades = { ...clonedBus.upgrades, ...(saveData.busUpgrades || {}) };
+      clonedBus.durability = pv.isAccidented ? 58 : 100;
+      clonedBus.passengers = [];
+      const isKeke = isThreeWheelerId(vId) || clonedBus.capacity <= 4;
+
+      updateSave({
+        portStoredVehicles: nextPort,
+        ownedVehicles: nextOwned,
+        selectedBusId: vId,
+        busDurability: clonedBus.durability,
+        vehicleMaintenance: nextMaint,
+        accidentRepairTasks: nextTasks,
+      });
+      setGameState((prev) => ({
+        ...prev,
+        bus: clonedBus,
+        conductor: {
+          ...prev.conductor,
+          hasConductor: !isKeke,
+          name: isKeke ? 'Solo Rider' : 'Rasaki Catch-It',
+          nickname: isKeke ? 'Owner-Rider' : 'Agbero Pro',
+        },
+      }));
+      soundEngine.playUpgradeChime();
+      const msg = `Drove ${pv.title} (${pv.mileageKm.toLocaleString()} km) out of Apapa Port Yard!`;
+      addFeedMessage(`🚗 ${msg}`);
+      return { ok: true, msg };
+    },
+    [
+      saveData.portStoredVehicles,
+      saveData.dayNumber,
+      saveData.ownedVehicles,
+      saveData.vehicleMaintenance,
+      saveData.accidentRepairTasks,
+      saveData.busUpgrades,
+      updateSave,
+      addFeedMessage,
+    ]
+  );
+
+  const handleTowPortVehicle = useCallback(
+    (
+      portVehicleId: string,
+      destination: 'GARAGE' | 'MECHANIC' | 'ISLAND_DEALERSHIP',
+      payFrom: 'WALLET' | 'BANK'
+    ): { ok: boolean; msg: string } => {
+      const stored = saveData.portStoredVehicles || [];
+      const pv = stored.find((p) => p.id === portVehicleId);
+      if (!pv) {
+        return { ok: false, msg: 'Vehicle not found in Apapa Port Storage Yard.' };
+      }
+      const dealer = saveData.islandDealership;
+      if (destination === 'ISLAND_DEALERSHIP' && (!dealer || dealer.ownership === 'NONE')) {
+        return { ok: false, msg: 'Buy (₦300M) or Rent (₦3M/mo) the Island Car Dealership first!' };
+      }
+      const fee =
+        destination === 'ISLAND_DEALERSHIP'
+          ? ISLAND_CAR_DEALERSHIP_CONFIG.towToDealershipFeeNaira
+          : destination === 'MECHANIC'
+            ? ISLAND_CAR_DEALERSHIP_CONFIG.towToMechanicFeeNaira
+            : ISLAND_CAR_DEALERSHIP_CONFIG.towToGarageFeeNaira;
+      const avail = payFrom === 'BANK' ? bankBalanceNaira : walletNaira;
+      if (avail < fee) {
+        return { ok: false, msg: `Need ₦${fee.toLocaleString()} in ${payFrom === 'BANK' ? 'Bank' : 'Cash'} for tow truck!` };
+      }
+      const nextWallet = payFrom === 'WALLET' ? walletNaira - fee : walletNaira;
+      const nextBank = payFrom === 'BANK' ? bankBalanceNaira - fee : bankBalanceNaira;
+      const currentDay = saveData.dayNumber || gameStateRef.current.dayNumber || 1;
+      const nextPort = stored.filter((p) => p.id !== portVehicleId);
+      const totalCostBasis = pv.costPaidNaira + pv.clearingFeeNaira + fee;
+
+      let nextOwned = [...(saveData.ownedVehicles || ['KEKE_NAPEP'])];
+      let nextMaint = { ...(saveData.vehicleMaintenance || {}) };
+      let nextGarageStored = { ...(saveData.garageStoredVehicles || {}) };
+      let nextTasks = [...(saveData.accidentRepairTasks || [])];
+      let nextDealer = dealer;
+
+      if (destination === 'ISLAND_DEALERSHIP' && dealer) {
+        const val = computeImportedUnitResaleValuation({
+          vehicleId: pv.vehicleId,
+          costPaidNaira: pv.costPaidNaira,
+          clearingFeeNaira: pv.clearingFeeNaira + fee,
+          isAccidented: pv.isAccidented,
+          damagedParts: pv.damagedParts,
+        });
+        const spec = DEALERSHIP_VEHICLE_MAP[pv.vehicleId];
+        const preset = BUS_PRESETS[pv.vehicleId] || BUS_PRESETS.COROLLA_2007;
+        const lotItem: DealershipLotVehicle = {
+          id: `lot-${pv.vehicleId}-${Date.now()}-${Math.floor(Math.random() * 999)}`,
+          vehicleId: pv.vehicleId,
+          title: pv.title,
+          vehicleName: spec?.name || preset.name || pv.title,
+          source: 'IMPORTED',
+          mileageKm: pv.mileageKm,
+          conditionLabel: pv.isAccidented ? 'ACCIDENTED' : 'CLEAN',
+          isAccidented: pv.isAccidented,
+          costBasisNaira: totalCostBasis,
+          askingPriceNaira: val.resalePriceNaira,
+          listedDay: currentDay,
+          specs: {
+            topSpeedKmh: pv.specs?.topSpeedKmh ?? spec?.speed ?? 120,
+            capacity: pv.specs?.capacity ?? spec?.capacity ?? 4,
+            hasAC: Boolean(pv.specs?.hasAC ?? spec?.hasAC),
+            category: pv.specs?.category ?? spec?.category ?? 'CAR',
+            isElectric: Boolean(pv.specs?.isElectric ?? spec?.isElectric),
+          },
+        };
+        nextDealer = { ...dealer, lotStock: [lotItem, ...dealer.lotStock] };
+        nextTasks = nextTasks.map((t) =>
+          t.portUnitId === pv.id ? { ...t, status: 'COMPLETED' as const } : t
+        );
+      } else {
+        nextOwned = Array.from(new Set([...nextOwned, pv.vehicleId])) as BusModelId[];
+        nextMaint[pv.vehicleId] = {
+          lastServicedDay: currentDay,
+          engineHealth: pv.isAccidented ? 48 : 96,
+          engineKnocked: false,
+          acWorking: !pv.isAccidented && Boolean(pv.specs?.hasAC ?? true),
+          acCompressorHealth: pv.isAccidented ? 25 : 100,
+          isAccidented: pv.isAccidented,
+          damagedParts: pv.damagedParts,
+          mileageKm: pv.mileageKm,
+          acquiredCostNaira: totalCostBasis,
+          wasRestoredAccidented: false,
+          washShinePercent: pv.isAccidented ? 50 : 98,
+        };
+        if (destination === 'GARAGE') {
+          const emptyGarageId = (saveData.ownedGarageIds || []).find((gid) => !nextGarageStored[gid]);
+          if (emptyGarageId) {
+            nextGarageStored[emptyGarageId] = pv.vehicleId;
+          }
+          nextTasks = nextTasks.map((t) =>
+            t.portUnitId === pv.id ? { ...t, location: 'GARAGE' as const } : t
+          );
+        } else {
+          const hasTask = nextTasks.some((t) => t.portUnitId === pv.id);
+          if (hasTask) {
+            nextTasks = nextTasks.map((t) =>
+              t.portUnitId === pv.id
+                ? { ...t, location: 'MECHANIC' as const, status: 'AT_MECHANIC' as const }
+                : t
+            );
+          } else if (pv.isAccidented) {
+            nextTasks = [
+              {
+                id: `acctask-tow-${pv.vehicleId}-${Date.now()}`,
+                vehicleId: pv.vehicleId,
+                portUnitId: pv.id,
+                vehicleName: pv.title,
+                missingParts: pv.damagedParts,
+                createdDay: currentDay,
+                location: 'MECHANIC',
+                source: pv.source,
+                mileageKm: pv.mileageKm,
+                costPaidNaira: totalCostBasis,
+                status: 'AT_MECHANIC',
+              },
+              ...nextTasks,
+            ];
+          }
+        }
+      }
+
+      const logEntry: FinanceLogEntry = {
+        id: `fin-tow-port-${Date.now()}`,
+        title: `Port Tow (${destination}): ${pv.title}`,
+        amount: fee,
+        kind: 'DEBIT',
+        category: 'IMPORT',
+        time: gameStateRef.current.shiftClockDisplay || '08:00 AM',
+        dayNumber: currentDay,
+      };
+      const nextLogs = [logEntry, ...(saveData.financeLogs || gameStateRef.current.financeLogs || [])].slice(0, 40);
+      updateSave({
+        walletNaira: nextWallet,
+        bankBalanceNaira: nextBank,
+        portStoredVehicles: nextPort,
+        ownedVehicles: nextOwned,
+        vehicleMaintenance: nextMaint,
+        garageStoredVehicles: nextGarageStored,
+        accidentRepairTasks: nextTasks,
+        ...(nextDealer ? { islandDealership: nextDealer } : {}),
+        financeLogs: nextLogs,
+      });
+      setGameState((prev) => ({
+        ...prev,
+        walletNaira: nextWallet,
+        bankBalanceNaira: nextBank,
+        financeLogs: nextLogs,
+      }));
+      soundEngine.playCoin();
+      const destLabel =
+        destination === 'ISLAND_DEALERSHIP'
+          ? 'Island Car Dealership Showroom'
+          : destination === 'MECHANIC'
+            ? 'Mechanic Restoration Bay'
+            : 'Home Garage / Fleet';
+      const msg = `Towed ${pv.title} from Apapa Port to ${destLabel} (-₦${fee.toLocaleString()})!`;
+      addFeedMessage(`🚛 ${msg}`);
+      return { ok: true, msg };
+    },
+    [
+      saveData.portStoredVehicles,
+      saveData.islandDealership,
+      saveData.dayNumber,
+      saveData.ownedVehicles,
+      saveData.vehicleMaintenance,
+      saveData.garageStoredVehicles,
+      saveData.ownedGarageIds,
+      saveData.accidentRepairTasks,
+      saveData.financeLogs,
+      bankBalanceNaira,
+      walletNaira,
+      updateSave,
+      addFeedMessage,
+    ]
+  );
+
+  const handleSellPortVehicle = useCallback(
+    (portVehicleId: string, payoutTarget: 'BANK' | 'WALLET'): { ok: boolean; msg: string } => {
+      const stored = saveData.portStoredVehicles || [];
+      const pv = stored.find((p) => p.id === portVehicleId);
+      if (!pv) {
+        return { ok: false, msg: 'Vehicle not found in Apapa Port Storage Yard.' };
+      }
+      const val = computeImportedUnitResaleValuation({
+        vehicleId: pv.vehicleId,
+        costPaidNaira: pv.costPaidNaira,
+        clearingFeeNaira: pv.clearingFeeNaira,
+        isAccidented: pv.isAccidented,
+        damagedParts: pv.damagedParts,
+      });
+      const currentDay = saveData.dayNumber || gameStateRef.current.dayNumber || 1;
+      const adBoost = getBusinessWeeklyAdBoost(saveData.businessWeeklyAds, 'island_dealership', currentDay, 'ISLAND_DEALERSHIP');
+      const finalPrice = Math.round((val.resalePriceNaira * Math.min(1.2, adBoost.salesMultiplier)) / 5_000) * 5_000;
+      const nextWallet = payoutTarget === 'WALLET' ? walletNaira + finalPrice : walletNaira;
+      const nextBank = payoutTarget === 'BANK' ? bankBalanceNaira + finalPrice : bankBalanceNaira;
+      const nextPort = stored.filter((p) => p.id !== portVehicleId);
+      const nextTasks = (saveData.accidentRepairTasks || []).map((t) =>
+        t.portUnitId === pv.id ? { ...t, status: 'COMPLETED' as const } : t
+      );
+      const logEntry: FinanceLogEntry = {
+        id: `fin-portsell-${Date.now()}`,
+        title: `Sold at Apapa Port: ${pv.title}`,
+        amount: finalPrice,
+        kind: 'CREDIT',
+        category: 'VEHICLE',
+        time: gameStateRef.current.shiftClockDisplay || '08:00 AM',
+        dayNumber: currentDay,
+      };
+      const nextLogs = [logEntry, ...(saveData.financeLogs || gameStateRef.current.financeLogs || [])].slice(0, 40);
+      updateSave({
+        walletNaira: nextWallet,
+        bankBalanceNaira: nextBank,
+        portStoredVehicles: nextPort,
+        accidentRepairTasks: nextTasks,
+        financeLogs: nextLogs,
+      });
+      setGameState((prev) => ({
+        ...prev,
+        walletNaira: nextWallet,
+        bankBalanceNaira: nextBank,
+        financeLogs: nextLogs,
+      }));
+      soundEngine.playCoin();
+      const msg = `Sold ${pv.title} right at Apapa Port for +₦${finalPrice.toLocaleString()} (${payoutTarget === 'BANK' ? 'Bank' : 'Cash'})!`;
+      addFeedMessage(`⚓💰 ${msg}`);
+      return { ok: true, msg };
+    },
+    [
+      saveData.portStoredVehicles,
+      saveData.dayNumber,
+      saveData.businessWeeklyAds,
+      saveData.accidentRepairTasks,
+      saveData.financeLogs,
+      walletNaira,
+      bankBalanceNaira,
+      updateSave,
+      addFeedMessage,
+    ]
+  );
+
+  const handleBuyAutoPartLocal = useCallback(
+    (partId: string, payFrom: 'WALLET' | 'BANK'): { ok: boolean; msg: string } => {
+      const partMeta = AUTO_PART_IMPORT_MAP[partId] || REPAIR_PART_MAP[partId];
+      const cost =
+        AUTO_PART_IMPORT_MAP[partId]?.localPriceNaira ??
+        REPAIR_PART_MAP[partId]?.priceNaira ??
+        150_000;
+      const avail = payFrom === 'BANK' ? bankBalanceNaira : walletNaira;
+      if (avail < cost) {
+        return {
+          ok: false,
+          msg: `Need ₦${cost.toLocaleString()} in ${payFrom === 'BANK' ? 'Bank' : 'Cash'} for ${partMeta?.name || partId}.`,
+        };
+      }
+      const nextWallet = payFrom === 'WALLET' ? walletNaira - cost : walletNaira;
+      const nextBank = payFrom === 'BANK' ? bankBalanceNaira - cost : bankBalanceNaira;
+      const nextParts = {
+        ...(saveData.ownedAutoParts || {}),
+        [partId]: ((saveData.ownedAutoParts || {})[partId] || 0) + 1,
+      };
+      const currentDay = saveData.dayNumber || gameStateRef.current.dayNumber || 1;
+      const logEntry: FinanceLogEntry = {
+        id: `fin-part-${Date.now()}`,
+        title: `Spare Part (Local): ${partMeta?.name || partId}`,
+        amount: cost,
+        kind: 'DEBIT',
+        category: 'VEHICLE',
+        time: gameStateRef.current.shiftClockDisplay || '08:00 AM',
+        dayNumber: currentDay,
+      };
+      const nextLogs = [logEntry, ...(saveData.financeLogs || gameStateRef.current.financeLogs || [])].slice(0, 40);
+      updateSave({
+        walletNaira: nextWallet,
+        bankBalanceNaira: nextBank,
+        ownedAutoParts: nextParts,
+        financeLogs: nextLogs,
+      });
+      setGameState((prev) => ({
+        ...prev,
+        walletNaira: nextWallet,
+        bankBalanceNaira: nextBank,
+        financeLogs: nextLogs,
+      }));
+      soundEngine.playUpgradeChime();
+      const msg = `Bought 1× ${partMeta?.name || partId} (-₦${cost.toLocaleString()}) into your Parts Crate!`;
+      addFeedMessage(`🔩 ${msg}`);
+      return { ok: true, msg };
+    },
+    [saveData.ownedAutoParts, saveData.dayNumber, saveData.financeLogs, bankBalanceNaira, walletNaira, updateSave, addFeedMessage]
+  );
+
+  const handleStartMechanicWeekRepair = useCallback(
+    (taskId: string, payFrom: 'WALLET' | 'BANK'): { ok: boolean; msg: string } => {
+      const tasks = saveData.accidentRepairTasks || [];
+      const task = tasks.find((t) => t.id === taskId && t.status !== 'COMPLETED');
+      if (!task) {
+        return { ok: false, msg: 'Repair task not found.' };
+      }
+      const ownedParts = { ...(saveData.ownedAutoParts || {}) };
+      const needed: Record<string, number> = {};
+      task.missingParts.forEach((p) => {
+        needed[p] = (needed[p] || 0) + 1;
+      });
+      for (const [pid, qty] of Object.entries(needed)) {
+        if ((ownedParts[pid] || 0) < qty) {
+          const pName = AUTO_PART_IMPORT_MAP[pid]?.name || REPAIR_PART_MAP[pid]?.name || pid;
+          return { ok: false, msg: `Missing ${pName} — buy it locally or import via Phone → Car Import & pick up at Apapa Port!` };
+        }
+      }
+      const laborFee = 45_000;
+      const avail = payFrom === 'BANK' ? bankBalanceNaira : walletNaira;
+      if (avail < laborFee) {
+        return { ok: false, msg: `Need ₦${laborFee.toLocaleString()} mechanic rebuild labor fee.` };
+      }
+
+      Object.entries(needed).forEach(([pid, qty]) => {
+        const rem = Math.max(0, (ownedParts[pid] || 0) - qty);
+        if (rem === 0) delete ownedParts[pid];
+        else ownedParts[pid] = rem;
+      });
+      const currentDay = saveData.dayNumber || gameStateRef.current.dayNumber || 1;
+      const readyDay = currentDay + ISLAND_CAR_DEALERSHIP_CONFIG.mechanicRepairDays;
+      const nextWallet = payFrom === 'WALLET' ? walletNaira - laborFee : walletNaira;
+      const nextBank = payFrom === 'BANK' ? bankBalanceNaira - laborFee : bankBalanceNaira;
+      const workshopName = 'Olu & Sons Auto Rebuild Bay';
+
+      const newJob: MechanicRepairJob = {
+        id: `mechjob-${task.vehicleId}-${Date.now()}`,
+        vehicleId: task.vehicleId,
+        portUnitId: task.portUnitId,
+        vehicleName: task.vehicleName,
+        workshopName,
+        partsUsed: [...task.missingParts],
+        deliveredDay: currentDay,
+        readyDay,
+        repairFeeNaira: laborFee,
+        completed: false,
+        dmSent: false,
+        claimed: false,
+      };
+
+      const nextMaint = { ...(saveData.vehicleMaintenance || {}) };
+      const portMatch = task.portUnitId
+        ? (saveData.portStoredVehicles || []).find((pv) => pv.id === task.portUnitId)
+        : undefined;
+      if (!nextMaint[task.vehicleId]) {
+        nextMaint[task.vehicleId] = {
+          lastServicedDay: currentDay,
+          engineHealth: 45,
+          engineKnocked: false,
+          acWorking: false,
+          acCompressorHealth: 20,
+          isAccidented: true,
+          damagedParts: [...task.missingParts],
+          mileageKm: task.mileageKm ?? portMatch?.mileageKm ?? 75_000,
+          acquiredCostNaira: task.costPaidNaira ?? ((portMatch?.costPaidNaira || 0) + (portMatch?.clearingFeeNaira || 0)),
+          wasRestoredAccidented: false,
+        };
+      }
+
+      const nextPort = task.portUnitId
+        ? (saveData.portStoredVehicles || []).filter((pv) => pv.id !== task.portUnitId)
+        : saveData.portStoredVehicles || [];
+      const nextTasks = tasks.map((t) =>
+        t.id === taskId ? { ...t, location: 'MECHANIC' as const, status: 'COMPLETED' as const } : t
+      );
+      const logEntry: FinanceLogEntry = {
+        id: `fin-mech7d-${Date.now()}`,
+        title: `1-Week Accident Rebuild Labor: ${task.vehicleName}`,
+        amount: laborFee,
+        kind: 'DEBIT',
+        category: 'VEHICLE',
+        time: gameStateRef.current.shiftClockDisplay || '08:00 AM',
+        dayNumber: currentDay,
+      };
+      const nextLogs = [logEntry, ...(saveData.financeLogs || gameStateRef.current.financeLogs || [])].slice(0, 40);
+
+      updateSave({
+        walletNaira: nextWallet,
+        bankBalanceNaira: nextBank,
+        ownedAutoParts: ownedParts,
+        accidentRepairTasks: nextTasks,
+        mechanicRepairJobs: [newJob, ...(saveData.mechanicRepairJobs || [])],
+        portStoredVehicles: nextPort,
+        vehicleMaintenance: nextMaint,
+        financeLogs: nextLogs,
+      });
+      setGameState((prev) => ({
+        ...prev,
+        walletNaira: nextWallet,
+        bankBalanceNaira: nextBank,
+        financeLogs: nextLogs,
+      }));
+      soundEngine.playUpgradeChime();
+      const msg = `Delivered ${task.vehicleName} + parts to Mechanic! Full 1-week rebuild finishes on Day ${readyDay} — Mechanic will DM your Phone when ready.`;
+      addFeedMessage(`🔧⏳ ${msg}`);
+      return { ok: true, msg };
+    },
+    [
+      saveData.accidentRepairTasks,
+      saveData.ownedAutoParts,
+      saveData.dayNumber,
+      saveData.vehicleMaintenance,
+      saveData.portStoredVehicles,
+      saveData.mechanicRepairJobs,
+      saveData.financeLogs,
+      bankBalanceNaira,
+      walletNaira,
+      updateSave,
+      addFeedMessage,
+    ]
+  );
+
+  const handleClaimMechanicVehicle = useCallback(
+    (
+      jobId: string,
+      destination: 'EQUIP' | 'GARAGE' | 'ISLAND_DEALERSHIP'
+    ): { ok: boolean; msg: string } => {
+      const jobs = saveData.mechanicRepairJobs || [];
+      const job = jobs.find((j) => j.id === jobId);
+      if (!job) return { ok: false, msg: 'Mechanic job not found.' };
+      if (!job.completed) {
+        return { ok: false, msg: `Still rebuilding! Ready on Day ${job.readyDay}.` };
+      }
+      const dealer = saveData.islandDealership;
+      if (destination === 'ISLAND_DEALERSHIP' && (!dealer || dealer.ownership === 'NONE')) {
+        return { ok: false, msg: 'Buy or rent the Island Car Dealership first!' };
+      }
+      const currentDay = saveData.dayNumber || gameStateRef.current.dayNumber || 1;
+      const nextJobs = jobs.filter((j) => j.id !== jobId);
+      const nextOwned = Array.from(new Set([...(saveData.ownedVehicles || ['KEKE_NAPEP']), job.vehicleId])) as BusModelId[];
+      const prevM = (saveData.vehicleMaintenance || {})[job.vehicleId];
+      const spec = DEALERSHIP_VEHICLE_MAP[job.vehicleId];
+      const preset = BUS_PRESETS[job.vehicleId] || BUS_PRESETS.COROLLA_2007;
+      const partsCostEst = job.partsUsed.reduce(
+        (s, pid) => s + (AUTO_PART_IMPORT_MAP[pid]?.localPriceNaira ?? REPAIR_PART_MAP[pid]?.priceNaira ?? 150_000),
+        0
+      );
+      const costBasis = (prevM?.acquiredCostNaira || Math.round((spec?.price || 5_000_000) * 0.55)) + job.repairFeeNaira + partsCostEst;
+      const mileageKm = prevM?.mileageKm ?? Math.round(68_000 + Math.random() * 45_000);
+
+      const nextMaint = {
+        ...(saveData.vehicleMaintenance || {}),
+        [job.vehicleId]: {
+          ...(prevM || {}),
+          lastServicedDay: currentDay,
+          engineHealth: 100,
+          engineKnocked: false,
+          acWorking: Boolean(spec ? spec.hasAC : preset.hasAC),
+          acCompressorHealth: Boolean(spec ? spec.hasAC : preset.hasAC) ? 100 : 0,
+          isAccidented: false,
+          damagedParts: [],
+          wasRestoredAccidented: true,
+          mileageKm,
+          acquiredCostNaira: costBasis,
+          washShinePercent: 100,
+        },
+      };
+
+      if (destination === 'ISLAND_DEALERSHIP' && dealer) {
+        const retail = spec?.price || 5_000_000;
+        const asking = Math.round(Math.max(retail * 1.12, costBasis * 1.28) / 10_000) * 10_000;
+        const lotCar: DealershipLotVehicle = {
+          id: `lot-rest-${job.vehicleId}-${Date.now()}`,
+          vehicleId: job.vehicleId,
+          title: `${job.vehicleName} (Restored)`,
+          vehicleName: spec?.name || job.vehicleName,
+          source: 'BOUGHT',
+          mileageKm,
+          conditionLabel: 'RESTORED',
+          isAccidented: false,
+          wasRestoredAccidented: true,
+          costBasisNaira: costBasis,
+          askingPriceNaira: asking,
+          listedDay: currentDay,
+          specs: {
+            topSpeedKmh: spec?.speed ?? preset.maxSpeed ?? 120,
+            capacity: spec?.capacity ?? preset.capacity ?? 4,
+            hasAC: Boolean(spec?.hasAC ?? preset.hasAC),
+            category: spec?.category ?? 'CAR',
+            isElectric: Boolean(spec?.isElectric),
+          },
+        };
+        updateSave({
+          mechanicRepairJobs: nextJobs,
+          vehicleMaintenance: nextMaint,
+          islandDealership: { ...dealer, lotStock: [lotCar, ...dealer.lotStock] },
+        });
+        soundEngine.playUpgradeChime();
+        const msg = `Restored ${job.vehicleName} delivered to ${dealer.name} Showroom Lot (₦${asking.toLocaleString()})!`;
+        addFeedMessage(`🏢✨ ${msg}`);
+        return { ok: true, msg };
+      }
+
+      const nextGarageStored = { ...(saveData.garageStoredVehicles || {}) };
+      if (destination === 'GARAGE') {
+        const emptyG = (saveData.ownedGarageIds || []).find((gid) => !nextGarageStored[gid]);
+        if (emptyG) nextGarageStored[emptyG] = job.vehicleId;
+        updateSave({
+          mechanicRepairJobs: nextJobs,
+          ownedVehicles: nextOwned,
+          vehicleMaintenance: nextMaint,
+          garageStoredVehicles: nextGarageStored,
+        });
+        soundEngine.playUpgradeChime();
+        const msg = `Claimed restored ${job.vehicleName} & stored in Garage!`;
+        addFeedMessage(`🏠✨ ${msg}`);
+        return { ok: true, msg };
+      }
+
+      const clonedBus: GameState['bus'] = JSON.parse(JSON.stringify(preset));
+      clonedBus.id = job.vehicleId;
+      clonedBus.upgrades = { ...clonedBus.upgrades, ...(saveData.busUpgrades || {}) };
+      clonedBus.durability = 100;
+      clonedBus.passengers = [];
+      const isKeke = isThreeWheelerId(job.vehicleId) || clonedBus.capacity <= 4;
+      updateSave({
+        mechanicRepairJobs: nextJobs,
+        ownedVehicles: nextOwned,
+        selectedBusId: job.vehicleId,
+        busDurability: 100,
+        vehicleMaintenance: nextMaint,
+      });
+      setGameState((prev) => ({
+        ...prev,
+        bus: clonedBus,
+        conductor: {
+          ...prev.conductor,
+          hasConductor: !isKeke,
+          name: isKeke ? 'Solo Rider' : 'Rasaki Catch-It',
+          nickname: isKeke ? 'Owner-Rider' : 'Agbero Pro',
+        },
+      }));
+      soundEngine.playUpgradeChime();
+      const msg = `Equipped fully restored ${job.vehicleName} (100% Engine & AC)!`;
+      addFeedMessage(`🚗✨ ${msg}`);
+      return { ok: true, msg };
+    },
+    [
+      saveData.mechanicRepairJobs,
+      saveData.islandDealership,
+      saveData.dayNumber,
+      saveData.ownedVehicles,
+      saveData.vehicleMaintenance,
+      saveData.garageStoredVehicles,
+      saveData.ownedGarageIds,
+      saveData.busUpgrades,
+      updateSave,
+      addFeedMessage,
+    ]
+  );
+
   const handleRepairAC = useCallback(
     (costNaira: number, mode: 'RECHARGE' | 'REPLACE_COMPRESSOR' = 'RECHARGE', targetBusId?: string) => {
       const safeCost = Number.isFinite(costNaira) ? Math.max(0, Math.round(costNaira)) : 0;
@@ -10867,7 +11944,7 @@ export default function App() {
   );
 
   const handleBuyPrivacyUpgrade = useCallback(
-    (tier: 'VPN' | 'SOCKS5', payFrom: 'WALLET' | 'BANK'): boolean => {
+    (tier: 'VPN' | 'SOCKS5' | 'PROXY_SOCKS_MONTHLY', payFrom: 'WALLET' | 'BANK'): boolean => {
       const spec = LAPTOP_PRIVACY_TIERS[tier];
       if (!spec) return false;
       const avail = payFrom === 'BANK' ? bankBalanceNaira : walletNaira;
@@ -10882,7 +11959,7 @@ export default function App() {
       const currentDay = saveData.dayNumber || gameState.dayNumber || 1;
       const logEntry: FinanceLogEntry = {
         id: `fin-privacy-${Date.now()}`,
-        title: `Laptop Software: ${spec.name}`,
+        title: `Laptop Tunnel: ${spec.name}`,
         amount: spec.priceNaira,
         kind: 'DEBIT',
         category: 'SHOP',
@@ -10890,15 +11967,29 @@ export default function App() {
         dayNumber: currentDay,
       };
       const nextLogs = [logEntry, ...(saveData.financeLogs || gameStateRef.current.financeLogs || [])].slice(0, 40);
+      const grantedTiers: LaptopSoftwareId[] =
+        tier === 'PROXY_SOCKS_MONTHLY'
+          ? ['VPN', 'SOCKS5', 'PROXY_SOCKS_MONTHLY']
+          : tier === 'SOCKS5'
+            ? ['VPN', 'SOCKS5']
+            : ['VPN'];
       const nextSoftware = Array.from(
-        new Set<LaptopSoftwareId>([
-          ...(saveData.ownedLaptopSoftware || []),
-          ...(tier === 'SOCKS5' ? (['VPN', 'SOCKS5'] as LaptopSoftwareId[]) : (['VPN'] as LaptopSoftwareId[])),
-        ])
+        new Set<LaptopSoftwareId>([...(saveData.ownedLaptopSoftware || []), ...grantedTiers])
       );
+      const activeNodeId = (saveData.laptopTunnelNode as ProxyTunnelNodeId) || 'nl-ams';
+      const activeNodeSpec = PROXY_TUNNEL_NODES.find((n) => n.id === activeNodeId) || PROXY_TUNNEL_NODES[0];
       updateSave({
         laptopPrivacyTier: tier,
         ownedLaptopSoftware: nextSoftware,
+        laptopTunnelConnected: true,
+        laptopTunnelNode: activeNodeSpec.id,
+        laptopTunnelIp: saveData.laptopTunnelIp || `${activeNodeSpec.ipPrefix}.${activeNodeSpec.latencyMs}`,
+        ...(tier === 'PROXY_SOCKS_MONTHLY'
+          ? {
+              proxySocksExpiresDay: currentDay + MONTHLY_BILL_CYCLE_DAYS,
+              proxySocksAutoRenew: saveData.proxySocksAutoRenew !== false,
+            }
+          : {}),
         walletNaira: nextWallet,
         bankBalanceNaira: nextBank,
         financeLogs: nextLogs,
@@ -10911,20 +12002,90 @@ export default function App() {
       }));
       soundEngine.playUpgradeChime();
       addFeedMessage(
-        `🛡️ ${spec.name.toUpperCase()} INSTALLED: Dark-web access unlocked with -${spec.traceReductionPercent}% LFCC trace buildup!`
+        `🛡️ ${spec.name.toUpperCase()} ACTIVE: Tunnel connected via ${activeNodeSpec.label} (-${spec.traceReductionPercent}% LFCC trace buildup)!`
       );
       return true;
     },
-    [bankBalanceNaira, walletNaira, saveData.dayNumber, saveData.financeLogs, saveData.ownedLaptopSoftware, gameState.dayNumber, updateSave, addFeedMessage]
+    [
+      bankBalanceNaira,
+      walletNaira,
+      saveData.dayNumber,
+      saveData.financeLogs,
+      saveData.ownedLaptopSoftware,
+      saveData.laptopTunnelNode,
+      saveData.laptopTunnelIp,
+      saveData.proxySocksAutoRenew,
+      gameState.dayNumber,
+      updateSave,
+      addFeedMessage,
+    ]
   );
+
+  const handleToggleLaptopTunnel = useCallback((): { ok: boolean; msg: string } => {
+    const tier = saveData.laptopPrivacyTier ?? 'NONE';
+    if (tier === 'NONE') {
+      return { ok: false, msg: 'Install VPN, SOCKS5, or Proxy SOCKS Pro in Software Market first!' };
+    }
+    const nextConnected = !Boolean(saveData.laptopTunnelConnected);
+    const nodeId = (saveData.laptopTunnelNode as ProxyTunnelNodeId) || 'nl-ams';
+    const nodeSpec = PROXY_TUNNEL_NODES.find((n) => n.id === nodeId) || PROXY_TUNNEL_NODES[0];
+    const nextIp = saveData.laptopTunnelIp || `${nodeSpec.ipPrefix}.${nodeSpec.latencyMs}`;
+    updateSave({
+      laptopTunnelConnected: nextConnected,
+      laptopTunnelNode: nodeSpec.id,
+      laptopTunnelIp: nextIp,
+    });
+    const msg = nextConnected
+      ? `Tunnel CONNECTED via ${nodeSpec.label} (${nextIp}) · ${LAPTOP_PRIVACY_TIERS[tier].name}.`
+      : 'Tunnel DISCONNECTED — local Lagos IP exposed. Reconnect before Fraud/Darkweb ops!';
+    addFeedMessage(`🛰️ ${msg}`);
+    return { ok: true, msg };
+  }, [
+    saveData.laptopPrivacyTier,
+    saveData.laptopTunnelConnected,
+    saveData.laptopTunnelNode,
+    saveData.laptopTunnelIp,
+    updateSave,
+    addFeedMessage,
+  ]);
+
+  const handleSwitchTunnelNode = useCallback(
+    (nodeId: ProxyTunnelNodeId) => {
+      const nodeSpec = PROXY_TUNNEL_NODES.find((n) => n.id === nodeId) || PROXY_TUNNEL_NODES[0];
+      const octet4 = Math.floor(10 + Math.random() * 240);
+      const newIp = `${nodeSpec.ipPrefix}.${octet4}`;
+      updateSave({
+        laptopTunnelNode: nodeSpec.id,
+        laptopTunnelIp: newIp,
+        laptopTunnelConnected: (saveData.laptopPrivacyTier ?? 'NONE') !== 'NONE' ? true : false,
+      });
+      addFeedMessage(`🌐 Exit node switched to ${nodeSpec.label} (${newIp})`);
+    },
+    [saveData.laptopPrivacyTier, updateSave, addFeedMessage]
+  );
+
+  const handleRotateTunnelIp = useCallback((): string => {
+    const nodeId = (saveData.laptopTunnelNode as ProxyTunnelNodeId) || 'nl-ams';
+    const nodeSpec = PROXY_TUNNEL_NODES.find((n) => n.id === nodeId) || PROXY_TUNNEL_NODES[0];
+    const newIp = `${nodeSpec.ipPrefix}.${Math.floor(11 + Math.random() * 235)}`;
+    updateSave({ laptopTunnelIp: newIp });
+    addFeedMessage(`🔄 Rotated exit IP on ${nodeSpec.label} ➔ ${newIp}`);
+    return newIp;
+  }, [saveData.laptopTunnelNode, updateSave, addFeedMessage]);
+
+  const handleToggleProxyAutoRenew = useCallback(() => {
+    const nextVal = !(saveData.proxySocksAutoRenew !== false);
+    updateSave({ proxySocksAutoRenew: nextVal });
+    addFeedMessage(`🔁 Proxy SOCKS ₦1M/mo Auto-Renew ${nextVal ? 'ENABLED' : 'PAUSED'}.`);
+  }, [saveData.proxySocksAutoRenew, updateSave, addFeedMessage]);
 
   const handleBuyLaptopSoftware = useCallback(
     (softwareId: LaptopSoftwareId, payFrom: 'WALLET' | 'BANK'): { ok: boolean; msg: string } => {
-      if (softwareId === 'VPN' || softwareId === 'SOCKS5') {
+      if (softwareId === 'VPN' || softwareId === 'SOCKS5' || softwareId === 'PROXY_SOCKS_MONTHLY') {
         const ok = handleBuyPrivacyUpgrade(softwareId, payFrom);
         const spec = PC_SOFTWARE_CATALOG.find((s) => s.id === softwareId);
         return ok
-          ? { ok: true, msg: `${spec?.name || softwareId} installed on your workstation.` }
+          ? { ok: true, msg: `${spec?.name || softwareId} installed & tunnel connected on your workstation.` }
           : { ok: false, msg: `Need ₦${(spec?.priceNaira || 0).toLocaleString()} in ${payFrom} to install.` };
       }
       const spec = PC_SOFTWARE_CATALOG.find((s) => s.id === softwareId);
@@ -10934,6 +12095,11 @@ export default function App() {
       if (saveData.laptopPrivacyTier === 'SOCKS5') {
         owned.add('VPN');
         owned.add('SOCKS5');
+      }
+      if (saveData.laptopPrivacyTier === 'PROXY_SOCKS_MONTHLY') {
+        owned.add('VPN');
+        owned.add('SOCKS5');
+        owned.add('PROXY_SOCKS_MONTHLY');
       }
       if (owned.has(softwareId)) {
         return { ok: false, msg: `${spec.name} is already installed.` };
@@ -11042,7 +12208,11 @@ export default function App() {
   const handleExecuteDarkwebKit = useCallback(
     (kit: DarkwebMarketKit): boolean => {
       if (!saveData.laptopOwned || (saveData.laptopPrivacyTier ?? 'NONE') === 'NONE') {
-        addFeedMessage('⚠️ [EXPOSED IP] Install a VPN or SOCKS5 Proxy inside EkoBrowse Software Store first!');
+        addFeedMessage('⚠️ [EXPOSED IP] Install VPN, SOCKS5, or Proxy SOCKS Pro inside Software Market first!');
+        return false;
+      }
+      if (!saveData.laptopTunnelConnected) {
+        addFeedMessage('🛰️ [TUNNEL DISCONNECTED] Click CONNECT TUNNEL in Laptop Privacy Bar before executing Darkweb kits!');
         return false;
       }
       const btcBal = saveData.laptopBtcBalance ?? 0;
@@ -11132,6 +12302,7 @@ export default function App() {
     [
       saveData.laptopOwned,
       saveData.laptopPrivacyTier,
+      saveData.laptopTunnelConnected,
       saveData.laptopBtcBalance,
       saveData.efccTraceMeter,
       saveData.streetHeat,
@@ -11141,6 +12312,7 @@ export default function App() {
       saveData.vehicleStorageItems,
       saveData.kushGrams,
       activeSelectedVehicleId,
+      consumeMobileOrHomeWifiMb,
       updateSave,
       addFeedMessage,
       triggerEfccRaid,
@@ -11150,8 +12322,13 @@ export default function App() {
   const handleStartFraudTry = useCallback((): { ok: boolean; msg: string } => {
     const privacyTier = saveData.laptopPrivacyTier ?? 'NONE';
     if (!saveData.laptopOwned || privacyTier === 'NONE') {
-      const msg = 'Install a VPN or SOCKS5 Proxy in Software Store before launching fraud ops.';
+      const msg = 'Install a VPN, SOCKS5, or Proxy SOCKS Pro in Software Store before launching fraud ops.';
       addFeedMessage(`⚠️ ${msg}`);
+      return { ok: false, msg };
+    }
+    if (!saveData.laptopTunnelConnected) {
+      const msg = 'Connect your VPN / SOCKS tunnel in the top Privacy Bar before running Fraud Ops!';
+      addFeedMessage(`🛰️ ${msg}`);
       return { ok: false, msg };
     }
     if (saveData.laptopBroken || (saveData.laptopHealth ?? 100) <= 0) {
@@ -11188,12 +12365,14 @@ export default function App() {
       weeklyFraudHackWeekKey: curWeek,
       weeklyFraudHackCount: nextCount,
     });
-    const msg = `${isHackedRig ? 'Hacked Rig brute-tunnel' : 'Spoof tunnel'} locked (-${requiredGbLabel} data · Hack ${nextCount}/${FRAUD_WEEKLY_HACK_LIMIT} this week).`;
+    const msg = `${isHackedRig ? 'Hacked Rig brute-tunnel' : 'Spoof tunnel'} locked via ${saveData.laptopTunnelIp || 'exit node'} (-${requiredGbLabel} data · Hack ${nextCount}/${FRAUD_WEEKLY_HACK_LIMIT} this week).`;
     addFeedMessage(`💻 ${msg}`);
     return { ok: true, msg };
   }, [
     saveData.laptopPrivacyTier,
     saveData.laptopOwned,
+    saveData.laptopTunnelConnected,
+    saveData.laptopTunnelIp,
     saveData.laptopTier,
     saveData.laptopBroken,
     saveData.laptopHealth,
@@ -11216,8 +12395,13 @@ export default function App() {
     ): { ok: boolean; btcEarned: number; traceAdded: number; msg: string; brokeLaptop?: boolean } => {
       const privacyTier = saveData.laptopPrivacyTier ?? 'NONE';
       if (!saveData.laptopOwned || privacyTier === 'NONE') {
-        const msg = 'Install a VPN or SOCKS5 Proxy in Software Store before launching fraud ops.';
+        const msg = 'Install a VPN, SOCKS5, or Proxy SOCKS Pro in Software Store before launching fraud ops.';
         addFeedMessage(`⚠️ ${msg}`);
+        return { ok: false, btcEarned: 0, traceAdded: 0, msg };
+      }
+      if (!saveData.laptopTunnelConnected) {
+        const msg = 'Connect your VPN / SOCKS tunnel first before executing Fraud Ops!';
+        addFeedMessage(`🛰️ ${msg}`);
         return { ok: false, btcEarned: 0, traceAdded: 0, msg };
       }
       if (saveData.laptopBroken || (saveData.laptopHealth ?? 100) <= 0) {
@@ -11329,6 +12513,7 @@ export default function App() {
       saveData.laptopBroken,
       saveData.laptopHealth,
       saveData.laptopPrivacyTier,
+      saveData.laptopTunnelConnected,
       saveData.laptopBtcBalance,
       saveData.efccTraceMeter,
       saveData.streetHeat,
@@ -12100,8 +13285,8 @@ export default function App() {
       const currentDay = saveData.dayNumber || gameState.dayNumber || 1;
       const monthKey = getRamazonMonthKey(currentDay);
       const prevWashes = comp.washMonthKey === monthKey ? comp.monthlyWashCount ?? 0 : 0;
-
-      const retailTotal = prod.retailNaira * cleanQty;
+      const adBoost = getBusinessWeeklyAdBoost(saveData.businessWeeklyAds, comp.id, currentDay, 'CBC_STORE');
+      const retailTotal = Math.round(prod.retailNaira * cleanQty * adBoost.salesMultiplier);
       let washedUsd = 0;
       let washedNaira = 0;
       let nextBtc = saveData.laptopBtcBalance ?? 0;
@@ -12179,6 +13364,7 @@ export default function App() {
       saveData.officeEmployees,
       saveData.naijaVest,
       saveData.efccTraceMeter,
+      saveData.businessWeeklyAds,
       saveData.dayNumber,
       saveData.financeLogs,
       gameState.dayNumber,
@@ -12406,7 +13592,8 @@ export default function App() {
         };
       }
 
-      const retailSale = Math.round(Math.max(35_000, baseSaleNaira * 1.15));
+      const adBoost = getBusinessWeeklyAdBoost(saveData.businessWeeklyAds, businessId, currentDay, 'AGENCY_BIZ');
+      const retailSale = Math.round(Math.max(35_000, baseSaleNaira * 1.15 * adBoost.salesMultiplier));
       let washedUsd = 0;
       let washedNaira = 0;
       let nextBtc = saveData.laptopBtcBalance ?? 0;
@@ -12476,11 +13663,779 @@ export default function App() {
       saveData.officeEmployees,
       saveData.dayNumber,
       saveData.businessMonthlyWashes,
+      saveData.businessWeeklyAds,
       saveData.laptopBtcBalance,
       saveData.naijaVest,
       saveData.efccTraceMeter,
       saveData.financeLogs,
       bankBalanceNaira,
+      gameState.dayNumber,
+      updateSave,
+      addFeedMessage,
+    ]
+  );
+
+  const handleAcquireIslandDealership = useCallback(
+    (mode: 'BUY' | 'RENT', payFrom: 'BANK' | 'WALLET'): { ok: boolean; msg: string } => {
+      const cur = saveData.islandDealership;
+      if (cur && cur.ownership === 'OWNED') {
+        return { ok: false, msg: 'You already own the Island Car Dealership lot outright!' };
+      }
+      if (mode === 'RENT' && cur && cur.ownership === 'RENTED') {
+        return { ok: false, msg: 'You already hold an active ₦3M/month Island Dealership lease!' };
+      }
+      const price =
+        mode === 'BUY'
+          ? ISLAND_CAR_DEALERSHIP_CONFIG.buyPriceNaira
+          : ISLAND_CAR_DEALERSHIP_CONFIG.monthlyRentNaira;
+      const avail = payFrom === 'BANK' ? bankBalanceNaira : walletNaira;
+      if (avail < price) {
+        return {
+          ok: false,
+          msg: `Need ₦${price.toLocaleString()} in ${payFrom === 'BANK' ? 'Bank' : 'Cash'} to ${
+            mode === 'BUY' ? 'buy the Island Dealership lot' : 'rent Island Dealership (₦3M/mo)'
+          }!`,
+        };
+      }
+      const nextWallet = payFrom === 'WALLET' ? walletNaira - price : walletNaira;
+      const nextBank = payFrom === 'BANK' ? bankBalanceNaira - price : bankBalanceNaira;
+      const currentDay = saveData.dayNumber || gameState.dayNumber || 1;
+      const acctNum =
+        cur?.companyBankAccountNumber ||
+        `30${String(Math.floor(10000000 + Math.random() * 89999999))}`;
+      const starterOrder =
+        cur?.npcImportOrders && cur.npcImportOrders.length > 0
+          ? cur.npcImportOrders
+          : [createNpcImportOrder(currentDay, cur?.lotStock || [])];
+      const nextDealer: IslandDealershipState = {
+        ownership: mode === 'BUY' ? 'OWNED' : 'RENTED',
+        name: cur?.name || ISLAND_CAR_DEALERSHIP_CONFIG.defaultName,
+        companyBankAccountNumber: acctNum,
+        acquiredDay: cur?.acquiredDay ?? currentDay,
+        nextRentDueDay: mode === 'RENT' ? currentDay + ISLAND_CAR_DEALERSHIP_CONFIG.rentCycleDays : undefined,
+        companyBankBalanceNaira: cur?.companyBankBalanceNaira ?? 0,
+        lotStock: cur?.lotStock || [],
+        npcImportOrders: starterOrder,
+        totalSalesCount: cur?.totalSalesCount ?? 0,
+        totalRevenueNaira: cur?.totalRevenueNaira ?? 0,
+        lastNpcSpawnDay: currentDay,
+      };
+      const logEntry: FinanceLogEntry = {
+        id: `fin-vi-dealer-${Date.now()}`,
+        title: `Island Dealership (${mode === 'BUY' ? '₦300M Lot Purchase' : '₦3M/mo Showroom Lease'})`,
+        amount: price,
+        kind: 'DEBIT',
+        category: mode === 'BUY' ? 'BUSINESS' : 'RENT',
+        time: gameStateRef.current.shiftClockDisplay || '08:00 AM',
+        dayNumber: currentDay,
+      };
+      const nextLogs = [logEntry, ...(saveData.financeLogs || gameStateRef.current.financeLogs || [])].slice(0, 40);
+      updateSave({
+        islandDealership: nextDealer,
+        walletNaira: nextWallet,
+        bankBalanceNaira: nextBank,
+        financeLogs: nextLogs,
+      });
+      setGameState((prev) => ({
+        ...prev,
+        walletNaira: nextWallet,
+        bankBalanceNaira: nextBank,
+        financeLogs: nextLogs,
+      }));
+      soundEngine.playBankTellerStamp();
+      soundEngine.playUpgradeChime();
+      const msg =
+        mode === 'BUY'
+          ? `Bought ${nextDealer.name} showroom lot outright for ₦300,000,000! Corporate Acct ${acctNum} active.`
+          : `Opened ${nextDealer.name} on ₦3,000,000/month lease! Corporate Acct ${acctNum} active.`;
+      addFeedMessage(`🏢🚘 ${msg}`);
+      return { ok: true, msg };
+    },
+    [
+      saveData.islandDealership,
+      saveData.dayNumber,
+      saveData.financeLogs,
+      bankBalanceNaira,
+      walletNaira,
+      gameState.dayNumber,
+      updateSave,
+      addFeedMessage,
+    ]
+  );
+
+  const handleStockIslandDealership = useCallback(
+    (
+      sourceType: 'PORT' | 'IMPORTED_UNIT' | 'OWNED',
+      sourceId: string,
+      askingPriceNaira?: number
+    ): { ok: boolean; msg: string } => {
+      const dealer = saveData.islandDealership;
+      if (!dealer || dealer.ownership === 'NONE') {
+        return { ok: false, msg: 'Buy or rent the Island Car Dealership first!' };
+      }
+      const currentDay = saveData.dayNumber || gameStateRef.current.dayNumber || 1;
+
+      if (sourceType === 'PORT') {
+        const stored = saveData.portStoredVehicles || [];
+        const pv = stored.find((p) => p.id === sourceId);
+        if (!pv) return { ok: false, msg: 'Port vehicle not found.' };
+        const spec = DEALERSHIP_VEHICLE_MAP[pv.vehicleId];
+        const preset = BUS_PRESETS[pv.vehicleId] || BUS_PRESETS.COROLLA_2007;
+        const val = computeImportedUnitResaleValuation({
+          vehicleId: pv.vehicleId,
+          costPaidNaira: pv.costPaidNaira,
+          clearingFeeNaira: pv.clearingFeeNaira,
+          isAccidented: pv.isAccidented,
+          damagedParts: pv.damagedParts,
+        });
+        const price = Math.max(100_000, Math.round(askingPriceNaira || val.resalePriceNaira));
+        const lotCar: DealershipLotVehicle = {
+          id: `lot-${pv.vehicleId}-${Date.now()}`,
+          vehicleId: pv.vehicleId,
+          title: pv.title,
+          vehicleName: spec?.name || preset.name || pv.title,
+          source: 'IMPORTED',
+          mileageKm: pv.mileageKm,
+          conditionLabel: pv.isAccidented ? 'ACCIDENTED' : 'CLEAN',
+          isAccidented: pv.isAccidented,
+          costBasisNaira: pv.costPaidNaira + pv.clearingFeeNaira,
+          askingPriceNaira: price,
+          listedDay: currentDay,
+          specs: {
+            topSpeedKmh: pv.specs?.topSpeedKmh ?? spec?.speed ?? 120,
+            capacity: pv.specs?.capacity ?? spec?.capacity ?? 4,
+            hasAC: Boolean(pv.specs?.hasAC ?? spec?.hasAC),
+            category: pv.specs?.category ?? spec?.category ?? 'CAR',
+            isElectric: Boolean(pv.specs?.isElectric ?? spec?.isElectric),
+          },
+        };
+        updateSave({
+          portStoredVehicles: stored.filter((p) => p.id !== sourceId),
+          islandDealership: { ...dealer, lotStock: [lotCar, ...dealer.lotStock] },
+        });
+        const msg = `Listed imported ${lotCar.vehicleName} (${lotCar.mileageKm.toLocaleString()} km) at ₦${price.toLocaleString()}!`;
+        addFeedMessage(`🚘 ${msg}`);
+        return { ok: true, msg };
+      }
+
+      if (sourceType === 'IMPORTED_UNIT') {
+        const units = saveData.importedResaleUnits || [];
+        const unit = units.find((u) => u.id === sourceId);
+        if (!unit) return { ok: false, msg: 'Imported resale unit not found.' };
+        const spec = DEALERSHIP_VEHICLE_MAP[unit.vehicleId];
+        const preset = BUS_PRESETS[unit.vehicleId] || BUS_PRESETS.COROLLA_2007;
+        const price = Math.max(100_000, Math.round(askingPriceNaira || unit.resaleValueNaira));
+        const lotCar: DealershipLotVehicle = {
+          id: `lot-${unit.vehicleId}-${Date.now()}`,
+          vehicleId: unit.vehicleId,
+          title: unit.title,
+          vehicleName: spec?.name || preset.name || unit.title,
+          source: 'IMPORTED',
+          mileageKm: Math.round(22_000 + Math.random() * 48_000),
+          conditionLabel: unit.isAccidented ? 'ACCIDENTED' : 'CLEAN',
+          isAccidented: Boolean(unit.isAccidented),
+          costBasisNaira: unit.costPaidNaira + unit.clearingFeeNaira,
+          askingPriceNaira: price,
+          listedDay: currentDay,
+          specs: {
+            topSpeedKmh: spec?.speed ?? preset.maxSpeed ?? 120,
+            capacity: spec?.capacity ?? preset.capacity ?? 4,
+            hasAC: Boolean(spec?.hasAC ?? preset.hasAC),
+            category: spec?.category ?? 'CAR',
+            isElectric: Boolean(spec?.isElectric),
+          },
+        };
+        updateSave({
+          importedResaleUnits: units.filter((u) => u.id !== sourceId),
+          islandDealership: { ...dealer, lotStock: [lotCar, ...dealer.lotStock] },
+        });
+        const msg = `Moved ${lotCar.vehicleName} to Island Dealership showroom at ₦${price.toLocaleString()}!`;
+        addFeedMessage(`🚘 ${msg}`);
+        return { ok: true, msg };
+      }
+
+      const owned = saveData.ownedVehicles || ['KEKE_NAPEP'];
+      const vId = sourceId as BusModelId;
+      if (!owned.includes(vId)) {
+        return { ok: false, msg: 'You do not own this vehicle.' };
+      }
+      if (owned.length <= 1) {
+        return { ok: false, msg: 'Keep at least 1 vehicle to drive around Lagos!' };
+      }
+      if (hiredContracts.some((c) => c.vehicleId === vId)) {
+        return { ok: false, msg: 'Recall this vehicle from OutDrive driver before listing it in your showroom.' };
+      }
+      const maint = (saveData.vehicleMaintenance || {})[vId];
+      const spec = DEALERSHIP_VEHICLE_MAP[vId];
+      const preset = BUS_PRESETS[vId] || BUS_PRESETS.COROLLA_2007;
+      const defaultAsking = Math.round(((spec?.price || 3_000_000) * (maint?.isAccidented ? 0.55 : maint?.wasRestoredAccidented ? 1.08 : 0.92)) / 10_000) * 10_000;
+      const price = Math.max(100_000, Math.round(askingPriceNaira || defaultAsking));
+      const nextOwned = owned.filter((id) => id !== vId) as BusModelId[];
+      const nextMaint = { ...(saveData.vehicleMaintenance || {}) };
+      delete nextMaint[vId];
+      const nextGarage = { ...(saveData.garageStoredVehicles || {}) };
+      Object.keys(nextGarage).forEach((gid) => {
+        if (nextGarage[gid] === vId) nextGarage[gid] = null;
+      });
+      const lotCar: DealershipLotVehicle = {
+        id: `lot-own-${vId}-${Date.now()}`,
+        vehicleId: vId,
+        title: spec?.name || preset.name || vId,
+        vehicleName: spec?.name || preset.name || vId,
+        source: 'BOUGHT',
+        mileageKm: Math.round(maint?.mileageKm ?? 0),
+        conditionLabel: maint?.isAccidented ? 'ACCIDENTED' : maint?.wasRestoredAccidented ? 'RESTORED' : 'CLEAN',
+        isAccidented: Boolean(maint?.isAccidented),
+        wasRestoredAccidented: Boolean(maint?.wasRestoredAccidented),
+        costBasisNaira: maint?.acquiredCostNaira || spec?.price || 2_000_000,
+        askingPriceNaira: price,
+        listedDay: currentDay,
+        specs: {
+          topSpeedKmh: spec?.speed ?? preset.maxSpeed ?? 120,
+          capacity: spec?.capacity ?? preset.capacity ?? 4,
+          hasAC: Boolean(spec?.hasAC ?? preset.hasAC),
+          category: spec?.category ?? 'CAR',
+          isElectric: Boolean(spec?.isElectric),
+        },
+      };
+      const listingEquipped = (saveData.selectedBusId || gameStateRef.current.bus.id) === vId;
+      const fallbackId = nextOwned[0];
+      updateSave({
+        ownedVehicles: nextOwned,
+        vehicleMaintenance: nextMaint,
+        garageStoredVehicles: nextGarage,
+        ...(listingEquipped ? { selectedBusId: fallbackId, busDurability: 100 } : {}),
+        islandDealership: { ...dealer, lotStock: [lotCar, ...dealer.lotStock] },
+      });
+      if (listingEquipped) {
+        const baseBus = BUS_PRESETS[fallbackId] || BUS_PRESETS.KEKE_NAPEP;
+        const clonedBus: GameState['bus'] = JSON.parse(JSON.stringify(baseBus));
+        clonedBus.id = fallbackId;
+        clonedBus.upgrades = { ...clonedBus.upgrades, ...(saveData.busUpgrades || {}) };
+        clonedBus.durability = 100;
+        clonedBus.passengers = [];
+        const isKeke = isThreeWheelerId(fallbackId) || clonedBus.capacity <= 4;
+        setGameState((prev) => ({
+          ...prev,
+          bus: clonedBus,
+          conductor: {
+            ...prev.conductor,
+            hasConductor: !isKeke,
+            name: isKeke ? 'Solo Rider' : 'Rasaki Catch-It',
+            nickname: isKeke ? 'Owner-Rider' : 'Agbero Pro',
+          },
+        }));
+      }
+      const msg = `Listed ${lotCar.vehicleName} (${lotCar.mileageKm.toLocaleString()} km · ${lotCar.conditionLabel}) on showroom lot for ₦${price.toLocaleString()}!`;
+      addFeedMessage(`🚘 ${msg}`);
+      return { ok: true, msg };
+    },
+    [
+      saveData.islandDealership,
+      saveData.dayNumber,
+      saveData.portStoredVehicles,
+      saveData.importedResaleUnits,
+      saveData.ownedVehicles,
+      saveData.vehicleMaintenance,
+      saveData.garageStoredVehicles,
+      saveData.selectedBusId,
+      saveData.busUpgrades,
+      hiredContracts,
+      updateSave,
+      addFeedMessage,
+    ]
+  );
+
+  const handleUpdateLotAskingPrice = useCallback(
+    (lotId: string, nextPriceNaira: number) => {
+      const dealer = saveData.islandDealership;
+      if (!dealer) return;
+      const clean = Math.max(100_000, Math.round(nextPriceNaira));
+      updateSave({
+        islandDealership: {
+          ...dealer,
+          lotStock: dealer.lotStock.map((c) => (c.id === lotId ? { ...c, askingPriceNaira: clean } : c)),
+        },
+      });
+    },
+    [saveData.islandDealership, updateSave]
+  );
+
+  const handleSellLotVehicle = useCallback(
+    (
+      lotId: string,
+      payoutTarget: 'COMPANY_BANK' | 'BANK' | 'WALLET'
+    ): { ok: boolean; msg: string } => {
+      const dealer = saveData.islandDealership;
+      if (!dealer || dealer.ownership === 'NONE') {
+        return { ok: false, msg: 'Island Dealership not active.' };
+      }
+      const car = dealer.lotStock.find((c) => c.id === lotId);
+      if (!car) return { ok: false, msg: 'Vehicle not on showroom lot.' };
+      const currentDay = saveData.dayNumber || gameStateRef.current.dayNumber || 1;
+      const adBoost = getBusinessWeeklyAdBoost(saveData.businessWeeklyAds, 'island_dealership', currentDay, 'ISLAND_DEALERSHIP');
+      const salePrice = Math.round((car.askingPriceNaira * Math.min(1.25, adBoost.salesMultiplier)) / 10_000) * 10_000;
+      let nextCompanyBal = dealer.companyBankBalanceNaira;
+      let nextBank = bankBalanceNaira;
+      let nextWallet = walletNaira;
+      if (payoutTarget === 'COMPANY_BANK') nextCompanyBal += salePrice;
+      else if (payoutTarget === 'BANK') nextBank += salePrice;
+      else nextWallet += salePrice;
+
+      const nextDealer: IslandDealershipState = {
+        ...dealer,
+        companyBankBalanceNaira: nextCompanyBal,
+        lotStock: dealer.lotStock.filter((c) => c.id !== lotId),
+        totalSalesCount: dealer.totalSalesCount + 1,
+        totalRevenueNaira: dealer.totalRevenueNaira + salePrice,
+      };
+      const logEntry: FinanceLogEntry = {
+        id: `fin-lotsell-${Date.now()}`,
+        title: `${dealer.name} Sale: ${car.vehicleName} (${car.mileageKm.toLocaleString()} km)`,
+        amount: salePrice,
+        kind: 'CREDIT',
+        category: 'VEHICLE',
+        time: gameStateRef.current.shiftClockDisplay || '08:00 AM',
+        dayNumber: currentDay,
+      };
+      const nextLogs = [logEntry, ...(saveData.financeLogs || gameStateRef.current.financeLogs || [])].slice(0, 40);
+      updateSave({
+        islandDealership: nextDealer,
+        bankBalanceNaira: nextBank,
+        walletNaira: nextWallet,
+        financeLogs: nextLogs,
+      });
+      setGameState((prev) => ({
+        ...prev,
+        bankBalanceNaira: nextBank,
+        walletNaira: nextWallet,
+        financeLogs: nextLogs,
+      }));
+      soundEngine.playCoin();
+      const destLabel =
+        payoutTarget === 'COMPANY_BANK'
+          ? `${dealer.name} Company Bank`
+          : payoutTarget === 'BANK'
+            ? 'Personal Bank'
+            : 'Cash Wallet';
+      const msg = `Sold ${car.vehicleName} (${car.mileageKm.toLocaleString()} km) for +₦${salePrice.toLocaleString()} ➔ ${destLabel}!`;
+      addFeedMessage(`🚘💵 ${msg}`);
+      return { ok: true, msg };
+    },
+    [
+      saveData.islandDealership,
+      saveData.dayNumber,
+      saveData.businessWeeklyAds,
+      saveData.financeLogs,
+      bankBalanceNaira,
+      walletNaira,
+      updateSave,
+      addFeedMessage,
+    ]
+  );
+
+  const handleWithdrawDealershipBank = useCallback(
+    (amountNaira: number): { ok: boolean; msg: string } => {
+      const dealer = saveData.islandDealership;
+      if (!dealer || dealer.ownership === 'NONE') {
+        return { ok: false, msg: 'Island Dealership not active.' };
+      }
+      const amt = Math.min(dealer.companyBankBalanceNaira, Math.max(0, Math.round(amountNaira)));
+      if (amt <= 0) return { ok: false, msg: 'No funds in Dealership Company Bank Account.' };
+      const currentDay = saveData.dayNumber || gameStateRef.current.dayNumber || 1;
+      const nextDealer: IslandDealershipState = {
+        ...dealer,
+        companyBankBalanceNaira: dealer.companyBankBalanceNaira - amt,
+      };
+      const nextBank = bankBalanceNaira + amt;
+      const logEntry: FinanceLogEntry = {
+        id: `fin-vi-withdraw-${Date.now()}`,
+        title: `Dividend from ${dealer.name} (${dealer.companyBankAccountNumber})`,
+        amount: amt,
+        kind: 'CREDIT',
+        category: 'BANK',
+        time: gameStateRef.current.shiftClockDisplay || '08:00 AM',
+        dayNumber: currentDay,
+      };
+      const nextLogs = [logEntry, ...(saveData.financeLogs || gameStateRef.current.financeLogs || [])].slice(0, 40);
+      updateSave({
+        islandDealership: nextDealer,
+        bankBalanceNaira: nextBank,
+        financeLogs: nextLogs,
+      });
+      setGameState((prev) => ({
+        ...prev,
+        bankBalanceNaira: nextBank,
+        financeLogs: nextLogs,
+      }));
+      soundEngine.playCoin();
+      const msg = `Transferred ₦${amt.toLocaleString()} from ${dealer.name} Account to Personal Bank!`;
+      addFeedMessage(`🏦 ${msg}`);
+      return { ok: true, msg };
+    },
+    [saveData.islandDealership, saveData.dayNumber, saveData.financeLogs, bankBalanceNaira, updateSave, addFeedMessage]
+  );
+
+  const handleSpawnNpcImportInquiry = useCallback((): { ok: boolean; msg: string } => {
+    const dealer = saveData.islandDealership;
+    if (!dealer || dealer.ownership === 'NONE') {
+      return { ok: false, msg: 'Buy or rent the Island Car Dealership first!' };
+    }
+    const openNegotiations = dealer.npcImportOrders.filter((o) => o.status === 'NEGOTIATING');
+    if (openNegotiations.length >= 4) {
+      return { ok: false, msg: 'Your VIP reception desk already has 4 active walk-in buyers waiting!' };
+    }
+    const currentDay = saveData.dayNumber || gameStateRef.current.dayNumber || 1;
+    const ord = createNpcImportOrder(currentDay, dealer.lotStock);
+    updateSave({
+      islandDealership: {
+        ...dealer,
+        npcImportOrders: [ord, ...dealer.npcImportOrders].slice(0, 14),
+        lastNpcSpawnDay: currentDay,
+      },
+    });
+    soundEngine.playCoin();
+    const msg = `${ord.buyerName} (${ord.buyerRole}) walked in wanting an imported ${ord.vehicleName} (starting offer ₦${ord.baseOfferNaira.toLocaleString()})!`;
+    addFeedMessage(`🤝 ${msg}`);
+    return { ok: true, msg };
+  }, [saveData.islandDealership, saveData.dayNumber, updateSave, addFeedMessage]);
+
+  const handleNegotiateNpcOrder = useCallback(
+    (
+      orderId: string,
+      action: 'COUNTER_5' | 'COUNTER_10' | 'TOGGLE_UPSELL' | 'ACCEPT' | 'REJECT' | 'DELIVER',
+      upsellId?: string
+    ): { ok: boolean; msg: string } => {
+      const dealer = saveData.islandDealership;
+      if (!dealer || dealer.ownership === 'NONE') {
+        return { ok: false, msg: 'Island Dealership not active.' };
+      }
+      const ord = dealer.npcImportOrders.find((o) => o.id === orderId);
+      if (!ord) return { ok: false, msg: 'NPC import order not found.' };
+      const currentDay = saveData.dayNumber || gameStateRef.current.dayNumber || 1;
+
+      if (action === 'REJECT') {
+        updateSave({
+          islandDealership: {
+            ...dealer,
+            npcImportOrders: dealer.npcImportOrders.map((o) =>
+              o.id === orderId ? { ...o, status: 'WALKED_AWAY' as const } : o
+            ),
+          },
+        });
+        return { ok: true, msg: `Declined ${ord.buyerName}'s order.` };
+      }
+
+      if (action === 'COUNTER_5' || action === 'COUNTER_10') {
+        if (ord.status !== 'NEGOTIATING') return { ok: false, msg: 'Negotiation already closed.' };
+        const pct = action === 'COUNTER_10' ? 1.1 : 1.05;
+        const patDrop = action === 'COUNTER_10' ? 28 : 15;
+        const nextOffer = Math.round((ord.currentOfferNaira * pct) / 25_000) * 25_000;
+        const nextPatience = Math.max(0, ord.patience - patDrop);
+        const pushedTooFar = nextOffer > ord.maxAcceptableOfferNaira || nextPatience <= 0;
+        const updated: NpcCarImportOrder = pushedTooFar
+          ? { ...ord, patience: 0, status: 'WALKED_AWAY' }
+          : { ...ord, currentOfferNaira: nextOffer, patience: nextPatience };
+        updateSave({
+          islandDealership: {
+            ...dealer,
+            npcImportOrders: dealer.npcImportOrders.map((o) => (o.id === orderId ? updated : o)),
+          },
+        });
+        const msg = pushedTooFar
+          ? `${ord.buyerName} thought ₦${nextOffer.toLocaleString()} was too greedy and walked out!`
+          : `${ord.buyerName} agreed to bump base offer to ₦${nextOffer.toLocaleString()} (Patience ${nextPatience}%).`;
+        addFeedMessage(pushedTooFar ? `🚶 ${msg}` : `🤝 ${msg}`);
+        return { ok: !pushedTooFar, msg };
+      }
+
+      if (action === 'TOGGLE_UPSELL' && upsellId) {
+        if (ord.status !== 'NEGOTIATING') return { ok: false, msg: 'Negotiation already closed.' };
+        const opt = DEALERSHIP_UPSELL_OPTIONS.find((u) => u.id === upsellId);
+        if (!opt) return { ok: false, msg: 'Unknown upsell package.' };
+        const exists = ord.upsells.some((u) => u.id === upsellId);
+        if (exists) {
+          const nextUpsells = ord.upsells.filter((u) => u.id !== upsellId);
+          updateSave({
+            islandDealership: {
+              ...dealer,
+              npcImportOrders: dealer.npcImportOrders.map((o) =>
+                o.id === orderId ? { ...o, upsells: nextUpsells } : o
+              ),
+            },
+          });
+          return { ok: true, msg: `Removed ${opt.label} upsell.` };
+        }
+        const nextPatience = ord.patience - opt.patienceCost;
+        const overMaxUpsells = ord.upsells.length >= ord.maxUpsellsCount;
+        if (overMaxUpsells || nextPatience <= 0) {
+          updateSave({
+            islandDealership: {
+              ...dealer,
+              npcImportOrders: dealer.npcImportOrders.map((o) =>
+                o.id === orderId ? { ...o, patience: 0, status: 'WALKED_AWAY' as const } : o
+              ),
+            },
+          });
+          const msg = `Pushed ${opt.label} too hard — ${ord.buyerName} lost patience and walked away!`;
+          addFeedMessage(`🚶 ${msg}`);
+          return { ok: false, msg };
+        }
+        const nextUpsells = [...ord.upsells, { id: opt.id, label: opt.label, priceNaira: opt.priceNaira }];
+        updateSave({
+          islandDealership: {
+            ...dealer,
+            npcImportOrders: dealer.npcImportOrders.map((o) =>
+              o.id === orderId ? { ...o, upsells: nextUpsells, patience: nextPatience } : o
+            ),
+          },
+        });
+        return {
+          ok: true,
+          msg: `Upsold ${opt.label} (+₦${opt.priceNaira.toLocaleString()}) · Patience ${nextPatience}%.`,
+        };
+      }
+
+      if (action === 'ACCEPT') {
+        if (ord.status !== 'NEGOTIATING') return { ok: false, msg: 'Order is no longer open.' };
+        const totalUpsells = ord.upsells.reduce((s, u) => s + u.priceNaira, 0);
+        const totalDeal = ord.currentOfferNaira + totalUpsells;
+        const deadlineDay = currentDay + ISLAND_CAR_DEALERSHIP_CONFIG.npcImportDeadlineDays;
+        const updatedOrd: NpcCarImportOrder = {
+          ...ord,
+          status: 'ACTIVE_CONTRACT',
+          acceptedDay: currentDay,
+          deadlineDay,
+          paidToCompanyAccountNaira: totalDeal,
+        };
+        const nextDealer: IslandDealershipState = {
+          ...dealer,
+          companyBankBalanceNaira: dealer.companyBankBalanceNaira + totalDeal,
+          totalRevenueNaira: dealer.totalRevenueNaira + totalDeal,
+          npcImportOrders: dealer.npcImportOrders.map((o) => (o.id === orderId ? updatedOrd : o)),
+        };
+        const logEntry: FinanceLogEntry = {
+          id: `fin-npc-wire-${Date.now()}`,
+          title: `NPC Import Wire (${ord.buyerName}): ${ord.vehicleName}`,
+          amount: totalDeal,
+          kind: 'CREDIT',
+          category: 'VEHICLE',
+          time: gameStateRef.current.shiftClockDisplay || '08:00 AM',
+          dayNumber: currentDay,
+        };
+        const nextLogs = [logEntry, ...(saveData.financeLogs || gameStateRef.current.financeLogs || [])].slice(0, 40);
+        updateSave({
+          islandDealership: nextDealer,
+          financeLogs: nextLogs,
+        });
+        setGameState((prev) => ({ ...prev, financeLogs: nextLogs }));
+        soundEngine.playBankTellerStamp();
+        soundEngine.playCoin();
+        const msg = `${ord.buyerName} wired +₦${totalDeal.toLocaleString()} to ${dealer.name} Company Account! Deliver ${ord.vehicleName} within 1 month (by Day ${deadlineDay}).`;
+        addFeedMessage(`💳🤝 ${msg}`);
+        return { ok: true, msg };
+      }
+
+      if (action === 'DELIVER') {
+        if (ord.status !== 'ACTIVE_CONTRACT') return { ok: false, msg: 'Contract is not active.' };
+        const lotCar = dealer.lotStock.find(
+          (c) => c.vehicleId === ord.vehicleId && c.conditionLabel !== 'ACCIDENTED'
+        );
+        const portCar = !lotCar
+          ? (saveData.portStoredVehicles || []).find(
+              (p) => p.vehicleId === ord.vehicleId && !p.isAccidented
+            )
+          : undefined;
+        const resaleCar =
+          !lotCar && !portCar
+            ? (saveData.importedResaleUnits || []).find(
+                (u) => u.vehicleId === ord.vehicleId && !u.isAccidented
+              )
+            : undefined;
+        const ownedList = saveData.ownedVehicles || ['KEKE_NAPEP'];
+        const ownedClean =
+          !lotCar &&
+          !portCar &&
+          !resaleCar &&
+          ownedList.includes(ord.vehicleId) &&
+          !(saveData.vehicleMaintenance || {})[ord.vehicleId]?.isAccidented;
+
+        if (!lotCar && !portCar && !resaleCar && !ownedClean) {
+          return {
+            ok: false,
+            msg: `You need a clean (non-accidented) ${ord.vehicleName} in your Showroom Lot, Apapa Port, or Fleet to deliver!`,
+          };
+        }
+
+        let nextLot = dealer.lotStock;
+        let nextPort = saveData.portStoredVehicles || [];
+        let nextResale = saveData.importedResaleUnits || [];
+        let nextOwned = ownedList;
+        let nextMaint = { ...(saveData.vehicleMaintenance || {}) };
+        let nextGarage = { ...(saveData.garageStoredVehicles || {}) };
+        let swappedEquipped = false;
+        let fallbackId: BusModelId = nextOwned[0] || 'KEKE_NAPEP';
+
+        if (lotCar) {
+          nextLot = dealer.lotStock.filter((c) => c.id !== lotCar.id);
+        } else if (portCar) {
+          nextPort = nextPort.filter((p) => p.id !== portCar.id);
+        } else if (resaleCar) {
+          nextResale = nextResale.filter((u) => u.id !== resaleCar.id);
+        } else if (ownedClean) {
+          if (ownedList.length <= 1) {
+            nextOwned = ['KEKE_NAPEP'];
+          } else {
+            nextOwned = ownedList.filter((id) => id !== ord.vehicleId) as BusModelId[];
+          }
+          fallbackId = nextOwned[0];
+          delete nextMaint[ord.vehicleId];
+          Object.keys(nextGarage).forEach((gid) => {
+            if (nextGarage[gid] === ord.vehicleId) nextGarage[gid] = null;
+          });
+          swappedEquipped = (saveData.selectedBusId || gameStateRef.current.bus.id) === ord.vehicleId;
+        }
+
+        const nextDealer: IslandDealershipState = {
+          ...dealer,
+          lotStock: nextLot,
+          totalSalesCount: dealer.totalSalesCount + 1,
+          npcImportOrders: dealer.npcImportOrders.map((o) =>
+            o.id === orderId ? { ...o, status: 'COMPLETED' as const } : o
+          ),
+        };
+        updateSave({
+          islandDealership: nextDealer,
+          portStoredVehicles: nextPort,
+          importedResaleUnits: nextResale,
+          ownedVehicles: nextOwned,
+          vehicleMaintenance: nextMaint,
+          garageStoredVehicles: nextGarage,
+          ...(swappedEquipped ? { selectedBusId: fallbackId, busDurability: 100 } : {}),
+        });
+        if (swappedEquipped) {
+          const baseBus = BUS_PRESETS[fallbackId] || BUS_PRESETS.KEKE_NAPEP;
+          const clonedBus: GameState['bus'] = JSON.parse(JSON.stringify(baseBus));
+          clonedBus.id = fallbackId;
+          clonedBus.upgrades = { ...clonedBus.upgrades, ...(saveData.busUpgrades || {}) };
+          clonedBus.durability = 100;
+          clonedBus.passengers = [];
+          const isKeke = isThreeWheelerId(fallbackId) || clonedBus.capacity <= 4;
+          setGameState((prev) => ({
+            ...prev,
+            bus: clonedBus,
+            conductor: {
+              ...prev.conductor,
+              hasConductor: !isKeke,
+              name: isKeke ? 'Solo Rider' : 'Rasaki Catch-It',
+              nickname: isKeke ? 'Owner-Rider' : 'Agbero Pro',
+            },
+          }));
+        }
+        soundEngine.playUpgradeChime();
+        const msg = `Delivered ${ord.vehicleName} to ${ord.buyerName} ahead of Day ${ord.deadlineDay} deadline!`;
+        addFeedMessage(`🎉🚘 ${msg}`);
+        return { ok: true, msg };
+      }
+
+      return { ok: false, msg: 'Unsupported action.' };
+    },
+    [
+      saveData.islandDealership,
+      saveData.dayNumber,
+      saveData.financeLogs,
+      saveData.portStoredVehicles,
+      saveData.importedResaleUnits,
+      saveData.ownedVehicles,
+      saveData.vehicleMaintenance,
+      saveData.garageStoredVehicles,
+      saveData.selectedBusId,
+      saveData.busUpgrades,
+      updateSave,
+      addFeedMessage,
+    ]
+  );
+
+  const handleLaunchBusinessWeeklyAd = useCallback(
+    (
+      businessId: string,
+      businessName: string,
+      businessType: BusinessAdTargetType,
+      packageId: string,
+      payFrom: 'BANK' | 'WALLET'
+    ): { ok: boolean; msg: string } => {
+      const pkg = WEEKLY_BUSINESS_AD_PACKAGES.find((p) => p.id === packageId);
+      if (!pkg) return { ok: false, msg: 'Ad package not found.' };
+      const currentDay = saveData.dayNumber || gameState.dayNumber || 1;
+      const existing = (saveData.businessWeeklyAds || []).find(
+        (a) => a.businessId === businessId && a.channel === pkg.channel && currentDay < a.expiresDay
+      );
+      if (existing) {
+        return {
+          ok: false,
+          msg: `${businessName} already has an active ${pkg.channel} campaign until Day ${existing.expiresDay}!`,
+        };
+      }
+      const avail = payFrom === 'BANK' ? bankBalanceNaira : walletNaira;
+      if (avail < pkg.weeklyCostNaira) {
+        return {
+          ok: false,
+          msg: `Need ₦${pkg.weeklyCostNaira.toLocaleString()} in ${payFrom === 'BANK' ? 'Bank' : 'Cash'} for ${pkg.name}.`,
+        };
+      }
+      const nextWallet = payFrom === 'WALLET' ? walletNaira - pkg.weeklyCostNaira : walletNaira;
+      const nextBank = payFrom === 'BANK' ? bankBalanceNaira - pkg.weeklyCostNaira : bankBalanceNaira;
+      const newAd: BusinessWeeklyAdCampaign = {
+        id: `bizad-${businessId}-${Date.now()}`,
+        businessId,
+        businessName,
+        businessType,
+        channel: pkg.channel,
+        packageId: pkg.id,
+        packageName: pkg.name,
+        weeklyCostNaira: pkg.weeklyCostNaira,
+        salesBoostPercent: pkg.salesBoostPercent,
+        dailyRevenueBonusNaira: pkg.dailyRevenueBonusNaira,
+        startDay: currentDay,
+        expiresDay: currentDay + 7,
+      };
+      const logEntry: FinanceLogEntry = {
+        id: `fin-bizad-${Date.now()}`,
+        title: `7-Day ${pkg.channel} Ad (${businessName}): ${pkg.name}`,
+        amount: pkg.weeklyCostNaira,
+        kind: 'DEBIT',
+        category: 'BUSINESS',
+        time: gameStateRef.current.shiftClockDisplay || '08:00 AM',
+        dayNumber: currentDay,
+      };
+      const nextLogs = [logEntry, ...(saveData.financeLogs || gameStateRef.current.financeLogs || [])].slice(0, 40);
+      const nextAds = [
+        newAd,
+        ...(saveData.businessWeeklyAds || []).filter((a) => currentDay < a.expiresDay),
+      ];
+      updateSave({
+        businessWeeklyAds: nextAds,
+        walletNaira: nextWallet,
+        bankBalanceNaira: nextBank,
+        financeLogs: nextLogs,
+      });
+      setGameState((prev) => ({
+        ...prev,
+        walletNaira: nextWallet,
+        bankBalanceNaira: nextBank,
+        financeLogs: nextLogs,
+      }));
+      soundEngine.playUpgradeChime();
+      const msg = `Launched 7-day ${pkg.channel} campaign "${pkg.name}" for ${businessName} (+${pkg.salesBoostPercent}% sales & +₦${pkg.dailyRevenueBonusNaira.toLocaleString()}/day until Day ${newAd.expiresDay})!`;
+      addFeedMessage(`📻🤳 ${msg}`);
+      return { ok: true, msg };
+    },
+    [
+      saveData.dayNumber,
+      saveData.businessWeeklyAds,
+      saveData.financeLogs,
+      bankBalanceNaira,
+      walletNaira,
       gameState.dayNumber,
       updateSave,
       addFeedMessage,
@@ -12957,6 +14912,18 @@ export default function App() {
         }
       }
 
+      const globalRollTick = computeGlobalDayRolloverEffects({
+        save: saveData,
+        targetDay: nextDayNum,
+        clockDisplay: nextClock,
+        bankBalanceNaira: nextBank,
+      });
+      if (globalRollTick.didRun) {
+        nextBank = globalRollTick.nextBankBalanceNaira;
+        if (globalRollTick.logs.length > 0) extraLogs.push(...globalRollTick.logs);
+        if (globalRollTick.smsNotices.length > 0) extraSms.push(...globalRollTick.smsNotices);
+      }
+
       const anySettled =
         wireDrip.totalSettledNaira > 0 ||
         wireDrip.logs.length > 0 ||
@@ -12964,7 +14931,11 @@ export default function App() {
         exportWeekly.logs.length > 0 ||
         cbcTotalNetNaira > 0 ||
         unilagDailySalaryPaid > 0 ||
-        (saveData.cbcCompanies || []).length > 0;
+        (saveData.cbcCompanies || []).length > 0 ||
+        (globalRollTick.didRun &&
+          (globalRollTick.logs.length > 0 ||
+            globalRollTick.smsNotices.length > 0 ||
+            Object.keys(globalRollTick.patch).length > 1));
 
       if (anySettled) {
         const mergedLogs = [
@@ -12984,18 +14955,15 @@ export default function App() {
           dailyBankInflowNaira: 0,
           lastBankInflowDay: nextDayNum,
           financeLogs: mergedLogs,
+          ...(globalRollTick.didRun ? globalRollTick.patch : {}),
         });
+        const tickSms = [...extraSms, ...exportWeekly.smsNotices, ...wireDrip.smsNotices];
         setGameState((prev) => ({
           ...prev,
           walletNaira: nextWallet,
           bankBalanceNaira: nextBank,
           financeLogs: mergedLogs,
-          messages: [
-            ...extraSms,
-            ...exportWeekly.smsNotices,
-            ...wireDrip.smsNotices,
-            ...(prev.messages || []),
-          ].slice(0, 35),
+          ...(tickSms.length > 0 ? { messages: mergePhoneMessages(tickSms, prev.messages || []) } : {}),
         }));
         if (wireDrip.totalSettledNaira > 0) {
           addFeedMessage(`🕶️ WIRE COLE 3-DAY PAYOUT: +₦${wireDrip.totalSettledNaira.toLocaleString()} pushed to your account!`);
@@ -13009,18 +14977,19 @@ export default function App() {
         if (unilagDailySalaryPaid > 0) {
           addFeedMessage(`🎓 CAREER RETAINER PAID: +₦${unilagDailySalaryPaid.toLocaleString()} salary credited to Bank!`);
         }
-      } else if (saveData.lastBankInflowDay !== nextDayNum) {
-        updateSave({ dailyBankInflowNaira: 0, lastBankInflowDay: nextDayNum });
+        if (globalRollTick.didRun) {
+          globalRollTick.feedMessages.forEach((m) => addFeedMessage(m));
+        }
+      } else if (saveData.lastBankInflowDay !== nextDayNum || globalRollTick.didRun) {
+        updateSave({
+          dailyBankInflowNaira: 0,
+          lastBankInflowDay: nextDayNum,
+          ...(globalRollTick.didRun ? globalRollTick.patch : {}),
+        });
       }
     },
     [
-      saveData.ramazonShipments,
-      saveData.wireColePayoutTickets,
-      saveData.exportPayoutTickets,
-      saveData.cbcCompanies,
-      saveData.officeEmployees,
-      saveData.unilagEnrollment,
-      saveData.lastBankInflowDay,
+      saveData,
       updateSave,
       addFeedMessage,
     ]
@@ -15002,6 +16971,13 @@ export default function App() {
       setIsPhoneOpen(false);
       setIsTabletOpen(true);
     },
+    ownedExportBusinesses: saveData.ownedExportBusinesses || [],
+    islandDealership: saveData.islandDealership,
+    businessWeeklyAds: saveData.businessWeeklyAds || [],
+    onLaunchBusinessWeeklyAd: handleLaunchBusinessWeeklyAd,
+    portStoredVehicles: saveData.portStoredVehicles || [],
+    accidentRepairTasks: saveData.accidentRepairTasks || [],
+    ownedAutoParts: saveData.ownedAutoParts || {},
   };
 
   const homeEcosystemProps = {
@@ -15105,6 +17081,15 @@ export default function App() {
     phoneHotspotEnabled: Boolean(saveData.phoneHotspotEnabled),
     hotspotConnectedLaptop: Boolean(saveData.hotspotConnectedLaptop),
     onConnectHotspot: () => handleToggleHotspotDevice('LAPTOP', true),
+    laptopTunnelConnected: Boolean(saveData.laptopTunnelConnected),
+    laptopTunnelNode: (saveData.laptopTunnelNode as ProxyTunnelNodeId) || 'nl-ams',
+    laptopTunnelIp: saveData.laptopTunnelIp || '185.220.101.42',
+    proxySocksExpiresDay: saveData.proxySocksExpiresDay ?? 0,
+    proxySocksAutoRenew: saveData.proxySocksAutoRenew !== false,
+    onToggleLaptopTunnel: handleToggleLaptopTunnel,
+    onSwitchTunnelNode: handleSwitchTunnelNode,
+    onRotateTunnelIp: handleRotateTunnelIp,
+    onToggleProxyAutoRenew: handleToggleProxyAutoRenew,
   };
 
   const inventoryRepairProps = {
@@ -15642,6 +17627,18 @@ export default function App() {
               onSellImportedVehicle={handleSellImportedVehicle}
               onEquipVehicle={handleEquipVehicleFromDealership}
               onBuyAcCompressorAtLadipo={handleBuyLadipoAcCompressor}
+              dayNumber={saveData.dayNumber || gameState.dayNumber || 1}
+              portStoredVehicles={saveData.portStoredVehicles || []}
+              islandDealership={saveData.islandDealership}
+              businessWeeklyAds={saveData.businessWeeklyAds || []}
+              onSellPortVehicle={handleSellPortVehicle}
+              onAcquireIslandDealership={handleAcquireIslandDealership}
+              onStockIslandDealership={handleStockIslandDealership}
+              onUpdateLotAskingPrice={handleUpdateLotAskingPrice}
+              onSellLotVehicle={handleSellLotVehicle}
+              onWithdrawDealershipBank={handleWithdrawDealershipBank}
+              onSpawnNpcImportInquiry={handleSpawnNpcImportInquiry}
+              onNegotiateNpcOrder={handleNegotiateNpcOrder}
             />
           </Suspense>
           </ErrorBoundary>
@@ -17315,6 +19312,17 @@ export default function App() {
             onOpenMyBiz={() => {
               openPhoneWithCheck('MY_BIZ');
             }}
+            portStoredVehicles={saveData.portStoredVehicles || []}
+            ownedAutoParts={saveData.ownedAutoParts || {}}
+            accidentRepairTasks={saveData.accidentRepairTasks || []}
+            mechanicRepairJobs={saveData.mechanicRepairJobs || []}
+            islandDealership={saveData.islandDealership}
+            onDrivePortVehicle={handleDrivePortVehicle}
+            onTowPortVehicle={handleTowPortVehicle}
+            onSellPortVehicle={handleSellPortVehicle}
+            onBuyAutoPartLocal={handleBuyAutoPartLocal}
+            onStartMechanicWeekRepair={handleStartMechanicWeekRepair}
+            onClaimMechanicVehicle={handleClaimMechanicVehicle}
           />
           </Suspense>
           </ErrorBoundary>
@@ -18161,6 +20169,18 @@ export default function App() {
             onSellImportedVehicle={handleSellImportedVehicle}
             onEquipVehicle={handleEquipVehicleFromDealership}
             onBuyAcCompressorAtLadipo={handleBuyLadipoAcCompressor}
+            dayNumber={saveData.dayNumber || gameState.dayNumber || 1}
+            portStoredVehicles={saveData.portStoredVehicles || []}
+            islandDealership={saveData.islandDealership}
+            businessWeeklyAds={saveData.businessWeeklyAds || []}
+            onSellPortVehicle={handleSellPortVehicle}
+            onAcquireIslandDealership={handleAcquireIslandDealership}
+            onStockIslandDealership={handleStockIslandDealership}
+            onUpdateLotAskingPrice={handleUpdateLotAskingPrice}
+            onSellLotVehicle={handleSellLotVehicle}
+            onWithdrawDealershipBank={handleWithdrawDealershipBank}
+            onSpawnNpcImportInquiry={handleSpawnNpcImportInquiry}
+            onNegotiateNpcOrder={handleNegotiateNpcOrder}
           />
         </Suspense>
         </ErrorBoundary>

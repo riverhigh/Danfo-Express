@@ -51,6 +51,9 @@ import {
   LAPTOP_PRIVACY_TIERS,
   LaptopFraudScenario,
   PC_SOFTWARE_CATALOG,
+  PROXY_SOCKS_MONTHLY_PRICE_NAIRA,
+  PROXY_TUNNEL_NODES,
+  ProxyTunnelNodeId,
   TRACE_SCRUB_COOLDOWN_DAYS,
   TRACE_SCRUB_COST_NAIRA,
   TRACE_SCRUB_REDUCTION,
@@ -104,7 +107,19 @@ interface LaptopOSModalProps {
   hasSolar: boolean;
   isUberRegistered: boolean;
   alabaWholesaleRevenueTotal?: number;
-  onBuyPrivacyUpgrade: (tier: 'VPN' | 'SOCKS5', payFrom: 'WALLET' | 'BANK') => boolean;
+  onBuyPrivacyUpgrade: (
+    tier: 'VPN' | 'SOCKS5' | 'PROXY_SOCKS_MONTHLY',
+    payFrom: 'WALLET' | 'BANK'
+  ) => boolean;
+  laptopTunnelConnected?: boolean;
+  laptopTunnelNode?: ProxyTunnelNodeId;
+  laptopTunnelIp?: string;
+  proxySocksExpiresDay?: number;
+  proxySocksAutoRenew?: boolean;
+  onToggleLaptopTunnel?: () => { ok: boolean; msg: string };
+  onSwitchTunnelNode?: (nodeId: ProxyTunnelNodeId) => void;
+  onRotateTunnelIp?: () => string;
+  onToggleProxyAutoRenew?: () => void;
   onExecuteDarkwebKit: (kit: DarkwebMarketKit) => boolean;
   onMoveLaptopBtcToNaijaVest?: (btcAmount: number) => boolean;
   onOpenPhoneForNaijaVest?: () => void;
@@ -221,6 +236,15 @@ export const LaptopOSModal: React.FC<LaptopOSModalProps> = ({
   isUberRegistered,
   alabaWholesaleRevenueTotal = 0,
   onBuyPrivacyUpgrade,
+  laptopTunnelConnected = false,
+  laptopTunnelNode = 'nl-ams',
+  laptopTunnelIp = '185.220.101.42',
+  proxySocksExpiresDay = 0,
+  proxySocksAutoRenew = true,
+  onToggleLaptopTunnel,
+  onSwitchTunnelNode,
+  onRotateTunnelIp,
+  onToggleProxyAutoRenew,
   onExecuteDarkwebKit,
   homeBroadband,
   mobileDataMb = 0,
@@ -293,7 +317,13 @@ export const LaptopOSModal: React.FC<LaptopOSModalProps> = ({
     softwareSet.add('VPN');
     softwareSet.add('SOCKS5');
   }
+  if (laptopPrivacyTier === 'PROXY_SOCKS_MONTHLY') {
+    softwareSet.add('VPN');
+    softwareSet.add('SOCKS5');
+    softwareSet.add('PROXY_SOCKS_MONTHLY');
+  }
 
+  const hasSocksGrade = laptopPrivacyTier === 'SOCKS5' || laptopPrivacyTier === 'PROXY_SOCKS_MONTHLY';
   const hasFraudOS = softwareSet.has('FRAUD_OS');
   const hasSpoofRelay = softwareSet.has('SPOOF_RELAY');
   const hasTraceScrubber = softwareSet.has('TRACE_SCRUBBER');
@@ -302,7 +332,12 @@ export const LaptopOSModal: React.FC<LaptopOSModalProps> = ({
     if (!isOpen || !activeScenario || laptopBroken) return;
     const timer = window.setInterval(() => {
       setSuspicion((prev) => {
-        const baseStep = laptopPrivacyTier === 'SOCKS5' ? 1.9 : 2.9;
+        const baseStep =
+          laptopPrivacyTier === 'PROXY_SOCKS_MONTHLY'
+            ? 1.35
+            : hasSocksGrade
+              ? 1.9
+              : 2.9;
         const relayMult = hasSpoofRelay ? 0.7 : 1.0;
         const step = baseStep * activeScenario.suspicionMultiplier * relayMult;
         const next = Math.min(100, prev + step);
@@ -417,7 +452,17 @@ export const LaptopOSModal: React.FC<LaptopOSModalProps> = ({
   });
 
   const activePrivacy = LAPTOP_PRIVACY_TIERS[laptopPrivacyTier];
-  const hasDarkwebTunnel = laptopPrivacyTier === 'VPN' || laptopPrivacyTier === 'SOCKS5';
+  const hasDarkwebTunnel =
+    laptopPrivacyTier === 'VPN' ||
+    laptopPrivacyTier === 'SOCKS5' ||
+    laptopPrivacyTier === 'PROXY_SOCKS_MONTHLY';
+  const isTunnelActiveNow = hasDarkwebTunnel && laptopTunnelConnected;
+  const activeTunnelNode =
+    PROXY_TUNNEL_NODES.find((n) => n.id === laptopTunnelNode) || PROXY_TUNNEL_NODES[0];
+  const proxyDaysLeft =
+    laptopPrivacyTier === 'PROXY_SOCKS_MONTHLY'
+      ? Math.max(0, proxySocksExpiresDay - dayNumber)
+      : 0;
   const totalNairaAvailable = payFrom === 'BANK' ? bankBalanceNaira : walletNaira;
   const homeWifiOnline = Boolean(
     atHome &&
@@ -541,7 +586,7 @@ export const LaptopOSModal: React.FC<LaptopOSModalProps> = ({
       if (res.ok) soundEngine.playUpgradeChime();
       return;
     }
-    if (softId === 'VPN' || softId === 'SOCKS5') {
+    if (softId === 'VPN' || softId === 'SOCKS5' || softId === 'PROXY_SOCKS_MONTHLY') {
       const ok = onBuyPrivacyUpgrade(softId, payFrom);
       if (ok) {
         soundEngine.playUpgradeChime();
@@ -749,7 +794,11 @@ export const LaptopOSModal: React.FC<LaptopOSModalProps> = ({
               <div className="p-2.5 rounded-xl bg-slate-950/80 border border-white/10">
                 <div className="text-[10px] text-slate-400">Network Tunnel</div>
                 <div className="mt-0.5 font-semibold text-white truncate">
-                  {hasDarkwebTunnel ? activePrivacy.name : 'Unprotected IP'}
+                  {isTunnelActiveNow
+                    ? `${activePrivacy.name} · ${activeTunnelNode.flag} ${laptopTunnelIp}`
+                    : hasDarkwebTunnel
+                      ? `${activePrivacy.name} (Disconnected)`
+                      : 'Unprotected IP'}
                 </div>
               </div>
               <div className="p-2.5 rounded-xl bg-slate-950/80 border border-white/10">
@@ -934,6 +983,114 @@ export const LaptopOSModal: React.FC<LaptopOSModalProps> = ({
               </div>
             </div>
 
+            {/* Interactive VPN / SOCKS5 / Proxy SOCKS Tunnel Control Bar */}
+            <div className="flex flex-wrap items-center justify-between gap-2 px-3 py-2 rounded-xl bg-slate-900/80 border border-white/10 text-[11px] shrink-0">
+              <div className="flex items-center gap-2 min-w-0 flex-wrap">
+                <button
+                  type="button"
+                  onClick={() => {
+                    if (!hasDarkwebTunnel) {
+                      setSection('STORE');
+                      setFeedback({
+                        text: 'Install VPN, SOCKS5, or ₦1M/mo Proxy SOCKS in Software Market first.',
+                        kind: 'err',
+                      });
+                      return;
+                    }
+                    if (onToggleLaptopTunnel) {
+                      const res = onToggleLaptopTunnel();
+                      setFeedback({ text: res.msg, kind: res.ok ? 'ok' : 'err' });
+                      if (res.ok) soundEngine.playUpgradeChime();
+                    }
+                  }}
+                  className={`min-h-[30px] px-2.5 py-1 rounded-lg font-bold flex items-center gap-1.5 cursor-pointer transition whitespace-nowrap ${
+                    isTunnelActiveNow
+                      ? 'bg-emerald-500/20 border border-emerald-400/50 text-emerald-300'
+                      : hasDarkwebTunnel
+                        ? 'bg-amber-400/20 border border-amber-400/50 text-amber-200 hover:bg-amber-400/30'
+                        : 'bg-rose-500/15 border border-rose-500/40 text-rose-300'
+                  }`}
+                >
+                  <span
+                    className={`w-2 h-2 rounded-full ${
+                      isTunnelActiveNow
+                        ? 'bg-emerald-400 animate-pulse'
+                        : hasDarkwebTunnel
+                          ? 'bg-amber-300'
+                          : 'bg-rose-400'
+                    }`}
+                  />
+                  <span>
+                    {isTunnelActiveNow
+                      ? `${activePrivacy.name} ON (-${Math.round((1 - activePrivacy.traceMultiplier) * 100)}% Trace)`
+                      : hasDarkwebTunnel
+                        ? `${activePrivacy.name} OFF · Click to Connect`
+                        : 'No Proxy · Install in Market'}
+                  </span>
+                </button>
+
+                {hasDarkwebTunnel && (
+                  <>
+                    <select
+                      value={laptopTunnelNode}
+                      onChange={(e) => {
+                        const nodeId = e.target.value as ProxyTunnelNodeId;
+                        onSwitchTunnelNode?.(nodeId);
+                        const node = PROXY_TUNNEL_NODES.find((n) => n.id === nodeId);
+                        setFeedback({
+                          text: `Exit tunnel switched to ${node?.flag || ''} ${node?.label || nodeId}.`,
+                          kind: 'ok',
+                        });
+                      }}
+                      className="min-h-[30px] px-2 py-1 rounded-lg bg-slate-950 border border-white/15 text-[11px] font-mono text-slate-200 cursor-pointer"
+                    >
+                      {PROXY_TUNNEL_NODES.map((node) => (
+                        <option key={node.id} value={node.id}>
+                          {node.flag} {node.label} ({node.latencyMs}ms)
+                        </option>
+                      ))}
+                    </select>
+
+                    <button
+                      type="button"
+                      onClick={() => {
+                        const nextIp = onRotateTunnelIp?.() || laptopTunnelIp;
+                        setFeedback({
+                          text: `Rotated virtual endpoint IP → ${nextIp}`,
+                          kind: 'ok',
+                        });
+                      }}
+                      className="min-h-[30px] px-2 py-1 rounded-lg bg-slate-950 hover:bg-slate-800 border border-white/15 text-[11px] font-mono text-sky-300 cursor-pointer whitespace-nowrap"
+                      title="Rotate outbound proxy IP"
+                    >
+                      IP: {laptopTunnelIp} ↻
+                    </button>
+                  </>
+                )}
+              </div>
+
+              {laptopPrivacyTier === 'PROXY_SOCKS_MONTHLY' && (
+                <div className="flex items-center gap-2 font-mono text-[10px]">
+                  <span className="px-2 py-0.5 rounded bg-fuchsia-500/20 border border-fuchsia-400/40 text-fuchsia-200">
+                    ₦1M/mo · {proxyDaysLeft}d left
+                  </span>
+                  {onToggleProxyAutoRenew && (
+                    <button
+                      type="button"
+                      onClick={onToggleProxyAutoRenew}
+                      className={`px-2 py-0.5 rounded border cursor-pointer ${
+                        proxySocksAutoRenew
+                          ? 'bg-emerald-500/20 border-emerald-400/40 text-emerald-300'
+                          : 'bg-slate-950 border-white/15 text-slate-400'
+                      }`}
+                    >
+                      Auto-Renew: {proxySocksAutoRenew ? 'ON' : 'OFF'}
+                    </button>
+                  )}
+                </div>
+              )}
+            </div>
+
             {/* Active Rounded OS Window Frame */}
             <div className="flex-1 min-h-0 rounded-2xl bg-slate-950/90 backdrop-blur-xl border border-white/12 shadow-[0_18px_50px_rgba(0,0,0,0.65)] flex flex-col overflow-hidden">
               {/* macOS / Linux Window Titlebar */}
@@ -1087,10 +1244,10 @@ export const LaptopOSModal: React.FC<LaptopOSModalProps> = ({
                       <div className="p-6 rounded-2xl bg-slate-900/60 border border-rose-500/35 text-center space-y-3">
                         <ShieldAlert className="w-9 h-9 text-rose-400 mx-auto" />
                         <div className="text-sm font-bold text-white">
-                          VPN or SOCKS5 Proxy Required for Fraud OS
+                          VPN, SOCKS5, or Proxy SOCKS Required for Fraud OS
                         </div>
                         <p className="text-xs text-slate-400 max-w-md mx-auto">
-                          Open Software Market to install WireGuard VPN (₦180,000), Residential SOCKS5 (₦650,000), and Fraud OS v4 (₦320,000).
+                          Open Software Market to install WireGuard VPN (₦180,000 · -45% trace), Residential SOCKS5 (₦650,000 · -50% trace), or Enterprise Proxy SOCKS (₦{PROXY_SOCKS_MONTHLY_PRICE_NAIRA.toLocaleString()}/mo · -85% trace).
                         </p>
                         <button
                           type="button"
@@ -1098,6 +1255,29 @@ export const LaptopOSModal: React.FC<LaptopOSModalProps> = ({
                           className="min-h-[44px] px-4 py-2 rounded-xl bg-sky-500 hover:bg-sky-400 text-slate-950 font-bold text-xs cursor-pointer"
                         >
                           Go to Software Market
+                        </button>
+                      </div>
+                    ) : !isTunnelActiveNow ? (
+                      <div className="p-6 rounded-2xl bg-slate-900/60 border border-amber-500/40 text-center space-y-3">
+                        <Lock className="w-9 h-9 text-amber-300 mx-auto" />
+                        <div className="text-sm font-bold text-amber-200">
+                          {activePrivacy.name} Tunnel Disconnected
+                        </div>
+                        <p className="text-xs text-slate-400 max-w-md mx-auto">
+                          Your {activePrivacy.name} client is installed, but you must connect an exit node before routing Fraud OS spoof payloads.
+                        </p>
+                        <button
+                          type="button"
+                          onClick={() => {
+                            if (onToggleLaptopTunnel) {
+                              const res = onToggleLaptopTunnel();
+                              setFeedback({ text: res.msg, kind: res.ok ? 'ok' : 'err' });
+                              if (res.ok) soundEngine.playUpgradeChime();
+                            }
+                          }}
+                          className="min-h-[44px] px-4 py-2 rounded-xl bg-emerald-400 hover:bg-emerald-300 text-slate-950 font-bold text-xs cursor-pointer"
+                        >
+                          Connect {activePrivacy.name} ({activeTunnelNode.flag} {activeTunnelNode.label})
                         </button>
                       </div>
                     ) : activeScenario ? (
@@ -1290,7 +1470,7 @@ export const LaptopOSModal: React.FC<LaptopOSModalProps> = ({
                         <div className="lg:col-span-6 lg:order-2">
                           {inspectedScenario && (() => {
                             const lockedSocks5 =
-                              inspectedScenario.tierRequired === 'SOCKS5' && laptopPrivacyTier !== 'SOCKS5';
+                              inspectedScenario.tierRequired === 'SOCKS5' && !hasSocksGrade;
                             const lockedOs = Boolean(inspectedScenario.requiresFraudOS && !hasFraudOS);
                             const effRange = getScenarioEffectivePayoutRange(
                               inspectedScenario,
@@ -1436,7 +1616,7 @@ export const LaptopOSModal: React.FC<LaptopOSModalProps> = ({
                             {filteredScenarios.map((sc) => {
                               const isSelected = inspectedScenario?.id === sc.id;
                               const lockedSocks5 =
-                                sc.tierRequired === 'SOCKS5' && laptopPrivacyTier !== 'SOCKS5';
+                                sc.tierRequired === 'SOCKS5' && !hasSocksGrade;
                               const lockedOs = Boolean(sc.requiresFraudOS && !hasFraudOS);
                               const effScRange = getScenarioEffectivePayoutRange(
                                 sc,
@@ -1630,10 +1810,10 @@ export const LaptopOSModal: React.FC<LaptopOSModalProps> = ({
                       <div className="p-6 rounded-2xl bg-slate-900/60 border border-rose-500/40 text-center space-y-3">
                         <ShieldAlert className="w-9 h-9 text-rose-400 mx-auto" />
                         <div className="text-sm font-bold text-rose-200">
-                          Exposed IP — VPN or SOCKS5 Proxy Required
+                          Exposed IP — VPN, SOCKS5, or Proxy SOCKS Required
                         </div>
                         <p className="text-xs text-slate-400 max-w-lg mx-auto">
-                          Accessing .onion escrow nodes without a VPN or SOCKS5 Proxy exposes your home IP directly to LFCC monitors.
+                          Accessing .onion escrow nodes without an active tunnel exposes your home IP directly to LFCC monitors.
                         </p>
                         <button
                           type="button"
@@ -1641,6 +1821,29 @@ export const LaptopOSModal: React.FC<LaptopOSModalProps> = ({
                           className="min-h-[44px] px-4 py-2 rounded-xl bg-sky-500 hover:bg-sky-400 text-slate-950 font-bold text-xs cursor-pointer"
                         >
                           Open Software Market
+                        </button>
+                      </div>
+                    ) : !isTunnelActiveNow ? (
+                      <div className="p-6 rounded-2xl bg-slate-900/60 border border-amber-500/40 text-center space-y-3">
+                        <Lock className="w-9 h-9 text-amber-300 mx-auto" />
+                        <div className="text-sm font-bold text-amber-200">
+                          Tunnel Disconnected — Connect Before Entering .onion
+                        </div>
+                        <p className="text-xs text-slate-400 max-w-lg mx-auto">
+                          Click below to connect your {activePrivacy.name} exit node ({activeTunnelNode.flag} {activeTunnelNode.label}) before browsing .onion drops.
+                        </p>
+                        <button
+                          type="button"
+                          onClick={() => {
+                            if (onToggleLaptopTunnel) {
+                              const res = onToggleLaptopTunnel();
+                              setFeedback({ text: res.msg, kind: res.ok ? 'ok' : 'err' });
+                              if (res.ok) soundEngine.playUpgradeChime();
+                            }
+                          }}
+                          className="min-h-[44px] px-4 py-2 rounded-xl bg-emerald-400 hover:bg-emerald-300 text-slate-950 font-bold text-xs cursor-pointer"
+                        >
+                          Connect {activePrivacy.name} Tunnel Now
                         </button>
                       </div>
                     ) : (

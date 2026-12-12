@@ -414,6 +414,19 @@ export interface PrivacyTierSpec {
   description: string;
 }
 
+export const PROXY_SOCKS_MONTHLY_PRICE_NAIRA = 1_000_000;
+
+export const PROXY_TUNNEL_NODES = [
+  { id: 'nl-ams', flag: '🇳🇱', label: 'Amsterdam NL-04', ipPrefix: '185.220.101', latencyMs: 42 },
+  { id: 'de-fra', flag: '🇩🇪', label: 'Frankfurt DE-09', ipPrefix: '194.165.16', latencyMs: 38 },
+  { id: 'ch-zrh', flag: '🇨🇭', label: 'Zurich CH-02', ipPrefix: '179.43.154', latencyMs: 49 },
+  { id: 'uk-lon', flag: '🇬🇧', label: 'London UK-05', ipPrefix: '185.107.56', latencyMs: 34 },
+  { id: 'sg-sin', flag: '🇸🇬', label: 'Singapore SG-11', ipPrefix: '103.253.145', latencyMs: 88 },
+  { id: 'ca-yyz', flag: '🇨🇦', label: 'Toronto CA-07', ipPrefix: '198.98.51', latencyMs: 65 },
+] as const;
+
+export type ProxyTunnelNodeId = (typeof PROXY_TUNNEL_NODES)[number]['id'];
+
 export const LAPTOP_PRIVACY_TIERS: Record<LaptopPrivacyTier, PrivacyTierSpec> = {
   NONE: {
     id: 'NONE',
@@ -437,10 +450,19 @@ export const LAPTOP_PRIVACY_TIERS: Record<LaptopPrivacyTier, PrivacyTierSpec> = 
     id: 'SOCKS5',
     name: 'Residential SOCKS5 Proxy',
     priceNaira: 650_000,
-    traceReductionPercent: 80,
-    traceMultiplier: 0.2,
-    exposedRiskLabel: 'Rotating Clean IPs (-80% Trace)',
-    description: 'Clean rotating residential IPs that cut LFCC digital trace buildup by 80% on big runs.',
+    traceReductionPercent: 50,
+    traceMultiplier: 0.5,
+    exposedRiskLabel: 'Rotating Clean IPs (-50% Trace)',
+    description: 'Clean rotating residential IPs that cut LFCC digital trace buildup by 50% (rebalanced -30% protection).',
+  },
+  PROXY_SOCKS_MONTHLY: {
+    id: 'PROXY_SOCKS_MONTHLY',
+    name: 'Dedicated Proxy SOCKS Pro (₦1M/mo)',
+    priceNaira: PROXY_SOCKS_MONTHLY_PRICE_NAIRA,
+    traceReductionPercent: 85,
+    traceMultiplier: 0.15,
+    exposedRiskLabel: 'Dedicated Clean Mesh (-85% Trace)',
+    description: 'Monthly ₦1,000,000 dedicated proxy SOCKS tunnel with IP rotation, zero-log nodes & -85% LFCC trace reduction.',
   },
 };
 
@@ -453,6 +475,7 @@ export interface PCSoftwareSpec {
   summary: string;
   effectText: string;
   prerequisite?: LaptopSoftwareId;
+  isMonthlySubscription?: boolean;
 }
 
 export const PC_SOFTWARE_CATALOG: PCSoftwareSpec[] = [
@@ -462,17 +485,27 @@ export const PC_SOFTWARE_CATALOG: PCSoftwareSpec[] = [
     category: 'PRIVACY',
     priceNaira: 180_000,
     badge: '-45% TRACE',
-    summary: 'Masks local ISP routing so .onion marketplaces and Low-Risk Fraud Ops can run.',
-    effectText: 'Unlocks .onion Market + Risk Tiers 1–2',
+    summary: 'Masks local ISP routing with selectable exit nodes so .onion marketplaces and Low-Risk Fraud Ops can run.',
+    effectText: 'Unlocks .onion Market + Active Tunnel Routing (-45% Trace)',
   },
   {
     id: 'SOCKS5',
     name: 'Residential SOCKS5 Proxy',
     category: 'PRIVACY',
     priceNaira: 650_000,
-    badge: '-80% TRACE',
-    summary: 'Rotating residential exit nodes that slash LFCC trace buildup across heavy payloads.',
-    effectText: 'Cuts trace gain by 80% on all runs',
+    badge: '-50% TRACE',
+    summary: 'Residential exit nodes with live IP rotation. Rebalanced (-30% protection) to 50% trace shielding.',
+    effectText: 'Cuts trace gain by 50% & unlocks Tier 3+ SOCKS5 targets',
+  },
+  {
+    id: 'PROXY_SOCKS_MONTHLY',
+    name: 'Proxy SOCKS Enterprise (Monthly)',
+    category: 'PRIVACY',
+    priceNaira: PROXY_SOCKS_MONTHLY_PRICE_NAIRA,
+    badge: '-85% TRACE · ₦1M/MO',
+    summary: 'Premium ₦1,000,000/month dedicated SOCKS proxy mesh with multi-hop IP cycling and anti-DPI shielding.',
+    effectText: 'Maximum -85% trace protection + fastest suspicion slowdown (30d cycle)',
+    isMonthlySubscription: true,
   },
   {
     id: 'FRAUD_OS',

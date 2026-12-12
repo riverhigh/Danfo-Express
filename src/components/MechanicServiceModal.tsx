@@ -18,12 +18,18 @@ import {
   AC_COMPRESSOR_FAIL_THRESHOLD,
   getAcCompressorReplacementPrice,
 } from '../game/dealershipData';
-import { REPAIR_PART_MAP } from '../game/economyData';
+import { AUTO_PART_IMPORT_MAP, REPAIR_PART_MAP } from '../game/economyData';
 import {
   VEHICLE_HIDDEN_STORAGE_PRICE_NAIRA,
   VEHICLE_STORAGE_MAX_ITEMS,
 } from '../game/storageSystem';
-import { BusUpgrades, VehicleMaintenanceState } from '../types/game';
+import {
+  AccidentRepairTask,
+  BusUpgrades,
+  MechanicRepairJob,
+  PortStoredVehicle,
+  VehicleMaintenanceState,
+} from '../types/game';
 
 interface MechanicServiceModalProps {
   workshop: {
@@ -56,6 +62,18 @@ interface MechanicServiceModalProps {
   onInstallHiddenStorage?: () => { ok: boolean; msg: string };
   streetHeat?: number;
   onResprayVehicleClearHeat?: (payFrom?: 'WALLET' | 'BANK') => { ok: boolean; msg: string };
+  bankBalanceNaira?: number;
+  ownedAutoParts?: Record<string, number>;
+  accidentRepairTasks?: AccidentRepairTask[];
+  mechanicRepairJobs?: MechanicRepairJob[];
+  portStoredVehicles?: PortStoredVehicle[];
+  hasIslandDealership?: boolean;
+  onBuyAutoPartLocal?: (partId: string, payFrom: 'WALLET' | 'BANK') => { ok: boolean; msg: string };
+  onStartMechanicWeekRepair?: (taskId: string, payFrom: 'WALLET' | 'BANK') => { ok: boolean; msg: string };
+  onClaimMechanicVehicle?: (
+    jobId: string,
+    destination: 'EQUIP' | 'GARAGE' | 'ISLAND_DEALERSHIP'
+  ) => { ok: boolean; msg: string };
   onServiceApplied: (params: {
     newHeat?: number;
     newComfort?: number;
@@ -117,9 +135,18 @@ export const MechanicServiceModal: React.FC<MechanicServiceModalProps> = ({
   onInstallHiddenStorage,
   streetHeat = 0,
   onResprayVehicleClearHeat,
+  bankBalanceNaira = 0,
+  ownedAutoParts = {},
+  accidentRepairTasks = [],
+  mechanicRepairJobs = [],
+  hasIslandDealership = false,
+  onBuyAutoPartLocal,
+  onStartMechanicWeekRepair,
+  onClaimMechanicVehicle,
   onServiceApplied,
 }) => {
   const [activeTab, setActiveTab] = useState<'REPAIRS' | 'BODYWORK'>('REPAIRS');
+  const [partPayFrom, setPartPayFrom] = useState<'WALLET' | 'BANK'>('WALLET');
   const [activeMessage, setActiveMessage] = useState<string | null>(null);
   const [isServicing, setIsServicing] = useState<boolean>(false);
   const [draftBodyColor, setDraftBodyColor] = useState<string>(bodyColorHex || '#facc15');
@@ -589,8 +616,225 @@ export const MechanicServiceModal: React.FC<MechanicServiceModalProps> = ({
               </button>
             </div>
 
-            {/* Accidented Salvage Parts List */}
-            {damagedParts.length > 0 && (
+            {/* Accidented Car Tasks & 1-Week Restoration Bay */}
+            {(accidentRepairTasks.some((t) => t.status !== 'COMPLETED') ||
+              mechanicRepairJobs.length > 0) && (
+              <div className="p-3 bg-gradient-to-b from-rose-950/45 to-stone-900 border border-rose-500/50 rounded-xl space-y-2.5">
+                <div className="flex flex-wrap items-center justify-between gap-2">
+                  <div className="text-xs font-black font-['Bungee'] text-rose-300">
+                    🛠️ ACCIDENT RESTORATION &amp; 1-WEEK BAY
+                  </div>
+                  <div className="flex items-center gap-1 text-[9.5px] font-mono">
+                    <button
+                      type="button"
+                      onClick={() => setPartPayFrom('WALLET')}
+                      className={`px-2 py-0.5 rounded cursor-pointer ${
+                        partPayFrom === 'WALLET'
+                          ? 'bg-emerald-400 text-stone-950 font-black'
+                          : 'bg-stone-800 text-stone-300'
+                      }`}
+                    >
+                      Cash ₦{safeWalletNaira.toLocaleString()}
+                    </button>
+                    <button
+                      type="button"
+                      onClick={() => setPartPayFrom('BANK')}
+                      className={`px-2 py-0.5 rounded cursor-pointer ${
+                        partPayFrom === 'BANK'
+                          ? 'bg-sky-400 text-stone-950 font-black'
+                          : 'bg-stone-800 text-stone-300'
+                      }`}
+                    >
+                      Bank ₦{bankBalanceNaira.toLocaleString()}
+                    </button>
+                  </div>
+                </div>
+
+                {/* Active 7-Day Mechanic Jobs */}
+                {mechanicRepairJobs.map((job) => {
+                  const daysLeft = Math.max(0, job.readyDay - safeDayNumber);
+                  return (
+                    <div
+                      key={job.id}
+                      className={`p-2.5 rounded-xl border space-y-2 ${
+                        job.completed
+                          ? 'bg-emerald-950/45 border-emerald-400/60'
+                          : 'bg-stone-950 border-amber-400/50'
+                      }`}
+                    >
+                      <div className="flex items-center justify-between gap-2">
+                        <div className="min-w-0">
+                          <div className="text-xs font-black text-white truncate">
+                            {job.vehicleName}
+                          </div>
+                          <div className="text-[10px] font-mono text-stone-300">
+                            {job.completed
+                              ? '✅ 1-Week Restoration Complete · Mechanic DM Sent!'
+                              : `⏳ In Restoration Bay · Ready Day ${job.readyDay} (${daysLeft}d left · DM when done)`}
+                          </div>
+                        </div>
+                        <span
+                          className={`px-2 py-0.5 rounded text-[9px] font-mono font-black shrink-0 ${
+                            job.completed
+                              ? 'bg-emerald-400 text-stone-950'
+                              : 'bg-amber-400/20 text-amber-300 border border-amber-400/40'
+                          }`}
+                        >
+                          {job.completed ? 'READY' : `${daysLeft}D LEFT`}
+                        </span>
+                      </div>
+
+                      {job.completed && onClaimMechanicVehicle && (
+                        <div className="grid grid-cols-2 sm:grid-cols-3 gap-1.5">
+                          <button
+                            type="button"
+                            onClick={() => {
+                              const res = onClaimMechanicVehicle(job.id, 'EQUIP');
+                              setActiveMessage(res.msg);
+                              if (res.ok) soundEngine.playUpgradeChime();
+                            }}
+                            className="py-1.5 px-2 rounded-lg bg-emerald-400 hover:bg-emerald-300 text-stone-950 font-black text-[10px] cursor-pointer"
+                          >
+                            Drive Restored Car
+                          </button>
+                          <button
+                            type="button"
+                            onClick={() => {
+                              const res = onClaimMechanicVehicle(job.id, 'GARAGE');
+                              setActiveMessage(res.msg);
+                              if (res.ok) soundEngine.playUpgradeChime();
+                            }}
+                            className="py-1.5 px-2 rounded-lg bg-sky-400 hover:bg-sky-300 text-stone-950 font-black text-[10px] cursor-pointer"
+                          >
+                            Send to Garage
+                          </button>
+                          {hasIslandDealership && (
+                            <button
+                              type="button"
+                              onClick={() => {
+                                const res = onClaimMechanicVehicle(job.id, 'ISLAND_DEALERSHIP');
+                                setActiveMessage(res.msg);
+                                if (res.ok) soundEngine.playUpgradeChime();
+                              }}
+                              className="py-1.5 px-2 rounded-lg bg-amber-400 hover:bg-amber-300 text-stone-950 font-black text-[10px] cursor-pointer col-span-2 sm:col-span-1"
+                            >
+                              Send to Island Lot
+                            </button>
+                          )}
+                        </div>
+                      )}
+                    </div>
+                  );
+                })}
+
+                {/* Active Repair Tasks Requiring Missing Parts */}
+                {accidentRepairTasks
+                  .filter((t) => t.status === 'AWAITING_PARTS' || t.status === 'AT_MECHANIC')
+                  .map((task) => {
+                    const missingCounts: Record<string, number> = {};
+                    task.missingParts.forEach((pid) => {
+                      missingCounts[pid] = (missingCounts[pid] || 0) + 1;
+                    });
+                    const allPartsReady = Object.entries(missingCounts).every(
+                      ([pid, need]) => (ownedAutoParts[pid] || 0) >= need
+                    );
+                    const laborFee = 45000;
+                    const availFunds = partPayFrom === 'BANK' ? bankBalanceNaira : safeWalletNaira;
+
+                    return (
+                      <div
+                        key={task.id}
+                        className="p-2.5 rounded-xl bg-stone-950 border border-stone-800 space-y-2"
+                      >
+                        <div className="flex items-start justify-between gap-2">
+                          <div>
+                            <div className="text-xs font-black text-white">{task.vehicleName}</div>
+                            <div className="text-[10px] font-mono text-stone-400">
+                              Task: Collect missing parts (buy locally or import via Phone → Apapa Port) &amp; deliver for 7-day rebuild.
+                            </div>
+                          </div>
+                          <span className="px-1.5 py-0.5 rounded bg-rose-500/20 text-rose-300 text-[9px] font-mono font-black shrink-0">
+                            {task.location === 'PORT_YARD' ? 'AT PORT' : 'SALVAGE TASK'}
+                          </span>
+                        </div>
+
+                        <div className="space-y-1.5">
+                          {task.missingParts.map((partId, idx) => {
+                            const partMeta = AUTO_PART_IMPORT_MAP[partId] || REPAIR_PART_MAP[partId];
+                            const ownedQty = ownedAutoParts[partId] || 0;
+                            const hasPart = ownedQty > 0;
+                            const localCost =
+                              AUTO_PART_IMPORT_MAP[partId]?.localPriceNaira ??
+                              REPAIR_PART_MAP[partId]?.priceNaira ??
+                              150000;
+                            return (
+                              <div
+                                key={`${task.id}-${partId}-${idx}`}
+                                className="p-2 rounded-lg bg-stone-900 border border-stone-800 flex items-center justify-between gap-2"
+                              >
+                                <div className="flex items-center gap-2 min-w-0">
+                                  <span className="text-base shrink-0">{partMeta?.icon || '🔩'}</span>
+                                  <div className="min-w-0">
+                                    <div className="text-[11px] font-bold text-white truncate">
+                                      {partMeta?.name || partId}
+                                    </div>
+                                    <div className="text-[9.5px] font-mono text-stone-400">
+                                      {hasPart ? (
+                                        <span className="text-emerald-300 font-bold">
+                                          ✓ In Crate (×{ownedQty})
+                                        </span>
+                                      ) : (
+                                        <span className="text-amber-300">
+                                          Missing · Buy here or import at Port
+                                        </span>
+                                      )}
+                                    </div>
+                                  </div>
+                                </div>
+                                {!hasPart && onBuyAutoPartLocal && (
+                                  <button
+                                    type="button"
+                                    disabled={availFunds < localCost || isServicing}
+                                    onClick={() => {
+                                      const res = onBuyAutoPartLocal(partId, partPayFrom);
+                                      setActiveMessage(res.msg);
+                                      if (res.ok) soundEngine.playUpgradeChime();
+                                    }}
+                                    className="px-2.5 py-1 rounded-lg bg-amber-400 hover:bg-amber-300 disabled:bg-stone-800 disabled:text-stone-500 text-stone-950 font-black text-[9.5px] font-['Bungee'] shrink-0 cursor-pointer"
+                                  >
+                                    ₦{localCost.toLocaleString()} · BUY
+                                  </button>
+                                )}
+                              </div>
+                            );
+                          })}
+                        </div>
+
+                        {onStartMechanicWeekRepair && (
+                          <button
+                            type="button"
+                            disabled={!allPartsReady || availFunds < laborFee || isServicing}
+                            onClick={() => {
+                              const res = onStartMechanicWeekRepair(task.id, partPayFrom);
+                              setActiveMessage(res.msg);
+                              if (res.ok) soundEngine.playUpgradeChime();
+                            }}
+                            className="w-full py-2 rounded-lg bg-sky-400 hover:bg-sky-300 disabled:bg-stone-800 disabled:text-stone-500 text-stone-950 font-black text-[10px] font-['Bungee'] cursor-pointer"
+                          >
+                            {!allPartsReady
+                              ? 'BUY OR IMPORT ALL MISSING PARTS FIRST'
+                              : `DELIVER CAR & PARTS FOR 1-WEEK FIX · ₦${laborFee.toLocaleString()} LABOR`}
+                          </button>
+                        )}
+                      </div>
+                    );
+                  })}
+              </div>
+            )}
+
+            {/* Legacy Salvage Quick-Fix Parts (for active equipped car without task record) */}
+            {damagedParts.length > 0 &&
+              !accidentRepairTasks.some((t) => t.vehicleId === busId && t.status !== 'COMPLETED') && (
               <div className="p-3 bg-rose-950/35 border border-rose-500/50 rounded-xl space-y-2">
                 <div className="text-xs font-black font-['Bungee'] text-rose-300">
                   🚧 ACCIDENT SALVAGE PARTS ({damagedParts.length} DAMAGED)

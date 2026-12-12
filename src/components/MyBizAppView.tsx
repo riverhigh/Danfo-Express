@@ -2,6 +2,9 @@ import React, { useMemo, useState } from 'react';
 import {
   Building2,
   Landmark,
+  Megaphone,
+  Radio,
+  Sparkles,
   Store,
   Users,
   MapPin,
@@ -13,12 +16,18 @@ import {
   Trash2,
 } from 'lucide-react';
 import {
+  BusinessAdTargetType,
+  BusinessWeeklyAdCampaign,
   CbcBusinessCategory,
   CbcCompanyRecord,
   HomeStorageBox,
+  IslandDealershipState,
   LeasedOfficeRecord,
   OfficeNpcEmployeeRecord,
+  OwnedBusinessRecord,
+  OwnedExportBusinessRecord,
   RamazonItemId,
+  RentedCommercialProperty,
 } from '../types/game';
 import {
   MAX_CBC_COMPANIES,
@@ -28,6 +37,7 @@ import {
   CBC_STORE_CATALOG,
   OFFICE_SPACES_FOR_RENT,
   OFFICE_NPC_CANDIDATES,
+  WEEKLY_BUSINESS_AD_PACKAGES,
 } from '../game/economyData';
 import {
   RAMAZON_CATALOG,
@@ -94,9 +104,21 @@ interface MyBizAppViewProps {
     itemId: RamazonItemId,
     qty: number
   ) => { ok: boolean; earnedNaira: number; msg: string };
+  ownedBusinesses?: OwnedBusinessRecord[];
+  rentedCommercial?: RentedCommercialProperty[];
+  ownedExportBusinesses?: OwnedExportBusinessRecord[];
+  islandDealership?: IslandDealershipState;
+  businessWeeklyAds?: BusinessWeeklyAdCampaign[];
+  onLaunchBusinessWeeklyAd?: (
+    businessId: string,
+    businessName: string,
+    businessType: BusinessAdTargetType,
+    packageId: string,
+    payFrom: 'BANK' | 'WALLET'
+  ) => { ok: boolean; msg: string };
 }
 
-type MyBizTab = 'CBC' | 'STORE' | 'OFFICES' | 'HR';
+type MyBizTab = 'CBC' | 'STORE' | 'OFFICES' | 'HR' | 'ADS';
 
 export const MyBizAppView: React.FC<MyBizAppViewProps> = ({
   walletNaira,
@@ -120,11 +142,18 @@ export const MyBizAppView: React.FC<MyBizAppViewProps> = ({
   homeStorageBoxes = [],
   lastRamazonOfficeSaleDay = 0,
   onSellRamazonAtOwnOffice,
+  ownedBusinesses = [],
+  rentedCommercial = [],
+  ownedExportBusinesses = [],
+  islandDealership,
+  businessWeeklyAds = [],
+  onLaunchBusinessWeeklyAd,
 }) => {
   const [tab, setTab] = useState<MyBizTab>('CBC');
   const [newName, setNewName] = useState('');
   const [newCategory, setNewCategory] = useState<CbcBusinessCategory>('PHONES_GADGETS');
   const [payFrom, setPayFrom] = useState<'BANK' | 'WALLET'>('BANK');
+  const [selectedAdBizId, setSelectedAdBizId] = useState<string>('');
   const [selectedCompanyId, setSelectedCompanyId] = useState<string>(cbcCompanies[0]?.id || '');
   const [selectedOfficeId, setSelectedOfficeId] = useState<string>(
     leasedOffices[0]?.officeId || OFFICE_SPACES_FOR_RENT[0].id
@@ -180,13 +209,14 @@ export const MyBizAppView: React.FC<MyBizAppViewProps> = ({
         </div>
 
         {/* Sub-nav */}
-        <div className="grid grid-cols-4 gap-1 mt-2.5">
+        <div className="grid grid-cols-5 gap-1 mt-2.5">
           {(
             [
               { id: 'CBC', label: 'CBC', icon: Building2 },
-              { id: 'STORE', label: 'Store & Wash', icon: Store },
+              { id: 'STORE', label: 'Store', icon: Store },
               { id: 'OFFICES', label: 'Offices', icon: MapPin },
-              { id: 'HR', label: 'NPC HR', icon: Users },
+              { id: 'HR', label: 'HR', icon: Users },
+              { id: 'ADS', label: 'Ads', icon: Megaphone },
             ] as const
           ).map((item) => {
             const Icon = item.icon;
@@ -196,14 +226,14 @@ export const MyBizAppView: React.FC<MyBizAppViewProps> = ({
                 key={item.id}
                 type="button"
                 onClick={() => setTab(item.id)}
-                className={`py-1.5 px-1 rounded-lg text-[10px] font-bold flex items-center justify-center gap-1 transition-all ${
+                className={`py-1.5 px-1 rounded-lg text-[10px] font-bold flex items-center justify-center gap-1 transition-all cursor-pointer ${
                   active
                     ? 'bg-emerald-500 text-slate-950 shadow-sm'
                     : 'bg-slate-800/80 text-slate-300 hover:bg-slate-800'
                 }`}
               >
-                <Icon className="w-3 h-3" />
-                <span>{item.label}</span>
+                <Icon className="w-3 h-3 shrink-0" />
+                <span className="truncate">{item.label}</span>
               </button>
             );
           })}
@@ -1059,6 +1089,221 @@ export const MyBizAppView: React.FC<MyBizAppViewProps> = ({
             )}
           </>
         )}
+
+        {/* TAB 5: WEEKLY BUSINESS ADS (RADIO & INFLUENCERS) */}
+        {tab === 'ADS' && (() => {
+          const allOwnedBusinesses: Array<{
+            id: string;
+            name: string;
+            type: BusinessAdTargetType;
+            badge: string;
+          }> = [
+            ...(islandDealership && islandDealership.ownership !== 'NONE'
+              ? [
+                  {
+                    id: 'island_dealership',
+                    name: islandDealership.name,
+                    type: 'ISLAND_DEALERSHIP' as const,
+                    badge: 'Island Auto Dealer',
+                  },
+                ]
+              : []),
+            ...cbcCompanies.map((c) => ({
+              id: c.id,
+              name: c.name,
+              type: 'CBC_STORE' as const,
+              badge: 'CBC Store',
+            })),
+            ...ownedBusinesses.map((b) => ({
+              id: b.id,
+              name: b.name,
+              type: 'AGENCY_BIZ' as const,
+              badge: 'Agency Business',
+            })),
+            ...rentedCommercial.map((r) => ({
+              id: r.id,
+              name: r.name,
+              type: 'COMMERCIAL_RENTAL' as const,
+              badge: 'Commercial Space',
+            })),
+            ...ownedExportBusinesses.map((ex) => ({
+              id: ex.businessId,
+              name: ex.name,
+              type: 'EXPORT_BIZ' as const,
+              badge: 'NAHCO Export',
+            })),
+          ];
+
+          const targetBiz =
+            allOwnedBusinesses.find((b) => b.id === selectedAdBizId) || allOwnedBusinesses[0] || null;
+          const activeCampaigns = businessWeeklyAds.filter((a) => dayNumber < a.expiresDay);
+          const availFunds = payFrom === 'BANK' ? bankBalanceNaira : walletNaira;
+
+          return (
+            <div className="space-y-3">
+              <div className="rounded-xl bg-gradient-to-r from-amber-950/60 to-fuchsia-950/60 border border-amber-400/35 p-3 space-y-1.5">
+                <div className="flex items-center justify-between gap-2">
+                  <div className="text-xs font-black text-amber-300 flex items-center gap-1.5">
+                    <Megaphone className="w-4 h-4" />
+                    <span>Weekly Business Promotions (7-Day Runs)</span>
+                  </div>
+                  <div className="flex items-center gap-1 text-[10px]">
+                    <button
+                      type="button"
+                      onClick={() => setPayFrom('BANK')}
+                      className={`px-2 py-0.5 rounded font-bold cursor-pointer ${
+                        payFrom === 'BANK' ? 'bg-indigo-500 text-white' : 'bg-slate-800 text-slate-300'
+                      }`}
+                    >
+                      Bank
+                    </button>
+                    <button
+                      type="button"
+                      onClick={() => setPayFrom('WALLET')}
+                      className={`px-2 py-0.5 rounded font-bold cursor-pointer ${
+                        payFrom === 'WALLET' ? 'bg-emerald-500 text-slate-950' : 'bg-slate-800 text-slate-300'
+                      }`}
+                    >
+                      Cash
+                    </button>
+                  </div>
+                </div>
+                <p className="text-[10.5px] text-slate-300 leading-relaxed">
+                  Book weekly <strong className="text-sky-300">Radio jingles</strong> or <strong className="text-fuchsia-300">Influencer shoutouts</strong> per business to boost daily sales, payouts, and Island Dealership VIP orders.
+                </p>
+              </div>
+
+              {activeCampaigns.length > 0 && (
+                <div className="space-y-1.5">
+                  <div className="text-[10px] font-bold text-emerald-300 uppercase tracking-wider">
+                    Live Weekly Campaigns ({activeCampaigns.length})
+                  </div>
+                  {activeCampaigns.map((camp) => {
+                    const daysLeft = Math.max(0, camp.expiresDay - dayNumber);
+                    return (
+                      <div
+                        key={camp.id}
+                        className="rounded-xl bg-emerald-950/35 border border-emerald-500/40 p-2.5 flex items-center justify-between gap-2"
+                      >
+                        <div className="min-w-0">
+                          <div className="text-xs font-black text-white truncate">
+                            {camp.channel === 'RADIO' ? '📻' : '🤳'} {camp.businessName} · {camp.packageName}
+                          </div>
+                          <div className="text-[10px] text-emerald-300 font-mono">
+                            +{camp.salesBoostPercent}% Sales Lift · +₦{camp.dailyRevenueBonusNaira.toLocaleString()}/day
+                          </div>
+                        </div>
+                        <span className="px-2 py-0.5 rounded bg-emerald-500/20 text-emerald-200 text-[10px] font-mono font-bold shrink-0">
+                          {daysLeft}d left
+                        </span>
+                      </div>
+                    );
+                  })}
+                </div>
+              )}
+
+              {allOwnedBusinesses.length === 0 ? (
+                <div className="rounded-xl bg-slate-900 border border-white/10 p-4 text-center text-xs text-slate-400">
+                  Own or lease a CBC Company, Agency Business, Commercial Shop, Export Brand, or Island Car Dealership first to launch weekly ads!
+                </div>
+              ) : (
+                <>
+                  <div className="space-y-1">
+                    <label className="text-[10px] font-bold text-slate-400 uppercase">
+                      Select Business to Promote
+                    </label>
+                    <select
+                      value={targetBiz?.id || ''}
+                      onChange={(e) => setSelectedAdBizId(e.target.value)}
+                      className="w-full bg-slate-900 border border-slate-700 rounded-lg px-2.5 py-2 text-xs font-bold text-white"
+                    >
+                      {allOwnedBusinesses.map((b) => (
+                        <option key={b.id} value={b.id}>
+                          {b.name} ({b.badge})
+                        </option>
+                      ))}
+                    </select>
+                  </div>
+
+                  <div className="space-y-2">
+                    {WEEKLY_BUSINESS_AD_PACKAGES.map((pkg) => {
+                      const alreadyActive = Boolean(
+                        targetBiz &&
+                          activeCampaigns.some(
+                            (a) => a.businessId === targetBiz.id && a.channel === pkg.channel
+                          )
+                      );
+                      const canAfford = availFunds >= pkg.weeklyCostNaira;
+                      return (
+                        <div
+                          key={pkg.id}
+                          className="rounded-xl bg-slate-900 border border-white/10 p-3 space-y-2"
+                        >
+                          <div className="flex items-start justify-between gap-2">
+                            <div className="min-w-0">
+                              <div className="flex items-center gap-1.5 flex-wrap">
+                                {pkg.channel === 'RADIO' ? (
+                                  <Radio className="w-3.5 h-3.5 text-sky-300 shrink-0" />
+                                ) : (
+                                  <Sparkles className="w-3.5 h-3.5 text-fuchsia-300 shrink-0" />
+                                )}
+                                <span className="text-xs font-black text-white">{pkg.name}</span>
+                                <span
+                                  className={`px-1.5 py-0.5 rounded text-[9px] font-mono font-bold ${
+                                    pkg.channel === 'RADIO'
+                                      ? 'bg-sky-500/20 text-sky-300'
+                                      : 'bg-fuchsia-500/20 text-fuchsia-300'
+                                  }`}
+                                >
+                                  {pkg.channel} · 7D
+                                </span>
+                              </div>
+                              <p className="text-[10px] text-slate-400 mt-0.5">{pkg.description}</p>
+                            </div>
+                            <div className="text-right font-mono shrink-0">
+                              <div className="text-xs font-black text-amber-300">
+                                ₦{pkg.weeklyCostNaira.toLocaleString()}
+                              </div>
+                              <div className="text-[9.5px] text-emerald-300">
+                                +{pkg.salesBoostPercent}% boost
+                              </div>
+                            </div>
+                          </div>
+
+                          <div className="flex items-center justify-between gap-2 text-[10px] font-mono text-slate-300">
+                            <span>Daily Lift: +₦{pkg.dailyRevenueBonusNaira.toLocaleString()}/day</span>
+                            <button
+                              type="button"
+                              disabled={!targetBiz || alreadyActive || !canAfford || !onLaunchBusinessWeeklyAd}
+                              onClick={() => {
+                                if (!targetBiz || !onLaunchBusinessWeeklyAd) return;
+                                const res = onLaunchBusinessWeeklyAd(
+                                  targetBiz.id,
+                                  targetBiz.name,
+                                  targetBiz.type,
+                                  pkg.id,
+                                  payFrom
+                                );
+                                showResult(res);
+                              }}
+                              className="px-3 py-1.5 rounded-lg bg-amber-400 hover:bg-amber-300 disabled:bg-slate-800 disabled:text-slate-500 text-slate-950 font-black cursor-pointer"
+                            >
+                              {alreadyActive
+                                ? `${pkg.channel} Active ✓`
+                                : !canAfford
+                                  ? 'Insufficient Funds'
+                                  : `Launch 7d Ad`}
+                            </button>
+                          </div>
+                        </div>
+                      );
+                    })}
+                  </div>
+                </>
+              )}
+            </div>
+          );
+        })()}
       </div>
     </div>
   );

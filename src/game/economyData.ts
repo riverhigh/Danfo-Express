@@ -1,4 +1,4 @@
-import { DrugItemId, ExportBusinessCatalogItem, HotelDefinition } from '../types/game';
+import { BusinessAdChannel, DrugItemId, ExportBusinessCatalogItem, HotelDefinition } from '../types/game';
 
 export interface AgencyBusinessListing {
   id: string;
@@ -1350,5 +1350,171 @@ export const DARKWEB_ILLEGAL_DEALS: DarkwebIllegalDealSpec[] = [
     description: 'Encrypted fixer clears your plates from patrol logs, wiping -35% Street Heat immediately.',
   },
 ];
+
+export interface AutoPartCatalogSpec {
+  id: string;
+  name: string;
+  icon: string;
+  localPriceNaira: number;
+  importCostNaira: number;
+  importClearingFeeNaira: number;
+  desc: string;
+}
+
+export const AUTO_PART_IMPORT_CATALOG: AutoPartCatalogSpec[] = [
+  {
+    id: 'ENGINE_BLOCK',
+    name: 'Tokunbo Complete Engine Block',
+    icon: '🔧',
+    localPriceNaira: 680_000,
+    importCostNaira: 420_000,
+    importClearingFeeNaira: 95_000,
+    desc: 'Replaces missing or seized engine block on accidented/salvage cars.',
+  },
+  ...MECHANIC_REPAIR_PARTS.map((p) => ({
+    id: p.id,
+    name: p.name,
+    icon: p.icon,
+    localPriceNaira: p.priceNaira,
+    importCostNaira: Math.round(p.priceNaira * 0.62),
+    importClearingFeeNaira: Math.round(p.priceNaira * 0.16),
+    desc: p.desc,
+  })),
+];
+
+export const AUTO_PART_IMPORT_MAP: Record<string, AutoPartCatalogSpec> = Object.fromEntries(
+  AUTO_PART_IMPORT_CATALOG.map((p) => [p.id, p])
+);
+
+export const ISLAND_CAR_DEALERSHIP_CONFIG = {
+  defaultName: 'Eko Island Motors',
+  district: 'Adeola Odeku / VI · Lagos Island',
+  buyPriceNaira: 300_000_000,
+  monthlyRentNaira: 3_000_000,
+  rentCycleDays: 30,
+  mechanicRepairDays: 7,
+  npcImportDeadlineDays: 30,
+  towToGarageFeeNaira: 45_000,
+  towToMechanicFeeNaira: 55_000,
+  towToDealershipFeeNaira: 75_000,
+  towPortToGarageFee: 45_000,
+  towPortToMechanicFee: 55_000,
+  towPortToDealershipFee: 75_000,
+  location: {
+    id: 'landmark-island-auto-pavilion',
+    name: 'Victoria Island Auto Dealership Row',
+    district: 'Adeola Odeku / VI · Lagos Island',
+    x: 112,
+    z: 6180,
+  },
+} as const;
+
+export interface DealershipUpsellOption {
+  id: string;
+  label: string;
+  priceNaira: number;
+  priceBoostPercent: number;
+  patienceCost: number;
+  desc: string;
+}
+
+export const DEALERSHIP_UPSELL_OPTIONS: DealershipUpsellOption[] = [
+  {
+    id: 'CERAMIC_COAT',
+    label: 'Nano Ceramic Gloss Coat',
+    priceNaira: 450_000,
+    priceBoostPercent: 8,
+    patienceCost: 12,
+    desc: 'Showroom ceramic finish (+₦450k deal value).',
+  },
+  {
+    id: 'EXTENDED_WARRANTY',
+    label: '1-Year Drivetrain Warranty',
+    priceNaira: 650_000,
+    priceBoostPercent: 10,
+    patienceCost: 16,
+    desc: 'Dealer guarantee on engine & gearbox (+₦650k deal value).',
+  },
+  {
+    id: 'ARMORED_TINT',
+    label: 'VIP Ceramic Tint & GPS Tracker',
+    priceNaira: 380_000,
+    priceBoostPercent: 7,
+    patienceCost: 11,
+    desc: 'Privacy film & Island anti-theft telemetry (+₦380k deal value).',
+  },
+  {
+    id: 'CHAUFFEUR_DELIVERY',
+    label: 'White-Glove Island Delivery',
+    priceNaira: 250_000,
+    priceBoostPercent: 5,
+    patienceCost: 8,
+    desc: 'Enclosed flatbed drop to Ikoyi/VI residence (+₦250k deal value).',
+  },
+];
+
+export interface WeeklyBusinessAdPackage {
+  id: string;
+  channel: BusinessAdChannel;
+  name: string;
+  tierName: string;
+  weeklyCostNaira: number;
+  salesBoostPercent: number;
+  dailyRevenueBonusNaira: number;
+  description: string;
+}
+
+export const WEEKLY_BUSINESS_AD_PACKAGES: WeeklyBusinessAdPackage[] = [
+  {
+    id: 'radio-drive-spot',
+    channel: 'RADIO',
+    name: 'Lagos Radio Morning Spot (7d)',
+    tierName: 'Lagos Radio Morning Spot (7d)',
+    weeklyCostNaira: 120_000,
+    salesBoostPercent: 25,
+    dailyRevenueBonusNaira: 35_000,
+    description: '7-day FM commute shoutouts (+25% customer flow & +₦35k/day sales lift).',
+  },
+  {
+    id: 'radio-prime-takeover',
+    channel: 'RADIO',
+    name: 'Prime Drive-Time Radio Jingle (7d)',
+    tierName: 'Prime Drive-Time Radio Jingle (7d)',
+    weeklyCostNaira: 280_000,
+    salesBoostPercent: 40,
+    dailyRevenueBonusNaira: 85_000,
+    description: '7-day Wazobia/Beat FM rush-hour campaign (+40% buyers & +₦85k/day lift).',
+  },
+  {
+    id: 'influencer-street-reel',
+    channel: 'INFLUENCER',
+    name: 'Lagos Lifestyle Influencer Reel (7d)',
+    tierName: 'Lagos Lifestyle Influencer Reel (7d)',
+    weeklyCostNaira: 180_000,
+    salesBoostPercent: 35,
+    dailyRevenueBonusNaira: 55_000,
+    description: '7-day TundeHeadbutt & street creator promos (+35% sales & VIP leads).',
+  },
+  {
+    id: 'influencer-island-mega',
+    channel: 'INFLUENCER',
+    name: 'Island Celebrity & Auto Creator Pack (7d)',
+    tierName: 'Island Celebrity & Auto Creator Pack (7d)',
+    weeklyCostNaira: 450_000,
+    salesBoostPercent: 60,
+    dailyRevenueBonusNaira: 140_000,
+    description: '7-day Island luxury takeover (+60% high-spender inquiries & +₦140k/day lift).',
+  },
+];
+
+export const NPC_IMPORT_BUYER_POOL = [
+  { name: 'Chief Adewale "Oil Baron" Balogun', role: 'Oil & Gas Tycoon', avatar: '🎩', isHighSpender: true, toleranceMin: 1.24, toleranceMax: 1.38 },
+  { name: 'Folake "Ikoyi Estates" Williams', role: 'Real Estate Mogul', avatar: '💎', isHighSpender: true, toleranceMin: 1.18, toleranceMax: 1.32 },
+  { name: 'Emeka "Tech Founder" Okafor', role: 'Fintech CEO', avatar: '🕶️', isHighSpender: true, toleranceMin: 1.16, toleranceMax: 1.29 },
+  { name: 'Alhaji Musa "Port Magnate" Danjuma', role: 'Maritime Executive', avatar: '💼', isHighSpender: true, toleranceMin: 1.25, toleranceMax: 1.40 },
+  { name: 'Tobi "Lekki Penthouse" Adeyemi', role: 'Entertainment Promoter', avatar: '🥂', isHighSpender: false, toleranceMin: 1.10, toleranceMax: 1.22 },
+  { name: 'Dr. Chinedu "VI Clinic" Nwosu', role: 'Private Surgeon', avatar: '🩺', isHighSpender: true, toleranceMin: 1.17, toleranceMax: 1.30 },
+] as const;
+
 
 

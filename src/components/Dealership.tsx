@@ -1,16 +1,20 @@
 import React, { useState, useEffect, useRef, useMemo } from 'react';
 import {
-  X,
-  Star,
-  ShoppingCart,
-  CheckCircle2,
-  Zap,
-  Users,
-  TrendingUp,
+  Building2,
   Coins,
-  Ship,
-  Snowflake,
+  CheckCircle2,
   Fuel,
+  Handshake,
+  Landmark,
+  Megaphone,
+  Ship,
+  ShoppingCart,
+  Snowflake,
+  Star,
+  TrendingUp,
+  Users,
+  X,
+  Zap,
 } from 'lucide-react';
 import { soundEngine } from '../audio/soundEngine';
 import {
@@ -27,7 +31,18 @@ import {
   computeVehicleResaleValuation,
   computeImportedUnitResaleValuation,
 } from '../game/dealershipData';
-import { HiredBusContract, ImportedResaleVehicleUnit, VehicleMaintenanceState } from '../types/game';
+import {
+  DEALERSHIP_UPSELL_OPTIONS,
+  ISLAND_CAR_DEALERSHIP_CONFIG,
+} from '../game/economyData';
+import {
+  BusinessWeeklyAdCampaign,
+  HiredBusContract,
+  ImportedResaleVehicleUnit,
+  IslandDealershipState,
+  PortStoredVehicle,
+  VehicleMaintenanceState,
+} from '../types/game';
 
 export const VEHICLES = DEALERSHIP_VEHICLES;
 
@@ -47,6 +62,7 @@ interface DealershipProps {
   onClose: () => void;
   walletNaira: number;
   bankBalanceNaira?: number;
+  dayNumber?: number;
   streetCred: number;
   ownedVehicles: string[];
   selectedBusId?: string;
@@ -55,11 +71,45 @@ interface DealershipProps {
   vehicleMaintenance?: Record<string, VehicleMaintenanceState>;
   hiredContracts?: HiredBusContract[];
   importedResaleUnits?: ImportedResaleVehicleUnit[];
-  onPurchase: (vehicle: { id: string; name: string; price: number }) => void;
+  portStoredVehicles?: PortStoredVehicle[];
+  islandDealership?: IslandDealershipState;
+  businessWeeklyAds?: BusinessWeeklyAdCampaign[];
+  onPurchase: (vehicle: {
+    id: string;
+    name: string;
+    price: number;
+    isAccidented?: boolean;
+    damagedParts?: string[];
+  }) => void;
   onSellVehicle?: (vehicleId: string, payoutTarget: 'BANK' | 'WALLET') => boolean;
   onSellImportedVehicle?: (unitId: string, payoutTarget?: 'BANK' | 'WALLET') => boolean;
+  onSellPortVehicle?: (
+    portVehicleId: string,
+    payoutTarget: 'BANK' | 'WALLET'
+  ) => { ok: boolean; msg: string };
   onEquipVehicle?: (vehicleId: string) => void;
   onBuyAcCompressorAtLadipo?: (vehicleId?: string) => boolean;
+  onAcquireIslandDealership?: (
+    mode: 'BUY' | 'RENT',
+    payFrom: 'BANK' | 'WALLET'
+  ) => { ok: boolean; msg: string };
+  onStockIslandDealership?: (
+    sourceType: 'PORT' | 'IMPORTED_UNIT' | 'OWNED',
+    sourceId: string,
+    askingPriceNaira?: number
+  ) => { ok: boolean; msg: string };
+  onUpdateLotAskingPrice?: (lotId: string, nextPriceNaira: number) => void;
+  onSellLotVehicle?: (
+    lotId: string,
+    payoutTarget: 'COMPANY_BANK' | 'BANK' | 'WALLET'
+  ) => { ok: boolean; msg: string };
+  onWithdrawDealershipBank?: (amountNaira: number) => { ok: boolean; msg: string };
+  onSpawnNpcImportInquiry?: () => { ok: boolean; msg: string };
+  onNegotiateNpcOrder?: (
+    orderId: string,
+    action: 'COUNTER_5' | 'COUNTER_10' | 'TOGGLE_UPSELL' | 'ACCEPT' | 'REJECT' | 'DELIVER',
+    upsellId?: string
+  ) => { ok: boolean; msg: string };
 }
 
 const DEALER_GRADIENTS: Record<DealershipId, string> = {
@@ -86,6 +136,7 @@ export const Dealership: React.FC<DealershipProps> = ({
   onClose,
   walletNaira,
   bankBalanceNaira = 0,
+  dayNumber = 1,
   ownedVehicles,
   selectedBusId,
   initialDealershipId = 'LADIPO',
@@ -93,15 +144,29 @@ export const Dealership: React.FC<DealershipProps> = ({
   vehicleMaintenance = {},
   hiredContracts = [],
   importedResaleUnits = [],
+  portStoredVehicles = [],
+  islandDealership,
+  businessWeeklyAds = [],
   onPurchase,
   onSellVehicle,
   onSellImportedVehicle,
+  onSellPortVehicle,
   onEquipVehicle,
   onBuyAcCompressorAtLadipo,
+  onAcquireIslandDealership,
+  onStockIslandDealership,
+  onUpdateLotAskingPrice,
+  onSellLotVehicle,
+  onWithdrawDealershipBank,
+  onSpawnNpcImportInquiry,
+  onNegotiateNpcOrder,
 }) => {
   const [activeDealershipId, setActiveDealershipId] = useState<DealershipId>(initialDealershipId);
   const [showNpcFeed, setShowNpcFeed] = useState(false);
   const [showResellTab, setShowResellTab] = useState(false);
+  const [showIslandDealerTab, setShowIslandDealerTab] = useState(false);
+  const [islandPayFrom, setIslandPayFrom] = useState<'BANK' | 'WALLET'>('BANK');
+  const [dealerNotice, setDealerNotice] = useState<{ ok: boolean; msg: string } | null>(null);
   const [selectedVehicle, setSelectedVehicle] = useState<DealershipVehicleSpec | null>(null);
   const [showPurchaseAnim, setShowPurchaseAnim] = useState(false);
   const [purchasedVehicleName, setPurchasedVehicleName] = useState('');
@@ -115,6 +180,8 @@ export const Dealership: React.FC<DealershipProps> = ({
       setSelectedVehicle(null);
       setShowNpcFeed(false);
       setShowResellTab(false);
+      setShowIslandDealerTab(false);
+      setDealerNotice(null);
     }
   }, [isOpen, initialDealershipId]);
 
@@ -155,12 +222,23 @@ export const Dealership: React.FC<DealershipProps> = ({
 
   if (!isOpen) return null;
 
-  const handleBuy = (vehicle: DealershipVehicleSpec) => {
-    if (totalAvailableFunds < vehicle.price) return;
+  const handleBuy = (vehicle: DealershipVehicleSpec, asAccidented: boolean = false) => {
+    const buyPrice = asAccidented
+      ? vehicle.accidentedPriceNaira || Math.max(250_000, Math.round((vehicle.price * 0.48) / 25000) * 25000)
+      : vehicle.price;
+    if (totalAvailableFunds < buyPrice) return;
     soundEngine.playUpgradeChime();
-    setPurchasedVehicleName(vehicle.name);
+    setPurchasedVehicleName(asAccidented ? `${vehicle.name} (Accidented Salvage)` : vehicle.name);
     setPurchasedVehicleIcon(VEHICLE_ICONS[vehicle.category] || '🚘');
-    onPurchase({ id: vehicle.id, name: vehicle.name, price: vehicle.price });
+    onPurchase({
+      id: vehicle.id,
+      name: vehicle.name,
+      price: buyPrice,
+      isAccidented: asAccidented,
+      damagedParts: asAccidented
+        ? vehicle.requiredRepairParts || ['ENGINE_BLOCK', 'RADIATOR', 'BUMPER_FRAME']
+        : undefined,
+    });
     setShowPurchaseAnim(true);
     if (purchaseTimerRef.current !== null) {
       window.clearTimeout(purchaseTimerRef.current);
@@ -225,10 +303,11 @@ export const Dealership: React.FC<DealershipProps> = ({
           </div>
         </div>
 
-        {/* 5 Dealerships Selector + Resell Fleet + NPC Buyers Tab */}
+        {/* 5 Dealerships Selector + My Island Dealer + Resell Fleet + NPC Buyers Tab */}
         <div className="flex items-center gap-1.5 px-3 py-2.5 bg-stone-900/90 border-b border-stone-800 overflow-x-auto no-scrollbar shrink-0">
           {DEALERSHIP_SHOWROOMS.map((d) => {
-            const active = !showNpcFeed && !showResellTab && activeDealershipId === d.id;
+            const active =
+              !showNpcFeed && !showResellTab && !showIslandDealerTab && activeDealershipId === d.id;
             return (
               <button
                 key={d.id}
@@ -236,6 +315,7 @@ export const Dealership: React.FC<DealershipProps> = ({
                 onClick={() => {
                   setShowNpcFeed(false);
                   setShowResellTab(false);
+                  setShowIslandDealerTab(false);
                   setActiveDealershipId(d.id);
                   setSelectedVehicle(null);
                 }}
@@ -251,11 +331,35 @@ export const Dealership: React.FC<DealershipProps> = ({
             );
           })}
 
+          <button
+            type="button"
+            onClick={() => {
+              setShowIslandDealerTab(true);
+              setShowResellTab(false);
+              setShowNpcFeed(false);
+              setSelectedVehicle(null);
+            }}
+            className={`px-3 py-2 rounded-xl text-xs font-black flex items-center gap-1.5 whitespace-nowrap shrink-0 cursor-pointer transition-all ${
+              showIslandDealerTab
+                ? 'bg-indigo-400 text-stone-950 shadow'
+                : 'bg-stone-950 text-indigo-300 border border-indigo-500/45 hover:border-indigo-400'
+            }`}
+          >
+            <Building2 className="w-3.5 h-3.5" />
+            <span>
+              My Island Dealer
+              {islandDealership && islandDealership.ownership !== 'NONE'
+                ? ` (${islandDealership.lotStock.length})`
+                : ''}
+            </span>
+          </button>
+
           {(onSellVehicle || onSellImportedVehicle) && (
             <button
               type="button"
               onClick={() => {
                 setShowResellTab(true);
+                setShowIslandDealerTab(false);
                 setShowNpcFeed(false);
                 setSelectedVehicle(null);
               }}
@@ -274,6 +378,7 @@ export const Dealership: React.FC<DealershipProps> = ({
             type="button"
             onClick={() => {
               setShowNpcFeed(true);
+              setShowIslandDealerTab(false);
               setShowResellTab(false);
               setSelectedVehicle(null);
             }}
@@ -290,7 +395,629 @@ export const Dealership: React.FC<DealershipProps> = ({
 
         {/* Body */}
         <div className="flex-1 overflow-y-auto p-3 sm:p-4 space-y-3">
-          {showResellTab && (onSellVehicle || onSellImportedVehicle) ? (
+          {showIslandDealerTab ? (() => {
+            const dealer = islandDealership;
+            const isOwnedOrRented = dealer && dealer.ownership !== 'NONE';
+            const availFund = islandPayFrom === 'BANK' ? bankBalanceNaira : walletNaira;
+            const activeDealerAds = businessWeeklyAds.filter(
+              (a) => a.businessType === 'ISLAND_DEALERSHIP' && dayNumber < a.expiresDay
+            );
+            const totalAdBoostPct = activeDealerAds.reduce((s, a) => s + a.salesBoostPercent, 0);
+
+            return (
+              <div className="space-y-4">
+                {dealerNotice && (
+                  <div
+                    className={`p-3 rounded-xl border text-xs font-bold ${
+                      dealerNotice.ok
+                        ? 'bg-emerald-950/60 border-emerald-500/50 text-emerald-200'
+                        : 'bg-rose-950/60 border-rose-500/50 text-rose-200'
+                    }`}
+                  >
+                    {dealerNotice.msg}
+                  </div>
+                )}
+
+                {!isOwnedOrRented ? (
+                  <div className="p-5 rounded-2xl bg-gradient-to-br from-indigo-950/70 via-stone-900 to-stone-950 border border-indigo-400/50 space-y-4">
+                    <div className="flex flex-wrap items-start justify-between gap-3">
+                      <div>
+                        <span className="px-2 py-0.5 rounded bg-indigo-500/25 border border-indigo-400/40 text-indigo-200 text-[10px] font-mono font-black">
+                          VICTORIA ISLAND · {ISLAND_CAR_DEALERSHIP_CONFIG.district}
+                        </span>
+                        <h3 className="text-lg font-black font-['Bungee'] text-white mt-1">
+                          {ISLAND_CAR_DEALERSHIP_CONFIG.defaultName}
+                        </h3>
+                        <p className="text-xs text-stone-300 mt-0.5">
+                          Open your own Island showroom! Sell bought or imported cars (with mileage, specs &amp; custom pricing), manage Port inventory, and negotiate high-spender NPC import contracts with 1-month delivery.
+                        </p>
+                      </div>
+                      <div className="flex items-center gap-1 text-xs font-mono">
+                        <button
+                          type="button"
+                          onClick={() => setIslandPayFrom('BANK')}
+                          className={`px-2.5 py-1 rounded-lg font-bold cursor-pointer ${
+                            islandPayFrom === 'BANK'
+                              ? 'bg-sky-400 text-stone-950'
+                              : 'bg-stone-800 text-stone-300'
+                          }`}
+                        >
+                          Bank: ₦{bankBalanceNaira.toLocaleString()}
+                        </button>
+                        <button
+                          type="button"
+                          onClick={() => setIslandPayFrom('WALLET')}
+                          className={`px-2.5 py-1 rounded-lg font-bold cursor-pointer ${
+                            islandPayFrom === 'WALLET'
+                              ? 'bg-emerald-400 text-stone-950'
+                              : 'bg-stone-800 text-stone-300'
+                          }`}
+                        >
+                          Cash: ₦{walletNaira.toLocaleString()}
+                        </button>
+                      </div>
+                    </div>
+
+                    <div className="grid grid-cols-1 sm:grid-cols-2 gap-3">
+                      <div className="p-4 rounded-xl bg-stone-950 border border-amber-400/50 space-y-2">
+                        <div className="text-xs font-mono font-bold text-amber-300">OUTRIGHT LOT OWNERSHIP</div>
+                        <div className="text-xl font-black font-mono text-white">
+                          ₦{ISLAND_CAR_DEALERSHIP_CONFIG.buyPriceNaira.toLocaleString()}
+                        </div>
+                        <p className="text-[11px] text-stone-400">
+                          Buy the Victoria Island dealership lot permanently. Zero monthly rent forever + high prestige cover.
+                        </p>
+                        <button
+                          type="button"
+                          disabled={
+                            !onAcquireIslandDealership ||
+                            availFund < ISLAND_CAR_DEALERSHIP_CONFIG.buyPriceNaira
+                          }
+                          onClick={() => {
+                            if (!onAcquireIslandDealership) return;
+                            const res = onAcquireIslandDealership('BUY', islandPayFrom);
+                            setDealerNotice(res);
+                            if (res.ok) soundEngine.playUpgradeChime();
+                          }}
+                          className="w-full py-2.5 rounded-xl bg-amber-400 hover:bg-amber-300 disabled:bg-stone-800 disabled:text-stone-500 text-stone-950 font-black text-xs font-['Bungee'] cursor-pointer"
+                        >
+                          BUY LOT · ₦300M
+                        </button>
+                      </div>
+
+                      <div className="p-4 rounded-xl bg-stone-950 border border-sky-400/50 space-y-2">
+                        <div className="text-xs font-mono font-bold text-sky-300">MONTHLY SHOWROOM LEASE</div>
+                        <div className="text-xl font-black font-mono text-white">
+                          ₦{ISLAND_CAR_DEALERSHIP_CONFIG.monthlyRentNaira.toLocaleString()} / 30d
+                        </div>
+                        <p className="text-[11px] text-stone-400">
+                          Start immediately for ₦3M/month rent (auto-billed every 30 days). Full showroom, company account &amp; VIP orders.
+                        </p>
+                        <button
+                          type="button"
+                          disabled={
+                            !onAcquireIslandDealership ||
+                            availFund < ISLAND_CAR_DEALERSHIP_CONFIG.monthlyRentNaira
+                          }
+                          onClick={() => {
+                            if (!onAcquireIslandDealership) return;
+                            const res = onAcquireIslandDealership('RENT', islandPayFrom);
+                            setDealerNotice(res);
+                            if (res.ok) soundEngine.playUpgradeChime();
+                          }}
+                          className="w-full py-2.5 rounded-xl bg-sky-400 hover:bg-sky-300 disabled:bg-stone-800 disabled:text-stone-500 text-stone-950 font-black text-xs font-['Bungee'] cursor-pointer"
+                        >
+                          RENT LOT · ₦3M/MO
+                        </button>
+                      </div>
+                    </div>
+                  </div>
+                ) : (
+                  <>
+                    {/* Dealership Header & Company Bank Account */}
+                    <div className="p-4 rounded-2xl bg-gradient-to-r from-indigo-950/70 via-stone-900 to-emerald-950/50 border border-indigo-400/50 space-y-3">
+                      <div className="flex flex-wrap items-start justify-between gap-3">
+                        <div>
+                          <div className="flex items-center gap-2 flex-wrap">
+                            <span className="px-2 py-0.5 rounded bg-indigo-400 text-stone-950 text-[10px] font-mono font-black">
+                              {dealer.ownership === 'OWNED'
+                                ? 'OWNED ISLAND LOT (₦300M)'
+                                : `RENTED ₦3M/MO · DUE DAY ${dealer.nextRentDueDay}`}
+                            </span>
+                            {totalAdBoostPct > 0 && (
+                              <span className="px-2 py-0.5 rounded bg-amber-400/20 border border-amber-400/50 text-amber-300 text-[10px] font-mono font-bold flex items-center gap-1">
+                                <Megaphone className="w-3 h-3" /> +{totalAdBoostPct}% Ad Traffic Active
+                              </span>
+                            )}
+                          </div>
+                          <h3 className="text-base font-black font-['Bungee'] text-white mt-1">
+                            {dealer.name} · {dealer.companyBankAccountNumber}
+                          </h3>
+                          <div className="text-[11px] font-mono text-stone-300">
+                            Sales Completed: <strong>{dealer.totalSalesCount}</strong> · Lifetime Revenue:{' '}
+                            <strong className="text-emerald-300">₦{dealer.totalRevenueNaira.toLocaleString()}</strong>
+                          </div>
+                        </div>
+
+                        <div className="text-right font-mono bg-black/40 px-3 py-2 rounded-xl border border-emerald-500/40">
+                          <div className="text-[10px] text-stone-400 flex items-center justify-end gap-1">
+                            <Landmark className="w-3 h-3 text-emerald-400" />
+                            <span>Company Bank Account</span>
+                          </div>
+                          <div className="text-base font-black text-emerald-300 tabular-nums">
+                            ₦{dealer.companyBankBalanceNaira.toLocaleString()}
+                          </div>
+                          {onWithdrawDealershipBank && dealer.companyBankBalanceNaira > 0 && (
+                            <button
+                              type="button"
+                              onClick={() => {
+                                const res = onWithdrawDealershipBank(dealer.companyBankBalanceNaira);
+                                setDealerNotice(res);
+                                if (res.ok) soundEngine.playCoin();
+                              }}
+                              className="mt-1 px-2 py-0.5 rounded bg-emerald-400 hover:bg-emerald-300 text-stone-950 text-[10px] font-black cursor-pointer"
+                            >
+                              Withdraw All to Personal Bank
+                            </button>
+                          )}
+                        </div>
+                      </div>
+                    </div>
+
+                    {/* Stock Vehicles onto Lot (From Owned Fleet, Imported Resale, or Apapa Port) */}
+                    {onStockIslandDealership && (
+                      <div className="p-3.5 rounded-2xl bg-stone-900/90 border border-stone-800 space-y-2.5">
+                        <div className="text-xs font-black font-['Bungee'] text-cyan-300">
+                          🚘 STOCK VEHICLES INTO SHOWROOM LOT (BOUGHT OR IMPORTED)
+                        </div>
+                        <div className="flex flex-wrap gap-2">
+                          {portStoredVehicles.map((pv) => (
+                            <button
+                              key={pv.id}
+                              type="button"
+                              onClick={() => {
+                                const res = onStockIslandDealership('PORT', pv.id);
+                                setDealerNotice(res);
+                                if (res.ok) soundEngine.playUpgradeChime();
+                              }}
+                              className="px-2.5 py-1.5 rounded-xl bg-cyan-950/60 hover:bg-cyan-900/70 border border-cyan-500/40 text-left text-[11px] cursor-pointer"
+                            >
+                              <div className="font-bold text-white">⚓ {pv.title}</div>
+                              <div className="text-[9.5px] font-mono text-cyan-300">
+                                Port Yard · {pv.mileageKm.toLocaleString()} km · Move to Lot
+                              </div>
+                            </button>
+                          ))}
+                          {importedResaleUnits.map((u) => (
+                            <button
+                              key={u.id}
+                              type="button"
+                              onClick={() => {
+                                const res = onStockIslandDealership('IMPORTED_UNIT', u.id);
+                                setDealerNotice(res);
+                                if (res.ok) soundEngine.playUpgradeChime();
+                              }}
+                              className="px-2.5 py-1.5 rounded-xl bg-emerald-950/60 hover:bg-emerald-900/70 border border-emerald-500/40 text-left text-[11px] cursor-pointer"
+                            >
+                              <div className="font-bold text-white">🚢 {u.title}</div>
+                              <div className="text-[9.5px] font-mono text-emerald-300">
+                                Imported Stock · Move to Lot
+                              </div>
+                            </button>
+                          ))}
+                          {ownedVehicles
+                            .filter((vid) => vid !== selectedBusId && ownedVehicles.length > 1)
+                            .map((vid) => {
+                              const spec = DEALERSHIP_VEHICLE_MAP[vid];
+                              const km = vehicleMaintenance[vid]?.mileageKm ?? 0;
+                              return (
+                                <button
+                                  key={vid}
+                                  type="button"
+                                  onClick={() => {
+                                    const res = onStockIslandDealership('OWNED', vid);
+                                    setDealerNotice(res);
+                                    if (res.ok) soundEngine.playUpgradeChime();
+                                  }}
+                                  className="px-2.5 py-1.5 rounded-xl bg-stone-950 hover:bg-stone-800 border border-stone-700 text-left text-[11px] cursor-pointer"
+                                >
+                                  <div className="font-bold text-white">🔑 {spec?.name || vid}</div>
+                                  <div className="text-[9.5px] font-mono text-amber-300">
+                                    Garage · {km.toFixed(0)} km · Move to Lot
+                                  </div>
+                                </button>
+                              );
+                            })}
+                        </div>
+                        {portStoredVehicles.length === 0 &&
+                          importedResaleUnits.length === 0 &&
+                          ownedVehicles.length <= 1 && (
+                            <div className="text-[11px] text-stone-400">
+                              Buy cars from local showrooms or clear imports at Apapa Port to display &amp; price them here!
+                            </div>
+                          )}
+                      </div>
+                    )}
+
+                    {/* Showroom Inventory with Mileage, Specs & Pricing */}
+                    <div className="space-y-2.5">
+                      <div className="text-xs font-black font-['Bungee'] text-amber-300">
+                        🏷️ SHOWROOM FLOOR INVENTORY ({dealer.lotStock.length})
+                      </div>
+                      {dealer.lotStock.length === 0 ? (
+                        <div className="p-4 rounded-xl bg-stone-900/60 border border-stone-800 text-xs text-stone-400 text-center">
+                          Your Island showroom floor is empty. Stock bought or imported cars above!
+                        </div>
+                      ) : (
+                        <div className="grid grid-cols-1 md:grid-cols-2 gap-3">
+                          {dealer.lotStock.map((car) => {
+                            const spec = DEALERSHIP_VEHICLE_MAP[car.vehicleId];
+                            const estProfit = car.askingPriceNaira - car.costBasisNaira;
+                            return (
+                              <div
+                                key={car.id}
+                                className="p-3.5 rounded-2xl bg-stone-900 border border-indigo-400/35 space-y-2.5"
+                              >
+                                <div className="flex items-start justify-between gap-2">
+                                  <div className="min-w-0">
+                                    <div className="flex items-center gap-1.5 flex-wrap">
+                                      <span className="text-xs font-black text-white font-['Bungee'] truncate">
+                                        {car.title}
+                                      </span>
+                                      <span className="px-1.5 py-0.5 rounded bg-stone-800 text-[9px] font-mono text-amber-300">
+                                        {car.source === 'IMPORTED' ? 'IMPORTED' : 'BOUGHT'}
+                                      </span>
+                                      <span
+                                        className={`px-1.5 py-0.5 rounded text-[9px] font-mono font-bold ${
+                                          car.conditionLabel === 'ACCIDENTED'
+                                            ? 'bg-rose-500/20 text-rose-300'
+                                            : 'bg-emerald-500/20 text-emerald-300'
+                                        }`}
+                                      >
+                                        {car.conditionLabel}
+                                      </span>
+                                    </div>
+                                    <div className="text-[10.5px] font-mono text-stone-300 mt-1 flex flex-wrap gap-x-2.5">
+                                      <span>📏 {car.mileageKm.toLocaleString()} km</span>
+                                      <span>⚡ {spec?.speed ?? 120} km/h</span>
+                                      <span>💺 {spec?.capacity ?? 4} seats</span>
+                                      <span>{spec?.hasAC !== false ? '❄️ AC' : 'No AC'}</span>
+                                    </div>
+                                    <div className="text-[10px] font-mono text-stone-400 mt-0.5">
+                                      Cost Basis: ₦{car.costBasisNaira.toLocaleString()} · Net{' '}
+                                      <span className={estProfit >= 0 ? 'text-emerald-300' : 'text-rose-300'}>
+                                        {estProfit >= 0 ? '+' : '-'}₦{Math.abs(estProfit).toLocaleString()}
+                                      </span>
+                                    </div>
+                                  </div>
+
+                                  <div className="text-right font-mono shrink-0">
+                                    <div className="text-[9px] text-stone-400">Asking Price</div>
+                                    <div className="text-sm font-black text-emerald-400 tabular-nums">
+                                      ₦{car.askingPriceNaira.toLocaleString()}
+                                    </div>
+                                  </div>
+                                </div>
+
+                                {onUpdateLotAskingPrice && (
+                                  <div className="flex items-center gap-1.5 text-[10px] font-mono">
+                                    <span className="text-stone-400">Adjust Price:</span>
+                                    {([-0.1, -0.05, 0.05, 0.1] as const).map((pct) => (
+                                      <button
+                                        key={pct}
+                                        type="button"
+                                        onClick={() =>
+                                          onUpdateLotAskingPrice(
+                                            car.id,
+                                            Math.max(100000, Math.round(car.askingPriceNaira * (1 + pct)))
+                                          )
+                                        }
+                                        className="px-2 py-0.5 rounded bg-stone-950 hover:bg-stone-800 border border-stone-700 text-stone-200 cursor-pointer"
+                                      >
+                                        {pct > 0 ? `+${pct * 100}%` : `${pct * 100}%`}
+                                      </button>
+                                    ))}
+                                  </div>
+                                )}
+
+                                {onSellLotVehicle && (
+                                  <div className="grid grid-cols-2 gap-2">
+                                    <button
+                                      type="button"
+                                      onClick={() => {
+                                        const res = onSellLotVehicle(car.id, 'COMPANY_BANK');
+                                        setDealerNotice(res);
+                                        if (res.ok) soundEngine.playCoin();
+                                      }}
+                                      className="py-2 rounded-xl bg-emerald-400 hover:bg-emerald-300 text-stone-950 font-black text-[10px] font-['Bungee'] cursor-pointer"
+                                    >
+                                      SELL IN STORE (CORP ACCT)
+                                    </button>
+                                    <button
+                                      type="button"
+                                      onClick={() => {
+                                        const res = onSellLotVehicle(car.id, 'BANK');
+                                        setDealerNotice(res);
+                                        if (res.ok) soundEngine.playCoin();
+                                      }}
+                                      className="py-2 rounded-xl bg-sky-400 hover:bg-sky-300 text-stone-950 font-black text-[10px] font-['Bungee'] cursor-pointer"
+                                    >
+                                      SELL TO PERSONAL BANK
+                                    </button>
+                                  </div>
+                                )}
+                              </div>
+                            );
+                          })}
+                        </div>
+                      )}
+                    </div>
+
+                    {/* Sell Directly at Apapa Port Shortcut */}
+                    {portStoredVehicles.length > 0 && onSellPortVehicle && (
+                      <div className="p-3.5 rounded-2xl bg-stone-900/70 border border-stone-800 space-y-2">
+                        <div className="text-xs font-black font-['Bungee'] text-purple-300">
+                          ⚓ PORT WHARF DIRECT LIQUIDATION ({portStoredVehicles.length})
+                        </div>
+                        <div className="grid grid-cols-1 sm:grid-cols-2 gap-2">
+                          {portStoredVehicles.map((pv) => (
+                            <div
+                              key={pv.id}
+                              className="p-2.5 rounded-xl bg-stone-950 border border-stone-800 flex items-center justify-between gap-2 text-xs"
+                            >
+                              <div className="min-w-0">
+                                <div className="font-bold text-white truncate">{pv.title}</div>
+                                <div className="text-[10px] font-mono text-stone-400">
+                                  {pv.mileageKm.toLocaleString()} km · At Apapa Port
+                                </div>
+                              </div>
+                              <button
+                                type="button"
+                                onClick={() => {
+                                  const res = onSellPortVehicle(pv.id, 'BANK');
+                                  setDealerNotice(res);
+                                  if (res.ok) soundEngine.playCoin();
+                                }}
+                                className="px-2.5 py-1.5 rounded-lg bg-purple-400 hover:bg-purple-300 text-stone-950 font-black text-[10px] shrink-0 cursor-pointer"
+                              >
+                                Sell @ Port
+                              </button>
+                            </div>
+                          ))}
+                        </div>
+                      </div>
+                    )}
+
+                    {/* Walk-In NPC Import Orders (Not in Store -> Negotiate & Upsell -> 1-Month Delivery) */}
+                    <div className="space-y-2.5">
+                      <div className="flex flex-wrap items-center justify-between gap-2">
+                        <div className="text-xs font-black font-['Bungee'] text-emerald-300 flex items-center gap-1.5">
+                          <Handshake className="w-4 h-4" />
+                          <span>VIP NPC IMPORT ORDERS (NOT IN STORE · 1-MONTH DELIVERY)</span>
+                        </div>
+                        {onSpawnNpcImportInquiry && (
+                          <button
+                            type="button"
+                            onClick={() => {
+                              const res = onSpawnNpcImportInquiry();
+                              setDealerNotice(res);
+                              if (res.ok) soundEngine.playCoin();
+                            }}
+                            className="px-3 py-1.5 rounded-xl bg-indigo-500 hover:bg-indigo-400 text-white font-black text-[10px] font-['Bungee'] cursor-pointer"
+                          >
+                            + INVITE HIGH-SPENDER WALK-IN
+                          </button>
+                        )}
+                      </div>
+
+                      {dealer.npcImportOrders.length === 0 ? (
+                        <div className="p-4 rounded-xl bg-stone-900/60 border border-stone-800 text-xs text-stone-400 text-center">
+                          No walk-in import inquiries yet. Click &ldquo;Invite High-Spender Walk-In&rdquo; or run Radio/Influencer weekly ads to attract buyers!
+                        </div>
+                      ) : (
+                        dealer.npcImportOrders.map((ord) => {
+                          const totalUpsells = ord.upsells.reduce((s, u) => s + u.priceNaira, 0);
+                          const totalAgreed = ord.currentOfferNaira + totalUpsells;
+                          const daysLeft = Math.max(0, ord.deadlineDay - dayNumber);
+                          const hasMatchingDelivery =
+                            dealer.lotStock.some((c) => c.vehicleId === ord.vehicleId && c.conditionLabel !== 'ACCIDENTED') ||
+                            portStoredVehicles.some((p) => p.vehicleId === ord.vehicleId && !p.isAccidented) ||
+                            importedResaleUnits.some((u) => u.vehicleId === ord.vehicleId && !u.isAccidented) ||
+                            (ownedVehicles.includes(ord.vehicleId) && !vehicleMaintenance[ord.vehicleId]?.isAccidented);
+
+                          return (
+                            <div
+                              key={ord.id}
+                              className={`p-3.5 rounded-2xl border space-y-2.5 ${
+                                ord.status === 'ACTIVE_CONTRACT'
+                                  ? 'bg-emerald-950/35 border-emerald-400/60'
+                                  : ord.status === 'COMPLETED'
+                                    ? 'bg-stone-900/60 border-emerald-500/30 opacity-75'
+                                    : ord.status === 'WALKED_AWAY' || ord.status === 'FAILED_OVERDUE'
+                                      ? 'bg-rose-950/25 border-rose-500/30 opacity-70'
+                                      : 'bg-stone-900 border-amber-400/50'
+                              }`}
+                            >
+                              <div className="flex items-start justify-between gap-2">
+                                <div className="min-w-0">
+                                  <div className="flex items-center gap-1.5 flex-wrap">
+                                    <span className="text-xs font-black text-white">
+                                      {ord.buyerName}
+                                    </span>
+                                    {ord.isHighSpender && (
+                                      <span className="px-1.5 py-0.5 rounded bg-amber-400/20 border border-amber-400/50 text-amber-300 text-[9px] font-mono font-black">
+                                        VIP HIGH SPENDER
+                                      </span>
+                                    )}
+                                    <span className="px-1.5 py-0.5 rounded bg-stone-800 text-stone-300 text-[9px] font-mono">
+                                      {ord.buyerRole}
+                                    </span>
+                                  </div>
+                                  <div className="text-xs text-cyan-300 font-bold mt-0.5">
+                                    Wants Imported: {ord.vehicleName} (Not currently stocked)
+                                  </div>
+                                </div>
+
+                                <div className="text-right font-mono shrink-0">
+                                  <div className="text-[9.5px] text-stone-400">Deal Total</div>
+                                  <div className="text-sm font-black text-emerald-400 tabular-nums">
+                                    ₦{totalAgreed.toLocaleString()}
+                                  </div>
+                                </div>
+                              </div>
+
+                              {ord.status === 'NEGOTIATING' && onNegotiateNpcOrder && (
+                                <>
+                                  <div className="space-y-1">
+                                    <div className="flex justify-between text-[10px] font-mono">
+                                      <span className="text-stone-400">
+                                        Buyer Patience (pushing too far makes them walk away!)
+                                      </span>
+                                      <span
+                                        className={`font-bold ${
+                                          ord.patience <= 30
+                                            ? 'text-rose-400'
+                                            : ord.patience <= 60
+                                              ? 'text-amber-300'
+                                              : 'text-emerald-300'
+                                        }`}
+                                      >
+                                        {ord.patience}%
+                                      </span>
+                                    </div>
+                                    <div className="h-2 rounded-full bg-stone-950 overflow-hidden">
+                                      <div
+                                        className={`h-full transition-all ${
+                                          ord.patience <= 30
+                                            ? 'bg-rose-500'
+                                            : ord.patience <= 60
+                                              ? 'bg-amber-400'
+                                              : 'bg-emerald-400'
+                                        }`}
+                                        style={{ width: `${Math.max(0, Math.min(100, ord.patience))}%` }}
+                                      />
+                                    </div>
+                                  </div>
+
+                                  <div className="space-y-1.5">
+                                    <div className="text-[10px] font-mono text-stone-400">
+                                      Upsell Packages (to a point):
+                                    </div>
+                                    <div className="grid grid-cols-2 gap-1.5">
+                                      {DEALERSHIP_UPSELL_OPTIONS.map((up) => {
+                                        const added = ord.upsells.some((x) => x.id === up.id);
+                                        return (
+                                          <button
+                                            key={up.id}
+                                            type="button"
+                                            onClick={() => {
+                                              const res = onNegotiateNpcOrder(ord.id, 'TOGGLE_UPSELL', up.id);
+                                              setDealerNotice(res);
+                                              if (res.ok) soundEngine.playCoin();
+                                            }}
+                                            className={`px-2 py-1.5 rounded-lg border text-left text-[10px] cursor-pointer ${
+                                              added
+                                                ? 'bg-amber-400/20 border-amber-400 text-amber-200 font-bold'
+                                                : 'bg-stone-950 border-stone-800 text-stone-300 hover:border-stone-600'
+                                            }`}
+                                          >
+                                            {added ? '✓ ' : '+ '}
+                                            {up.label} (+₦{(up.priceNaira / 1_000_000).toFixed(2)}M)
+                                          </button>
+                                        );
+                                      })}
+                                    </div>
+                                  </div>
+
+                                  <div className="grid grid-cols-2 sm:grid-cols-4 gap-1.5">
+                                    <button
+                                      type="button"
+                                      onClick={() => {
+                                        const res = onNegotiateNpcOrder(ord.id, 'COUNTER_5');
+                                        setDealerNotice(res);
+                                      }}
+                                      className="py-1.5 px-2 rounded-lg bg-sky-500/20 hover:bg-sky-500/35 border border-sky-400/50 text-sky-200 font-bold text-[10px] cursor-pointer"
+                                    >
+                                      Counter +5%
+                                    </button>
+                                    <button
+                                      type="button"
+                                      onClick={() => {
+                                        const res = onNegotiateNpcOrder(ord.id, 'COUNTER_10');
+                                        setDealerNotice(res);
+                                      }}
+                                      className="py-1.5 px-2 rounded-lg bg-amber-500/20 hover:bg-amber-500/35 border border-amber-400/50 text-amber-200 font-bold text-[10px] cursor-pointer"
+                                    >
+                                      Push +10%
+                                    </button>
+                                    <button
+                                      type="button"
+                                      onClick={() => {
+                                        const res = onNegotiateNpcOrder(ord.id, 'ACCEPT');
+                                        setDealerNotice(res);
+                                        if (res.ok) soundEngine.playUpgradeChime();
+                                      }}
+                                      className="py-1.5 px-2 rounded-lg bg-emerald-400 hover:bg-emerald-300 text-stone-950 font-black text-[10px] cursor-pointer"
+                                    >
+                                      Accept &amp; Get Paid
+                                    </button>
+                                    <button
+                                      type="button"
+                                      onClick={() => {
+                                        const res = onNegotiateNpcOrder(ord.id, 'REJECT');
+                                        setDealerNotice(res);
+                                      }}
+                                      className="py-1.5 px-2 rounded-lg bg-stone-800 hover:bg-stone-700 text-stone-300 font-bold text-[10px] cursor-pointer"
+                                    >
+                                      Decline
+                                    </button>
+                                  </div>
+                                </>
+                              )}
+
+                              {ord.status === 'ACTIVE_CONTRACT' && onNegotiateNpcOrder && (
+                                <div className="flex flex-wrap items-center justify-between gap-2 pt-1 border-t border-white/10">
+                                  <div className="text-[11px] font-mono text-emerald-200">
+                                    ✓ ₦{ord.paidToCompanyAccountNaira.toLocaleString()} credited to Company Account · Deliver by Day {ord.deadlineDay} ({daysLeft}d left)
+                                  </div>
+                                  <button
+                                    type="button"
+                                    disabled={!hasMatchingDelivery}
+                                    onClick={() => {
+                                      const res = onNegotiateNpcOrder(ord.id, 'DELIVER');
+                                      setDealerNotice(res);
+                                      if (res.ok) soundEngine.playUpgradeChime();
+                                    }}
+                                    className="px-3 py-1.5 rounded-lg bg-emerald-400 hover:bg-emerald-300 disabled:bg-stone-800 disabled:text-stone-500 text-stone-950 font-black text-[10px] font-['Bungee'] cursor-pointer"
+                                  >
+                                    {hasMatchingDelivery
+                                      ? 'DELIVER CAR TO BUYER ✓'
+                                      : `IMPORT ${ord.vehicleName.toUpperCase()} FIRST`}
+                                  </button>
+                                </div>
+                              )}
+
+                              {(ord.status === 'COMPLETED' ||
+                                ord.status === 'WALKED_AWAY' ||
+                                ord.status === 'FAILED_OVERDUE') && (
+                                <div className="text-[10.5px] font-mono text-stone-300">
+                                  {ord.status === 'COMPLETED'
+                                    ? '✅ Delivered & Settled cleanly.'
+                                    : ord.status === 'WALKED_AWAY'
+                                      ? '🚶 Pushed past tolerance — buyer walked away.'
+                                      : '⚠️ Missed 1-month delivery deadline — penalty debited.'}
+                                </div>
+                              )}
+                            </div>
+                          );
+                        })
+                      )}
+                    </div>
+                  </>
+                )}
+              </div>
+            );
+          })() : showResellTab && (onSellVehicle || onSellImportedVehicle) ? (
             <div className="space-y-4">
               {/* Imported Resale Stock Section (Profit Flips) */}
               <div className="space-y-2.5">
@@ -750,24 +1477,59 @@ export const Dealership: React.FC<DealershipProps> = ({
                             </p>
                           </div>
                         ) : (
-                          <button
-                            type="button"
-                            onClick={(e) => {
-                              e.stopPropagation();
-                              handleBuy(vehicle);
-                            }}
-                            disabled={!canAfford}
-                            className={`w-full py-3 rounded-xl font-black text-xs sm:text-sm font-['Bungee'] flex items-center justify-center gap-2 transition-all cursor-pointer ${
-                              !canAfford
-                                ? 'bg-stone-800 text-stone-500 cursor-not-allowed'
-                                : 'bg-amber-400 hover:bg-amber-300 text-stone-950 active:scale-95'
-                            }`}
-                          >
-                            <ShoppingCart className="w-4 h-4" />
-                            {!canAfford
-                              ? `Need ₦${(vehicle.price - totalAvailableFunds).toLocaleString()} more`
-                              : `BUY NOW — ₦${vehicle.price.toLocaleString()}`}
-                          </button>
+                          <div className="space-y-2">
+                            <button
+                              type="button"
+                              onClick={(e) => {
+                                e.stopPropagation();
+                                handleBuy(vehicle, false);
+                              }}
+                              disabled={!canAfford}
+                              className={`w-full py-3 rounded-xl font-black text-xs sm:text-sm font-['Bungee'] flex items-center justify-center gap-2 transition-all cursor-pointer ${
+                                !canAfford
+                                  ? 'bg-stone-800 text-stone-500 cursor-not-allowed'
+                                  : 'bg-amber-400 hover:bg-amber-300 text-stone-950 active:scale-95'
+                              }`}
+                            >
+                              <ShoppingCart className="w-4 h-4" />
+                              {!canAfford
+                                ? `Need ₦${(vehicle.price - totalAvailableFunds).toLocaleString()} more`
+                                : `BUY CLEAN — ₦${vehicle.price.toLocaleString()}`}
+                            </button>
+                            {(() => {
+                              const salvagePrice =
+                                vehicle.accidentedPriceNaira ||
+                                Math.max(250_000, Math.round((vehicle.price * 0.48) / 25000) * 25000);
+                              const canAffordSalvage = totalAvailableFunds >= salvagePrice;
+                              const reqParts = vehicle.requiredRepairParts || [
+                                'ENGINE_BLOCK',
+                                'RADIATOR',
+                                'BUMPER_FRAME',
+                              ];
+                              return (
+                                <button
+                                  type="button"
+                                  onClick={(e) => {
+                                    e.stopPropagation();
+                                    handleBuy(vehicle, true);
+                                  }}
+                                  disabled={!canAffordSalvage}
+                                  className={`w-full py-2.5 px-3 rounded-xl font-black text-[11px] font-['Bungee'] flex flex-col items-center justify-center gap-0.5 transition-all cursor-pointer border ${
+                                    !canAffordSalvage
+                                      ? 'bg-stone-900 border-stone-800 text-stone-500 cursor-not-allowed'
+                                      : 'bg-rose-950/60 hover:bg-rose-900/70 border-rose-500/50 text-rose-200 active:scale-95'
+                                  }`}
+                                >
+                                  <span>
+                                    🚧 BUY ACCIDENTED SALVAGE — ₦{salvagePrice.toLocaleString()}
+                                  </span>
+                                  <span className="text-[9.5px] font-mono font-normal text-rose-300">
+                                    Task: Missing {reqParts.join(', ')} (buy or import &amp; 1-wk mechanic fix)
+                                  </span>
+                                </button>
+                              );
+                            })()}
+                          </div>
                         )}
                       </div>
                     )}
