@@ -1447,7 +1447,11 @@ export const PhoneModal: React.FC<PhoneModalProps> = ({
   };
 
   return (
-    <div className="fixed inset-0 z-50 bg-stone-950/88 flex items-center justify-center p-3">
+    <div
+      onPointerDown={(e) => e.stopPropagation()}
+      onPointerMove={(e) => e.stopPropagation()}
+      className="fixed inset-0 z-[110] bg-stone-950/88 flex items-center justify-center p-3"
+    >
       {/* PHONE CONTAINER */}
       <div className="relative w-[360px] sm:w-[390px] h-[720px] max-h-[94vh] bg-stone-950 border-[6px] border-stone-800 rounded-[48px] shadow-[0_25px_60px_rgba(0,0,0,0.95)] flex flex-col overflow-hidden ring-2 ring-stone-700/50">
         

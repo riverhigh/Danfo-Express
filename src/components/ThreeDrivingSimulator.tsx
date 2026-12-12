@@ -107,7 +107,7 @@ import { howlerAudio } from '../audio/howlerAudio';
 import { afrobeatRadio } from '../audio/afrobeatRadio';
 import { useDanfoStore } from '../game/store/useDanfoStore';
 import { computeLagosRoutePath, LAGOS_DISCOVERY_ZONES, LagosDiscoveryZone } from '../game/worldMapData';
-import { LAGOS_NPCS, LagosNpc, NamedMapNpc } from '../game/npcData';
+import { LagosNpc, NamedMapNpc } from '../game/npcData';
 import {
   DEALERSHIP_VEHICLE_MAP,
   isElectricVehicleId,
@@ -194,7 +194,6 @@ import {
   DoorClosed, 
   Smartphone, 
   Package, 
-  Users, 
   MapPin, 
   Footprints, 
   Car, 
@@ -5684,6 +5683,17 @@ export const ThreeDrivingSimulator: React.FC<ThreeDrivingSimulatorProps> = ({
         closeAllVenueModals();
         return;
       }
+      const activeTarget = e.target as HTMLElement | null;
+      const activeTag = activeTarget?.tagName;
+      if (
+        activeTag === 'INPUT' ||
+        activeTag === 'TEXTAREA' ||
+        activeTag === 'SELECT' ||
+        activeTarget?.isContentEditable ||
+        hideDrivingHudRef.current
+      ) {
+        return;
+      }
       // Key 'E' interacts with nearby NPCs when in Walk Mode, or toggles Engine / Walk Mode when driving
       if (e.key === 'e' || e.key === 'E') {
         if (simRef.current.isSteppedDown) {
@@ -10162,6 +10172,8 @@ export const ThreeDrivingSimulator: React.FC<ThreeDrivingSimulatorProps> = ({
       {/* ═══════ PORTRAIT TOP HUD CLUSTER (CLEAN SINGLE TOP BAR + COMPACT LEFT NAV STACK) ═══════ */}
       {!hideDrivingHud && !isDashHidden && (
         <div
+          onPointerDown={(e) => e.stopPropagation()}
+          onPointerMove={(e) => e.stopPropagation()}
           className={`absolute top-0 inset-x-0 z-[60] pointer-events-none px-2.5 pt-[max(8px,env(safe-area-inset-top,8px))] transition-all duration-300 ${
             showTopHUD ? 'opacity-100 translate-y-0' : 'opacity-0 -translate-y-6'
           }`}
@@ -10248,7 +10260,10 @@ export const ThreeDrivingSimulator: React.FC<ThreeDrivingSimulatorProps> = ({
 
                 <button
                   type="button"
-                  onClick={onOpenPhone}
+                  onClick={(e) => {
+                    e.stopPropagation();
+                    onOpenPhone();
+                  }}
                   className="relative h-7 px-1.5 sm:px-2 rounded-xl bg-violet-300 hover:bg-violet-200 text-stone-950 flex items-center gap-1 text-[10.5px] font-bold active:scale-95 transition-transform shrink-0 cursor-pointer"
                   title="Open Lagos Smartphone & Bank App (P)"
                 >
@@ -13879,6 +13894,25 @@ export const ThreeDrivingSimulator: React.FC<ThreeDrivingSimulatorProps> = ({
                       <span className="text-[6.5px] font-bold leading-none mt-0.5">Horn</span>
                     </button>
 
+                    {/* Open Smartphone */}
+                    <button
+                      type="button"
+                      onClick={(e) => {
+                        e.stopPropagation();
+                        onOpenPhone();
+                      }}
+                      className="relative w-7 h-7 rounded-lg bg-violet-300/95 hover:bg-violet-200 text-stone-950 flex flex-col items-center justify-center transition-all active:scale-90 shrink-0 cursor-pointer shadow"
+                      title="Open Lagos Smartphone & Bank App (P)"
+                    >
+                      <Smartphone className="w-3 h-3 stroke-[2.25]" />
+                      <span className="text-[6.5px] font-black leading-none mt-0.5">Phone</span>
+                      {unreadMessagesCount > 0 && (
+                        <span className="absolute -top-1 -right-1 w-3.5 h-3.5 rounded-full bg-rose-500 text-white text-[8px] font-black flex items-center justify-center">
+                          {unreadMessagesCount}
+                        </span>
+                      )}
+                    </button>
+
                     {/* Step Out / Walk Mode */}
                     <button
                       type="button"
@@ -14113,6 +14147,22 @@ export const ThreeDrivingSimulator: React.FC<ThreeDrivingSimulatorProps> = ({
                   </button>
                   <button
                     type="button"
+                    onClick={(e) => {
+                      e.stopPropagation();
+                      onOpenPhone();
+                    }}
+                    className="relative w-7 h-7 rounded-lg bg-violet-300 hover:bg-violet-200 text-stone-950 flex items-center justify-center cursor-pointer"
+                    title="Open Lagos Smartphone & Bank App (P)"
+                  >
+                    <Smartphone className="w-4 h-4" />
+                    {unreadMessagesCount > 0 && (
+                      <span className="absolute -top-1 -right-1 w-3.5 h-3.5 rounded-full bg-rose-500 text-white text-[8px] font-black flex items-center justify-center">
+                        {unreadMessagesCount}
+                      </span>
+                    )}
+                  </button>
+                  <button
+                    type="button"
                     onClick={toggleAudioMute}
                     className={`w-7 h-7 rounded-lg flex items-center justify-center cursor-pointer ${
                       isAudioMuted ? 'text-rose-400 bg-rose-950/50' : 'text-stone-200 hover:bg-white/10'
@@ -14198,7 +14248,7 @@ export const ThreeDrivingSimulator: React.FC<ThreeDrivingSimulatorProps> = ({
               <div />
             )}
 
-            {/* Bottom-Right: Compact Walk Action Rail (Shout, Talk, Car Actions Menu) + Primary Enter CTA */}
+            {/* Bottom-Right: Compact Walk Action Rail (Shout, Phone, Car Actions Menu) + Primary Enter CTA */}
             {!isDashHidden && (
               <div className="flex flex-col items-end gap-1.5 min-h-0 flex-1 justify-end">
                 <div className="relative flex items-end gap-1.5">
@@ -14342,18 +14392,23 @@ export const ThreeDrivingSimulator: React.FC<ThreeDrivingSimulatorProps> = ({
                       <span className="text-[6.5px] font-black leading-none mt-0.5">Shout</span>
                     </button>
 
-                    {/* Talk NPC */}
+                    {/* Open Smartphone on Foot */}
                     <button
                       type="button"
-                      onClick={() => {
-                        const randomNpc = LAGOS_NPCS[Math.floor(Math.random() * LAGOS_NPCS.length)];
-                        setActiveNpc(randomNpc);
+                      onClick={(e) => {
+                        e.stopPropagation();
+                        onOpenPhone();
                       }}
-                      className="w-7 h-7 rounded-lg text-sky-300 hover:bg-white/10 flex flex-col items-center justify-center transition-all active:scale-90 shrink-0 cursor-pointer"
-                      title="Talk to Street NPC"
+                      className="relative w-7 h-7 rounded-lg bg-violet-300/95 hover:bg-violet-200 text-stone-950 flex flex-col items-center justify-center transition-all active:scale-90 shrink-0 cursor-pointer shadow"
+                      title="Open Lagos Smartphone & Bank App (P)"
                     >
-                      <Users className="w-3 h-3" />
-                      <span className="text-[6.5px] font-bold leading-none mt-0.5">Talk</span>
+                      <Smartphone className="w-3 h-3 stroke-[2.25]" />
+                      <span className="text-[6.5px] font-black leading-none mt-0.5">Phone</span>
+                      {unreadMessagesCount > 0 && (
+                        <span className="absolute -top-1 -right-1 w-3.5 h-3.5 rounded-full bg-rose-500 text-white text-[8px] font-black flex items-center justify-center">
+                          {unreadMessagesCount}
+                        </span>
+                      )}
                     </button>
 
                     {/* Collapsible Car Actions Menu */}
@@ -14434,6 +14489,24 @@ export const ThreeDrivingSimulator: React.FC<ThreeDrivingSimulatorProps> = ({
                 >
                   {isDashHidden ? <Eye className="w-3.5 h-3.5 text-amber-300" /> : <EyeOff className="w-3.5 h-3.5" />}
                 </button>
+                {isDashHidden && (
+                  <button
+                    type="button"
+                    onClick={(e) => {
+                      e.stopPropagation();
+                      onOpenPhone();
+                    }}
+                    className="relative w-8 h-8 rounded-full bg-violet-300 hover:bg-violet-200 border border-violet-100 text-stone-950 shadow-lg flex items-center justify-center active:scale-90 transition-all cursor-pointer"
+                    title="Open Lagos Smartphone & Bank App (P)"
+                  >
+                    <Smartphone className="w-3.5 h-3.5 stroke-[2.25]" />
+                    {unreadMessagesCount > 0 && (
+                      <span className="absolute -top-1 -right-1 w-3.5 h-3.5 rounded-full bg-rose-500 text-white text-[8px] font-black flex items-center justify-center">
+                        {unreadMessagesCount}
+                      </span>
+                    )}
+                  </button>
+                )}
                 {!isDashHidden && (
                   <button
                     type="button"
@@ -14611,6 +14684,24 @@ export const ThreeDrivingSimulator: React.FC<ThreeDrivingSimulatorProps> = ({
                 >
                   {isDashHidden ? <Eye className="w-3.5 h-3.5 text-amber-300" /> : <EyeOff className="w-3.5 h-3.5" />}
                 </button>
+                {isDashHidden && (
+                  <button
+                    type="button"
+                    onClick={(e) => {
+                      e.stopPropagation();
+                      onOpenPhone();
+                    }}
+                    className="relative w-8 h-8 rounded-full bg-violet-300 hover:bg-violet-200 border border-violet-100 text-stone-950 shadow-lg flex items-center justify-center active:scale-90 transition-all cursor-pointer"
+                    title="Open Lagos Smartphone & Bank App (P)"
+                  >
+                    <Smartphone className="w-3.5 h-3.5 stroke-[2.25]" />
+                    {unreadMessagesCount > 0 && (
+                      <span className="absolute -top-1 -right-1 w-3.5 h-3.5 rounded-full bg-rose-500 text-white text-[8px] font-black flex items-center justify-center">
+                        {unreadMessagesCount}
+                      </span>
+                    )}
+                  </button>
+                )}
                 {!isDashHidden && (
                   <button
                     type="button"
