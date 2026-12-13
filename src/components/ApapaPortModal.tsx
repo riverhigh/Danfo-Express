@@ -159,6 +159,13 @@ export const ApapaPortModal: React.FC<ApapaPortModalProps> = ({
   const [dispatchContainersByShip, setDispatchContainersByShip] = React.useState<Record<string, number>>({});
   const [dispatchBulkTierByShip, setDispatchBulkTierByShip] = React.useState<Record<string, string>>({});
   const [dispatchVehicleByShip, setDispatchVehicleByShip] = React.useState<Record<string, BusModelId>>({});
+  const bulkCarModels = React.useMemo(
+    () =>
+      DEALERSHIP_VEHICLES.filter((v) => v.price >= 5_000_000)
+        .sort((a, b) => b.price - a.price)
+        .slice(0, 24),
+    []
+  );
 
   if (!isOpen) return null;
 
@@ -167,13 +174,6 @@ export const ApapaPortModal: React.FC<ApapaPortModalProps> = ({
   const unclaimedRamazon = ramazonShipments.filter((s) => s.claimedQty < s.qty);
   const activeVoyages = freightVoyages.filter((v) => !v.claimed);
   const readyVoyages = activeVoyages.filter((v) => dayNumber >= v.arrivalDay);
-  const bulkCarModels = React.useMemo(
-    () =>
-      DEALERSHIP_VEHICLES.filter((v) => v.price >= 5_000_000)
-        .sort((a, b) => b.price - a.price)
-        .slice(0, 24),
-    []
-  );
   const availFunds = payFrom === 'BANK' ? bankBalanceNaira : walletNaira;
 
   const ownedPartsEntries = Object.entries(ownedAutoParts).filter(([, qty]) => (Number(qty) || 0) > 0);
