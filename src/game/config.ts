@@ -5035,17 +5035,60 @@ export const GRAPHICS_QUALITY_PRESETS: Record<GraphicsQualityPreset, GraphicsQua
 };
 
 export const PORTABLE_SOLAR_GEN_PRICE = 18000;
+export const RIKANO_SERVICE_INTERVAL_DAYS = 60; // 2 months (2 x 30 game days)
+export const RIKANO_250_SERVICE_COST = 85_000;
+export const RIKANO_400_SERVICE_COST = 140_000;
 
-export type HomeGeneratorModelId = 'BETTER_PASS' | 'SOUNDPROOF_5KVA';
+export type HomeGeneratorModelId = 'BETTER_PASS' | 'SOUNDPROOF_5KVA' | 'RIKANO_250KVA';
+
+export interface RikanoTankOptionSpec {
+  capacityLiters: 200 | 300 | 600;
+  priceNaira: number;
+  label: string;
+  badge: string;
+}
+
+export const RIKANO_HOME_250_TANK_OPTIONS: RikanoTankOptionSpec[] = [
+  { capacityLiters: 200, priceNaira: 3_000_000, label: '200 Litre Diesel Tank', badge: 'STANDARD ₦3.0M' },
+  { capacityLiters: 300, priceNaira: 3_350_000, label: '300 Litre Extended Tank', badge: 'EXTENDED ₦3.35M' },
+  { capacityLiters: 600, priceNaira: 3_900_000, label: '600 Litre Long-Haul Drum', badge: 'MAX RESERVE ₦3.9M' },
+];
+
+export const RIKANO_BUSINESS_400_TANK_OPTIONS: RikanoTankOptionSpec[] = [
+  { capacityLiters: 200, priceNaira: 4_800_000, label: '200 Litre Diesel Tank', badge: 'STANDARD ₦4.8M' },
+  { capacityLiters: 300, priceNaira: 5_200_000, label: '300 Litre Extended Tank', badge: 'EXTENDED ₦5.2M' },
+  { capacityLiters: 600, priceNaira: 5_850_000, label: '600 Litre Industrial Drum', badge: 'CONTINUOUS ₦5.85M' },
+];
+
+export const RIKANO_BUSINESS_400_SPEC = {
+  id: 'RIKANO_400KVA' as const,
+  name: 'Rikano Lister 400 kVA Industrial Diesel Gen',
+  shortName: 'Rikano 400kVA',
+  kvaRating: 400,
+  fuelType: 'DIESEL' as const,
+  basePriceNaira: 4_800_000,
+  litersPerGameHour: 3.4,
+  serviceIntervalDays: RIKANO_SERVICE_INTERVAL_DAYS,
+  serviceCostNaira: RIKANO_400_SERVICE_COST,
+  tankOptions: RIKANO_BUSINESS_400_TANK_OPTIONS,
+  badge: '400 kVA BUSINESS DIESEL',
+  description:
+    'Heavy-duty 400 kVA Rikano Lister diesel powerhouse for your offices, stores, factories & dealership. Runs zero-blackout operations (+18% commercial uptime bonus); requires service every 2 months (60 days).',
+};
 
 export interface HomeGeneratorSpec {
   id: HomeGeneratorModelId;
   name: string;
   shortName: string;
+  kvaRating: number;
+  fuelType: 'PETROL' | 'DIESEL';
   priceNaira: number;
   tankCapacityLiters: number;
   litersPerGameHour: number;
   supportsEvCharging: boolean;
+  serviceIntervalDays?: number;
+  serviceCostNaira?: number;
+  tankOptions?: RikanoTankOptionSpec[];
   badge: string;
   description: string;
 }
@@ -5055,10 +5098,13 @@ export const HOME_GENERATOR_MODELS: Record<HomeGeneratorModelId, HomeGeneratorSp
     id: 'BETTER_PASS',
     name: '"I-Better-Pass-My-Neighbor" 2.5 kVA Gen',
     shortName: '2.5 kVA Petrol Gen',
+    kvaRating: 2.5,
+    fuelType: 'PETROL',
     priceNaira: 45_000,
     tankCapacityLiters: 12,
     litersPerGameHour: 0.65,
     supportsEvCharging: false,
+    serviceCostNaira: GENERATOR_SERVICE_COST,
     badge: 'BUDGET BACKUP',
     description: 'Compact 12L (3.2 gal) petrol generator. Runs room lights, fan, TV & fridge when NEPA cuts power. Refill anytime with a petrol Jerrycan!',
   },
@@ -5066,14 +5112,72 @@ export const HOME_GENERATOR_MODELS: Record<HomeGeneratorModelId, HomeGeneratorSp
     id: 'SOUNDPROOF_5KVA',
     name: 'Elepaq / Sumec 6.5 kVA Silent Power Gen',
     shortName: '6.5 kVA Silent Gen',
+    kvaRating: 6.5,
+    fuelType: 'PETROL',
     priceNaira: 135_000,
     tankCapacityLiters: 25,
     litersPerGameHour: 1.05,
     supportsEvCharging: true,
+    serviceCostNaira: GENERATOR_SERVICE_COST,
     badge: 'FULL FLAT + EV READY',
     description: 'Whisper-quiet 25L (6.6 gal) petrol generator. Powers entire duplex, AC, kitchen & home EV charger during NEPA blackouts.',
   },
+  RIKANO_250KVA: {
+    id: 'RIKANO_250KVA',
+    name: 'Rikano Lister 250 kVA Diesel Generator',
+    shortName: 'Rikano 250kVA Diesel',
+    kvaRating: 250,
+    fuelType: 'DIESEL',
+    priceNaira: 3_000_000,
+    tankCapacityLiters: 200,
+    litersPerGameHour: 2.2,
+    supportsEvCharging: true,
+    serviceIntervalDays: RIKANO_SERVICE_INTERVAL_DAYS,
+    serviceCostNaira: RIKANO_250_SERVICE_COST,
+    tankOptions: RIKANO_HOME_250_TANK_OPTIONS,
+    badge: '250 kVA LISTER DIESEL · 2-MO SVC',
+    description:
+      'Industrial 250 kVA Rikano Lister diesel generator (₦3.0M base). Choose 200L, 300L, or 600L diesel tank; requires servicing every 2 months (60 days). Refuel via the Pump app!',
+  },
 };
+
+export function getHomeGeneratorPrice(
+  modelId: HomeGeneratorModelId,
+  tankLiters?: 200 | 300 | 600
+): number {
+  if (modelId === 'RIKANO_250KVA') {
+    const opt = RIKANO_HOME_250_TANK_OPTIONS.find((t) => t.capacityLiters === tankLiters);
+    return opt ? opt.priceNaira : RIKANO_HOME_250_TANK_OPTIONS[0].priceNaira;
+  }
+  return HOME_GENERATOR_MODELS[modelId]?.priceNaira ?? HOME_GENERATOR_MODELS.BETTER_PASS.priceNaira;
+}
+
+export function getBusinessRikanoPrice(tankLiters: 200 | 300 | 600): number {
+  const opt = RIKANO_BUSINESS_400_TANK_OPTIONS.find((t) => t.capacityLiters === tankLiters);
+  return opt ? opt.priceNaira : RIKANO_BUSINESS_400_TANK_OPTIONS[0].priceNaira;
+}
+
+export function getGeneratorServiceCost(modelId?: HomeGeneratorModelId | 'RIKANO_400KVA' | null): number {
+  if (modelId === 'RIKANO_400KVA') return RIKANO_400_SERVICE_COST;
+  if (modelId === 'RIKANO_250KVA') return RIKANO_250_SERVICE_COST;
+  return GENERATOR_SERVICE_COST;
+}
+
+export function computeRikanoServiceStatus(currentDay: number, lastServiceDay?: number): {
+  daysSinceService: number;
+  daysUntilService: number;
+  isDue: boolean;
+} {
+  const safeDay = Math.max(1, Math.floor(currentDay || 1));
+  const last = Math.max(1, Math.floor(lastServiceDay || safeDay));
+  const daysSince = Math.max(0, safeDay - last);
+  const daysUntil = Math.max(0, RIKANO_SERVICE_INTERVAL_DAYS - daysSince);
+  return {
+    daysSinceService: daysSince,
+    daysUntilService: daysUntil,
+    isDue: daysSince >= RIKANO_SERVICE_INTERVAL_DAYS,
+  };
+}
 
 export const BASE_HOME_DAILY_UNITS_BY_TIER = [4.0, 9.5, 16.0, 22.0, 28.0, 32.0] as const;
 
@@ -5221,6 +5325,7 @@ export function computeHomePowerSummary(params: {
   generatorFuelCapacityLiters?: number;
   generatorHealth?: number;
   generatorOn?: boolean;
+  generatorLastServiceDay?: number;
   hasHackedPcRig?: boolean;
 }): HomePowerSummary {
   const band: PowerBandId =
@@ -5325,7 +5430,13 @@ export function computeHomePowerSummary(params: {
   const nepaDisconnected = !solarPoweredNow && (params.nepaBillDue || 0) >= 25000;
 
   const hasGenerator = Boolean(params.hasGenerator);
-  const genModelSpec = HOME_GENERATOR_MODELS[params.generatorModel === 'SOUNDPROOF_5KVA' ? 'SOUNDPROOF_5KVA' : 'BETTER_PASS'];
+  const resolvedGenModel: HomeGeneratorModelId =
+    params.generatorModel === 'RIKANO_250KVA'
+      ? 'RIKANO_250KVA'
+      : params.generatorModel === 'SOUNDPROOF_5KVA'
+        ? 'SOUNDPROOF_5KVA'
+        : 'BETTER_PASS';
+  const genModelSpec = HOME_GENERATOR_MODELS[resolvedGenModel];
   const generatorFuelCapacityLiters = Math.max(
     genModelSpec.tankCapacityLiters,
     Number(params.generatorFuelCapacityLiters || genModelSpec.tankCapacityLiters)
@@ -5335,6 +5446,10 @@ export function computeHomePowerSummary(params: {
     typeof params.generatorHealth === 'number' && Number.isFinite(params.generatorHealth)
       ? Math.max(0, Math.min(100, Math.round(params.generatorHealth)))
       : 100;
+  const rikanoServiceInfo =
+    resolvedGenModel === 'RIKANO_250KVA'
+      ? computeRikanoServiceStatus(params.dayNumber || 1, params.generatorLastServiceDay ?? (params.dayNumber || 1))
+      : { daysSinceService: 0, daysUntilService: 60, isDue: false };
   const generatorOn = hasGenerator && params.generatorOn !== false;
   const generatorPoweredNow =
     !solarPoweredNow && (!gridOnlineNow || nepaDisconnected) && generatorOn && generatorFuelLiters > 0.05 && generatorHealth > 10;
@@ -5347,7 +5462,9 @@ export function computeHomePowerSummary(params: {
       ? `☀️ Solar + Band ${band} Hybrid (${Math.round(solarBatteryPercent)}%)`
       : `☀️ Solar Backup (${Math.round(solarBatteryPercent)}% · ~${formatBackupDuration(batteryRuntimeHours)})`
     : generatorPoweredNow
-      ? `🔌 Gen ON (${generatorFuelLiters.toFixed(1)}L · ${generatorHealth}%)`
+      ? resolvedGenModel === 'RIKANO_250KVA'
+        ? `🛢️ Rikano 250kVA (${generatorFuelLiters.toFixed(0)}/${generatorFuelCapacityLiters}L · ${generatorHealth}%${rikanoServiceInfo.isDue ? ' · SVC DUE' : ''})`
+        : `🔌 Gen ON (${generatorFuelLiters.toFixed(1)}L · ${generatorHealth}%)`
       : nepaDisconnected
         ? `🔌 Disconnected (Pay NEPA Bill)`
         : gridOnlineNow
@@ -5357,9 +5474,11 @@ export function computeHomePowerSummary(params: {
             : Boolean(solarPkg) && !solarInverterOn
               ? `🔋 Solar Inverter OFF (Tap MPPT)`
               : hasGenerator && generatorHealth <= 10
-                ? `🛠️ Gen Faulty (${generatorHealth}% — Call Mechanic!)`
+                ? `🛠️ Gen Faulty (${generatorHealth}% — Service Required!)`
                 : hasGenerator && generatorFuelLiters <= 0.05
-                  ? `⛽ Gen Empty (Pour Jerrycan!)`
+                  ? resolvedGenModel === 'RIKANO_250KVA'
+                    ? `⛽ Rikano Empty (Order Diesel on Pump!)`
+                    : `⛽ Gen Empty (Pour Jerrycan / Pump!)`
                   : `🌑 NEPA Blackout (Band ${band})`;
 
   return {
@@ -5383,15 +5502,19 @@ export function computeHomePowerSummary(params: {
     solarPoweredNow,
     generatorPoweredNow,
     hasGenerator,
+    generatorModel: resolvedGenModel,
+    generatorFuelType: genModelSpec.fuelType,
     generatorOn,
     generatorFuelLiters,
     generatorFuelCapacityLiters,
     generatorHealth,
+    generatorServiceDue: rikanoServiceInfo.isDue,
+    generatorDaysUntilService: rikanoServiceInfo.daysUntilService,
     effectivePowerOn,
     canEvHomeSolarCharge: Boolean(solarPoweredNow && solarPkg?.supportsEvCharging) || gridOnlineNow || (generatorPoweredNow && genModelSpec.supportsEvCharging),
     powerSourceLabel,
     solarTier,
-    powersOwnedBusinesses: solarPoweredNow && solarTier >= 3,
+    powersOwnedBusinesses: (solarPoweredNow && solarTier >= 3) || (generatorPoweredNow && resolvedGenModel === 'RIKANO_250KVA'),
     activeLoadKw,
     batteryStoredKwh,
     batteryRuntimeHours,

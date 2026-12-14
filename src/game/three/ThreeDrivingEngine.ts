@@ -427,7 +427,7 @@ export class ThreeDrivingEngine {
   private graphicsQuality: GraphicsQualityPreset = 'MEDIUM_30FPS';
   private homePowerEquipState: {
     hasGenerator: boolean;
-    generatorModel: 'BETTER_PASS' | 'SOUNDPROOF_5KVA';
+    generatorModel: 'BETTER_PASS' | 'SOUNDPROOF_5KVA' | 'RIKANO_250KVA';
     generatorRunning: boolean;
     hasSolar: boolean;
     solarTier: 0 | 1 | 2 | 3;
@@ -17376,7 +17376,7 @@ export class ThreeDrivingEngine {
 
   public setHomePowerEquipment(params: {
     hasGenerator: boolean;
-    generatorModel?: 'BETTER_PASS' | 'SOUNDPROOF_5KVA' | null;
+    generatorModel?: 'BETTER_PASS' | 'SOUNDPROOF_5KVA' | 'RIKANO_250KVA' | null;
     generatorRunning?: boolean;
     hasSolar: boolean;
     solarTier?: 0 | 1 | 2 | 3;
@@ -17396,7 +17396,12 @@ export class ThreeDrivingEngine {
             : 0;
     this.homePowerEquipState = {
       hasGenerator: Boolean(params.hasGenerator),
-      generatorModel: params.generatorModel === 'SOUNDPROOF_5KVA' ? 'SOUNDPROOF_5KVA' : 'BETTER_PASS',
+      generatorModel:
+        params.generatorModel === 'RIKANO_250KVA'
+          ? 'RIKANO_250KVA'
+          : params.generatorModel === 'SOUNDPROOF_5KVA'
+            ? 'SOUNDPROOF_5KVA'
+            : 'BETTER_PASS',
       generatorRunning: Boolean(params.generatorRunning),
       hasSolar: Boolean(params.hasSolar) || inferredTier > 0,
       solarTier: inferredTier,
@@ -17421,10 +17426,11 @@ export class ThreeDrivingEngine {
       // Outdoor physical generator
       hz.extGenGroup.visible = isActiveHome && this.homePowerEquipState.hasGenerator;
       if (hz.extGenGroup.visible) {
+        const isRikano250 = this.homePowerEquipState.generatorModel === 'RIKANO_250KVA';
         const isBigSoundproof = this.homePowerEquipState.generatorModel === 'SOUNDPROOF_5KVA';
-        hz.extGenGroup.scale.setScalar(isBigSoundproof ? 1.0 : 0.46);
+        hz.extGenGroup.scale.setScalar(isRikano250 ? 1.32 : isBigSoundproof ? 1.0 : 0.46);
         const covMat = hz.extGenCoverMesh.material as THREE.MeshStandardMaterial;
-        covMat.color.setHex(isBigSoundproof ? 0xfacc15 : 0x2563eb);
+        covMat.color.setHex(isRikano250 ? 0x059669 : isBigSoundproof ? 0xfacc15 : 0x2563eb);
         hz.extGenLedMat.color.setHex(this.homePowerEquipState.generatorRunning ? 0x22c55e : 0x64748b);
       }
 

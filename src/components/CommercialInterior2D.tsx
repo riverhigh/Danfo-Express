@@ -12,12 +12,14 @@ import {
   Cpu,
   DoorOpen,
   Droplets,
+  Fuel,
   Laptop,
   Layers,
   Lock,
   Megaphone,
   Monitor,
   Package,
+  Power,
   RotateCcw,
   ShoppingBag,
   Smartphone,
@@ -33,6 +35,7 @@ import {
 } from 'lucide-react';
 import {
   BusinessAdTargetType,
+  BusinessGeneratorState,
   BusinessWeeklyAdCampaign,
   CbcBusinessCategory,
   CbcCompanyRecord,
@@ -46,6 +49,7 @@ import {
   OwnedExportBusinessRecord,
   RamazonItemId,
   RentedCommercialProperty,
+  RikanoTankCapacityLiters,
   RoadsideShop,
   RoadsideShopItem,
 } from '../types/game';
@@ -64,7 +68,14 @@ import {
   PHONE_ROOT_COST_NAIRA,
   WEEKLY_BUSINESS_AD_PACKAGES,
 } from '../game/economyData';
-import { GRAPHICS_QUALITY_PRESETS, PLAYER_OUTFITS } from '../game/config';
+import {
+  GRAPHICS_QUALITY_PRESETS,
+  PLAYER_OUTFITS,
+  RIKANO_400_SERVICE_COST,
+  RIKANO_BUSINESS_400_SPEC,
+  RIKANO_BUSINESS_400_TANK_OPTIONS,
+  computeRikanoServiceStatus,
+} from '../game/config';
 import {
   RAMAZON_CATALOG,
   RAMAZON_OFFICE_SALE_COOLDOWN_DAYS,
@@ -195,6 +206,13 @@ interface CommercialInterior2DProps {
     itemId: RamazonItemId,
     qty: number
   ) => { ok: boolean; earnedNaira: number; msg: string };
+  businessGenerator?: BusinessGeneratorState;
+  onBuyBusinessGenerator?: (
+    tankLiters?: RikanoTankCapacityLiters,
+    payFrom?: 'WALLET' | 'BANK'
+  ) => { ok: boolean; msg: string };
+  onToggleBusinessGenerator?: () => { ok: boolean; msg: string };
+  onServiceBusinessGenerator?: (payFrom?: 'WALLET' | 'BANK') => { ok: boolean; msg: string };
 }
 
 type InteriorStationAction =
@@ -348,6 +366,10 @@ export const CommercialInterior2D: React.FC<CommercialInterior2DProps> = ({
   homeStorageBoxes = [],
   lastRamazonOfficeSaleDay = 0,
   onSellRamazonAtOwnOffice,
+  businessGenerator,
+  onBuyBusinessGenerator,
+  onToggleBusinessGenerator,
+  onServiceBusinessGenerator,
 }) => {
   const mountRef = useRef<HTMLDivElement | null>(null);
   const [cutawayMode, setCutawayMode] = useState<CutawayWallMode>('LOW_WALLS');
@@ -366,6 +388,7 @@ export const CommercialInterior2D: React.FC<CommercialInterior2DProps> = ({
   const [transferAmountInput, setTransferAmountInput] = useState<string>('100000');
   const [selectedAdBizId, setSelectedAdBizId] = useState<string>('');
   const [stockOrderQty, setStockOrderQty] = useState<number>(CBC_ORDER_MIN_QTY);
+  const [selectedBizRikanoTank, setSelectedBizRikanoTank] = useState<RikanoTankCapacityLiters>(200);
 
   const shop = target?.kind === 'STORE' ? target.shop : null;
   const office = target?.kind === 'OFFICE' ? target.office : null;
@@ -2203,6 +2226,138 @@ export const CommercialInterior2D: React.FC<CommercialInterior2DProps> = ({
                         </button>
                       )}
                     </div>
+                  </div>
+
+                  {/* Rikano 400kVA Industrial Business Generator */}
+                  <div className="lg:col-span-2 p-4 rounded-2xl bg-gradient-to-br from-amber-950/45 via-slate-900 to-slate-950 border border-amber-400/35 space-y-3">
+                    <div className="flex flex-wrap items-center justify-between gap-2">
+                      <div>
+                        <div className="text-sm font-black text-amber-300 flex items-center gap-1.5">
+                          <Fuel className="w-4 h-4 shrink-0" />
+                          <span>Rikano Lister 400 kVA Industrial Diesel Plant</span>
+                        </div>
+                        <div className="text-xs text-slate-300 mt-0.5">
+                          400 kVA diesel backup for all commercial operations (+18% sales revenue · 2-month / 60-day service cycle · Order diesel on Phone Pump app).
+                        </div>
+                      </div>
+                      {businessGenerator?.owned && (
+                        <span
+                          className={`px-2.5 py-1 rounded-lg text-xs font-mono font-black ${
+                            businessGenerator.isOn &&
+                            businessGenerator.fuelLiters > 0.05 &&
+                            businessGenerator.health > 10
+                              ? 'bg-emerald-500/20 text-emerald-300 border border-emerald-400/40'
+                              : 'bg-slate-800 text-slate-300 border border-white/10'
+                          }`}
+                        >
+                          {businessGenerator.isOn &&
+                          businessGenerator.fuelLiters > 0.05 &&
+                          businessGenerator.health > 10
+                            ? 'ONLINE (+18% REV)'
+                            : 'STANDBY'}
+                        </span>
+                      )}
+                    </div>
+
+                    {businessGenerator?.owned ? (
+                      (() => {
+                        const svc = computeRikanoServiceStatus(dayNumber, businessGenerator.lastServiceDay);
+                        return (
+                          <div className="space-y-2.5">
+                            <div className="grid grid-cols-3 gap-2 text-xs font-mono">
+                              <div className="p-2.5 rounded-xl bg-slate-950 border border-white/10">
+                                <div className="text-slate-400">Diesel Reserve</div>
+                                <div className="font-bold text-amber-300">
+                                  {businessGenerator.fuelLiters.toFixed(1)} / {businessGenerator.tankCapacityLiters}L
+                                </div>
+                              </div>
+                              <div className="p-2.5 rounded-xl bg-slate-950 border border-white/10">
+                                <div className="text-slate-400">Engine Health</div>
+                                <div className={`font-bold ${businessGenerator.health <= 25 ? 'text-rose-400' : 'text-emerald-300'}`}>
+                                  {Math.round(businessGenerator.health)}%
+                                </div>
+                              </div>
+                              <div className="p-2.5 rounded-xl bg-slate-950 border border-white/10">
+                                <div className="text-slate-400">2-Mo Service</div>
+                                <div className={`font-bold ${svc.isDue ? 'text-rose-400' : 'text-sky-300'}`}>
+                                  {svc.isDue ? 'DUE NOW!' : `${svc.daysUntilService}d left`}
+                                </div>
+                              </div>
+                            </div>
+                            <div className="flex flex-wrap gap-2">
+                              {onToggleBusinessGenerator && (
+                                <button
+                                  type="button"
+                                  onClick={() => {
+                                    const res = onToggleBusinessGenerator();
+                                    setFeedback(res.msg);
+                                  }}
+                                  className={`px-4 py-2 rounded-xl text-xs font-black flex items-center gap-1.5 cursor-pointer ${
+                                    businessGenerator.isOn
+                                      ? 'bg-rose-500/25 hover:bg-rose-500/35 border border-rose-400/50 text-rose-200'
+                                      : 'bg-emerald-400 hover:bg-emerald-300 text-slate-950'
+                                  }`}
+                                >
+                                  <Power className="w-3.5 h-3.5" />
+                                  <span>{businessGenerator.isOn ? 'Shut Down 400kVA' : 'Start 400kVA'}</span>
+                                </button>
+                              )}
+                              {onServiceBusinessGenerator && (
+                                <button
+                                  type="button"
+                                  onClick={() => {
+                                    const res = onServiceBusinessGenerator(payFrom);
+                                    setFeedback(res.msg);
+                                  }}
+                                  className="px-4 py-2 rounded-xl bg-amber-500/20 hover:bg-amber-500/30 border border-amber-400/50 text-amber-200 text-xs font-black flex items-center gap-1.5 cursor-pointer"
+                                >
+                                  <Wrench className="w-3.5 h-3.5" />
+                                  <span>Service Lister (₦{RIKANO_400_SERVICE_COST.toLocaleString()})</span>
+                                </button>
+                              )}
+                            </div>
+                          </div>
+                        );
+                      })()
+                    ) : (
+                      onBuyBusinessGenerator && (
+                        <div className="space-y-2.5">
+                          <div className="grid grid-cols-3 gap-2">
+                            {RIKANO_BUSINESS_400_TANK_OPTIONS.map((opt) => (
+                              <button
+                                key={opt.capacityLiters}
+                                type="button"
+                                onClick={() => setSelectedBizRikanoTank(opt.capacityLiters)}
+                                className={`p-2.5 rounded-xl border text-left cursor-pointer ${
+                                  selectedBizRikanoTank === opt.capacityLiters
+                                    ? 'bg-amber-400/20 border-amber-400 text-white'
+                                    : 'bg-slate-950 border-white/10 text-slate-300'
+                                }`}
+                              >
+                                <div className="text-xs font-black">{opt.capacityLiters}L Tank</div>
+                                <div className="text-[11px] font-mono text-amber-300">
+                                  ₦{opt.priceNaira.toLocaleString()}
+                                </div>
+                              </button>
+                            ))}
+                          </div>
+                          <button
+                            type="button"
+                            onClick={() => {
+                              const res = onBuyBusinessGenerator(selectedBizRikanoTank, payFrom);
+                              setFeedback(res.msg);
+                            }}
+                            className="w-full py-2.5 rounded-xl bg-amber-400 hover:bg-amber-300 text-slate-950 font-black text-xs cursor-pointer"
+                          >
+                            Install {RIKANO_BUSINESS_400_SPEC.shortName} ({selectedBizRikanoTank}L Diesel Tank) · ₦
+                            {(
+                              RIKANO_BUSINESS_400_TANK_OPTIONS.find((t) => t.capacityLiters === selectedBizRikanoTank)
+                                ?.priceNaira || RIKANO_BUSINESS_400_SPEC.basePriceNaira
+                            ).toLocaleString()}
+                          </button>
+                        </div>
+                      )
+                    )}
                   </div>
                 </div>
               )}

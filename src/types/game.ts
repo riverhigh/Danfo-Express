@@ -386,9 +386,13 @@ export interface HomePowerSummary {
   solarPoweredNow: boolean;
   generatorPoweredNow?: boolean;
   hasGenerator?: boolean;
+  generatorModel?: 'BETTER_PASS' | 'SOUNDPROOF_5KVA' | 'RIKANO_250KVA';
+  generatorFuelType?: 'PETROL' | 'DIESEL';
   generatorOn?: boolean;
   generatorFuelLiters?: number;
   generatorFuelCapacityLiters?: number;
+  generatorServiceDue?: boolean;
+  generatorDaysUntilService?: number;
   effectivePowerOn: boolean;
   canEvHomeSolarCharge: boolean;
   powerSourceLabel: string;
@@ -564,11 +568,13 @@ export interface HouseInfo {
   unitType?: ApartmentUnitType;
   isOwned: boolean;
   hasGenerator: boolean;
-  generatorModel?: 'BETTER_PASS' | 'SOUNDPROOF_5KVA';
+  generatorModel?: 'BETTER_PASS' | 'SOUNDPROOF_5KVA' | 'RIKANO_250KVA';
   generatorFuelLiters: number;
   generatorFuelCapacityLiters?: number;
   generatorHealth?: number;
   generatorOn?: boolean;
+  generatorLastServiceDay?: number;
+  generatorServiceIntervalDays?: number;
   solarInverterOn?: boolean;
   homeAppliances?: HomeAppliancesState;
   nepaActive: boolean;
@@ -1560,16 +1566,32 @@ export interface LeasedOfficeRecord {
   deskCapacity: number;
 }
 
+export type WorkerSpecialty =
+  | 'SALES'
+  | 'TECH_OPS'
+  | 'LOGISTICS'
+  | 'FINANCE'
+  | 'OPERATIONS'
+  | 'FACILITY'
+  | 'SECURITY'
+  | 'HOSPITALITY';
+
 export interface OfficeNpcCandidateSpec {
   id: string;
   name: string;
   role: string;
   avatar: string;
-  specialty: 'SALES' | 'TECH_OPS' | 'LOGISTICS' | 'FINANCE';
+  specialty: WorkerSpecialty;
   dailySalaryNaira: number;
   dailyRevenueBoostNaira: number;
   dailyWashBonusUsd: number;
   bio: string;
+  ninVerified?: boolean;
+  experienceYears?: number;
+  locationPreference?: string;
+  skills?: string[];
+  recommendedFor?: string;
+  source?: 'OFFICE' | 'JOPPERMANN';
 }
 
 export interface OfficeNpcEmployeeRecord {
@@ -1578,15 +1600,51 @@ export interface OfficeNpcEmployeeRecord {
   name: string;
   role: string;
   avatar: string;
-  specialty: 'SALES' | 'TECH_OPS' | 'LOGISTICS' | 'FINANCE';
+  specialty: WorkerSpecialty;
   officeId: string;
   companyId: string | null;
+  targetBusinessId?: string | null;
+  targetBusinessName?: string | null;
+  targetBusinessType?: BusinessAdTargetType | 'OFFICE' | null;
+  hiredVia?: 'MYBIZ' | 'JOPPERMANN';
   dailySalaryNaira: number;
   dailyRevenueBoostNaira: number;
   dailyWashBonusUsd: number;
   hiredDay: number;
   lastPaidDay: number;
   morale: number;
+}
+
+export type RikanoTankCapacityLiters = 200 | 300 | 600;
+
+export interface BusinessGeneratorState {
+  owned: boolean;
+  modelId: 'RIKANO_400KVA';
+  tankCapacityLiters: RikanoTankCapacityLiters;
+  fuelLiters: number;
+  health: number;
+  isOn: boolean;
+  installedDay: number;
+  lastServiceDay: number;
+}
+
+export type PumpFuelKind = 'DIESEL' | 'FUEL' | 'GAS';
+export type PumpDeliveryUnit = 'LITERS' | 'GALLONS';
+export type PumpTargetKind = 'HOME_GEN' | 'BUSINESS_GEN' | 'VEHICLE' | 'JERRYCAN' | 'COOKING_GAS';
+
+export interface PumpDeliveryRecord {
+  id: string;
+  fuelKind: PumpFuelKind;
+  targetKind: PumpTargetKind;
+  targetLabel: string;
+  unit: PumpDeliveryUnit;
+  requestedAmount: number;
+  deliveredLiters: number;
+  fuelCostNaira: number;
+  deliveryFeeNaira: number;
+  totalPaidNaira: number;
+  dayNumber: number;
+  time: string;
 }
 
 export type UnilagDegreeId = 'COMPUTER_SCIENCE' | 'FINANCE' | 'LAW' | 'PILOT' | 'DOCTOR';

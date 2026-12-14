@@ -65,6 +65,7 @@ import {
   PhoneHardwareHealth,
   PhoneHardwareIssues,
   HomeDisplayedImportItem,
+  RikanoTankCapacityLiters,
 } from '../types/game';
 import { getImportedItemHomeEffect, ImportedPropVisualKind } from '../game/economyData';
 import {
@@ -77,7 +78,10 @@ import {
   GRAPHICS_QUALITY_PRESETS,
   HOUSE_TIERS,
   PLAYER_HOUSE_LOCATIONS,
-  GENERATOR_SERVICE_COST,
+  RIKANO_HOME_250_TANK_OPTIONS,
+  getHomeGeneratorPrice,
+  getGeneratorServiceCost,
+  computeRikanoServiceStatus,
   HOME_WALL_PAINT_CHOICES,
   HOME_TRIM_PAINT_CHOICES,
   formatBackupDuration,
@@ -162,7 +166,11 @@ interface PlayerHome2DProps {
   activeVehicleId?: string;
   onSelectPowerBand?: (band: PowerBandId) => void;
   onChargeEvAtHome?: () => void;
-  onBuyGenerator?: (modelId: HomeGeneratorModelId, payFrom?: 'WALLET' | 'BANK') => boolean;
+  onBuyGenerator?: (
+    modelId: HomeGeneratorModelId,
+    payFrom?: 'WALLET' | 'BANK',
+    tankLiters?: RikanoTankCapacityLiters
+  ) => boolean;
   onToggleGenerator?: () => boolean;
   onToggleSolarInverter?: () => boolean;
   onToggleHomeAppliance?: (key: keyof HomeAppliancesState) => boolean;
@@ -772,6 +780,7 @@ export const PlayerHome2D: React.FC<PlayerHome2DProps> = ({
   const pbPercent = Math.max(0, Math.min(100, Math.round(powerBankPercent ?? gameState.powerBankPercent ?? 0)));
   const hasHeatFatigue = Boolean(heatFatigue ?? gameState.heatFatigue);
   const homeGenHealth = Math.max(0, Math.min(100, Math.round(gameState.generatorHealth ?? 100)));
+  const [selectedRikanoHomeTank, setSelectedRikanoHomeTank] = useState<RikanoTankCapacityLiters>(200);
   const indomieItem = (gameState.inventory || []).find(
     (i) => i.id === 'item-indomie' || i.name.toLowerCase().includes('indomie')
   );
@@ -872,6 +881,7 @@ export const PlayerHome2D: React.FC<PlayerHome2DProps> = ({
         generatorFuelCapacityLiters: gameState.house.generatorFuelCapacityLiters,
         generatorOn: gameState.house.generatorOn,
         generatorHealth: gameState.generatorHealth ?? 100,
+        generatorLastServiceDay: gameState.house.generatorLastServiceDay,
         dayNumber: gameState.dayNumber || 1,
         worldMinutes: gameState.worldMinutes ?? 480,
         nepaBillDue: gameState.nepaBillDue ?? 0,
@@ -894,6 +904,7 @@ export const PlayerHome2D: React.FC<PlayerHome2DProps> = ({
       gameState.house.generatorFuelCapacityLiters,
       gameState.house.generatorOn,
       gameState.generatorHealth,
+      gameState.house.generatorLastServiceDay,
       gameState.dayNumber,
       gameState.worldMinutes,
       gameState.nepaBillDue,
@@ -1196,12 +1207,14 @@ export const PlayerHome2D: React.FC<PlayerHome2DProps> = ({
     // 3. Outside Physical Generator
     if (eq.extGenGroup) {
       eq.extGenGroup.visible = hasHomeGen;
-      eq.extGenGroup.scale.setScalar(homeGenModel === 'SOUNDPROOF_5KVA' ? 1.0 : 0.46);
+      eq.extGenGroup.scale.setScalar(
+        homeGenModel === 'RIKANO_250KVA' ? 1.32 : homeGenModel === 'SOUNDPROOF_5KVA' ? 1.0 : 0.46
+      );
       if (eq.extGenSilentCover) {
-        eq.extGenSilentCover.visible = homeGenModel === 'SOUNDPROOF_5KVA';
+        eq.extGenSilentCover.visible = homeGenModel === 'SOUNDPROOF_5KVA' || homeGenModel === 'RIKANO_250KVA';
       }
       if (eq.extGenTankMesh) {
-        eq.extGenTankMesh.visible = homeGenModel !== 'SOUNDPROOF_5KVA';
+        eq.extGenTankMesh.visible = homeGenModel !== 'SOUNDPROOF_5KVA' && homeGenModel !== 'RIKANO_250KVA';
         (eq.extGenTankMesh.material as THREE.MeshStandardMaterial).color.setHex(0x2563eb);
       }
       if (eq.extGenLedMat) {
@@ -6620,125 +6633,211 @@ export const PlayerHome2D: React.FC<PlayerHome2DProps> = ({
             </div>
           )}
 
-          {/* Home Generator Purchase, Switch, Health & Jerrycan Refuel */}
-          <div className="p-3 rounded-xl bg-[#111836] border border-amber-400/35 space-y-2.5">
-            <div className="flex items-center justify-between gap-2">
-              <span className="text-[11px] font-black text-amber-300 flex items-center gap-1.5">
-                <Fuel className="w-3.5 h-3.5 shrink-0" />
-                <span>HOME GENERATOR</span>
-              </span>
-              {hasHomeGen && (
-                <span className="text-[10px] font-mono font-bold text-emerald-300 tabular-nums">
-                  {homeGenFuelL.toFixed(1)}/{homeGenCapL}L ({litersToGallons(homeGenFuelL).toFixed(2)} gal)
-                </span>
-              )}
-            </div>
-
-            {hasHomeGen ? (
-              <>
-                <div className="text-[10px] text-sky-200/80 flex items-center justify-between">
-                  <span>{HOME_GENERATOR_MODELS[homeGenModel]?.name || 'Home Generator'}</span>
-                  <span className="font-mono text-amber-200">
-                    ~{Math.max(0, Math.floor(homeGenFuelL / (HOME_GENERATOR_MODELS[homeGenModel]?.litersPerGameHour || 0.65)))}h left · Health {homeGenHealth}%
+          {/* Home Generator Purchase, Switch, Health & Diesel/Petrol Refuel */}
+          {(() => {
+            const isRikanoHome = homeGenModel === 'RIKANO_250KVA';
+            const svcCost = getGeneratorServiceCost(homeGenModel);
+            const rikanoSvc = isRikanoHome
+              ? computeRikanoServiceStatus(gameState.dayNumber || 1, gameState.house.generatorLastServiceDay)
+              : null;
+            const rikanoPrice = getHomeGeneratorPrice('RIKANO_250KVA', selectedRikanoHomeTank);
+            const canAffordRikano =
+              gameState.walletNaira + (gameState.bankBalanceNaira ?? 0) >= rikanoPrice;
+            return (
+              <div className="p-3 rounded-xl bg-[#111836] border border-amber-400/35 space-y-2.5">
+                <div className="flex items-center justify-between gap-2">
+                  <span className="text-[11px] font-black text-amber-300 flex items-center gap-1.5">
+                    <Fuel className="w-3.5 h-3.5 shrink-0" />
+                    <span>{isRikanoHome ? 'RIKANO 250kVA DIESEL GEN' : 'HOME GENERATOR'}</span>
                   </span>
+                  {hasHomeGen && (
+                    <span className="text-[10px] font-mono font-bold text-emerald-300 tabular-nums">
+                      {homeGenFuelL.toFixed(1)}/{homeGenCapL}L ({litersToGallons(homeGenFuelL).toFixed(2)} gal)
+                    </span>
+                  )}
                 </div>
-                <div className="w-full h-2.5 bg-stone-950 rounded-full overflow-hidden border border-white/10">
-                  <div
-                    className={`h-full transition-all ${homeGenFuelL <= 1 ? 'bg-rose-500' : 'bg-amber-400'}`}
-                    style={{ width: `${Math.min(100, Math.round((homeGenFuelL / Math.max(1, homeGenCapL)) * 100))}%` }}
-                  />
-                </div>
-                <div className="grid grid-cols-2 gap-1.5">
-                  <button
-                    type="button"
-                    disabled={!onToggleGenerator || (homeGenHealth <= 10 && !homeGenOn)}
-                    onClick={() => {
-                      const ok = onToggleGenerator?.();
-                      if (ok) {
-                        setStatusToast(homeGenOn ? '🔌 Generator turned OFF' : '🔌 Generator started!');
-                      }
-                    }}
-                    className={`min-h-[34px] px-2.5 rounded-lg text-[11px] font-black cursor-pointer transition disabled:opacity-45 ${
-                      homeGenOn
-                        ? 'bg-emerald-500 hover:bg-emerald-400 text-stone-950'
-                        : 'bg-amber-400 hover:bg-amber-300 text-stone-950'
-                    }`}
-                  >
-                    {homeGenOn ? '🔌 GEN: ON' : '🔌 START GEN'}
-                  </button>
-                  <button
-                    type="button"
-                    disabled={!onRefuelGeneratorWithJerrycan || homeGenFuelL >= homeGenCapL - 0.1 || !(gameState.jerrycans || []).some((j) => j.filledLiters > 0.1)}
-                    onClick={() => {
-                      if (onRefuelGeneratorWithJerrycan?.()) {
-                        setStatusToast('⛽ Generator tank topped up from Jerrycan!');
-                      }
-                    }}
-                    className="min-h-[34px] px-2.5 rounded-lg bg-sky-400 hover:bg-sky-300 disabled:bg-stone-800 disabled:text-stone-500 text-stone-950 text-[11px] font-black cursor-pointer"
-                  >
-                    🛢️ POUR JERRYCAN
-                  </button>
-                </div>
-                {homeGenHealth < 95 && onServiceGenerator && (
-                  <button
-                    type="button"
-                    onClick={() => {
-                      if (onServiceGenerator('WALLET')) {
-                        setStatusToast('🔧 Generator serviced back to 100% health!');
-                      }
-                    }}
-                    className="w-full min-h-[32px] px-2.5 rounded-lg bg-stone-900 hover:bg-stone-800 border border-amber-400/40 text-amber-200 text-[10.5px] font-bold flex items-center justify-center gap-1.5 cursor-pointer"
-                  >
-                    <Wrench className="w-3.5 h-3.5 shrink-0" />
-                    <span>Service Generator (₦{GENERATOR_SERVICE_COST.toLocaleString()})</span>
-                  </button>
-                )}
-                {!(gameState.jerrycans || []).some((j) => j.filledLiters > 0.1) && homeGenFuelL < homeGenCapL - 0.1 && (
-                  <div className="text-[10px] text-amber-200/80">
-                    Fill a Petrol Jerrycan at any Gas Station to refuel your generator.
+
+                {hasHomeGen ? (
+                  <>
+                    <div className="text-[10px] text-sky-200/80 flex items-center justify-between gap-1">
+                      <span className="truncate">{HOME_GENERATOR_MODELS[homeGenModel]?.name || 'Home Generator'}</span>
+                      <span className="font-mono text-amber-200 shrink-0">
+                        ~{Math.max(0, Math.floor(homeGenFuelL / (HOME_GENERATOR_MODELS[homeGenModel]?.litersPerGameHour || 0.65)))}h · {homeGenHealth}%
+                      </span>
+                    </div>
+                    {isRikanoHome && rikanoSvc && (
+                      <div className="text-[10px] font-mono flex items-center justify-between text-sky-200/85">
+                        <span>Fuel: Diesel (AGO)</span>
+                        <span className={rikanoSvc.isDue ? 'text-rose-400 font-black' : 'text-emerald-300'}>
+                          {rikanoSvc.isDue ? '2-Mo Service DUE!' : `Service in ${rikanoSvc.daysUntilService}d`}
+                        </span>
+                      </div>
+                    )}
+                    <div className="w-full h-2.5 bg-stone-950 rounded-full overflow-hidden border border-white/10">
+                      <div
+                        className={`h-full transition-all ${homeGenFuelL <= 1 ? 'bg-rose-500' : 'bg-amber-400'}`}
+                        style={{ width: `${Math.min(100, Math.round((homeGenFuelL / Math.max(1, homeGenCapL)) * 100))}%` }}
+                      />
+                    </div>
+                    <div className="grid grid-cols-2 gap-1.5">
+                      <button
+                        type="button"
+                        disabled={!onToggleGenerator || (homeGenHealth <= 10 && !homeGenOn)}
+                        onClick={() => {
+                          const ok = onToggleGenerator?.();
+                          if (ok) {
+                            setStatusToast(homeGenOn ? '🔌 Generator turned OFF' : '🔌 Generator started!');
+                          }
+                        }}
+                        className={`min-h-[34px] px-2.5 rounded-lg text-[11px] font-black cursor-pointer transition disabled:opacity-45 ${
+                          homeGenOn
+                            ? 'bg-emerald-500 hover:bg-emerald-400 text-stone-950'
+                            : 'bg-amber-400 hover:bg-amber-300 text-stone-950'
+                        }`}
+                      >
+                        {homeGenOn ? '🔌 GEN: ON' : '🔌 START GEN'}
+                      </button>
+                      {isRikanoHome ? (
+                        <button
+                          type="button"
+                          onClick={onOpenPhone}
+                          className="min-h-[34px] px-2.5 rounded-lg bg-sky-400 hover:bg-sky-300 text-stone-950 text-[11px] font-black cursor-pointer"
+                        >
+                          🛢️ ORDER DIESEL
+                        </button>
+                      ) : (
+                        <button
+                          type="button"
+                          disabled={!onRefuelGeneratorWithJerrycan || homeGenFuelL >= homeGenCapL - 0.1 || !(gameState.jerrycans || []).some((j) => j.filledLiters > 0.1)}
+                          onClick={() => {
+                            if (onRefuelGeneratorWithJerrycan?.()) {
+                              setStatusToast('⛽ Generator tank topped up from Jerrycan!');
+                            }
+                          }}
+                          className="min-h-[34px] px-2.5 rounded-lg bg-sky-400 hover:bg-sky-300 disabled:bg-stone-800 disabled:text-stone-500 text-stone-950 text-[11px] font-black cursor-pointer"
+                        >
+                          🛢️ POUR JERRYCAN
+                        </button>
+                      )}
+                    </div>
+                    {(homeGenHealth < 95 || rikanoSvc?.isDue) && onServiceGenerator && (
+                      <button
+                        type="button"
+                        onClick={() => {
+                          if (onServiceGenerator('WALLET')) {
+                            setStatusToast('🔧 Generator serviced back to 100% health!');
+                          }
+                        }}
+                        className="w-full min-h-[32px] px-2.5 rounded-lg bg-stone-900 hover:bg-stone-800 border border-amber-400/40 text-amber-200 text-[10.5px] font-bold flex items-center justify-center gap-1.5 cursor-pointer"
+                      >
+                        <Wrench className="w-3.5 h-3.5 shrink-0" />
+                        <span>Service {isRikanoHome ? 'Rikano 250kVA' : 'Generator'} (₦{svcCost.toLocaleString()})</span>
+                      </button>
+                    )}
+                    {isRikanoHome ? (
+                      homeGenFuelL < homeGenCapL - 0.1 && (
+                        <div className="text-[10px] text-amber-200/80">
+                          Open Phone ➔ Pump app to order Diesel (AGO) in liters or gallons.
+                        </div>
+                      )
+                    ) : (
+                      !(gameState.jerrycans || []).some((j) => j.filledLiters > 0.1) &&
+                      homeGenFuelL < homeGenCapL - 0.1 && (
+                        <div className="text-[10px] text-amber-200/80">
+                          Fill a Petrol Jerrycan at any Gas Station or use Pump app to refuel.
+                        </div>
+                      )
+                    )}
+                  </>
+                ) : (
+                  <div className="text-[11px] text-sky-200/80">
+                    Stay powered during NEPA blackouts! Choose Petrol backup or Rikano 250kVA Lister Diesel.
                   </div>
                 )}
-              </>
-            ) : (
-              <div className="text-[11px] text-sky-200/80">
-                Stay powered during NEPA blackouts! Refuel anytime using filled Petrol Jerrycans.
-              </div>
-            )}
 
-            {onBuyGenerator && (!hasHomeGen || homeGenModel === 'BETTER_PASS') && (
-              <div className="space-y-1.5 pt-1 border-t border-white/10">
-                {(['BETTER_PASS', 'SOUNDPROOF_5KVA'] as HomeGeneratorModelId[]).map((mId) => {
-                  const spec = HOME_GENERATOR_MODELS[mId];
-                  const ownedThis = hasHomeGen && homeGenModel === mId;
-                  if (ownedThis) return null;
-                  const canAfford = (gameState.walletNaira + (gameState.bankBalanceNaira ?? 0)) >= spec.priceNaira;
-                  return (
-                    <button
-                      key={mId}
-                      type="button"
-                      disabled={!canAfford}
-                      onClick={() => {
-                        if (onBuyGenerator(mId, 'WALLET')) {
-                          setStatusToast(`🔌 Installed ${spec.name}!`);
-                        }
-                      }}
-                      className="w-full p-2 rounded-lg bg-stone-900/90 hover:bg-stone-800 disabled:opacity-45 border border-amber-400/30 flex items-center justify-between gap-2 text-left cursor-pointer"
-                    >
-                      <div className="min-w-0">
-                        <div className="text-[11px] font-bold text-white truncate">{spec.name}</div>
-                        <div className="text-[9.5px] font-mono text-stone-400">
-                          {spec.tankCapacityLiters}L ({litersToGallons(spec.tankCapacityLiters).toFixed(1)} gal) tank · {spec.litersPerGameHour} L/hr
+                {onBuyGenerator && (!hasHomeGen || !isRikanoHome) && (
+                  <div className="space-y-1.5 pt-1 border-t border-white/10">
+                    {(!hasHomeGen || homeGenModel === 'BETTER_PASS') &&
+                      (['BETTER_PASS', 'SOUNDPROOF_5KVA'] as HomeGeneratorModelId[]).map((mId) => {
+                        const spec = HOME_GENERATOR_MODELS[mId];
+                        const ownedThis = hasHomeGen && homeGenModel === mId;
+                        if (ownedThis) return null;
+                        const canAfford = (gameState.walletNaira + (gameState.bankBalanceNaira ?? 0)) >= spec.priceNaira;
+                        return (
+                          <button
+                            key={mId}
+                            type="button"
+                            disabled={!canAfford}
+                            onClick={() => {
+                              if (onBuyGenerator(mId, 'WALLET')) {
+                                setStatusToast(`🔌 Installed ${spec.name}!`);
+                              }
+                            }}
+                            className="w-full p-2 rounded-lg bg-stone-900/90 hover:bg-stone-800 disabled:opacity-45 border border-amber-400/30 flex items-center justify-between gap-2 text-left cursor-pointer"
+                          >
+                            <div className="min-w-0">
+                              <div className="text-[11px] font-bold text-white truncate">{spec.name}</div>
+                              <div className="text-[9.5px] font-mono text-stone-400">
+                                {spec.tankCapacityLiters}L ({litersToGallons(spec.tankCapacityLiters).toFixed(1)} gal) · Petrol · {spec.litersPerGameHour} L/hr
+                              </div>
+                            </div>
+                            <span className="text-[11px] font-mono font-black text-amber-300 shrink-0">
+                              ₦{spec.priceNaira.toLocaleString()}
+                            </span>
+                          </button>
+                        );
+                      })}
+
+                    {/* Rikano 250kVA Lister Diesel Generator */}
+                    <div className="p-2 rounded-lg bg-stone-900/95 border border-amber-400/40 space-y-1.5">
+                      <div className="flex items-start justify-between gap-2">
+                        <div>
+                          <div className="text-[11px] font-black text-amber-300">Rikano Lister 250 kVA Diesel</div>
+                          <div className="text-[9.5px] text-stone-400">
+                            Diesel (Pump app) · 2-month (60d) service
+                          </div>
                         </div>
+                        <span className="text-[11px] font-mono font-black text-amber-300 shrink-0">
+                          ₦{rikanoPrice.toLocaleString()}
+                        </span>
                       </div>
-                      <span className="text-[11px] font-mono font-black text-amber-300 shrink-0">
-                        ₦{spec.priceNaira.toLocaleString()}
-                      </span>
-                    </button>
-                  );
-                })}
+                      <div className="grid grid-cols-3 gap-1">
+                        {RIKANO_HOME_250_TANK_OPTIONS.map((opt) => (
+                          <button
+                            key={opt.capacityLiters}
+                            type="button"
+                            onClick={() => setSelectedRikanoHomeTank(opt.capacityLiters)}
+                            className={`p-1 rounded border text-left cursor-pointer ${
+                              selectedRikanoHomeTank === opt.capacityLiters
+                                ? 'bg-amber-400/20 border-amber-400 text-white'
+                                : 'bg-stone-950 border-white/10 text-stone-300'
+                            }`}
+                          >
+                            <div className="text-[10px] font-black">{opt.capacityLiters}L</div>
+                            <div className="text-[8.5px] font-mono text-amber-300">
+                              ₦{(opt.priceNaira / 1_000_000).toFixed(2).replace(/\.00$/, '')}M
+                            </div>
+                          </button>
+                        ))}
+                      </div>
+                      <button
+                        type="button"
+                        disabled={!canAffordRikano}
+                        onClick={() => {
+                          if (onBuyGenerator('RIKANO_250KVA', 'BANK', selectedRikanoHomeTank)) {
+                            setStatusToast(`🛢️ Installed Rikano 250kVA (${selectedRikanoHomeTank}L Diesel)!`);
+                          }
+                        }}
+                        className="w-full py-1.5 rounded-lg bg-amber-400 hover:bg-amber-300 disabled:bg-stone-800 disabled:text-stone-500 text-stone-950 text-[10.5px] font-black cursor-pointer"
+                      >
+                        Install Rikano 250kVA ({selectedRikanoHomeTank}L) · ₦{rikanoPrice.toLocaleString()}
+                      </button>
+                    </div>
+                  </div>
+                )}
               </div>
-            )}
-          </div>
+            );
+          })()}
 
           {/* EV Home Solar Charging Button */}
           {(() => {
@@ -6992,78 +7091,105 @@ export const PlayerHome2D: React.FC<PlayerHome2DProps> = ({
             </button>
           </div>
 
-          {activeDevicePrompt === 'GENERATOR' && (
-            <div className="space-y-2.5">
-              <div className="p-2.5 rounded-xl bg-[#111836] border border-white/10 space-y-1.5 text-[11px]">
-                <div className="flex items-center justify-between gap-2">
-                  <span className="text-sky-200/80">{HOME_GENERATOR_MODELS[homeGenModel]?.name || 'Petrol Generator'}</span>
-                  <span
-                    className={`px-2 py-0.5 rounded-full text-[10px] font-mono font-bold ${
-                      homeGenOn && homeGenFuelL > 0.05 && homeGenHealth > 10
-                        ? 'bg-emerald-500/20 text-emerald-300 border border-emerald-400/40'
-                        : 'bg-rose-500/20 text-rose-300 border border-rose-400/40'
-                    }`}
+          {activeDevicePrompt === 'GENERATOR' && (() => {
+            const isRikanoHome = homeGenModel === 'RIKANO_250KVA';
+            const svcCost = getGeneratorServiceCost(homeGenModel);
+            const rikanoSvc = isRikanoHome
+              ? computeRikanoServiceStatus(gameState.dayNumber || 1, gameState.house.generatorLastServiceDay)
+              : null;
+            return (
+              <div className="space-y-2.5">
+                <div className="p-2.5 rounded-xl bg-[#111836] border border-white/10 space-y-1.5 text-[11px]">
+                  <div className="flex items-center justify-between gap-2">
+                    <span className="text-sky-200/80">{HOME_GENERATOR_MODELS[homeGenModel]?.name || 'Petrol Generator'}</span>
+                    <span
+                      className={`px-2 py-0.5 rounded-full text-[10px] font-mono font-bold ${
+                        homeGenOn && homeGenFuelL > 0.05 && homeGenHealth > 10
+                          ? 'bg-emerald-500/20 text-emerald-300 border border-emerald-400/40'
+                          : 'bg-rose-500/20 text-rose-300 border border-rose-400/40'
+                      }`}
+                    >
+                      {homeGenOn && homeGenFuelL > 0.05 && homeGenHealth > 10 ? 'RUNNING' : 'OFF'}
+                    </span>
+                  </div>
+                  <div className="flex items-center justify-between font-mono text-[10.5px] text-amber-200">
+                    <span>{isRikanoHome ? 'Diesel' : 'Fuel'}: {homeGenFuelL.toFixed(1)}/{homeGenCapL}L ({litersToGallons(homeGenFuelL).toFixed(2)} gal)</span>
+                    <span>Health: {homeGenHealth}%</span>
+                  </div>
+                  {isRikanoHome && rikanoSvc && (
+                    <div className="text-[10px] font-mono text-sky-300">
+                      {rikanoSvc.isDue
+                        ? '⚠️ 2-Month Service Overdue!'
+                        : `Next 2-month service in ${rikanoSvc.daysUntilService} days`}
+                    </div>
+                  )}
+                  <div className="w-full h-2 bg-stone-950 rounded-full overflow-hidden border border-white/10">
+                    <div
+                      className={`h-full transition-all ${homeGenFuelL <= 1 ? 'bg-rose-500' : 'bg-amber-400'}`}
+                      style={{ width: `${Math.min(100, Math.round((homeGenFuelL / Math.max(1, homeGenCapL)) * 100))}%` }}
+                    />
+                  </div>
+                </div>
+                <button
+                  type="button"
+                  disabled={!onToggleGenerator || (homeGenHealth <= 10 && !homeGenOn)}
+                  onClick={() => {
+                    const ok = onToggleGenerator?.();
+                    if (ok) {
+                      setStatusToast(homeGenOn ? '🔌 Generator turned OFF' : '🔌 Generator started!');
+                    }
+                  }}
+                  className={`w-full min-h-[40px] rounded-xl text-xs font-black flex items-center justify-center gap-2 cursor-pointer transition disabled:opacity-45 ${
+                    homeGenOn
+                      ? 'bg-rose-500 hover:bg-rose-400 text-white'
+                      : 'bg-emerald-400 hover:bg-emerald-300 text-stone-950'
+                  }`}
+                >
+                  <Power className="w-4 h-4 shrink-0" />
+                  <span>{homeGenOn ? 'TURN GENERATOR OFF' : 'START GENERATOR (PULL ROPE / KEY)'}</span>
+                </button>
+                <div className="grid grid-cols-2 gap-1.5">
+                  {isRikanoHome ? (
+                    <button
+                      type="button"
+                      onClick={() => {
+                        setActiveDevicePrompt(null);
+                        onOpenPhone();
+                      }}
+                      className="min-h-[34px] px-2 rounded-xl bg-sky-400 hover:bg-sky-300 text-stone-950 text-[11px] font-black cursor-pointer"
+                    >
+                      🛢️ Order Diesel (Pump)
+                    </button>
+                  ) : (
+                    <button
+                      type="button"
+                      disabled={!onRefuelGeneratorWithJerrycan || homeGenFuelL >= homeGenCapL - 0.1 || !(gameState.jerrycans || []).some((j) => j.filledLiters > 0.1)}
+                      onClick={() => {
+                        if (onRefuelGeneratorWithJerrycan?.()) {
+                          setStatusToast('⛽ Poured petrol from Jerrycan into Generator!');
+                        }
+                      }}
+                      className="min-h-[34px] px-2 rounded-xl bg-sky-400 hover:bg-sky-300 disabled:bg-stone-800 disabled:text-stone-500 text-stone-950 text-[11px] font-black cursor-pointer"
+                    >
+                      🛢️ Pour Jerrycan
+                    </button>
+                  )}
+                  <button
+                    type="button"
+                    disabled={!onServiceGenerator || (homeGenHealth >= 95 && !rikanoSvc?.isDue)}
+                    onClick={() => {
+                      if (onServiceGenerator?.('WALLET')) {
+                        setStatusToast('🔧 Generator serviced to 100%!');
+                      }
+                    }}
+                    className="min-h-[34px] px-2 rounded-xl bg-stone-800 hover:bg-stone-700 disabled:opacity-45 border border-amber-400/40 text-amber-200 text-[11px] font-bold cursor-pointer"
                   >
-                    {homeGenOn && homeGenFuelL > 0.05 && homeGenHealth > 10 ? 'RUNNING' : 'OFF'}
-                  </span>
-                </div>
-                <div className="flex items-center justify-between font-mono text-[10.5px] text-amber-200">
-                  <span>Fuel: {homeGenFuelL.toFixed(1)}/{homeGenCapL}L ({litersToGallons(homeGenFuelL).toFixed(2)} gal)</span>
-                  <span>Health: {homeGenHealth}%</span>
-                </div>
-                <div className="w-full h-2 bg-stone-950 rounded-full overflow-hidden border border-white/10">
-                  <div
-                    className={`h-full transition-all ${homeGenFuelL <= 1 ? 'bg-rose-500' : 'bg-amber-400'}`}
-                    style={{ width: `${Math.min(100, Math.round((homeGenFuelL / Math.max(1, homeGenCapL)) * 100))}%` }}
-                  />
+                    🔧 Service (₦{(svcCost / 1000).toFixed(0)}k)
+                  </button>
                 </div>
               </div>
-              <button
-                type="button"
-                disabled={!onToggleGenerator || (homeGenHealth <= 10 && !homeGenOn)}
-                onClick={() => {
-                  const ok = onToggleGenerator?.();
-                  if (ok) {
-                    setStatusToast(homeGenOn ? '🔌 Generator turned OFF' : '🔌 Generator started!');
-                  }
-                }}
-                className={`w-full min-h-[40px] rounded-xl text-xs font-black flex items-center justify-center gap-2 cursor-pointer transition disabled:opacity-45 ${
-                  homeGenOn
-                    ? 'bg-rose-500 hover:bg-rose-400 text-white'
-                    : 'bg-emerald-400 hover:bg-emerald-300 text-stone-950'
-                }`}
-              >
-                <Power className="w-4 h-4 shrink-0" />
-                <span>{homeGenOn ? 'TURN GENERATOR OFF' : 'START GENERATOR (PULL ROPE / KEY)'}</span>
-              </button>
-              <div className="grid grid-cols-2 gap-1.5">
-                <button
-                  type="button"
-                  disabled={!onRefuelGeneratorWithJerrycan || homeGenFuelL >= homeGenCapL - 0.1 || !(gameState.jerrycans || []).some((j) => j.filledLiters > 0.1)}
-                  onClick={() => {
-                    if (onRefuelGeneratorWithJerrycan?.()) {
-                      setStatusToast('⛽ Poured petrol from Jerrycan into Generator!');
-                    }
-                  }}
-                  className="min-h-[34px] px-2 rounded-xl bg-sky-400 hover:bg-sky-300 disabled:bg-stone-800 disabled:text-stone-500 text-stone-950 text-[11px] font-black cursor-pointer"
-                >
-                  🛢️ Pour Jerrycan
-                </button>
-                <button
-                  type="button"
-                  disabled={!onServiceGenerator || homeGenHealth >= 95}
-                  onClick={() => {
-                    if (onServiceGenerator?.('WALLET')) {
-                      setStatusToast('🔧 Generator serviced to 100%!');
-                    }
-                  }}
-                  className="min-h-[34px] px-2 rounded-xl bg-stone-800 hover:bg-stone-700 disabled:opacity-45 border border-amber-400/40 text-amber-200 text-[11px] font-bold cursor-pointer"
-                >
-                  🔧 Service (₦{(GENERATOR_SERVICE_COST / 1000).toFixed(0)}k)
-                </button>
-              </div>
-            </div>
-          )}
+            );
+          })()}
 
           {activeDevicePrompt === 'SOLAR' && (
             <div className="space-y-2.5">

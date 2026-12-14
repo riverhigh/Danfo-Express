@@ -62,6 +62,8 @@ import {
   OwnedFreightShip,
   FreightVoyageOrder,
   HomeDisplayedImportItem,
+  BusinessGeneratorState,
+  PumpDeliveryRecord,
 } from '../types/game';
 import { getRareBnbBillingMode } from '../game/economyData';
 import type { NpcPurchaseRecord } from '../game/dealershipData';
@@ -197,11 +199,14 @@ export interface SaveData {
   solarInverterOn?: boolean;
   hasPortableSolarGen?: boolean;
   hasGenerator?: boolean;
-  generatorModel?: 'BETTER_PASS' | 'SOUNDPROOF_5KVA';
+  generatorModel?: 'BETTER_PASS' | 'SOUNDPROOF_5KVA' | 'RIKANO_250KVA';
   generatorFuelLiters?: number;
   generatorFuelCapacityLiters?: number;
   generatorHealth?: number;
   generatorOn?: boolean;
+  generatorLastServiceDay?: number;
+  businessGenerator?: BusinessGeneratorState;
+  pumpDeliveries?: PumpDeliveryRecord[];
   homeAppliances?: HomeAppliancesState;
   phoneBatteryPercent?: number;
   hasPowerBank?: boolean;
@@ -471,6 +476,18 @@ export const DEFAULT_SAVE: SaveData = {
   generatorFuelCapacityLiters: 12,
   generatorHealth: 100,
   generatorOn: false,
+  generatorLastServiceDay: 1,
+  businessGenerator: {
+    owned: false,
+    modelId: 'RIKANO_400KVA',
+    tankCapacityLiters: 200,
+    fuelLiters: 0,
+    health: 100,
+    isOn: false,
+    installedDay: 1,
+    lastServiceDay: 1,
+  },
+  pumpDeliveries: [],
   homeAppliances: {
     fansOn: true,
     tvOn: true,
@@ -895,13 +912,20 @@ function normalizeSave(raw: any): SaveData {
         : '#334155',
     hasPortableSolarGen: Boolean(parsed.hasPortableSolarGen),
     hasGenerator: typeof parsed.hasGenerator === 'boolean' ? parsed.hasGenerator : (typeof parsed.homeTierIndex === 'number' && parsed.homeTierIndex >= 1),
-    generatorModel: parsed.generatorModel === 'SOUNDPROOF_5KVA' ? 'SOUNDPROOF_5KVA' : 'BETTER_PASS',
+    generatorModel:
+      parsed.generatorModel === 'RIKANO_250KVA'
+        ? 'RIKANO_250KVA'
+        : parsed.generatorModel === 'SOUNDPROOF_5KVA'
+          ? 'SOUNDPROOF_5KVA'
+          : 'BETTER_PASS',
     generatorFuelCapacityLiters:
       typeof parsed.generatorFuelCapacityLiters === 'number' && Number.isFinite(parsed.generatorFuelCapacityLiters) && parsed.generatorFuelCapacityLiters > 0
         ? Math.round(parsed.generatorFuelCapacityLiters)
-        : parsed.generatorModel === 'SOUNDPROOF_5KVA'
-          ? 25
-          : 12,
+        : parsed.generatorModel === 'RIKANO_250KVA'
+          ? 200
+          : parsed.generatorModel === 'SOUNDPROOF_5KVA'
+            ? 25
+            : 12,
     generatorFuelLiters:
       typeof parsed.generatorFuelLiters === 'number' && Number.isFinite(parsed.generatorFuelLiters)
         ? Math.max(0, Number(parsed.generatorFuelLiters.toFixed(1)))
@@ -911,6 +935,42 @@ function normalizeSave(raw: any): SaveData {
         ? Math.max(0, Math.min(100, Math.round(parsed.generatorHealth)))
         : 100,
     generatorOn: typeof parsed.generatorOn === 'boolean' ? parsed.generatorOn : false,
+    generatorLastServiceDay:
+      typeof parsed.generatorLastServiceDay === 'number' && Number.isFinite(parsed.generatorLastServiceDay)
+        ? Math.max(1, Math.round(parsed.generatorLastServiceDay))
+        : (typeof parsed.dayNumber === 'number' ? Math.max(1, Math.round(parsed.dayNumber)) : 1),
+    businessGenerator: (() => {
+      const bg = parsed.businessGenerator && typeof parsed.businessGenerator === 'object' ? parsed.businessGenerator : {};
+      const cap: 200 | 300 | 600 = bg.tankCapacityLiters === 600 ? 600 : bg.tankCapacityLiters === 300 ? 300 : 200;
+      const fallbackDay = typeof parsed.dayNumber === 'number' ? Math.max(1, Math.round(parsed.dayNumber)) : 1;
+      return {
+        owned: Boolean(bg.owned),
+        modelId: 'RIKANO_400KVA' as const,
+        tankCapacityLiters: cap,
+        fuelLiters:
+          typeof bg.fuelLiters === 'number' && Number.isFinite(bg.fuelLiters)
+            ? Math.max(0, Math.min(cap, Number(bg.fuelLiters.toFixed(1))))
+            : 0,
+        health:
+          typeof bg.health === 'number' && Number.isFinite(bg.health)
+            ? Math.max(0, Math.min(100, Math.round(bg.health)))
+            : 100,
+        isOn: Boolean(bg.owned) && Boolean(bg.isOn),
+        installedDay:
+          typeof bg.installedDay === 'number' && Number.isFinite(bg.installedDay)
+            ? Math.max(1, Math.round(bg.installedDay))
+            : fallbackDay,
+        lastServiceDay:
+          typeof bg.lastServiceDay === 'number' && Number.isFinite(bg.lastServiceDay)
+            ? Math.max(1, Math.round(bg.lastServiceDay))
+            : fallbackDay,
+      };
+    })(),
+    pumpDeliveries: Array.isArray(parsed.pumpDeliveries)
+      ? parsed.pumpDeliveries
+          .filter((d: any) => d && typeof d.id === 'string' && typeof d.fuelKind === 'string')
+          .slice(0, 30)
+      : [],
     homeAppliances: {
       fansOn: typeof parsed.homeAppliances?.fansOn === 'boolean' ? parsed.homeAppliances.fansOn : true,
       tvOn: typeof parsed.homeAppliances?.tvOn === 'boolean' ? parsed.homeAppliances.tvOn : true,

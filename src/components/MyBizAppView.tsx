@@ -16,9 +16,13 @@ import {
   Briefcase,
   Receipt,
   Trash2,
+  Fuel,
+  Wrench,
+  Power,
 } from 'lucide-react';
 import {
   BusinessAdTargetType,
+  BusinessGeneratorState,
   BusinessTaxYearRecord,
   BusinessWeeklyAdCampaign,
   CbcBusinessCategory,
@@ -31,8 +35,10 @@ import {
   OwnedExportBusinessRecord,
   RamazonItemId,
   RentedCommercialProperty,
+  RikanoTankCapacityLiters,
 } from '../types/game';
 import {
+  ALL_WORKER_CANDIDATES,
   BUSINESS_ANNUAL_TAX_MIN_NAIRA,
   BUSINESS_ANNUAL_TAX_RATE,
   CBC_MONTHLY_WASH_LIMIT,
@@ -45,11 +51,16 @@ import {
   MAX_CBC_COMPANIES,
   NPC_MONTHLY_CLEAN_SALES_PER_EMPLOYEE,
   NPC_MONTHLY_DIRTY_WASH_PER_EMPLOYEE,
-  OFFICE_NPC_CANDIDATES,
   OFFICE_SPACES_FOR_RENT,
   WEEKLY_BUSINESS_AD_PACKAGES,
   getGameYearFromDay,
 } from '../game/economyData';
+import {
+  RIKANO_400_SERVICE_COST,
+  RIKANO_BUSINESS_400_SPEC,
+  RIKANO_BUSINESS_400_TANK_OPTIONS,
+  computeRikanoServiceStatus,
+} from '../game/config';
 import {
   RAMAZON_CATALOG,
   RAMAZON_OFFICE_SALE_COOLDOWN_DAYS,
@@ -139,6 +150,14 @@ interface MyBizAppViewProps {
     packageId: string,
     payFrom: 'BANK' | 'WALLET'
   ) => { ok: boolean; msg: string };
+  businessGenerator?: BusinessGeneratorState;
+  onBuyBusinessGenerator?: (
+    tankLiters?: RikanoTankCapacityLiters,
+    payFrom?: 'WALLET' | 'BANK'
+  ) => { ok: boolean; msg: string };
+  onToggleBusinessGenerator?: () => { ok: boolean; msg: string };
+  onServiceBusinessGenerator?: (payFrom?: 'WALLET' | 'BANK') => { ok: boolean; msg: string };
+  onOpenPumpApp?: () => void;
 }
 
 type MyBizTab = 'CBC' | 'STORE' | 'OFFICES' | 'HR' | 'ADS' | 'TAX';
@@ -175,8 +194,14 @@ export const MyBizAppView: React.FC<MyBizAppViewProps> = ({
   islandDealership,
   businessWeeklyAds = [],
   onLaunchBusinessWeeklyAd,
+  businessGenerator,
+  onBuyBusinessGenerator,
+  onToggleBusinessGenerator,
+  onServiceBusinessGenerator,
+  onOpenPumpApp,
 }) => {
   const [tab, setTab] = useState<MyBizTab>('CBC');
+  const [selectedRikanoTank, setSelectedRikanoTank] = useState<RikanoTankCapacityLiters>(200);
   const [newName, setNewName] = useState('');
   const [newCategory, setNewCategory] = useState<CbcBusinessCategory>('PHONES_GADGETS');
   const [payFrom, setPayFrom] = useState<'BANK' | 'WALLET'>('BANK');
@@ -377,6 +402,139 @@ export const MyBizAppView: React.FC<MyBizAppViewProps> = ({
                 </div>
               </form>
             </div>
+
+            {/* Rikano 400kVA Business Diesel Generator Card */}
+            {(() => {
+              const bizGenOwned = Boolean(businessGenerator?.owned);
+              const svcStatus = bizGenOwned
+                ? computeRikanoServiceStatus(dayNumber, businessGenerator?.lastServiceDay)
+                : null;
+              const genCap = businessGenerator?.tankCapacityLiters || 200;
+              const genFuel = businessGenerator?.fuelLiters || 0;
+              const genHealth = Math.round(businessGenerator?.health ?? 100);
+              const isRunning = Boolean(bizGenOwned && businessGenerator?.isOn && genFuel > 0.05 && genHealth > 10);
+              return (
+                <div className="rounded-xl bg-gradient-to-br from-amber-950/50 via-slate-900 to-slate-950 border border-amber-400/35 p-3 space-y-2">
+                  <div className="flex items-start justify-between gap-2">
+                    <div>
+                      <div className="text-xs font-black text-amber-300 flex items-center gap-1.5">
+                        <Fuel className="w-3.5 h-3.5 shrink-0" />
+                        <span>Rikano Lister 400kVA Business Gen</span>
+                      </div>
+                      <div className="text-[10px] text-slate-300 mt-0.5">
+                        Industrial diesel plant (+18% commercial sales revenue · Service every 2 months / 60 days)
+                      </div>
+                    </div>
+                    {bizGenOwned && (
+                      <span
+                        className={`px-2 py-0.5 rounded text-[9.5px] font-mono font-black shrink-0 ${
+                          isRunning
+                            ? 'bg-emerald-500/20 text-emerald-300 border border-emerald-400/40'
+                            : 'bg-slate-800 text-slate-300 border border-white/10'
+                        }`}
+                      >
+                        {isRunning ? 'RUNNING +18%' : 'OFF'}
+                      </span>
+                    )}
+                  </div>
+
+                  {bizGenOwned ? (
+                    <>
+                      <div className="grid grid-cols-3 gap-1.5 text-[10px] font-mono bg-slate-950/75 rounded-lg p-2">
+                        <div>
+                          <div className="text-slate-400">Diesel Tank</div>
+                          <div className="font-bold text-amber-300">
+                            {genFuel.toFixed(0)}/{genCap}L
+                          </div>
+                        </div>
+                        <div>
+                          <div className="text-slate-400">Engine HP</div>
+                          <div className={`font-bold ${genHealth <= 25 ? 'text-rose-400' : 'text-emerald-300'}`}>
+                            {genHealth}%
+                          </div>
+                        </div>
+                        <div>
+                          <div className="text-slate-400">2-Mo Service</div>
+                          <div className={`font-bold ${svcStatus?.isDue ? 'text-rose-400' : 'text-sky-300'}`}>
+                            {svcStatus?.isDue ? 'DUE NOW!' : `${svcStatus?.daysUntilService ?? 60}d left`}
+                          </div>
+                        </div>
+                      </div>
+                      <div className="flex flex-wrap gap-1.5">
+                        {onToggleBusinessGenerator && (
+                          <button
+                            type="button"
+                            onClick={() => showResult(onToggleBusinessGenerator())}
+                            className={`flex-1 py-1.5 px-2.5 rounded-lg text-[10.5px] font-black flex items-center justify-center gap-1 cursor-pointer ${
+                              businessGenerator?.isOn
+                                ? 'bg-rose-500/25 hover:bg-rose-500/35 border border-rose-400/45 text-rose-200'
+                                : 'bg-emerald-400 hover:bg-emerald-300 text-slate-950'
+                            }`}
+                          >
+                            <Power className="w-3 h-3" />
+                            <span>{businessGenerator?.isOn ? 'Shut Down' : 'Start 400kVA'}</span>
+                          </button>
+                        )}
+                        {onServiceBusinessGenerator && (
+                          <button
+                            type="button"
+                            onClick={() => showResult(onServiceBusinessGenerator(payFrom))}
+                            className="py-1.5 px-2.5 rounded-lg bg-amber-500/20 hover:bg-amber-500/30 border border-amber-400/45 text-amber-200 text-[10.5px] font-black flex items-center gap-1 cursor-pointer"
+                          >
+                            <Wrench className="w-3 h-3" />
+                            <span>Service (₦{(RIKANO_400_SERVICE_COST / 1000).toFixed(0)}k)</span>
+                          </button>
+                        )}
+                        {onOpenPumpApp && (
+                          <button
+                            type="button"
+                            onClick={onOpenPumpApp}
+                            className="py-1.5 px-2.5 rounded-lg bg-sky-500/20 hover:bg-sky-500/30 border border-sky-400/45 text-sky-200 text-[10.5px] font-black cursor-pointer"
+                          >
+                            🛢️ Order Diesel
+                          </button>
+                        )}
+                      </div>
+                    </>
+                  ) : (
+                    onBuyBusinessGenerator && (
+                      <div className="space-y-1.5 pt-1">
+                        <div className="grid grid-cols-3 gap-1.5">
+                          {RIKANO_BUSINESS_400_TANK_OPTIONS.map((opt) => (
+                            <button
+                              key={opt.capacityLiters}
+                              type="button"
+                              onClick={() => setSelectedRikanoTank(opt.capacityLiters)}
+                              className={`p-1.5 rounded-lg border text-left cursor-pointer ${
+                                selectedRikanoTank === opt.capacityLiters
+                                  ? 'bg-amber-400/20 border-amber-400 text-white'
+                                  : 'bg-slate-950 border-white/10 text-slate-300'
+                              }`}
+                            >
+                              <div className="text-[10.5px] font-black">{opt.capacityLiters}L Tank</div>
+                              <div className="text-[9.5px] font-mono text-amber-300">
+                                ₦{(opt.priceNaira / 1_000_000).toFixed(2).replace(/\.00$/, '')}M
+                              </div>
+                            </button>
+                          ))}
+                        </div>
+                        <button
+                          type="button"
+                          onClick={() => showResult(onBuyBusinessGenerator(selectedRikanoTank, payFrom))}
+                          className="w-full py-2 rounded-lg bg-amber-400 hover:bg-amber-300 text-slate-950 text-[11px] font-black cursor-pointer"
+                        >
+                          Install {RIKANO_BUSINESS_400_SPEC.shortName} ({selectedRikanoTank}L Tank) · ₦
+                          {(
+                            RIKANO_BUSINESS_400_TANK_OPTIONS.find((t) => t.capacityLiters === selectedRikanoTank)
+                              ?.priceNaira || RIKANO_BUSINESS_400_SPEC.basePriceNaira
+                          ).toLocaleString()}
+                        </button>
+                      </div>
+                    )
+                  )}
+                </div>
+              );
+            })()}
 
             {/* Registered Companies List */}
             <div className="space-y-2">
@@ -1188,9 +1346,9 @@ export const MyBizAppView: React.FC<MyBizAppViewProps> = ({
                 {/* Hireable Lagos Talent */}
                 <div className="space-y-2">
                   <div className="text-[11px] font-bold text-slate-300 uppercase tracking-wider">
-                    Recruit Lagos Professionals
+                    Recruit Lagos Professionals (Verified Talent)
                   </div>
-                  {OFFICE_NPC_CANDIDATES.map((cand) => {
+                  {ALL_WORKER_CANDIDATES.map((cand) => {
                     const alreadyHired = officeEmployees.some((e) => e.candidateId === cand.id);
                     return (
                       <div

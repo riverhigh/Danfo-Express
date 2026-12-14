@@ -123,6 +123,8 @@ const BUILTIN_PHONE_APPS: { id: string; name: string; category: string }[] = [
   { id: 'FLEET_HIRE', name: 'Fleet Hire', category: 'Rentals' },
   { id: 'VEHICLE_CARE', name: 'AutoCare', category: 'Garage' },
   { id: 'RAMAZON', name: 'Ramazon', category: 'Logistics' },
+  { id: 'JOPPERMANN', name: 'Joppermann', category: 'Hiring' },
+  { id: 'PUMP', name: 'Pump', category: 'Fuel & Gas' },
 ];
 
 export interface AppMarketViewProps {

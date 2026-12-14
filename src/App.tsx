@@ -93,6 +93,12 @@ import {
   HomeDisplayedImportItem,
   ActiveOutDriveJob,
   JerrycanSlot,
+  BusinessGeneratorState,
+  PumpDeliveryRecord,
+  PumpDeliveryUnit,
+  PumpFuelKind,
+  PumpTargetKind,
+  RikanoTankCapacityLiters,
 } from './types/game';
 import {
   MARKET_ASSET_MAP,
@@ -239,6 +245,13 @@ import {
   getSolarTierFromPackageId,
   POWER_BANK_PRICE,
   GENERATOR_SERVICE_COST,
+  RIKANO_SERVICE_INTERVAL_DAYS,
+  RIKANO_400_SERVICE_COST,
+  RIKANO_BUSINESS_400_SPEC,
+  getHomeGeneratorPrice,
+  getBusinessRikanoPrice,
+  getGeneratorServiceCost,
+  computeRikanoServiceStatus,
   GRAPHICS_QUALITY_PRESETS,
   SOLAR_BATTERY_SPECS,
   MAX_SOLAR_BATTERIES,
@@ -371,6 +384,9 @@ import {
   CBC_STORE_CATALOG,
   OFFICE_SPACES_FOR_RENT,
   OFFICE_NPC_CANDIDATES,
+  ALL_WORKER_CANDIDATES,
+  PUMP_DELIVERY_TRIP_FEE_NAIRA,
+  PUMP_FUEL_PRODUCTS,
   UNILAG_DEGREES,
   UNILAG_DEGREE_MAP,
   AHMEDA_KINGPIN_INFO,
@@ -530,6 +546,7 @@ function buildHouseFromTierIndex(
     generatorFuelCapacityLiters?: number;
     generatorOn?: boolean;
     generatorHealth?: number;
+    generatorLastServiceDay?: number;
     solarInverterOn?: boolean;
     homeAppliances?: { fansOn: boolean; tvOn: boolean; acOn: boolean; lightsOn: boolean; electronicsOn?: boolean };
     apartmentUnitType?: ApartmentUnitType;
@@ -566,6 +583,8 @@ function buildHouseFromTierIndex(
     generatorFuelCapacityLiters: genCap,
     generatorOn: Boolean(hasGen && genFuel > 0.05 && genHealth > 10 && savedGen?.generatorOn),
     generatorHealth: genHealth,
+    generatorLastServiceDay: savedGen?.generatorLastServiceDay ?? 1,
+    generatorServiceIntervalDays: genModel === 'RIKANO_250KVA' ? RIKANO_SERVICE_INTERVAL_DAYS : undefined,
     solarInverterOn: savedGen?.solarInverterOn !== false,
     homeAppliances: savedGen?.homeAppliances || { fansOn: true, tvOn: true, acOn: true, lightsOn: true, electronicsOn: true },
     nepaActive: tierIndex >= 2 || nepaDue === 0,
@@ -1594,6 +1613,7 @@ export default function App() {
         generatorFuelCapacityLiters: saveData.generatorFuelCapacityLiters,
         generatorOn: saveData.generatorOn,
         generatorHealth: saveData.generatorHealth ?? 100,
+        generatorLastServiceDay: saveData.generatorLastServiceDay ?? 1,
         dayNumber: saveData.dayNumber || 1,
         worldMinutes: saveData.worldMinutes ?? 480,
         nepaBillDue: saveData.nepaBillDue ?? 0,
@@ -1617,6 +1637,7 @@ export default function App() {
       saveData.generatorFuelCapacityLiters,
       saveData.generatorOn,
       saveData.generatorHealth,
+      saveData.generatorLastServiceDay,
       saveData.dayNumber,
       saveData.worldMinutes,
       saveData.nepaBillDue,
@@ -1787,6 +1808,7 @@ export default function App() {
         generatorFuelCapacityLiters: saveData.generatorFuelCapacityLiters,
         generatorOn: saveData.generatorOn,
         generatorHealth: saveData.generatorHealth ?? 100,
+        generatorLastServiceDay: saveData.generatorLastServiceDay ?? 1,
         solarInverterOn: saveData.solarInverterOn !== false,
         homeAppliances: saveData.homeAppliances,
         apartmentUnitType: saveData.apartmentUnitType ?? '1BED',
@@ -1987,6 +2009,7 @@ export default function App() {
         generatorFuelCapacityLiters: loaded.generatorFuelCapacityLiters,
         generatorOn: loaded.generatorOn,
         generatorHealth: loaded.generatorHealth ?? 100,
+        generatorLastServiceDay: loaded.generatorLastServiceDay ?? 1,
         solarInverterOn: loaded.solarInverterOn !== false,
         homeAppliances: loaded.homeAppliances,
         apartmentUnitType: loaded.apartmentUnitType ?? '1BED',
@@ -2422,18 +2445,50 @@ export default function App() {
       const curGenFuel = saveData.generatorFuelLiters ?? gameStateRef.current.house.generatorFuelLiters ?? 0;
       const curGenHealth = saveData.generatorHealth ?? gameStateRef.current.generatorHealth ?? 100;
       const curGenOn = Boolean(saveData.generatorOn ?? gameStateRef.current.house.generatorOn);
+      const homeGenSvc =
+        genModel === 'RIKANO_250KVA'
+          ? computeRikanoServiceStatus(nextDayNumber, saveData.generatorLastServiceDay ?? 1)
+          : { daysSinceService: 0, daysUntilService: 60, isDue: false };
       const shouldBurnGen =
         genOwned && curGenOn && curGenFuel > 0.05 && curGenHealth > 10 && !homePowerSummary.solarPoweredNow;
       const genBurnedLiters = shouldBurnGen ? genSpec.litersPerGameHour * (elapsedMins / 60) : 0;
       const nextGenFuel = shouldBurnGen
         ? Math.max(0, Number((curGenFuel - genBurnedLiters).toFixed(2)))
         : curGenFuel;
+      const genWearPerHour =
+        genModel === 'RIKANO_250KVA' ? (homeGenSvc.isDue ? 4.5 : 1.3) : 2.4;
       const nextGenHealth = shouldBurnGen
-        ? Math.max(0, Math.round(curGenHealth - Math.max(1, (elapsedMins / 60) * 2.4)))
+        ? Math.max(0, Math.round(curGenHealth - Math.max(1, (elapsedMins / 60) * genWearPerHour)))
         : curGenHealth;
       const genRanDry = shouldBurnGen && nextGenFuel <= 0.05;
       const genBrokeDown = shouldBurnGen && nextGenHealth <= 10;
       const nextGenOn = genRanDry || genBrokeDown ? false : curGenOn;
+
+      // Business 400kVA Rikano diesel generator simulation
+      const curBizGen: BusinessGeneratorState | undefined = saveData.businessGenerator;
+      const shouldBurnBizGen = Boolean(
+        curBizGen?.owned &&
+          curBizGen.isOn &&
+          curBizGen.fuelLiters > 0.05 &&
+          curBizGen.health > 10 &&
+          elapsedMins > 0
+      );
+      let nextBizGen: BusinessGeneratorState | undefined = curBizGen;
+      if (shouldBurnBizGen && curBizGen) {
+        const bizSvc = computeRikanoServiceStatus(nextDayNumber, curBizGen.lastServiceDay ?? 1);
+        const burnedBiz = RIKANO_BUSINESS_400_SPEC.litersPerGameHour * (elapsedMins / 60);
+        const nextBizFuel = Math.max(0, Number((curBizGen.fuelLiters - burnedBiz).toFixed(2)));
+        const bizWearPerHr = bizSvc.isDue ? 4.2 : 1.2;
+        const nextBizHealth = Math.max(0, Math.round(curBizGen.health - Math.max(1, (elapsedMins / 60) * bizWearPerHr)));
+        const bizRanDry = nextBizFuel <= 0.05;
+        const bizKnocked = nextBizHealth <= 10;
+        nextBizGen = {
+          ...curBizGen,
+          fuelLiters: nextBizFuel,
+          health: nextBizHealth,
+          isOn: bizRanDry || bizKnocked ? false : curBizGen.isOn,
+        };
+      }
 
       const solarStep = simulateSolarBatteryStep({
         elapsedMinutes: elapsedMins,
@@ -2469,6 +2524,7 @@ export default function App() {
         generatorFuelCapacityLiters: saveData.generatorFuelCapacityLiters,
         generatorOn: nextGenOn,
         generatorHealth: nextGenHealth,
+        generatorLastServiceDay: saveData.generatorLastServiceDay ?? 1,
         dayNumber: nextDayNumber,
         worldMinutes: nextMins,
         nepaBillDue: dueNepa,
@@ -2551,6 +2607,7 @@ export default function App() {
         ...(shouldBurnGen
           ? { generatorFuelLiters: nextGenFuel, generatorHealth: nextGenHealth, generatorOn: nextGenOn }
           : {}),
+        ...(shouldBurnBizGen && nextBizGen ? { businessGenerator: nextBizGen } : {}),
         ...(didRollDay
           ? {
               dailyTicketPaid: false,
@@ -4246,19 +4303,30 @@ export default function App() {
   }, [saveData.selectedBusId, saveData.ownedVehicles, saveData.solarPackageId, homePowerSummary, addFeedMessage]);
 
   const handleBuyHomeGenerator = useCallback(
-    (modelId: HomeGeneratorModelId = 'BETTER_PASS', payFrom: 'WALLET' | 'BANK' = 'WALLET'): boolean => {
+    (
+      modelId: HomeGeneratorModelId = 'BETTER_PASS',
+      payFrom: 'WALLET' | 'BANK' = 'WALLET',
+      tankLiters?: RikanoTankCapacityLiters
+    ): boolean => {
       const spec = HOME_GENERATOR_MODELS[modelId] || HOME_GENERATOR_MODELS.BETTER_PASS;
+      const isRikano = modelId === 'RIKANO_250KVA';
+      const resolvedTankCap = isRikano ? tankLiters || 200 : spec.tankCapacityLiters;
+      const currentGenCap =
+        saveData.generatorFuelCapacityLiters ??
+        gameStateRef.current.house.generatorFuelCapacityLiters ??
+        spec.tankCapacityLiters;
       const alreadyHasSame =
         Boolean(saveData.hasGenerator ?? gameStateRef.current.house.hasGenerator) &&
-        (saveData.generatorModel || gameStateRef.current.house.generatorModel) === modelId;
+        (saveData.generatorModel || gameStateRef.current.house.generatorModel) === modelId &&
+        (!isRikano || currentGenCap === resolvedTankCap);
       if (alreadyHasSame) {
-        addFeedMessage(`🔌 You already have the ${spec.name} installed at home!`);
+        addFeedMessage(`🔌 You already have the ${spec.name} (${resolvedTankCap}L tank) installed at home!`);
         return false;
       }
-      const cost = spec.priceNaira;
+      const cost = getHomeGeneratorPrice(modelId, tankLiters);
       if (payFrom === 'BANK' ? bankBalanceNaira < cost : walletNaira + bankBalanceNaira < cost) {
         addFeedMessage(
-          `⚠️ Need ₦${cost.toLocaleString()} to buy ${spec.name} (${spec.tankCapacityLiters}L / ${litersToGallons(spec.tankCapacityLiters).toFixed(1)} gal tank).`
+          `⚠️ Need ₦${cost.toLocaleString()} to buy ${spec.name} (${resolvedTankCap}L / ${litersToGallons(resolvedTankCap).toFixed(1)} gal tank).`
         );
         return false;
       }
@@ -4266,16 +4334,21 @@ export default function App() {
       const fromBank = cost - fromWallet;
       const nextWallet = walletNaira - fromWallet;
       const nextBank = bankBalanceNaira - fromBank;
-      const existingFuel = saveData.generatorFuelLiters ?? gameStateRef.current.house.generatorFuelLiters ?? 0;
-      const starterFuel = Math.min(spec.tankCapacityLiters, Math.max(existingFuel, 2.0));
+      const currentDay = saveData.dayNumber || gameState.dayNumber || 1;
+      const prevModel = saveData.generatorModel || gameStateRef.current.house.generatorModel;
+      const existingFuel =
+        prevModel === modelId
+          ? saveData.generatorFuelLiters ?? gameStateRef.current.house.generatorFuelLiters ?? 0
+          : 0;
+      const starterFuel = Math.min(resolvedTankCap, Math.max(existingFuel, isRikano ? 15 : 2.0));
       const genLog: FinanceLogEntry = {
         id: `fin-gen-${Date.now()}`,
-        title: `Home Generator: ${spec.name}`,
+        title: `Home Generator: ${spec.name}${isRikano ? ` (${resolvedTankCap}L Diesel Tank)` : ''}`,
         amount: cost,
         kind: 'DEBIT',
         category: 'BILL',
         time: gameStateRef.current.shiftClockDisplay || '08:00 AM',
-        dayNumber: saveData.dayNumber || gameState.dayNumber || 1,
+        dayNumber: currentDay,
       };
       const nextLogs = [genLog, ...(saveData.financeLogs || gameStateRef.current.financeLogs || [])].slice(0, 40);
 
@@ -4284,35 +4357,44 @@ export default function App() {
         bankBalanceNaira: nextBank,
         hasGenerator: true,
         generatorModel: modelId,
-        generatorFuelCapacityLiters: spec.tankCapacityLiters,
+        generatorFuelCapacityLiters: resolvedTankCap,
         generatorFuelLiters: starterFuel,
         generatorOn: true,
+        generatorHealth: 100,
+        generatorLastServiceDay: currentDay,
         financeLogs: nextLogs,
       });
       setGameState((prev) => ({
         ...prev,
         walletNaira: nextWallet,
         bankBalanceNaira: nextBank,
+        generatorHealth: 100,
         financeLogs: nextLogs,
         house: {
           ...prev.house,
           hasGenerator: true,
           generatorModel: modelId,
-          generatorFuelCapacityLiters: spec.tankCapacityLiters,
+          generatorFuelCapacityLiters: resolvedTankCap,
           generatorFuelLiters: starterFuel,
           generatorOn: true,
-          comfortRating: Math.min(100, (prev.house.comfortRating || 20) + 10),
+          generatorHealth: 100,
+          generatorLastServiceDay: currentDay,
+          generatorServiceIntervalDays: isRikano ? RIKANO_SERVICE_INTERVAL_DAYS : undefined,
+          comfortRating: Math.min(100, (prev.house.comfortRating || 20) + (isRikano ? 22 : 10)),
         },
       }));
       soundEngine.playUpgradeChime();
       addFeedMessage(
-        `🔌 GENERATOR INSTALLED: ${spec.name} (${spec.tankCapacityLiters}L / ${litersToGallons(spec.tankCapacityLiters).toFixed(1)} gal tank) ready with ${starterFuel.toFixed(1)}L starter petrol! Refill anytime with a Petrol Jerrycan.`
+        isRikano
+          ? `🛢️ RIKANO LISTER 250kVA INSTALLED (${resolvedTankCap}L Diesel Tank · ${starterFuel}L starter AGO)! Order diesel anytime on Pump app · Service every 2 months (60 days).`
+          : `🔌 GENERATOR INSTALLED: ${spec.name} (${resolvedTankCap}L / ${litersToGallons(resolvedTankCap).toFixed(1)} gal tank) ready with ${starterFuel.toFixed(1)}L starter petrol! Refill anytime with a Petrol Jerrycan or Pump app.`
       );
       return true;
     },
     [
       saveData.hasGenerator,
       saveData.generatorModel,
+      saveData.generatorFuelCapacityLiters,
       saveData.generatorFuelLiters,
       saveData.dayNumber,
       saveData.financeLogs,
@@ -4330,17 +4412,25 @@ export default function App() {
       addFeedMessage('🔌 No Home Generator installed yet! Buy one in Light Power & Solar or the Housing app.');
       return false;
     }
+    const genModel: HomeGeneratorModelId =
+      saveData.generatorModel || gameStateRef.current.house.generatorModel || 'BETTER_PASS';
+    const isDiesel = genModel === 'RIKANO_250KVA';
     const curFuel = saveData.generatorFuelLiters ?? gameStateRef.current.house.generatorFuelLiters ?? 0;
     const curHealth = saveData.generatorHealth ?? gameStateRef.current.generatorHealth ?? 100;
     const curOn = Boolean(saveData.generatorOn ?? gameStateRef.current.house.generatorOn);
+    const svcCost = getGeneratorServiceCost(genModel);
     if (!curOn && curHealth <= 10) {
       soundEngine.playStarterDeadClick();
-      addFeedMessage('🔧⚠️ GENERATOR KNOCKED (<=10% Health): Service it for ₦12,000 before starting!');
+      addFeedMessage(`🔧⚠️ GENERATOR KNOCKED (<=10% Health): Service it for ₦${svcCost.toLocaleString()} before starting!`);
       return false;
     }
     if (!curOn && curFuel <= 0.05) {
       soundEngine.playStarterDeadClick();
-      addFeedMessage('⛽ GENERATOR TANK EMPTY (0L): Pour fuel from a filled Petrol Jerrycan first!');
+      addFeedMessage(
+        isDiesel
+          ? '🛢️ RIKANO DIESEL TANK EMPTY (0L): Order Diesel (AGO) via the Pump app on your phone!'
+          : '⛽ GENERATOR TANK EMPTY (0L): Pour fuel from a Petrol Jerrycan or order Fuel on the Pump app!'
+      );
       return false;
     }
     const nextOn = !curOn;
@@ -4355,11 +4445,11 @@ export default function App() {
     soundEngine.playEngineIgnition(nextOn);
     addFeedMessage(
       nextOn
-        ? `🔌 HOME GENERATOR STARTED: Backup power ON (${curFuel.toFixed(1)}L / ${litersToGallons(curFuel).toFixed(2)} gal in tank).`
-        : '🔌 HOME GENERATOR SWITCHED OFF: Saving petrol.'
+        ? `🔌 ${isDiesel ? 'RIKANO 250kVA DIESEL' : 'HOME GENERATOR'} STARTED: Backup power ON (${curFuel.toFixed(1)}L / ${litersToGallons(curFuel).toFixed(2)} gal in tank).`
+        : `🔌 ${isDiesel ? 'RIKANO 250kVA' : 'HOME GENERATOR'} SWITCHED OFF: Saving ${isDiesel ? 'diesel' : 'petrol'}.`
     );
     return true;
-  }, [saveData.hasGenerator, saveData.generatorFuelLiters, saveData.generatorHealth, saveData.generatorOn, updateSave, addFeedMessage]);
+  }, [saveData.hasGenerator, saveData.generatorModel, saveData.generatorFuelLiters, saveData.generatorHealth, saveData.generatorOn, updateSave, addFeedMessage]);
 
   const handleToggleSolarInverter = useCallback((): boolean => {
     const hasSolar = Boolean(saveData.solarPackageId || (saveData.solarBatteryCount ?? 0) > 0);
@@ -4429,46 +4519,209 @@ export default function App() {
     [saveData.homeAppliances, updateSave, addFeedMessage]
   );
 
-  const handleServiceGenerator = useCallback((): boolean => {
-    const hasGen = Boolean(saveData.hasGenerator ?? gameStateRef.current.house.hasGenerator);
-    if (!hasGen) return false;
-    const cost = GENERATOR_SERVICE_COST;
-    if (walletNaira < cost && bankBalanceNaira < cost) {
-      addFeedMessage(`⚠️ Need ₦${cost.toLocaleString()} (Wallet or Bank) to service your Home Generator!`);
-      return false;
+  const handleServiceGenerator = useCallback(
+    (payFrom?: 'WALLET' | 'BANK'): boolean => {
+      const hasGen = Boolean(saveData.hasGenerator ?? gameStateRef.current.house.hasGenerator);
+      if (!hasGen) return false;
+      const genModel: HomeGeneratorModelId =
+        saveData.generatorModel || gameStateRef.current.house.generatorModel || 'BETTER_PASS';
+      const cost = getGeneratorServiceCost(genModel);
+      if (walletNaira + bankBalanceNaira < cost) {
+        addFeedMessage(`⚠️ Need ₦${cost.toLocaleString()} (Wallet or Bank) to service your Home Generator!`);
+        return false;
+      }
+      const fromWallet = payFrom === 'BANK' ? Math.max(0, cost - bankBalanceNaira) : Math.min(walletNaira, cost);
+      const fromBank = cost - fromWallet;
+      const nextWallet = walletNaira - fromWallet;
+      const nextBank = bankBalanceNaira - fromBank;
+      const currentDay = saveData.dayNumber || gameState.dayNumber || 1;
+      const svcLog: FinanceLogEntry = {
+        id: `fin-gensvc-${Date.now()}`,
+        title:
+          genModel === 'RIKANO_250KVA'
+            ? 'Rikano 250kVA 2-Month Diesel Service'
+            : 'Home Generator Mechanic Service',
+        amount: cost,
+        kind: 'DEBIT',
+        category: 'BILL',
+        time: gameStateRef.current.shiftClockDisplay || '08:00 AM',
+        dayNumber: currentDay,
+      };
+      const nextLogs = [svcLog, ...(saveData.financeLogs || gameStateRef.current.financeLogs || [])].slice(0, 40);
+      updateSave({
+        walletNaira: nextWallet,
+        bankBalanceNaira: nextBank,
+        generatorHealth: 100,
+        generatorLastServiceDay: currentDay,
+        financeLogs: nextLogs,
+      });
+      setGameState((prev) => ({
+        ...prev,
+        walletNaira: nextWallet,
+        bankBalanceNaira: nextBank,
+        generatorHealth: 100,
+        financeLogs: nextLogs,
+        house: { ...prev.house, generatorHealth: 100, generatorLastServiceDay: currentDay },
+      }));
+      soundEngine.playUpgradeChime();
+      addFeedMessage(
+        genModel === 'RIKANO_250KVA'
+          ? `🔧 RIKANO 250kVA SERVICED: Diesel injectors, oil filter & Lister block reset to 100% (-₦${cost.toLocaleString()}) · Next service due in 60 days (2 months).`
+          : `🔧 GENERATOR SERVICED: Engine coil, spark plug & oil restored to 100% (-₦${cost.toLocaleString()})!`
+      );
+      return true;
+    },
+    [
+      saveData.hasGenerator,
+      saveData.generatorModel,
+      saveData.dayNumber,
+      saveData.financeLogs,
+      walletNaira,
+      bankBalanceNaira,
+      gameState.dayNumber,
+      updateSave,
+      addFeedMessage,
+    ]
+  );
+
+  // Business 400kVA Rikano Lister Diesel Generator handlers
+  const handleBuyBusinessGenerator = useCallback(
+    (tankLiters: RikanoTankCapacityLiters = 200, payFrom: 'WALLET' | 'BANK' = 'BANK'): { ok: boolean; msg: string } => {
+      const curBizGen = saveData.businessGenerator;
+      if (curBizGen?.owned && curBizGen.tankCapacityLiters === tankLiters) {
+        return {
+          ok: false,
+          msg: `Rikano 400kVA Business Generator (${tankLiters}L tank) is already installed!`,
+        };
+      }
+      const cost = getBusinessRikanoPrice(tankLiters);
+      const avail = payFrom === 'BANK' ? bankBalanceNaira : walletNaira;
+      if (avail < cost) {
+        return {
+          ok: false,
+          msg: `Need ₦${cost.toLocaleString()} in ${payFrom === 'BANK' ? 'Bank' : 'Wallet'} to install Rikano 400kVA (${tankLiters}L tank).`,
+        };
+      }
+      const nextWallet = payFrom === 'WALLET' ? walletNaira - cost : walletNaira;
+      const nextBank = payFrom === 'BANK' ? bankBalanceNaira - cost : bankBalanceNaira;
+      const currentDay = saveData.dayNumber || gameState.dayNumber || 1;
+      const prevFuel = curBizGen?.owned ? curBizGen.fuelLiters : 0;
+      const starterDiesel = Math.min(tankLiters, Math.max(prevFuel, 25));
+      const nextBizGen: BusinessGeneratorState = {
+        owned: true,
+        modelId: 'RIKANO_400KVA',
+        tankCapacityLiters: tankLiters,
+        fuelLiters: starterDiesel,
+        isOn: true,
+        health: 100,
+        installedDay: curBizGen?.installedDay ?? currentDay,
+        lastServiceDay: currentDay,
+      };
+      const logEntry: FinanceLogEntry = {
+        id: `fin-bizgen-${Date.now()}`,
+        title: `Rikano 400kVA Business Diesel Gen (${tankLiters}L Tank)`,
+        amount: cost,
+        kind: 'DEBIT',
+        category: 'BUSINESS',
+        time: gameStateRef.current.shiftClockDisplay || '08:00 AM',
+        dayNumber: currentDay,
+      };
+      const nextLogs = [logEntry, ...(saveData.financeLogs || gameStateRef.current.financeLogs || [])].slice(0, 40);
+      updateSave({
+        walletNaira: nextWallet,
+        bankBalanceNaira: nextBank,
+        businessGenerator: nextBizGen,
+        financeLogs: nextLogs,
+      });
+      setGameState((prev) => ({
+        ...prev,
+        walletNaira: nextWallet,
+        bankBalanceNaira: nextBank,
+        financeLogs: nextLogs,
+      }));
+      soundEngine.playUpgradeChime();
+      const msg = `Installed Rikano Lister 400kVA Business Generator (${tankLiters}L diesel tank, ${starterDiesel}L starter AGO)! Boosts business sales +18% when running · Service every 2 months (60 days).`;
+      addFeedMessage(`🏭🛢️ ${msg}`);
+      return { ok: true, msg };
+    },
+    [saveData.businessGenerator, saveData.dayNumber, saveData.financeLogs, bankBalanceNaira, walletNaira, gameState.dayNumber, updateSave, addFeedMessage]
+  );
+
+  const handleToggleBusinessGenerator = useCallback((): { ok: boolean; msg: string } => {
+    const cur = saveData.businessGenerator;
+    if (!cur?.owned) {
+      return { ok: false, msg: 'Install a Rikano 400kVA Business Generator first in MyBiz or your Office PC.' };
     }
-    const fromWallet = Math.min(walletNaira, cost);
-    const fromBank = cost - fromWallet;
-    const nextWallet = walletNaira - fromWallet;
-    const nextBank = bankBalanceNaira - fromBank;
-    const svcLog: FinanceLogEntry = {
-      id: `fin-gensvc-${Date.now()}`,
-      title: 'Home Generator Mechanic Service',
-      amount: cost,
-      kind: 'DEBIT',
-      category: 'BILL',
-      time: gameStateRef.current.shiftClockDisplay || '08:00 AM',
-      dayNumber: saveData.dayNumber || gameState.dayNumber || 1,
-    };
-    const nextLogs = [svcLog, ...(saveData.financeLogs || gameStateRef.current.financeLogs || [])].slice(0, 40);
-    updateSave({
-      walletNaira: nextWallet,
-      bankBalanceNaira: nextBank,
-      generatorHealth: 100,
-      financeLogs: nextLogs,
-    });
-    setGameState((prev) => ({
-      ...prev,
-      walletNaira: nextWallet,
-      bankBalanceNaira: nextBank,
-      generatorHealth: 100,
-      financeLogs: nextLogs,
-      house: { ...prev.house, generatorHealth: 100 },
-    }));
-    soundEngine.playUpgradeChime();
-    addFeedMessage(`🔧 GENERATOR SERVICED: Engine coil, spark plug & oil restored to 100% (-₦${cost.toLocaleString()})!`);
-    return true;
-  }, [saveData.hasGenerator, saveData.dayNumber, saveData.financeLogs, walletNaira, bankBalanceNaira, gameState.dayNumber, updateSave, addFeedMessage]);
+    if (!cur.isOn && cur.health <= 10) {
+      soundEngine.playStarterDeadClick();
+      return {
+        ok: false,
+        msg: `Rikano 400kVA needs servicing (₦${RIKANO_400_SERVICE_COST.toLocaleString()}) before starting!`,
+      };
+    }
+    if (!cur.isOn && cur.fuelLiters <= 0.05) {
+      soundEngine.playStarterDeadClick();
+      return { ok: false, msg: 'Rikano 400kVA diesel tank is empty (0L)! Order Diesel (AGO) in the Pump app.' };
+    }
+    const nextOn = !cur.isOn;
+    updateSave({ businessGenerator: { ...cur, isOn: nextOn } });
+    soundEngine.playEngineIgnition(nextOn);
+    const msg = nextOn
+      ? `Rikano 400kVA Business Gen STARTED (${cur.fuelLiters.toFixed(1)}/${cur.tankCapacityLiters}L diesel) — +18% ops boost active!`
+      : 'Rikano 400kVA Business Gen switched OFF to conserve diesel.';
+    addFeedMessage(`🏭 ${msg}`);
+    return { ok: true, msg };
+  }, [saveData.businessGenerator, updateSave, addFeedMessage]);
+
+  const handleServiceBusinessGenerator = useCallback(
+    (payFrom: 'WALLET' | 'BANK' = 'BANK'): { ok: boolean; msg: string } => {
+      const cur = saveData.businessGenerator;
+      if (!cur?.owned) return { ok: false, msg: 'No Rikano 400kVA Business Generator installed.' };
+      const cost = RIKANO_400_SERVICE_COST;
+      const avail = payFrom === 'BANK' ? bankBalanceNaira : walletNaira;
+      if (avail < cost) {
+        return {
+          ok: false,
+          msg: `Need ₦${cost.toLocaleString()} in ${payFrom === 'BANK' ? 'Bank' : 'Wallet'} to service the Rikano 400kVA.`,
+        };
+      }
+      const nextWallet = payFrom === 'WALLET' ? walletNaira - cost : walletNaira;
+      const nextBank = payFrom === 'BANK' ? bankBalanceNaira - cost : bankBalanceNaira;
+      const currentDay = saveData.dayNumber || gameState.dayNumber || 1;
+      const nextBizGen: BusinessGeneratorState = {
+        ...cur,
+        health: 100,
+        lastServiceDay: currentDay,
+      };
+      const logEntry: FinanceLogEntry = {
+        id: `fin-bizgensvc-${Date.now()}`,
+        title: 'Rikano 400kVA Business Gen 2-Month Service',
+        amount: cost,
+        kind: 'DEBIT',
+        category: 'BUSINESS',
+        time: gameStateRef.current.shiftClockDisplay || '08:00 AM',
+        dayNumber: currentDay,
+      };
+      const nextLogs = [logEntry, ...(saveData.financeLogs || gameStateRef.current.financeLogs || [])].slice(0, 40);
+      updateSave({
+        walletNaira: nextWallet,
+        bankBalanceNaira: nextBank,
+        businessGenerator: nextBizGen,
+        financeLogs: nextLogs,
+      });
+      setGameState((prev) => ({
+        ...prev,
+        walletNaira: nextWallet,
+        bankBalanceNaira: nextBank,
+        financeLogs: nextLogs,
+      }));
+      soundEngine.playUpgradeChime();
+      const msg = `Rikano 400kVA serviced to 100% (-₦${cost.toLocaleString()}) · Next 2-month service due in 60 days.`;
+      addFeedMessage(`🔧 ${msg}`);
+      return { ok: true, msg };
+    },
+    [saveData.businessGenerator, saveData.dayNumber, saveData.financeLogs, bankBalanceNaira, walletNaira, gameState.dayNumber, updateSave, addFeedMessage]
+  );
 
   const handleDamagePhonePart = useCallback(
     (part: PhoneHardwarePartKey, damage: number) => {
@@ -4793,6 +5046,10 @@ export default function App() {
       }
       const genModel: HomeGeneratorModelId =
         saveData.generatorModel || gameStateRef.current.house.generatorModel || 'BETTER_PASS';
+      if (genModel === 'RIKANO_250KVA') {
+        addFeedMessage('🛢️ Rikano 250kVA runs on DIESEL (AGO), not petrol jerrycans! Open the Pump app to order Diesel delivery.');
+        return false;
+      }
       const genCap =
         saveData.generatorFuelCapacityLiters ??
         gameStateRef.current.house.generatorFuelCapacityLiters ??
@@ -4808,7 +5065,7 @@ export default function App() {
         (jerrycanId ? cans.find((j) => j.id === jerrycanId && j.filledLiters > 0.1) : null) ||
         cans.find((j) => j.filledLiters > 0.1);
       if (!chosen) {
-        addFeedMessage('🛢️ No filled Petrol Jerrycan found! Fill a Jerrycan at any Petrol Station or black-market hawker.');
+        addFeedMessage('🛢️ No filled Petrol Jerrycan found! Fill a Jerrycan at any Petrol Station or order via Pump.');
         return false;
       }
       const pourLiters = Math.min(chosen.filledLiters, spaceLiters);
@@ -4878,6 +5135,8 @@ export default function App() {
         generatorFuelLiters: saveData.generatorFuelLiters,
         generatorFuelCapacityLiters: saveData.generatorFuelCapacityLiters,
         generatorOn: saveData.generatorOn,
+        generatorHealth: saveData.generatorHealth ?? 100,
+        generatorLastServiceDay: saveData.generatorLastServiceDay ?? 1,
       });
 
       updateSave({
@@ -11579,6 +11838,8 @@ export default function App() {
         generatorFuelLiters: saveData.generatorFuelLiters,
         generatorFuelCapacityLiters: saveData.generatorFuelCapacityLiters,
         generatorOn: saveData.generatorOn,
+        generatorHealth: saveData.generatorHealth ?? 100,
+        generatorLastServiceDay: saveData.generatorLastServiceDay ?? 1,
         apartmentUnitType: nextAptUnit,
         isOwned: opts.tenure === 'OWNED',
       });
@@ -11693,6 +11954,8 @@ export default function App() {
         generatorFuelLiters: saveData.generatorFuelLiters,
         generatorFuelCapacityLiters: saveData.generatorFuelCapacityLiters,
         generatorOn: saveData.generatorOn,
+        generatorHealth: saveData.generatorHealth ?? 100,
+        generatorLastServiceDay: saveData.generatorLastServiceDay ?? 1,
         apartmentUnitType: nextAptUnit,
         isOwned: target.tenure === 'OWNED',
       });
@@ -14115,7 +14378,14 @@ export default function App() {
       const monthKey = getRamazonMonthKey(currentDay);
       const prevWashes = comp.washMonthKey === monthKey ? comp.monthlyWashCount ?? 0 : 0;
       const adBoost = getBusinessWeeklyAdBoost(saveData.businessWeeklyAds, comp.id, currentDay, 'CBC_STORE');
-      const retailTotal = Math.round(prod.retailNaira * cleanQty * adBoost.salesMultiplier);
+      const bizGenRunning = Boolean(
+        saveData.businessGenerator?.owned &&
+          saveData.businessGenerator.isOn &&
+          saveData.businessGenerator.fuelLiters > 0.05 &&
+          saveData.businessGenerator.health > 10
+      );
+      const bizGenMult = bizGenRunning ? 1.18 : 1;
+      const retailTotal = Math.round(prod.retailNaira * cleanQty * adBoost.salesMultiplier * bizGenMult);
       let washedUsd = 0;
       let washedNaira = 0;
       let nextBtc = saveData.laptopBtcBalance ?? 0;
@@ -14489,7 +14759,7 @@ export default function App() {
 
   const handleHireOfficeNpc = useCallback(
     (candidateId: string, officeId: string, companyId: string | null): { ok: boolean; msg: string } => {
-      const cand = OFFICE_NPC_CANDIDATES.find((c) => c.id === candidateId);
+      const cand = ALL_WORKER_CANDIDATES.find((c) => c.id === candidateId);
       const office = (saveData.leasedOffices || []).find((o) => o.officeId === officeId);
       if (!cand || !office) {
         return { ok: false, msg: 'Lease the office space first before hiring NPC staff.' };
@@ -14515,6 +14785,10 @@ export default function App() {
         specialty: cand.specialty,
         officeId,
         companyId,
+        targetBusinessId: companyId || officeId,
+        targetBusinessName: office.name,
+        targetBusinessType: companyId ? 'CBC_STORE' : 'OFFICE',
+        hiredVia: cand.source === 'JOPPERMANN' ? 'JOPPERMANN' : 'MYBIZ',
         dailySalaryNaira: cand.dailySalaryNaira,
         dailyRevenueBoostNaira: cand.dailyRevenueBoostNaira,
         dailyWashBonusUsd: cand.dailyWashBonusUsd,
@@ -14534,6 +14808,373 @@ export default function App() {
       return { ok: true, msg };
     },
     [saveData.leasedOffices, saveData.officeEmployees, saveData.dayNumber, bankBalanceNaira, gameState.dayNumber, updateSave, addFeedMessage]
+  );
+
+  const handleHireJoppermannWorker = useCallback(
+    (
+      candidateId: string,
+      opts: {
+        officeId?: string;
+        companyId?: string | null;
+        targetBusinessId: string;
+        targetBusinessName: string;
+        targetBusinessType: BusinessAdTargetType | 'OFFICE';
+        payFrom: 'BANK' | 'WALLET';
+      }
+    ): { ok: boolean; msg: string } => {
+      const cand = ALL_WORKER_CANDIDATES.find((c) => c.id === candidateId);
+      if (!cand) {
+        return { ok: false, msg: 'Worker profile not found on Joppermann.' };
+      }
+      const employees = saveData.officeEmployees || [];
+      if (employees.some((e) => e.candidateId === candidateId)) {
+        return { ok: false, msg: `${cand.name} is already hired across your businesses!` };
+      }
+      const leased = saveData.leasedOffices || [];
+      const linkedOffice = opts.officeId ? leased.find((o) => o.officeId === opts.officeId) : undefined;
+      if (linkedOffice) {
+        const inOffice = employees.filter((e) => e.officeId === linkedOffice.officeId);
+        if (inOffice.length >= linkedOffice.deskCapacity) {
+          return {
+            ok: false,
+            msg: `${linkedOffice.name} is at full ${linkedOffice.deskCapacity}-desk capacity!`,
+          };
+        }
+      }
+      const avail = opts.payFrom === 'BANK' ? bankBalanceNaira : walletNaira;
+      if (avail < cand.dailySalaryNaira) {
+        return {
+          ok: false,
+          msg: `Need ₦${cand.dailySalaryNaira.toLocaleString()} (1-day onboarding pay) in ${opts.payFrom === 'BANK' ? 'Bank' : 'Wallet'} to hire ${cand.name}.`,
+        };
+      }
+      const currentDay = saveData.dayNumber || gameState.dayNumber || 1;
+      const nextWallet = opts.payFrom === 'WALLET' ? walletNaira - cand.dailySalaryNaira : walletNaira;
+      const nextBank = opts.payFrom === 'BANK' ? bankBalanceNaira - cand.dailySalaryNaira : bankBalanceNaira;
+      const newEmp: OfficeNpcEmployeeRecord = {
+        id: `emp-jopp-${cand.id}-${Date.now()}`,
+        candidateId: cand.id,
+        name: cand.name,
+        role: cand.role,
+        avatar: cand.avatar,
+        specialty: cand.specialty,
+        officeId: linkedOffice?.officeId || opts.officeId || opts.targetBusinessId,
+        companyId: opts.companyId ?? null,
+        targetBusinessId: opts.targetBusinessId,
+        targetBusinessName: opts.targetBusinessName,
+        targetBusinessType: opts.targetBusinessType,
+        hiredVia: 'JOPPERMANN',
+        dailySalaryNaira: cand.dailySalaryNaira,
+        dailyRevenueBoostNaira: cand.dailyRevenueBoostNaira,
+        dailyWashBonusUsd: cand.dailyWashBonusUsd,
+        hiredDay: currentDay,
+        lastPaidDay: currentDay,
+        morale: 100,
+      };
+      const logEntry: FinanceLogEntry = {
+        id: `fin-jopp-${Date.now()}`,
+        title: `Joppermann Hire: ${cand.name} ➔ ${opts.targetBusinessName}`,
+        amount: cand.dailySalaryNaira,
+        kind: 'DEBIT',
+        category: 'BUSINESS',
+        time: gameStateRef.current.shiftClockDisplay || '08:00 AM',
+        dayNumber: currentDay,
+      };
+      const nextLogs = [logEntry, ...(saveData.financeLogs || gameStateRef.current.financeLogs || [])].slice(0, 40);
+      updateSave({
+        officeEmployees: [...employees, newEmp],
+        walletNaira: nextWallet,
+        bankBalanceNaira: nextBank,
+        financeLogs: nextLogs,
+      });
+      setGameState((prev) => ({
+        ...prev,
+        walletNaira: nextWallet,
+        bankBalanceNaira: nextBank,
+        financeLogs: nextLogs,
+      }));
+      soundEngine.playUpgradeChime();
+      const msg = `Joppermann Verified Hire: ${cand.name} (${cand.role}) assigned to ${opts.targetBusinessName}! +₦${cand.dailyRevenueBoostNaira.toLocaleString()}/day output.`;
+      addFeedMessage(`🪪✅ ${msg}`);
+      return { ok: true, msg };
+    },
+    [
+      saveData.officeEmployees,
+      saveData.leasedOffices,
+      saveData.dayNumber,
+      saveData.financeLogs,
+      bankBalanceNaira,
+      walletNaira,
+      gameState.dayNumber,
+      updateSave,
+      addFeedMessage,
+    ]
+  );
+
+  // Pump Delivery App: Diesel (AGO), Petrol Fuel (PMS), Cooking Gas (LPG) by Liters or Gallons (+₦150,000/trip)
+  const handleDispatchPumpOrder = useCallback(
+    (opts: {
+      fuelKind: PumpFuelKind;
+      targetKind: PumpTargetKind;
+      targetId?: string;
+      unit: PumpDeliveryUnit;
+      amount: number;
+      payFrom: 'BANK' | 'WALLET';
+    }): { ok: boolean; msg: string; record?: PumpDeliveryRecord } => {
+      const cleanAmt = Number.isFinite(opts.amount) ? Math.max(0, opts.amount) : 0;
+      if (cleanAmt <= 0) {
+        return { ok: false, msg: 'Enter a valid quantity in liters or gallons.' };
+      }
+      const LITERS_PER_GAL = 3.78541;
+      const requestedLiters =
+        opts.unit === 'GALLONS' ? Number((cleanAmt * LITERS_PER_GAL).toFixed(2)) : Number(cleanAmt.toFixed(2));
+      const product = PUMP_FUEL_PRODUCTS[opts.fuelKind];
+      const currentDay = saveData.dayNumber || gameState.dayNumber || 1;
+      const liveClock = gameStateRef.current.shiftClockDisplay || '08:00 AM';
+
+      let deliveredLiters = requestedLiters;
+      let targetLabel = '';
+
+      const activeBusId = saveData.selectedBusId || gameStateRef.current.bus.id || 'KEKE_NAPEP';
+      const activeBusSpec = DEALERSHIP_VEHICLE_MAP[activeBusId];
+      const activeBusName = activeBusSpec?.name || gameStateRef.current.bus.name || activeBusId;
+
+      if (opts.targetKind === 'HOME_GEN') {
+        const hasGen = Boolean(saveData.hasGenerator ?? gameStateRef.current.house.hasGenerator);
+        if (!hasGen) {
+          return { ok: false, msg: 'Install a Home Generator first before ordering fuel delivery to home.' };
+        }
+        const genModel: HomeGeneratorModelId =
+          saveData.generatorModel || gameStateRef.current.house.generatorModel || 'BETTER_PASS';
+        const isRikanoHome = genModel === 'RIKANO_250KVA';
+        if (opts.fuelKind === 'DIESEL' && !isRikanoHome) {
+          return {
+            ok: false,
+            msg: 'Your current Home Generator runs on Petrol, not Diesel! Upgrade to Rikano 250kVA or order Petrol Fuel.',
+          };
+        }
+        if (opts.fuelKind === 'FUEL' && isRikanoHome) {
+          return {
+            ok: false,
+            msg: 'Rikano Lister 250kVA runs strictly on Diesel (AGO)! Switch fuel type to Diesel.',
+          };
+        }
+        if (opts.fuelKind === 'GAS') {
+          return { ok: false, msg: 'Cooking Gas cannot be poured into a generator tank.' };
+        }
+        const genCap =
+          saveData.generatorFuelCapacityLiters ??
+          gameStateRef.current.house.generatorFuelCapacityLiters ??
+          HOME_GENERATOR_MODELS[genModel].tankCapacityLiters;
+        const curFuel = saveData.generatorFuelLiters ?? gameStateRef.current.house.generatorFuelLiters ?? 0;
+        const space = Math.max(0, Number((genCap - curFuel).toFixed(2)));
+        if (space <= 0.1) {
+          return { ok: false, msg: `Home Generator tank is already full (${genCap}L)!` };
+        }
+        deliveredLiters = Math.min(requestedLiters, space);
+        targetLabel = `${HOME_GENERATOR_MODELS[genModel].name} (${genCap}L tank)`;
+      } else if (opts.targetKind === 'BUSINESS_GEN') {
+        if (opts.fuelKind !== 'DIESEL') {
+          return { ok: false, msg: 'Business Rikano 400kVA Generator strictly uses Diesel (AGO)!' };
+        }
+        const bizGen = saveData.businessGenerator;
+        if (!bizGen?.owned) {
+          return { ok: false, msg: 'Install the Rikano 400kVA Business Generator in MyBiz first.' };
+        }
+        const space = Math.max(0, Number((bizGen.tankCapacityLiters - bizGen.fuelLiters).toFixed(2)));
+        if (space <= 0.1) {
+          return { ok: false, msg: `Rikano 400kVA tank is already full (${bizGen.tankCapacityLiters}L)!` };
+        }
+        deliveredLiters = Math.min(requestedLiters, space);
+        targetLabel = `Rikano 400kVA Business Gen (${bizGen.tankCapacityLiters}L tank)`;
+      } else if (opts.targetKind === 'VEHICLE') {
+        if (opts.fuelKind === 'GAS') {
+          return { ok: false, msg: 'Select Cooking Gas Cylinder target for LPG Cooking Gas orders.' };
+        }
+        if (isElectricVehicleId(activeBusId)) {
+          return { ok: false, msg: `${activeBusName} is Electric (EV) and does not take fuel/diesel!` };
+        }
+        const tankCap = getVehicleTankCapacityLiters(activeBusId);
+        const curPct = gameStateRef.current.bus.fuelPercent ?? 100;
+        const curLiters = (Math.max(0, Math.min(100, curPct)) / 100) * tankCap;
+        const space = Math.max(0, Number((tankCap - curLiters).toFixed(2)));
+        if (space <= 0.2) {
+          return { ok: false, msg: `${activeBusName} tank is already full (${tankCap}L)!` };
+        }
+        deliveredLiters = Math.min(requestedLiters, space);
+        targetLabel = `${activeBusName} (${tankCap}L tank)`;
+      } else if (opts.targetKind === 'JERRYCAN') {
+        if (opts.fuelKind !== 'FUEL') {
+          return { ok: false, msg: 'Portable Jerrycans store Petrol Fuel (PMS) only.' };
+        }
+        const cans = saveData.jerrycans || gameStateRef.current.jerrycans || [];
+        const chosenCan =
+          (opts.targetId ? cans.find((c) => c.id === opts.targetId) : null) ||
+          cans.find((c) => c.capacityLiters - c.filledLiters > 0.2);
+        if (!chosenCan) {
+          return { ok: false, msg: 'No Jerrycan with free space found! Buy an empty Jerrycan at a gas station first.' };
+        }
+        const space = Math.max(0, Number((chosenCan.capacityLiters - chosenCan.filledLiters).toFixed(2)));
+        deliveredLiters = Math.min(requestedLiters, space);
+        targetLabel = `${chosenCan.label} (${chosenCan.capacityLiters}L)`;
+      } else if (opts.targetKind === 'COOKING_GAS') {
+        if (opts.fuelKind !== 'GAS') {
+          return { ok: false, msg: 'Select Cooking Gas (LPG) to deliver cylinders to your kitchen.' };
+        }
+        deliveredLiters = Math.max(1, requestedLiters);
+        targetLabel = 'Home Kitchen LPG Cylinders';
+      }
+
+      const productCostNaira = Math.round(deliveredLiters * product.pricePerLiterNaira);
+      const deliveryFeeNaira = PUMP_DELIVERY_TRIP_FEE_NAIRA;
+      const totalCostNaira = productCostNaira + deliveryFeeNaira;
+      const avail = opts.payFrom === 'BANK' ? bankBalanceNaira : walletNaira;
+      if (avail < totalCostNaira) {
+        return {
+          ok: false,
+          msg: `Need ₦${totalCostNaira.toLocaleString()} (₦${productCostNaira.toLocaleString()} ${product.shortLabel} + ₦${deliveryFeeNaira.toLocaleString()} Pump delivery) in ${opts.payFrom === 'BANK' ? 'Bank' : 'Wallet'}.`,
+        };
+      }
+
+      const nextWallet = opts.payFrom === 'WALLET' ? walletNaira - totalCostNaira : walletNaira;
+      const nextBank = opts.payFrom === 'BANK' ? bankBalanceNaira - totalCostNaira : bankBalanceNaira;
+      const savePatch: Partial<SaveData> = {
+        walletNaira: nextWallet,
+        bankBalanceNaira: nextBank,
+      };
+      let nextInv = gameStateRef.current.inventory;
+      let nextJcs = saveData.jerrycans || gameStateRef.current.jerrycans || [];
+      let nextVehicleFuelPct: number | undefined;
+      let nextHomeGenFuel: number | undefined;
+
+      if (opts.targetKind === 'HOME_GEN') {
+        const genModel: HomeGeneratorModelId =
+          saveData.generatorModel || gameStateRef.current.house.generatorModel || 'BETTER_PASS';
+        const genCap =
+          saveData.generatorFuelCapacityLiters ??
+          gameStateRef.current.house.generatorFuelCapacityLiters ??
+          HOME_GENERATOR_MODELS[genModel].tankCapacityLiters;
+        const curFuel = saveData.generatorFuelLiters ?? gameStateRef.current.house.generatorFuelLiters ?? 0;
+        nextHomeGenFuel = Math.min(genCap, Number((curFuel + deliveredLiters).toFixed(2)));
+        savePatch.generatorFuelLiters = nextHomeGenFuel;
+      } else if (opts.targetKind === 'BUSINESS_GEN' && saveData.businessGenerator) {
+        const bg = saveData.businessGenerator;
+        const nextBgFuel = Math.min(bg.tankCapacityLiters, Number((bg.fuelLiters + deliveredLiters).toFixed(2)));
+        savePatch.businessGenerator = { ...bg, fuelLiters: nextBgFuel };
+      } else if (opts.targetKind === 'VEHICLE') {
+        const tankCap = getVehicleTankCapacityLiters(activeBusId);
+        const curPct = gameStateRef.current.bus.fuelPercent ?? 100;
+        nextVehicleFuelPct = Math.min(100, Math.round(curPct + (deliveredLiters / tankCap) * 100));
+      } else if (opts.targetKind === 'JERRYCAN') {
+        const chosenCan =
+          (opts.targetId ? nextJcs.find((c) => c.id === opts.targetId) : null) ||
+          nextJcs.find((c) => c.capacityLiters - c.filledLiters > 0.2);
+        if (chosenCan) {
+          nextJcs = nextJcs.map((jc) =>
+            jc.id === chosenCan.id
+              ? {
+                  ...jc,
+                  filledLiters: Math.min(
+                    jc.capacityLiters,
+                    Number((jc.filledLiters + deliveredLiters).toFixed(1))
+                  ),
+                }
+              : jc
+          );
+          savePatch.jerrycans = nextJcs;
+        }
+      } else if (opts.targetKind === 'COOKING_GAS') {
+        const cylinders = Math.max(1, Math.round(deliveredLiters / 12.5));
+        const curInv = Array.isArray(saveData.bagInventory) ? saveData.bagInventory : gameStateRef.current.inventory || [];
+        const existingLpg = curInv.find((i) => i.id === 'item-lpg-gas');
+        nextInv = existingLpg
+          ? curInv.map((i) => (i.id === 'item-lpg-gas' ? { ...i, quantity: i.quantity + cylinders } : i))
+          : [
+              ...curInv,
+              {
+                id: 'item-lpg-gas',
+                name: 'Refilled LPG Gas Cylinder (12.5kg)',
+                category: 'GROCERY' as const,
+                quantity: cylinders,
+                icon: '🔥',
+                description: 'Home LPG cooking gas cylinder delivered by Pump Express.',
+                effect: '+Home Cooking Ready',
+              },
+            ];
+        savePatch.bagInventory = nextInv;
+      }
+
+      const deliveredDisplayAmount =
+        opts.unit === 'GALLONS' ? Number((deliveredLiters / LITERS_PER_GAL).toFixed(2)) : deliveredLiters;
+
+      const record: PumpDeliveryRecord = {
+        id: `pump-${Date.now()}`,
+        fuelKind: opts.fuelKind,
+        targetKind: opts.targetKind,
+        targetLabel,
+        unit: opts.unit,
+        requestedAmount: cleanAmt,
+        deliveredLiters,
+        fuelCostNaira: productCostNaira,
+        deliveryFeeNaira,
+        totalPaidNaira: totalCostNaira,
+        dayNumber: currentDay,
+        time: liveClock,
+      };
+      const nextDeliveries = [record, ...(saveData.pumpDeliveries || [])].slice(0, 25);
+      savePatch.pumpDeliveries = nextDeliveries;
+
+      const finLog: FinanceLogEntry = {
+        id: `fin-pump-${Date.now()}`,
+        title: `Pump Delivery: ${deliveredDisplayAmount} ${opts.unit === 'GALLONS' ? 'gal' : 'L'} ${product.shortLabel} ➔ ${targetLabel} (+₦150k trip fee)`,
+        amount: totalCostNaira,
+        kind: 'DEBIT',
+        category: 'SHOP',
+        time: liveClock,
+        dayNumber: currentDay,
+      };
+      const nextLogs = [finLog, ...(saveData.financeLogs || gameStateRef.current.financeLogs || [])].slice(0, 40);
+      savePatch.financeLogs = nextLogs;
+
+      updateSave(savePatch);
+      setGameState((prev) => ({
+        ...prev,
+        walletNaira: nextWallet,
+        bankBalanceNaira: nextBank,
+        financeLogs: nextLogs,
+        jerrycans: nextJcs,
+        inventory: nextInv,
+        ...(nextVehicleFuelPct !== undefined ? { bus: { ...prev.bus, fuelPercent: nextVehicleFuelPct } } : {}),
+        ...(nextHomeGenFuel !== undefined
+          ? { house: { ...prev.house, generatorFuelLiters: nextHomeGenFuel } }
+          : {}),
+      }));
+      soundEngine.playSplash();
+      soundEngine.playCoin();
+      const msg = `Pump Tanker Delivered ${deliveredDisplayAmount} ${
+        opts.unit === 'GALLONS' ? 'gal' : 'L'
+      } (${deliveredLiters.toFixed(1)}L) ${product.shortLabel} to ${targetLabel}! Total: ₦${totalCostNaira.toLocaleString()} (incl. ₦150,000 trip fee).`;
+      addFeedMessage(`⛽🚚 ${msg}`);
+      return { ok: true, msg, record };
+    },
+    [
+      saveData.dayNumber,
+      saveData.selectedBusId,
+      saveData.hasGenerator,
+      saveData.generatorModel,
+      saveData.generatorFuelCapacityLiters,
+      saveData.generatorFuelLiters,
+      saveData.businessGenerator,
+      saveData.jerrycans,
+      saveData.bagInventory,
+      saveData.pumpDeliveries,
+      saveData.financeLogs,
+      bankBalanceNaira,
+      walletNaira,
+      gameState.dayNumber,
+      updateSave,
+      addFeedMessage,
+    ]
   );
 
   const handleManageOfficeNpc = useCallback(
@@ -14582,7 +15223,7 @@ export default function App() {
       if (staff.length === 0) {
         return {
           ok: false,
-          msg: 'Hire at least 1 NPC staff member in MyBiz first — NPCs execute sales & fund washing!',
+          msg: 'Hire at least 1 NPC staff member in MyBiz or Joppermann first — NPCs execute sales & fund washing!',
         };
       }
       const currentDay = saveData.dayNumber || gameState.dayNumber || 1;
@@ -14600,7 +15241,14 @@ export default function App() {
       }
 
       const adBoost = getBusinessWeeklyAdBoost(saveData.businessWeeklyAds, businessId, currentDay, 'AGENCY_BIZ');
-      const retailSale = Math.round(Math.max(35_000, baseSaleNaira * 1.15 * adBoost.salesMultiplier));
+      const bizGenRunning = Boolean(
+        saveData.businessGenerator?.owned &&
+          saveData.businessGenerator.isOn &&
+          saveData.businessGenerator.fuelLiters > 0.05 &&
+          saveData.businessGenerator.health > 10
+      );
+      const bizGenMult = bizGenRunning ? 1.18 : 1;
+      const retailSale = Math.round(Math.max(35_000, baseSaleNaira * 1.15 * adBoost.salesMultiplier * bizGenMult));
       let washedUsd = 0;
       let washedNaira = 0;
       let nextBtc = saveData.laptopBtcBalance ?? 0;
@@ -18847,6 +19495,13 @@ export default function App() {
     ownedFreightShips: saveData.ownedFreightShips || [],
     freightVoyages: saveData.freightVoyages || [],
     onSendAlabaToHomeStorage: handleSendAlabaToHomeStorage,
+    businessGenerator: saveData.businessGenerator,
+    pumpDeliveries: saveData.pumpDeliveries || [],
+    onBuyBusinessGenerator: handleBuyBusinessGenerator,
+    onToggleBusinessGenerator: handleToggleBusinessGenerator,
+    onServiceBusinessGenerator: handleServiceBusinessGenerator,
+    onHireJoppermannWorker: handleHireJoppermannWorker,
+    onDispatchPumpOrder: handleDispatchPumpOrder,
   };
 
   const homeEcosystemProps = {
@@ -19580,6 +20235,10 @@ export default function App() {
                   onBuyWholesaleStoreStock={handleBuyWholesaleStoreStock}
                   onResellStoreStock={handleResellStoreStock}
                   onRunAgencyBusinessSale={handleRunAgencyBusinessSale}
+                  businessGenerator={saveData.businessGenerator}
+                  onBuyBusinessGenerator={handleBuyBusinessGenerator}
+                  onToggleBusinessGenerator={handleToggleBusinessGenerator}
+                  onServiceBusinessGenerator={handleServiceBusinessGenerator}
                   onOpenMyBiz={() => {
                     setRequestedOffice2DId(null);
                     openPhoneWithCheck('MY_BIZ');
@@ -22364,6 +23023,10 @@ export default function App() {
                 onBuyWholesaleStoreStock={handleBuyWholesaleStoreStock}
                 onResellStoreStock={handleResellStoreStock}
                 onRunAgencyBusinessSale={handleRunAgencyBusinessSale}
+                businessGenerator={saveData.businessGenerator}
+                onBuyBusinessGenerator={handleBuyBusinessGenerator}
+                onToggleBusinessGenerator={handleToggleBusinessGenerator}
+                onServiceBusinessGenerator={handleServiceBusinessGenerator}
                 onOpenMyBiz={() => {
                   setRequestedOffice2DId(null);
                   openPhoneWithCheck('MY_BIZ');

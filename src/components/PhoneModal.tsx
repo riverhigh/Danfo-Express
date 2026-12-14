@@ -61,6 +61,12 @@ import {
   BusinessTaxYearRecord,
   OwnedFreightShip,
   FreightVoyageOrder,
+  BusinessGeneratorState,
+  PumpDeliveryRecord,
+  PumpDeliveryUnit,
+  PumpFuelKind,
+  PumpTargetKind,
+  RikanoTankCapacityLiters,
 } from '../types/game';
 import { getHotelPowerSpec } from './HotelShortLet2D';
 import { PHONE_MESSAGE_EXPIRY_DAYS } from '../game/economyData';
@@ -76,6 +82,8 @@ import {
   OSHODI_COURIER_PAYOUT_MIN_NGN,
 } from '../game/naijaVestAndUnderground';
 import { MyBizAppView } from './MyBizAppView';
+import { JoppermannAppView } from './JoppermannAppView';
+import { PumpAppView } from './PumpAppView';
 import { formatGameDate } from '../hooks/useGameSave';
 import {
   BUS_PRESETS,
@@ -95,7 +103,10 @@ import {
   PLAYER_HOUSE_LOCATIONS,
   getParkingSlotsForHouse,
   POWER_BANK_PRICE,
-  GENERATOR_SERVICE_COST,
+  RIKANO_HOME_250_TANK_OPTIONS,
+  getHomeGeneratorPrice,
+  getGeneratorServiceCost,
+  computeRikanoServiceStatus,
   getSolarTierFromPackageId,
   getDistrictNepaBand,
   formatBackupDuration,
@@ -226,6 +237,7 @@ import {
   Film,
   Laptop,
   Tablet,
+  UserCheck,
 } from 'lucide-react';
 import {
   DownloadableAppId,
@@ -410,7 +422,11 @@ interface PhoneModalProps {
   onSelectPowerBand?: (band: PowerBandId) => void;
   onInstallSolarPackage?: (pkgId: string, name: string, costNaira: number) => boolean;
   onBuyPortableSolarGen?: () => boolean;
-  onBuyGenerator?: (modelId: HomeGeneratorModelId, payFrom?: 'WALLET' | 'BANK') => boolean;
+  onBuyGenerator?: (
+    modelId: HomeGeneratorModelId,
+    payFrom?: 'WALLET' | 'BANK',
+    tankLiters?: RikanoTankCapacityLiters
+  ) => boolean;
   onToggleGenerator?: () => boolean;
   onRefuelGeneratorWithJerrycan?: (jerrycanId?: string) => boolean;
   onBuyLadipoAcCompressor?: (targetBusId?: string, payFrom?: 'WALLET' | 'BANK') => boolean;
@@ -629,6 +645,33 @@ interface PhoneModalProps {
   ownedFreightShips?: OwnedFreightShip[];
   freightVoyages?: FreightVoyageOrder[];
   onSendAlabaToHomeStorage?: (itemId: AlabaGoodsId, qty: number) => { ok: boolean; msg: string };
+  businessGenerator?: BusinessGeneratorState;
+  pumpDeliveries?: PumpDeliveryRecord[];
+  onBuyBusinessGenerator?: (
+    tankLiters?: RikanoTankCapacityLiters,
+    payFrom?: 'WALLET' | 'BANK'
+  ) => { ok: boolean; msg: string };
+  onToggleBusinessGenerator?: () => { ok: boolean; msg: string };
+  onServiceBusinessGenerator?: (payFrom?: 'WALLET' | 'BANK') => { ok: boolean; msg: string };
+  onHireJoppermannWorker?: (
+    candidateId: string,
+    opts: {
+      officeId?: string;
+      companyId?: string | null;
+      targetBusinessId: string;
+      targetBusinessName: string;
+      targetBusinessType: BusinessAdTargetType | 'OFFICE';
+      payFrom: 'BANK' | 'WALLET';
+    }
+  ) => { ok: boolean; msg: string };
+  onDispatchPumpOrder?: (opts: {
+    fuelKind: PumpFuelKind;
+    targetKind: PumpTargetKind;
+    targetId?: string;
+    unit: PumpDeliveryUnit;
+    amount: number;
+    payFrom: 'BANK' | 'WALLET';
+  }) => { ok: boolean; msg: string; record?: PumpDeliveryRecord };
 }
 
 export type PhoneApp =
@@ -640,6 +683,8 @@ export type PhoneApp =
   | 'QCASH'
   | '9JA_STOCKS'
   | 'MY_BIZ'
+  | 'JOPPERMANN'
+  | 'PUMP'
   | 'JOBS'
   | 'MESSAGES'
   | 'CONTACTS'
@@ -689,6 +734,8 @@ type HomeAppId =
   | '9JA_STOCKS'
   | 'NAIJA_VEST'
   | 'MY_BIZ'
+  | 'JOPPERMANN'
+  | 'PUMP'
   | 'RAMAZON'
   | 'YTUBE'
   | 'MY_ADS'
@@ -722,6 +769,8 @@ const DEFAULT_HOME_APP_ORDER: HomeAppId[] = [
   '9JA_STOCKS',
   'NAIJA_VEST',
   'MY_BIZ',
+  'JOPPERMANN',
+  'PUMP',
   'RAMAZON',
   'YTUBE',
   'MY_ADS',
@@ -998,7 +1047,15 @@ export const PhoneModal: React.FC<PhoneModalProps> = ({
   ownedFreightShips = [],
   freightVoyages = [],
   onSendAlabaToHomeStorage: _onSendAlabaToHomeStorage,
+  businessGenerator,
+  pumpDeliveries = [],
+  onBuyBusinessGenerator,
+  onToggleBusinessGenerator,
+  onServiceBusinessGenerator,
+  onHireJoppermannWorker,
+  onDispatchPumpOrder,
 }) => {
+  const [selectedHomeRikanoTank, setSelectedHomeRikanoTank] = useState<RikanoTankCapacityLiters>(200);
   const [importLicenseNotice, setImportLicenseNotice] = useState<{ ok: boolean; msg: string } | null>(null);
   const [selectedImportShipId, setSelectedImportShipId] = useState<string>('');
   const [careerShiftNotice, setCareerShiftNotice] = useState<{ ok: boolean; msg: string } | null>(null);
@@ -1143,6 +1200,8 @@ export const PhoneModal: React.FC<PhoneModalProps> = ({
         generatorFuelLiters: gameState.house.generatorFuelLiters,
         generatorFuelCapacityLiters: gameState.house.generatorFuelCapacityLiters,
         generatorOn: gameState.house.generatorOn,
+        generatorHealth: generatorHealth ?? gameState.generatorHealth ?? 100,
+        generatorLastServiceDay: gameState.house.generatorLastServiceDay,
         dayNumber: gameState.dayNumber || 1,
         worldMinutes: gameState.worldMinutes ?? 480,
         nepaBillDue: gameState.nepaBillDue ?? 0,
@@ -1161,6 +1220,9 @@ export const PhoneModal: React.FC<PhoneModalProps> = ({
       gameState.house.generatorFuelLiters,
       gameState.house.generatorFuelCapacityLiters,
       gameState.house.generatorOn,
+      generatorHealth,
+      gameState.generatorHealth,
+      gameState.house.generatorLastServiceDay,
       gameState.dayNumber,
       gameState.worldMinutes,
       gameState.nepaBillDue,
@@ -1954,6 +2016,14 @@ export const PhoneModal: React.FC<PhoneModalProps> = ({
                     soundEngine.playCoin();
                     setActiveApp('MY_BIZ');
                     break;
+                  case 'JOPPERMANN':
+                    soundEngine.playCoin();
+                    setActiveApp('JOPPERMANN');
+                    break;
+                  case 'PUMP':
+                    soundEngine.playCoin();
+                    setActiveApp('PUMP');
+                    break;
                   case 'RAMAZON':
                     soundEngine.playCoin();
                     setActiveApp('RAMAZON');
@@ -2290,6 +2360,38 @@ export const PhoneModal: React.FC<PhoneModalProps> = ({
                     badgeNode = (
                       <span className="absolute top-0 right-1 px-1.5 py-0.5 bg-emerald-400 text-stone-950 rounded-full text-[9px] font-black border border-stone-900 shadow tabular-nums">
                         {cbcCompanies.length}
+                      </span>
+                    );
+                  }
+                  break;
+                case 'JOPPERMANN':
+                  label = 'Joppermann';
+                  labelClass = 'text-emerald-200 font-semibold';
+                  iconNode = (
+                    <div className="w-14 h-14 rounded-2xl bg-gradient-to-br from-emerald-500 via-teal-600 to-emerald-900 border border-emerald-300/60 flex items-center justify-center shadow-lg shadow-emerald-950/50">
+                      <UserCheck className="w-7 h-7 text-white" />
+                    </div>
+                  );
+                  if (officeEmployees.length > 0) {
+                    badgeNode = (
+                      <span className="absolute top-0 right-1 px-1.5 py-0.5 bg-emerald-400 text-stone-950 rounded-full text-[9px] font-black border border-stone-900 shadow tabular-nums">
+                        {officeEmployees.length}
+                      </span>
+                    );
+                  }
+                  break;
+                case 'PUMP':
+                  label = 'Pump';
+                  labelClass = 'text-amber-200 font-semibold';
+                  iconNode = (
+                    <div className="w-14 h-14 rounded-2xl bg-gradient-to-br from-amber-500 via-orange-600 to-rose-700 border border-amber-300/60 flex items-center justify-center shadow-lg shadow-amber-950/50">
+                      <Fuel className="w-7 h-7 text-white" />
+                    </div>
+                  );
+                  if (pumpDeliveries.length > 0) {
+                    badgeNode = (
+                      <span className="absolute top-0 right-1 px-1.5 py-0.5 bg-amber-300 text-stone-950 rounded-full text-[9px] font-black border border-stone-900 shadow tabular-nums">
+                        {pumpDeliveries.length}
                       </span>
                     );
                   }
@@ -4307,20 +4409,28 @@ export const PhoneModal: React.FC<PhoneModalProps> = ({
                   </button>
                 </div>
 
-                {/* Home Generator Control & Jerrycan Refuel Card */}
+                {/* Home Generator Control & Refuel / Rikano Upgrade Card */}
                 {(() => {
                   const hasGen = Boolean(gameState.house.hasGenerator);
                   const genModel = (gameState.house.generatorModel || 'BETTER_PASS') as HomeGeneratorModelId;
                   const genSpec = HOME_GENERATOR_MODELS[genModel] || HOME_GENERATOR_MODELS.BETTER_PASS;
+                  const isRikanoHome = genModel === 'RIKANO_250KVA';
                   const genFuel = gameState.house.generatorFuelLiters ?? 0;
                   const genCap = gameState.house.generatorFuelCapacityLiters ?? genSpec.tankCapacityLiters;
                   const genOn = Boolean(gameState.house.generatorOn);
+                  const genHp = Math.round(generatorHealth ?? gameState.generatorHealth ?? 100);
                   const filledCan = (gameState.jerrycans || []).find((j) => j.filledLiters > 0.1);
+                  const svcCost = getGeneratorServiceCost(genModel);
+                  const svcStatus = isRikanoHome
+                    ? computeRikanoServiceStatus(gameState.dayNumber || 1, gameState.house.generatorLastServiceDay)
+                    : null;
+                  const rikanoPrice = getHomeGeneratorPrice('RIKANO_250KVA', selectedHomeRikanoTank);
+                  const canAffordRikano = gameState.walletNaira + (gameState.bankBalanceNaira ?? 0) >= rikanoPrice;
                   return (
                     <div className="p-3.5 bg-stone-900 border border-amber-400/35 rounded-2xl space-y-2.5">
                       <div className="flex items-center justify-between gap-2">
                         <span className="text-[10px] font-mono font-bold uppercase tracking-wider text-amber-300">
-                          🔌 Home Generator &amp; Petrol Backup
+                          {isRikanoHome ? '🛢️ Rikano 250kVA Diesel Backup' : '🔌 Home Generator & Backup'}
                         </span>
                         {hasGen && (
                           <span className="text-[10px] font-mono font-bold text-emerald-300 tabular-nums">
@@ -4330,15 +4440,25 @@ export const PhoneModal: React.FC<PhoneModalProps> = ({
                       </div>
                       {hasGen ? (
                         <>
-                          <div className="text-[11px] text-stone-300 flex items-center justify-between">
-                            <span>{genSpec.name}</span>
-                            <span className="text-[10px] font-mono text-stone-400">{genSpec.litersPerGameHour} L/hr</span>
+                          <div className="text-[11px] text-stone-300 flex items-center justify-between gap-2">
+                            <span className="truncate">{genSpec.name}</span>
+                            <span className="text-[10px] font-mono text-stone-400 shrink-0">
+                              {genSpec.fuelType} · {genSpec.litersPerGameHour} L/hr
+                            </span>
                           </div>
                           <div className="w-full h-2 bg-stone-950 rounded-full overflow-hidden border border-stone-800">
                             <div
                               className={`h-full ${genFuel <= 1 ? 'bg-rose-500' : 'bg-amber-400'}`}
                               style={{ width: `${Math.min(100, Math.round((genFuel / Math.max(1, genCap)) * 100))}%` }}
                             />
+                          </div>
+                          <div className="flex items-center justify-between text-[10px] font-mono text-stone-400">
+                            <span>Health: <strong className={genHp <= 25 ? 'text-rose-400' : 'text-emerald-300'}>{genHp}%</strong></span>
+                            {isRikanoHome && svcStatus && (
+                              <span className={svcStatus.isDue ? 'text-rose-400 font-bold' : 'text-sky-300'}>
+                                {svcStatus.isDue ? '2-Mo Service DUE!' : `Service in ${svcStatus.daysUntilService}d`}
+                              </span>
+                            )}
                           </div>
                           <div className="grid grid-cols-2 gap-2">
                             <button
@@ -4351,47 +4471,111 @@ export const PhoneModal: React.FC<PhoneModalProps> = ({
                             >
                               {genOn ? '🔌 GEN: ON' : '🔌 START GEN'}
                             </button>
+                            {isRikanoHome ? (
+                              <button
+                                type="button"
+                                onClick={() => setActiveApp('PUMP')}
+                                className="py-2 px-2.5 rounded-xl bg-sky-400 hover:bg-sky-300 text-stone-950 text-[11px] font-black cursor-pointer"
+                              >
+                                🛢️ ORDER DIESEL
+                              </button>
+                            ) : (
+                              <button
+                                type="button"
+                                disabled={!onRefuelGeneratorWithJerrycan || !filledCan || genFuel >= genCap - 0.1}
+                                onClick={() => onRefuelGeneratorWithJerrycan?.(filledCan?.id)}
+                                className="py-2 px-2.5 rounded-xl bg-sky-400 hover:bg-sky-300 disabled:bg-stone-800 disabled:text-stone-500 text-stone-950 text-[11px] font-black cursor-pointer"
+                              >
+                                🛢️ POUR JERRYCAN
+                              </button>
+                            )}
+                          </div>
+                          {onServiceGenerator && (genHp < 95 || svcStatus?.isDue) && (
                             <button
                               type="button"
-                              disabled={!onRefuelGeneratorWithJerrycan || !filledCan || genFuel >= genCap - 0.1}
-                              onClick={() => onRefuelGeneratorWithJerrycan?.(filledCan?.id)}
-                              className="py-2 px-2.5 rounded-xl bg-sky-400 hover:bg-sky-300 disabled:bg-stone-800 disabled:text-stone-500 text-stone-950 text-[11px] font-black cursor-pointer"
+                              onClick={() => onServiceGenerator('BANK')}
+                              className="w-full py-2 px-2.5 rounded-xl bg-amber-500/20 hover:bg-amber-500/30 border border-amber-400/45 text-amber-200 text-[10.5px] font-black cursor-pointer"
                             >
-                              🛢️ POUR JERRYCAN
+                              🔧 Service {isRikanoHome ? 'Rikano 250kVA' : 'Generator'} (₦{svcCost.toLocaleString()})
                             </button>
-                          </div>
+                          )}
                         </>
                       ) : (
                         <div className="text-[11px] text-stone-400">
-                          Buy a backup petrol generator to keep home lights on during NEPA blackouts.
+                          Buy a backup petrol generator or heavy Rikano 250kVA diesel Lister to stay powered during NEPA blackouts.
                         </div>
                       )}
-                      {onBuyGenerator && (!hasGen || genModel === 'BETTER_PASS') && (
-                        <div className="space-y-1.5 pt-1 border-t border-stone-800">
-                          {(['BETTER_PASS', 'SOUNDPROOF_5KVA'] as HomeGeneratorModelId[]).map((mId) => {
-                            if (hasGen && genModel === mId) return null;
-                            const spec = HOME_GENERATOR_MODELS[mId];
-                            const canAfford = gameState.walletNaira + (gameState.bankBalanceNaira ?? 0) >= spec.priceNaira;
-                            return (
-                              <button
-                                key={mId}
-                                type="button"
-                                disabled={!canAfford}
-                                onClick={() => onBuyGenerator(mId, 'WALLET')}
-                                className="w-full p-2.5 rounded-xl bg-stone-950 hover:bg-stone-800 disabled:opacity-45 border border-stone-800 flex items-center justify-between gap-2 text-left cursor-pointer"
-                              >
-                                <div className="min-w-0">
-                                  <div className="text-[11px] font-bold text-white truncate">{spec.name}</div>
-                                  <div className="text-[10px] font-mono text-stone-400">
-                                    {spec.tankCapacityLiters}L ({litersToGallons(spec.tankCapacityLiters).toFixed(1)} gal) · {spec.litersPerGameHour} L/hr
+                      {onBuyGenerator && (!hasGen || !isRikanoHome) && (
+                        <div className="space-y-2 pt-1.5 border-t border-stone-800">
+                          {(!hasGen || genModel === 'BETTER_PASS') &&
+                            (['BETTER_PASS', 'SOUNDPROOF_5KVA'] as HomeGeneratorModelId[]).map((mId) => {
+                              if (hasGen && genModel === mId) return null;
+                              const spec = HOME_GENERATOR_MODELS[mId];
+                              const canAfford = gameState.walletNaira + (gameState.bankBalanceNaira ?? 0) >= spec.priceNaira;
+                              return (
+                                <button
+                                  key={mId}
+                                  type="button"
+                                  disabled={!canAfford}
+                                  onClick={() => onBuyGenerator(mId, 'WALLET')}
+                                  className="w-full p-2.5 rounded-xl bg-stone-950 hover:bg-stone-800 disabled:opacity-45 border border-stone-800 flex items-center justify-between gap-2 text-left cursor-pointer"
+                                >
+                                  <div className="min-w-0">
+                                    <div className="text-[11px] font-bold text-white truncate">{spec.name}</div>
+                                    <div className="text-[10px] font-mono text-stone-400">
+                                      {spec.tankCapacityLiters}L ({litersToGallons(spec.tankCapacityLiters).toFixed(1)} gal) · Petrol · {spec.litersPerGameHour} L/hr
+                                    </div>
                                   </div>
+                                  <span className="text-xs font-mono font-black text-amber-300 shrink-0">
+                                    ₦{spec.priceNaira.toLocaleString()}
+                                  </span>
+                                </button>
+                              );
+                            })}
+
+                          {/* Rikano Lister 250kVA Diesel Generator (200L / 300L / 600L tanks) */}
+                          <div className="p-2.5 rounded-xl bg-stone-950 border border-amber-400/35 space-y-2">
+                            <div className="flex items-start justify-between gap-2">
+                              <div>
+                                <div className="text-[11px] font-black text-amber-300">
+                                  Rikano Lister 250 kVA Diesel Gen
                                 </div>
-                                <span className="text-xs font-mono font-black text-amber-300 shrink-0">
-                                  ₦{spec.priceNaira.toLocaleString()}
-                                </span>
-                              </button>
-                            );
-                          })}
+                                <div className="text-[9.5px] text-stone-400">
+                                  Uses Diesel (Pump app) · Service every 2 months (60 days)
+                                </div>
+                              </div>
+                              <span className="text-[11px] font-mono font-black text-amber-300 shrink-0">
+                                ₦{rikanoPrice.toLocaleString()}
+                              </span>
+                            </div>
+                            <div className="grid grid-cols-3 gap-1.5">
+                              {RIKANO_HOME_250_TANK_OPTIONS.map((opt) => (
+                                <button
+                                  key={opt.capacityLiters}
+                                  type="button"
+                                  onClick={() => setSelectedHomeRikanoTank(opt.capacityLiters)}
+                                  className={`p-1.5 rounded-lg border text-left cursor-pointer ${
+                                    selectedHomeRikanoTank === opt.capacityLiters
+                                      ? 'bg-amber-400/20 border-amber-400 text-white'
+                                      : 'bg-stone-900 border-stone-800 text-stone-300'
+                                  }`}
+                                >
+                                  <div className="text-[10px] font-black">{opt.capacityLiters}L Tank</div>
+                                  <div className="text-[9px] font-mono text-amber-300">
+                                    ₦{(opt.priceNaira / 1_000_000).toFixed(2).replace(/\.00$/, '')}M
+                                  </div>
+                                </button>
+                              ))}
+                            </div>
+                            <button
+                              type="button"
+                              disabled={!canAffordRikano}
+                              onClick={() => onBuyGenerator('RIKANO_250KVA', 'BANK', selectedHomeRikanoTank)}
+                              className="w-full py-2 rounded-xl bg-amber-400 hover:bg-amber-300 disabled:bg-stone-800 disabled:text-stone-500 text-stone-950 text-[11px] font-black cursor-pointer"
+                            >
+                              Install Rikano 250kVA ({selectedHomeRikanoTank}L Diesel) · ₦{rikanoPrice.toLocaleString()}
+                            </button>
+                          </div>
                         </div>
                       )}
                     </div>
@@ -5802,13 +5986,16 @@ export const PhoneModal: React.FC<PhoneModalProps> = ({
                           ☀️ Solar saves you ₦{monthlySavings.toLocaleString()}/month · Panels mounted on your 3D roof!
                         </div>
                       )}
-                      {gameState.house?.hasGenerator && onServiceGenerator && (generatorHealth ?? gameState.generatorHealth ?? 100) < 95 && (
+                      {gameState.house?.hasGenerator &&
+                        onServiceGenerator &&
+                        ((generatorHealth ?? gameState.generatorHealth ?? 100) < 95 ||
+                          computedPowerSummary.generatorServiceDue) && (
                         <button
                           type="button"
                           onClick={() => onServiceGenerator('BANK')}
                           className="w-full py-1.5 rounded-xl bg-amber-400/20 hover:bg-amber-400/30 border border-amber-400/40 text-amber-200 font-mono font-bold text-[10px] cursor-pointer"
                         >
-                          🔧 Service Home Gen ({Math.round(generatorHealth ?? gameState.generatorHealth ?? 100)}% HP · ₦{GENERATOR_SERVICE_COST.toLocaleString()})
+                          🔧 Service {gameState.house?.generatorModel === 'RIKANO_250KVA' ? 'Rikano 250kVA' : 'Home Gen'} ({Math.round(generatorHealth ?? gameState.generatorHealth ?? 100)}% HP · ₦{getGeneratorServiceCost(gameState.house?.generatorModel).toLocaleString()})
                         </button>
                       )}
                     </div>
@@ -9786,6 +9973,11 @@ export const PhoneModal: React.FC<PhoneModalProps> = ({
                   islandDealership={islandDealership}
                   businessWeeklyAds={businessWeeklyAds}
                   onLaunchBusinessWeeklyAd={onLaunchBusinessWeeklyAd}
+                  businessGenerator={businessGenerator}
+                  onBuyBusinessGenerator={onBuyBusinessGenerator}
+                  onToggleBusinessGenerator={onToggleBusinessGenerator}
+                  onServiceBusinessGenerator={onServiceBusinessGenerator}
+                  onOpenPumpApp={() => setActiveApp('PUMP')}
                   onRegisterCbcCompany={
                     onRegisterCbcCompany || (() => ({ ok: false, msg: 'Service unavailable.' }))
                   }
@@ -9830,6 +10022,79 @@ export const PhoneModal: React.FC<PhoneModalProps> = ({
                       onClose();
                     }
                   }}
+                />
+              </div>
+            </div>
+          )}
+
+          {activeApp === 'JOPPERMANN' && (
+            <div className="flex-1 bg-slate-950 flex flex-col overflow-hidden">
+              <div className="h-11 border-b border-white/10 px-3 flex items-center gap-2 shrink-0 bg-slate-900">
+                <button
+                  type="button"
+                  onClick={() => setActiveApp('HOME')}
+                  className="w-7 h-7 rounded-lg bg-slate-800 hover:bg-slate-700 flex items-center justify-center text-slate-200 cursor-pointer"
+                >
+                  <ArrowLeft className="w-4 h-4" />
+                </button>
+                <span className="text-xs font-black text-emerald-300">Joppermann · Verified Business Hiring</span>
+              </div>
+              <div className="flex-1 overflow-y-auto p-3.5">
+                <JoppermannAppView
+                  walletNaira={gameState.walletNaira}
+                  bankBalanceNaira={gameState.bankBalanceNaira}
+                  leasedOffices={leasedOffices}
+                  cbcCompanies={cbcCompanies}
+                  ownedBusinesses={ownedBusinesses}
+                  rentedCommercial={rentedCommercial}
+                  ownedExportBusinesses={ownedExportBusinesses}
+                  islandDealership={islandDealership}
+                  officeEmployees={officeEmployees}
+                  onHireJoppermannWorker={onHireJoppermannWorker}
+                  onManageOfficeNpc={
+                    onManageOfficeNpc
+                      ? (empId, action) =>
+                          onManageOfficeNpc(empId, action === 'PAY' ? 'ASSIGN' : 'FIRE')
+                      : undefined
+                  }
+                  onOpenMyBiz={() => setActiveApp('MY_BIZ')}
+                />
+              </div>
+            </div>
+          )}
+
+          {activeApp === 'PUMP' && (
+            <div className="flex-1 bg-stone-950 flex flex-col overflow-hidden">
+              <div className="h-11 border-b border-stone-800 px-3 flex items-center gap-2 shrink-0 bg-stone-900">
+                <button
+                  type="button"
+                  onClick={() => setActiveApp('HOME')}
+                  className="w-7 h-7 rounded-lg bg-stone-800 hover:bg-stone-700 flex items-center justify-center text-stone-200 cursor-pointer"
+                >
+                  <ArrowLeft className="w-4 h-4" />
+                </button>
+                <span className="text-xs font-black text-amber-300">Pump · Diesel, Fuel &amp; Gas Delivery</span>
+              </div>
+              <div className="flex-1 overflow-y-auto p-3.5">
+                <PumpAppView
+                  walletNaira={gameState.walletNaira}
+                  bankBalanceNaira={gameState.bankBalanceNaira}
+                  hasGenerator={Boolean(gameState.house.hasGenerator)}
+                  generatorModel={(gameState.house.generatorModel || 'BETTER_PASS') as HomeGeneratorModelId}
+                  generatorFuelLiters={gameState.house.generatorFuelLiters ?? 0}
+                  generatorFuelCapacityLiters={
+                    gameState.house.generatorFuelCapacityLiters ??
+                    HOME_GENERATOR_MODELS[(gameState.house.generatorModel || 'BETTER_PASS') as HomeGeneratorModelId]
+                      .tankCapacityLiters
+                  }
+                  businessGenerator={businessGenerator}
+                  selectedBusId={selectedBusId}
+                  busName={gameState.bus.name || DEALERSHIP_VEHICLE_MAP[selectedBusId]?.name || selectedBusId}
+                  busFuelPercent={gameState.bus.fuelPercent ?? 100}
+                  jerrycans={gameState.jerrycans || []}
+                  bagInventory={gameState.inventory || []}
+                  pumpDeliveries={pumpDeliveries}
+                  onDispatchPumpOrder={onDispatchPumpOrder}
                 />
               </div>
             </div>

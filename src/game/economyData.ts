@@ -1,4 +1,4 @@
-import { BusinessAdChannel, DrugItemId, ExportBusinessCatalogItem, FreightShipTierId, HotelDefinition, ImportedPropVisualKind } from '../types/game';
+import { BusinessAdChannel, DrugItemId, ExportBusinessCatalogItem, FreightShipTierId, HotelDefinition, ImportedPropVisualKind, OfficeNpcCandidateSpec, PumpFuelKind } from '../types/game';
 export type { ImportedPropVisualKind };
 
 export interface AgencyBusinessListing {
@@ -764,7 +764,6 @@ export const LAGOS_GARAGES: LagosGarageSpec[] = [
 
 import type {
   CbcStoreProductSpec,
-  OfficeNpcCandidateSpec,
   OfficeSpaceSpec,
   UnilagDegreeId,
   UnilagDegreeSpec,
@@ -1116,6 +1115,200 @@ export const OFFICE_NPC_CANDIDATES: OfficeNpcCandidateSpec[] = [
     bio: 'Runs multi-branch inventory, payroll compliance & high-ticket clients.',
   },
 ];
+
+export const JOPPERMANN_EXTRA_CANDIDATES: OfficeNpcCandidateSpec[] = [
+  {
+    id: 'jop_kemi_retail',
+    name: 'Kemi Adewale',
+    role: 'Retail & POS Store Manager',
+    avatar: '👩🏾‍💼',
+    specialty: 'SALES',
+    dailySalaryNaira: 9_000,
+    dailyRevenueBoostNaira: 32_000,
+    dailyWashBonusUsd: 0,
+    ninVerified: true,
+    experienceYears: 5,
+    locationPreference: 'Mainland & Balogun',
+    skills: ['Inventory Auditing', 'Customer Conversion', 'POS Reconciliation'],
+    recommendedFor: 'CBC Stores, Balogun Shop & Retail Outlets',
+    source: 'JOPPERMANN',
+    bio: 'Former Ikeja Mall supervisor with verified NIN and spotless 5-year retail inventory record.',
+  },
+  {
+    id: 'jop_ibrahim_plant',
+    name: 'Ibrahim Musa',
+    role: 'Factory & Plant Operations Lead',
+    avatar: '🧑🏾‍🏭',
+    specialty: 'OPERATIONS',
+    dailySalaryNaira: 12_500,
+    dailyRevenueBoostNaira: 44_000,
+    dailyWashBonusUsd: 0,
+    ninVerified: true,
+    experienceYears: 7,
+    locationPreference: 'Mushin & Oshodi',
+    skills: ['Production Line QA', 'Rikano Diesel Maintenance', 'Shift Scheduling'],
+    recommendedFor: 'Pure Water Factory, Mama Put & Production Plants',
+    source: 'JOPPERMANN',
+    bio: 'Industrial shift supervisor experienced with sachet water packaging lines & 400kVA Lister plants.',
+  },
+  {
+    id: 'jop_blessing_hospitality',
+    name: 'Blessing Eze',
+    role: 'Lounge & Catering Floor Supervisor',
+    avatar: '👩🏾‍🍳',
+    specialty: 'HOSPITALITY',
+    dailySalaryNaira: 11_000,
+    dailyRevenueBoostNaira: 38_500,
+    dailyWashBonusUsd: 0,
+    ninVerified: true,
+    experienceYears: 6,
+    locationPreference: 'Surulere & Lekki Phase 1',
+    skills: ['VIP Table Service', 'Kitchen Cost Control', 'Event Bookings'],
+    recommendedFor: 'Viewing Lounge, Mama Put & Lekki Night Lounge',
+    source: 'JOPPERMANN',
+    bio: 'Certified hospitality manager who eliminates bar shrinkage and boosts VIP guest spend.',
+  },
+  {
+    id: 'jop_samuel_fleet',
+    name: 'Samuel Danjuma',
+    role: 'Fleet & Dispatch Controller',
+    avatar: '👨🏾‍✈️',
+    specialty: 'LOGISTICS',
+    dailySalaryNaira: 10_500,
+    dailyRevenueBoostNaira: 36_000,
+    dailyWashBonusUsd: 0,
+    ninVerified: true,
+    experienceYears: 6,
+    locationPreference: 'Allen / Ikeja & Apapa',
+    skills: ['Rider Dispatch', 'Diesel Route Optimization', 'Waybill Tracking'],
+    recommendedFor: 'Ikeja Dispatch Fleet, NAHCO Export & Offices',
+    source: 'JOPPERMANN',
+    bio: 'Tracks dispatch riders, container haulage & customs release paperwork without delays.',
+  },
+  {
+    id: 'jop_yusuf_facility',
+    name: 'Yusuf Lawal',
+    role: 'Power & Lister Diesel Technician',
+    avatar: '🧑🏾‍🔧',
+    specialty: 'FACILITY',
+    dailySalaryNaira: 10_000,
+    dailyRevenueBoostNaira: 30_000,
+    dailyWashBonusUsd: 0,
+    ninVerified: true,
+    experienceYears: 8,
+    locationPreference: 'All Lagos Corridors',
+    skills: ['Rikano 400kVA Care', 'ATS Changeover', 'Electrical Safety'],
+    recommendedFor: 'Offices, Factories & Dealerships with Generators',
+    source: 'JOPPERMANN',
+    bio: 'Keeps commercial Lister diesel generators, changeover switches, and cold storage running smoothly.',
+  },
+  {
+    id: 'jop_chioma_cpa',
+    name: 'Chioma Okafor (ICAN)',
+    role: 'Chartered Tax & Audit Accountant',
+    avatar: '👩🏾‍⚖️',
+    specialty: 'FINANCE',
+    dailySalaryNaira: 15_000,
+    dailyRevenueBoostNaira: 52_000,
+    dailyWashBonusUsd: 95,
+    ninVerified: true,
+    experienceYears: 9,
+    locationPreference: 'VI & Marina',
+    skills: ['FIRS/LIRS Filing', 'Corporate Treasury', 'Payroll Audits'],
+    recommendedFor: 'CBC Companies, Island Dealership & VI Offices',
+    source: 'JOPPERMANN',
+    bio: 'ICAN-certified accountant who structures clean books, company bank inflows & tax filings.',
+  },
+  {
+    id: 'jop_emeka_auto',
+    name: 'Emeka Nwachukwu',
+    role: 'Luxury Auto Sales Executive',
+    avatar: '👨🏾‍💼',
+    specialty: 'SALES',
+    dailySalaryNaira: 13_500,
+    dailyRevenueBoostNaira: 46_500,
+    dailyWashBonusUsd: 0,
+    ninVerified: true,
+    experienceYears: 7,
+    locationPreference: 'Lekki & Ikoyi',
+    skills: ['Luxury Lot Closings', 'Inspection Valuation', 'VIP Client Desk'],
+    recommendedFor: 'Island Car Dealership & Corporate Showrooms',
+    source: 'JOPPERMANN',
+    bio: 'Closes Tokunbo SUVs and clean sedans with verified documentation and repeat Island buyers.',
+  },
+  {
+    id: 'jop_david_security',
+    name: 'Sgt. David Bello (Rtd.)',
+    role: 'Head of Premises & Asset Security',
+    avatar: '💂🏾‍♂️',
+    specialty: 'SECURITY',
+    dailySalaryNaira: 9_500,
+    dailyRevenueBoostNaira: 29_000,
+    dailyWashBonusUsd: 0,
+    ninVerified: true,
+    experienceYears: 11,
+    locationPreference: 'All Lagos Corridors',
+    skills: ['Access Control', 'Cargo Escort', 'Diesel Tank Monitoring'],
+    recommendedFor: 'All Stores, Warehouses, Lounges & Dealerships',
+    source: 'JOPPERMANN',
+    bio: 'Prevents inventory pilferage, monitors diesel reserves & secures late-night cash collections.',
+  },
+];
+
+export const ALL_WORKER_CANDIDATES: OfficeNpcCandidateSpec[] = [
+  ...OFFICE_NPC_CANDIDATES.map((c) => ({
+    ...c,
+    ninVerified: true,
+    experienceYears: 4,
+    locationPreference: 'Lagos Mainland / Island',
+    skills: [c.specialty.replace('_', ' '), 'Verified Payroll'],
+    recommendedFor: 'Leased Offices & CBC Companies',
+    source: 'OFFICE' as const,
+  })),
+  ...JOPPERMANN_EXTRA_CANDIDATES,
+];
+
+export const PUMP_DELIVERY_TRIP_FEE_NAIRA = 150_000;
+
+export interface PumpFuelProductSpec {
+  kind: PumpFuelKind;
+  name: string;
+  shortLabel: string;
+  pricePerLiterNaira: number;
+  badge: string;
+  accent: string;
+  description: string;
+}
+
+export const PUMP_FUEL_PRODUCTS: Record<PumpFuelKind, PumpFuelProductSpec> = {
+  DIESEL: {
+    kind: 'DIESEL',
+    name: 'AGO Automotive & Lister Diesel',
+    shortLabel: 'Diesel (AGO)',
+    pricePerLiterNaira: 1_350,
+    badge: 'FOR RIKANO GEN & TRUCKS',
+    accent: 'from-amber-600 to-orange-700',
+    description: 'Clean low-sulfur diesel delivered to your Rikano 250kVA / 400kVA Lister tanks or diesel trucks.',
+  },
+  FUEL: {
+    kind: 'FUEL',
+    name: 'PMS Petrol / Motor Spirit',
+    shortLabel: 'Fuel / Petrol (PMS)',
+    pricePerLiterNaira: 1_050,
+    badge: 'FOR CARS, PETROL GEN & KEGS',
+    accent: 'from-emerald-600 to-teal-700',
+    description: 'Doorstep petrol delivery in liters or gallons straight to your vehicle, petrol gen, or jerrycans.',
+  },
+  GAS: {
+    kind: 'GAS',
+    name: 'LPG Cooking Gas Bulk Delivery',
+    shortLabel: 'Cooking Gas (LPG)',
+    pricePerLiterNaira: 780,
+    badge: 'FOR HOME KITCHEN & CYLINDERS',
+    accent: 'from-sky-500 to-indigo-700',
+    description: 'Metered LPG cooking gas delivery billed by liter or gallon (~1.96L per 1kg LPG cylinder).',
+  },
+};
 
 export const UNILAG_DEGREES: UnilagDegreeSpec[] = [
   {
