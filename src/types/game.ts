@@ -132,7 +132,17 @@ export type LagosDestination =
   | 'Ajah Jubilee Bridge Terminal'
   | 'Sangotedo / Lufaso Park'
   | 'Epe Expressway Terminal'
-  | 'Apapa Wharf & Tin Can Port';
+  | 'Apapa Wharf & Tin Can Port'
+  | 'Abule Egba'
+  | 'Dopemu / Oniwaya'
+  | 'Ikeja GRA'
+  | 'Opebi / Toyin'
+  | 'Bolade / Arena'
+  | 'Town Planning'
+  | 'Ilupeju Link'
+  | 'Fadeyi Barracks'
+  | 'Barrack / Empire'
+  | 'Alaka / Western Ave';
 
 export type WalkCameraMode = 'THIRD_PERSON' | 'ABOVE' | 'EYES';
 
@@ -463,6 +473,7 @@ export interface Bus {
   wipersActive: boolean;
   isEngineRunning: boolean;
   doorState: DoorState;
+  doorLocked?: boolean;
   acActive?: boolean;
   year?: number;
   hasAC?: boolean;
@@ -1627,6 +1638,12 @@ export interface ActiveOutDriveJob {
   targetX?: number;
   targetZ?: number;
   isOffCorridor?: boolean;
+  pickupStopUid?: string;
+  pickupStopName?: string;
+  pickupX?: number;
+  pickupZ?: number;
+  pickupIsOffCorridor?: boolean;
+  status?: 'PICKING_UP' | 'EN_ROUTE';
   passengerLabel?: string;
   pickupLotName?: string;
   riderCount?: number;

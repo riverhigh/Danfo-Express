@@ -242,6 +242,7 @@ export interface SceneUpdateParams {
   worldMinutes?: number;
   dayNumber?: number;
   activeGpsTarget?: { id: string; name: string; x: number; z: number } | null;
+  activeOutDrivePickup?: { x: number; z: number; riderCount?: number; status?: 'PICKING_UP' | 'EN_ROUTE' } | null;
   isRaining?: boolean;
   rainIntensity?: number;
   coopActive?: boolean;
@@ -784,6 +785,10 @@ export class ThreeDrivingEngine {
     x: number;
     z: number;
   } | null = null;
+  private outDrivePickupGroup: THREE.Group | null = null;
+  private outDrivePickupRing: THREE.Mesh | null = null;
+  private outDrivePickupDiamond: THREE.Mesh | null = null;
+  private outDrivePickupRider2: THREE.Group | null = null;
   private tollGateAdSlideIndex: number = 0;
   private lastTollGateAdCycleMs: number = 0;
   private brtCarouselCanvas: HTMLCanvasElement | null = null;
@@ -6126,11 +6131,11 @@ export class ThreeDrivingEngine {
       { x: 165.4, y: 0.25, z: 5831.0, rotY: -Math.PI / 2, isParkSupervisor: true, stopZ: 5830 },
       { x: 165.4, y: 0.25, z: 5843.5, rotY: -Math.PI / 2, isParkSupervisor: true, stopZ: 5830 },
       // Roadside Enforcer Zones (on outer curb outside SB Service Lane)
-      { x: -24.5, y: 0.22, z: 702.0, rotY: -Math.PI / 2, isParkSupervisor: false, stopZ: 700 },
-      { x: -24.5, y: 0.22, z: 1052.0, rotY: -Math.PI / 2, isParkSupervisor: false, stopZ: 1050 },
-      { x: -24.5, y: 0.22, z: 1602.0, rotY: -Math.PI / 2, isParkSupervisor: false, stopZ: 1600 },
-      { x: -24.5, y: 0.22, z: 2402.0, rotY: -Math.PI / 2, isParkSupervisor: false, stopZ: 2400 },
-      { x: -24.5, y: 0.22, z: 4002.0, rotY: -Math.PI / 2, isParkSupervisor: false, stopZ: 4000 },
+      { x: -24.5, y: 0.22, z: 582.0, rotY: -Math.PI / 2, isParkSupervisor: false, stopZ: 580 },
+      { x: -24.5, y: 0.22, z: 1067.0, rotY: -Math.PI / 2, isParkSupervisor: false, stopZ: 1065 },
+      { x: -24.5, y: 0.22, z: 1592.0, rotY: -Math.PI / 2, isParkSupervisor: false, stopZ: 1590 },
+      { x: -24.5, y: 0.22, z: 2427.0, rotY: -Math.PI / 2, isParkSupervisor: false, stopZ: 2425 },
+      { x: -24.5, y: 0.22, z: 4047.0, rotY: -Math.PI / 2, isParkSupervisor: false, stopZ: 4045 },
       { x: -24.5, y: 0.22, z: 4352.0, rotY: -Math.PI / 2, isParkSupervisor: false, stopZ: 4350 },
     ];
 
@@ -30770,6 +30775,90 @@ export class ThreeDrivingEngine {
       }
     }
 
+    // 14a-2. OutDrive Pro 3D Waiting Pickup Rider & Glowing Curb Beacon
+    const odPickup = params.activeOutDrivePickup;
+    if (odPickup && odPickup.status === 'PICKING_UP') {
+      if (!this.outDrivePickupGroup) {
+        const g = new THREE.Group();
+        const ringGeo = new THREE.RingGeometry(1.15, 1.85, 24);
+        const ringMat = new THREE.MeshBasicMaterial({
+          color: 0x10b981,
+          side: THREE.DoubleSide,
+          transparent: true,
+          opacity: 0.9,
+        });
+        const ring = new THREE.Mesh(ringGeo, ringMat);
+        ring.rotation.x = -Math.PI / 2;
+        ring.position.y = 0.08;
+        this.outDrivePickupRing = ring;
+
+        const diamondGeo = new THREE.OctahedronGeometry(0.45, 0);
+        const diamondMat = new THREE.MeshStandardMaterial({
+          color: 0x34d399,
+          emissive: 0x10b981,
+          emissiveIntensity: 0.75,
+          roughness: 0.25,
+        });
+        const diamond = new THREE.Mesh(diamondGeo, diamondMat);
+        diamond.position.y = 2.65;
+        this.outDrivePickupDiamond = diamond;
+
+        const rider1 = buildStylizedHuman({
+          topColor: 0x0f172a,
+          accentColor: 0x10b981,
+          pantsColor: 0x1e293b,
+          waving: true,
+          hasBriefcase: true,
+          lightweight: true,
+        });
+        rider1.position.set(0, 0, 0);
+
+        const rider2 = buildStylizedHuman({
+          topColor: 0x6d28d9,
+          accentColor: 0xfacc15,
+          pantsColor: 0x0f172a,
+          isWoman: true,
+          waving: true,
+          hasBag: true,
+          lightweight: true,
+        });
+        rider2.position.set(-0.95, 0, 0.55);
+        this.outDrivePickupRider2 = rider2;
+
+        g.add(ring, diamond, rider1, rider2);
+        this.scene.add(g);
+        this.outDrivePickupGroup = g;
+      }
+
+      const isIslandCorridor = odPickup.x >= 40 || odPickup.z >= 5420;
+      const curbX =
+        Math.abs(odPickup.x) > 30 && !isIslandCorridor
+          ? odPickup.x
+          : isIslandCorridor
+            ? odPickup.x >= 88
+              ? 112.5
+              : 63.5
+            : -24.5;
+      const curbY = this.getSurfaceHeightAt(curbX, odPickup.z);
+      this.outDrivePickupGroup.position.set(curbX, curbY, odPickup.z);
+      this.outDrivePickupGroup.rotation.y = curbX < (isIslandCorridor ? 88 : 0) ? Math.PI * 0.5 : -Math.PI * 0.5;
+      this.outDrivePickupGroup.visible = true;
+      if (this.outDrivePickupRider2) {
+        this.outDrivePickupRider2.visible = (odPickup.riderCount ?? 1) > 1;
+      }
+      const pTime = Date.now() * 0.005;
+      if (this.outDrivePickupRing) {
+        const s = 1 + Math.sin(pTime) * 0.14;
+        this.outDrivePickupRing.scale.set(s, s, 1);
+      }
+      if (this.outDrivePickupDiamond) {
+        this.outDrivePickupDiamond.position.y = 2.65 + Math.sin(pTime * 1.3) * 0.22;
+        this.outDrivePickupDiamond.rotation.y += dt * 1.8;
+      }
+    } else if (this.outDrivePickupGroup) {
+      this.outDrivePickupGroup.visible = false;
+    }
+
     // 14b. Overhead Highway Billboards, Roadside Displays & Lekki Toll Gate Illuminated Pillar Rotation
     if (!this.isOverlayPaused) {
       const nowAdMs = Date.now();
@@ -38912,6 +39001,16 @@ export class ThreeDrivingEngine {
     this.tollGateBillboardMeshes = null;
     this.activeCrimeBeaconGroup = null;
     this.activeCrimeBeaconTarget = null;
+    if (this.outDrivePickupGroup) {
+      try {
+        this.scene.remove(this.outDrivePickupGroup);
+        this.disposeObjectSubtree(this.outDrivePickupGroup);
+      } catch {}
+    }
+    this.outDrivePickupGroup = null;
+    this.outDrivePickupRing = null;
+    this.outDrivePickupDiamond = null;
+    this.outDrivePickupRider2 = null;
     this.shopMeshes = [];
     this.ambientPedestrians = [];
     this.pedestrianHighBridges = [];

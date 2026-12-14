@@ -25,22 +25,22 @@ export interface CoopCorridorStop {
 
 export const COOP_CORRIDOR_STOPS: CoopCorridorStop[] = [
   { uid: 'bustop-00-motor-park-terminal', name: 'Ikeja Central Motor Park (Bay 02)', shortName: 'Ikeja Park', z: 0, baseFare: 350 },
-  { uid: 'bustop-01-mangoro-cement', name: 'Mangoro / Cement Bus Stop', shortName: 'Mangoro', z: 300, baseFare: 350 },
-  { uid: 'bustop-02-ikeja-along', name: 'Ikeja Along Bus Stop', shortName: 'Ikeja Along', z: 700, baseFare: 400 },
-  { uid: 'bustop-03-ikeja-underbridge', name: 'Ikeja Underbridge (Computer Village)', shortName: 'Computer Village', z: 1050, baseFare: 450 },
-  { uid: 'bustop-04-allen-roundabout', name: 'Allen Avenue Roundabout', shortName: 'Allen Ave', z: 1350, baseFare: 450 },
-  { uid: 'bustop-06-maryland', name: 'Maryland Bus Stop (Independence Tunnel)', shortName: 'Maryland', z: 1900, baseFare: 500 },
-  { uid: 'bustop-10-oshodi', name: 'Oshodi Underbridge Terminal', shortName: 'Oshodi', z: 2400, baseFare: 600 },
-  { uid: 'bustop-34-palmgrove', name: 'Palmgrove Bus Stop', shortName: 'Palmgrove', z: 3050, baseFare: 550 },
-  { uid: 'bustop-37-mushin-olosa', name: 'Mushin Olosa Market', shortName: 'Mushin Olosa', z: 3450, baseFare: 600 },
-  { uid: 'bustop-40-yaba-sabo', name: 'Yaba Tech / Sabo', shortName: 'Yaba / Sabo', z: 3950, baseFare: 650 },
+  { uid: 'bustop-01-mangoro-cement', name: 'Mangoro / Cement Bus Stop', shortName: 'Mangoro', z: 92, baseFare: 350 },
+  { uid: 'bustop-02-ikeja-along', name: 'Ikeja Along Bus Stop', shortName: 'Ikeja Along', z: 580, baseFare: 400 },
+  { uid: 'bustop-03-ikeja-underbridge', name: 'Ikeja Underbridge (Computer Village)', shortName: 'Computer Village', z: 778, baseFare: 450 },
+  { uid: 'bustop-04-allen-roundabout', name: 'Allen Avenue Roundabout', shortName: 'Allen Ave', z: 968, baseFare: 450 },
+  { uid: 'bustop-10-oshodi', name: 'Oshodi Underbridge Terminal', shortName: 'Oshodi', z: 1900, baseFare: 600 },
+  { uid: 'bustop-06-maryland', name: 'Maryland Bus Stop (Independence Tunnel)', shortName: 'Maryland', z: 2705, baseFare: 500 },
+  { uid: 'bustop-34-palmgrove', name: 'Palmgrove Bus Stop', shortName: 'Palmgrove', z: 3372, baseFare: 550 },
+  { uid: 'bustop-37-mushin-olosa', name: 'Onipanu / Fadeyi Bus Stop', shortName: 'Onipanu', z: 3700, baseFare: 600 },
+  { uid: 'bustop-40-yaba-sabo', name: 'Yaba Tech / Sabo', shortName: 'Yaba / Sabo', z: 4045, baseFare: 650 },
   { uid: 'bustop-18-ojuelegba', name: 'Ojuelegba Underbridge (Western Ave)', shortName: 'Ojuelegba', z: 4350, baseFare: 750 },
-  { uid: 'bustop-50-costain', name: 'Costain Roundabout', shortName: 'Costain', z: 4950, baseFare: 850 },
-  { uid: 'bustop-53-mile-2', name: 'Mile 2 Expressway', shortName: 'Mile 2', z: 5450, baseFare: 950 },
-  { uid: 'bustop-20-costain-cms', name: 'CMS Marina Waterfront Terminal', shortName: 'CMS Marina', z: 5800, baseFare: 1100 },
+  { uid: 'bustop-50-costain', name: 'Costain Roundabout', shortName: 'Costain', z: 4845, baseFare: 850 },
+  { uid: 'bustop-53-mile-2', name: 'Mile 2 Expressway', shortName: 'Mile 2', z: 5065, baseFare: 950 },
+  { uid: 'bustop-20-costain-cms', name: 'CMS Marina Waterfront Terminal', shortName: 'CMS Marina', z: 5830, baseFare: 1100 },
 ];
 
-export const COOP_NURTW_CHECKPOINT_ZS = [700, 1050, 1900, 2400, 3450, 4350];
+export const COOP_NURTW_CHECKPOINT_ZS = [580, 1065, 1900, 2425, 3700, 4350];
 
 const LAGOS_PAX_NAMES = [
   'Mama Sikira',

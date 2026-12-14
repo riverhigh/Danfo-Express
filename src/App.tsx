@@ -91,6 +91,7 @@ import {
   OwnedFreightShip,
   FreightVoyageOrder,
   HomeDisplayedImportItem,
+  ActiveOutDriveJob,
 } from './types/game';
 import {
   MARKET_ASSET_MAP,
@@ -1424,18 +1425,7 @@ export default function App() {
   const [hotelPowerOnline, setHotelPowerOnline] = useState<boolean>(true);
   const [homeActionAlert, setHomeActionAlert] = useState<{ id: number; msg: string; kind: 'WARN' | 'INFO' } | null>(null);
   const [acActive, setAcActive] = useState<boolean>(true);
-  const [activeOutDriveJob, setActiveOutDriveJob] = useState<{
-    stopUid: string;
-    stopName: string;
-    fareNaira: number;
-    tier: OutDriveTier;
-    targetX?: number;
-    targetZ?: number;
-    isOffCorridor?: boolean;
-    passengerLabel?: string;
-    pickupLotName?: string;
-    riderCount?: number;
-  } | null>(null);
+  const [activeOutDriveJob, setActiveOutDriveJob] = useState<ActiveOutDriveJob | null>(null);
   const [pourJerrycanSignal, setPourJerrycanSignal] = useState<{ id: string; nonce: number } | null>(null);
   const [stepOutHouseDoorNonce, setStepOutHouseDoorNonce] = useState<number>(0);
   const [spawnVehicleAtHouseApron, setSpawnVehicleAtHouseApron] = useState<boolean>(false);
@@ -11007,6 +10997,11 @@ export default function App() {
         x: number;
         z: number;
         isOffCorridor?: boolean;
+        pickupStopUid?: string;
+        pickupStopName?: string;
+        pickupX?: number;
+        pickupZ?: number;
+        pickupIsOffCorridor?: boolean;
         passengerLabel?: string;
         pickupLotName?: string;
         riderCount?: number;
@@ -11014,56 +11009,138 @@ export default function App() {
     ): boolean => {
       const netCheck = consumeMobileOrHomeWifiMb(DATA_BURN_RATES_MB.INDRIVE_ACTIVE_PER_MIN);
       if (!netCheck.ok) return false;
+
+      const stopsPool = gameStateRef.current.junctions?.length
+        ? gameStateRef.current.junctions
+        : DEFAULT_JUNCTIONS;
+      const destStop = stopsPool.find((j) => j.uid === stopUid);
+      const targetX =
+        typeof coords?.x === 'number'
+          ? coords.x
+          : destStop
+            ? (destStop.isOffCorridor ? (destStop.xOffsetMeters || 0) : 0)
+            : 0;
+      const targetZ =
+        typeof coords?.z === 'number'
+          ? coords.z
+          : destStop
+            ? destStop.distanceMarkerMeters
+            : 0;
+
+      // Resolve pickup location (prefer explicit pickup stop from offer, else pick nearest distinct stop >=120m away)
+      let pickupStop = coords?.pickupStopUid
+        ? stopsPool.find((j) => j.uid === coords.pickupStopUid)
+        : undefined;
+      if (!pickupStop && typeof coords?.pickupZ !== 'number') {
+        const curZ = useDanfoStore.getState().vehicleZ || gameStateRef.current.distanceTraveledMeters || 0;
+        const curX = useDanfoStore.getState().vehicleX || 0;
+        pickupStop =
+          stopsPool
+            .filter((j) => j.uid !== stopUid)
+            .sort(
+              (a, b) =>
+                Math.abs(Math.hypot((a.xOffsetMeters ?? 0) - curX, a.distanceMarkerMeters - curZ) - 350) -
+                Math.abs(Math.hypot((b.xOffsetMeters ?? 0) - curX, b.distanceMarkerMeters - curZ) - 350)
+            )[0] || stopsPool[0];
+      }
+      const pickupStopUid = coords?.pickupStopUid || pickupStop?.uid || stopUid;
+      const pickupStopName = coords?.pickupStopName || pickupStop?.name || coords?.pickupLotName || 'Pickup Curb';
+      const pickupX =
+        typeof coords?.pickupX === 'number'
+          ? coords.pickupX
+          : pickupStop
+            ? (pickupStop.isOffCorridor ? (pickupStop.xOffsetMeters || 0) : 0)
+            : 0;
+      const pickupZ =
+        typeof coords?.pickupZ === 'number'
+          ? coords.pickupZ
+          : pickupStop
+            ? pickupStop.distanceMarkerMeters
+            : targetZ;
+      const pickupIsOffCorridor = Boolean(coords?.pickupIsOffCorridor ?? pickupStop?.isOffCorridor);
+
       setActiveOutDriveJob({
         stopUid,
         stopName,
         fareNaira,
         tier,
-        ...(coords
-          ? {
-              targetX: coords.x,
-              targetZ: coords.z,
-              isOffCorridor: Boolean(coords.isOffCorridor),
-              passengerLabel: coords.passengerLabel,
-              pickupLotName: coords.pickupLotName,
-              riderCount: coords.riderCount,
-            }
-          : {}),
+        targetX,
+        targetZ,
+        isOffCorridor: Boolean(coords?.isOffCorridor ?? destStop?.isOffCorridor),
+        pickupStopUid,
+        pickupStopName,
+        pickupX,
+        pickupZ,
+        pickupIsOffCorridor,
+        status: 'PICKING_UP',
+        passengerLabel: coords?.passengerLabel,
+        pickupLotName: coords?.pickupLotName,
+        riderCount: coords?.riderCount,
       });
-      if (coords) {
-        useDanfoStore.getState().setActiveGpsTarget({
-          id: stopUid || `outdrive-gps-${Date.now()}`,
-          uid: stopUid || `outdrive-gps-${Date.now()}`,
-          name: `${tier === 'OUTDRIVE_X' ? 'OutDrive X' : 'OutDrive'}: ${stopName}`,
-          district: stopName,
-          category: 'BUS_STOP',
-          x: coords.x,
-          z: coords.z,
-        });
-      } else {
-        const targetStop = DEFAULT_JUNCTIONS.find((j) => j.uid === stopUid);
-        if (targetStop) {
-          useDanfoStore.getState().setActiveGpsTarget({
-            id: targetStop.id,
-            uid: targetStop.uid,
-            name: `${tier === 'OUTDRIVE_X' ? 'OutDrive X' : 'OutDrive'}: ${stopName}`,
-            district: targetStop.landmark,
-            category: 'BUS_STOP',
-            x: targetStop.isOffCorridor ? (targetStop.xOffsetMeters || 0) : 0,
-            z: targetStop.distanceMarkerMeters,
-          });
-        }
-      }
+
+      useDanfoStore.getState().setActiveGpsTarget({
+        id: pickupStopUid || `outdrive-pickup-gps-${Date.now()}`,
+        uid: pickupStopUid || `outdrive-pickup-gps-${Date.now()}`,
+        name: `Pickup: ${pickupStopName}`,
+        district: `${pickupStopName} → ${stopName}`,
+        category: 'BUS_STOP',
+        x: pickupX,
+        z: pickupZ,
+      });
+
       setIsPhoneOpen(false);
       setIsHome2DOpen(false);
       soundEngine.playCoin();
       addFeedMessage(
-        `🚘 ${tier === 'OUTDRIVE_X' ? 'OUTDRIVE X' : 'OUTDRIVE'} TRIP ACCEPTED: Drive client to ${stopName} for ₦${fareNaira.toLocaleString()} (Keep AC ON)!`
+        `📱 ${tier === 'OUTDRIVE_X' ? 'OUTDRIVE X' : 'OUTDRIVE PRO'} ACCEPTED: First pick up ${
+          coords?.passengerLabel || 'rider'
+        } at ${pickupStopName}, then drop off at ${stopName} (₦${fareNaira.toLocaleString()})!`
       );
       return true;
     },
     [addFeedMessage]
   );
+
+  const handlePickupOutDriveCustomer = useCallback(() => {
+    setActiveOutDriveJob((prev) => {
+      if (!prev) return prev;
+      const stopsPool = gameStateRef.current.junctions?.length
+        ? gameStateRef.current.junctions
+        : DEFAULT_JUNCTIONS;
+      const destStop = stopsPool.find((j) => j.uid === prev.stopUid);
+      const tx =
+        typeof prev.targetX === 'number'
+          ? prev.targetX
+          : destStop
+            ? (destStop.isOffCorridor ? (destStop.xOffsetMeters || 0) : 0)
+            : 0;
+      const tz =
+        typeof prev.targetZ === 'number'
+          ? prev.targetZ
+          : destStop
+            ? destStop.distanceMarkerMeters
+            : 0;
+
+      useDanfoStore.getState().setActiveGpsTarget({
+        id: prev.stopUid || `outdrive-drop-gps-${Date.now()}`,
+        uid: prev.stopUid || `outdrive-drop-gps-${Date.now()}`,
+        name: `Drop-off: ${prev.stopName}`,
+        district: prev.stopName,
+        category: 'BUS_STOP',
+        x: tx,
+        z: tz,
+      });
+
+      return {
+        ...prev,
+        targetX: tx,
+        targetZ: tz,
+        status: 'EN_ROUTE',
+      };
+    });
+    soundEngine.playUpgradeChime();
+    addFeedMessage('🙋 RIDER BOARDED: Customer is inside! Drive smoothly with AC ON to the drop-off stop.');
+  }, [addFeedMessage]);
 
   const handleBuyGarage = useCallback(
     (garage: LagosGarageSpec, payFrom: 'WALLET' | 'BANK'): boolean => {
@@ -17582,6 +17659,7 @@ export default function App() {
     (fareNaira: number, acWasOn: boolean) => {
       const currentJob = activeOutDriveJob;
       setActiveOutDriveJob(null);
+      useDanfoStore.getState().clearActiveGpsTarget();
       const payout = acWasOn ? fareNaira : Math.round(fareNaira * 0.45);
       const nextWallet = walletNaira + payout;
       const currentDay = saveData.dayNumber || gameStateRef.current.dayNumber || 1;
@@ -20741,6 +20819,7 @@ export default function App() {
             importOrders={saveData.importOrders || []}
             bookedHotel={saveData.bookedHotel ?? null}
             activeOutDriveJob={activeOutDriveJob}
+            onPickupOutDriveCustomer={handlePickupOutDriveCustomer}
             onCompleteOutDriveJob={handleCompleteOutDriveJob}
             onBookHotel={handleBookHotel}
             onUpdateHotelFloor={handleUpdateHotelFloor}

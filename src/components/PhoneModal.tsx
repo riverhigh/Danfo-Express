@@ -354,6 +354,11 @@ interface PhoneModalProps {
       x: number;
       z: number;
       isOffCorridor?: boolean;
+      pickupStopUid?: string;
+      pickupStopName?: string;
+      pickupX?: number;
+      pickupZ?: number;
+      pickupIsOffCorridor?: boolean;
       passengerLabel?: string;
       pickupLotName?: string;
       riderCount?: number;
@@ -367,6 +372,12 @@ interface PhoneModalProps {
     targetX?: number;
     targetZ?: number;
     isOffCorridor?: boolean;
+    pickupStopUid?: string;
+    pickupStopName?: string;
+    pickupX?: number;
+    pickupZ?: number;
+    pickupIsOffCorridor?: boolean;
+    status?: 'PICKING_UP' | 'EN_ROUTE';
     passengerLabel?: string;
     pickupLotName?: string;
     riderCount?: number;
@@ -4991,10 +5002,19 @@ export const PhoneModal: React.FC<PhoneModalProps> = ({
                   ) : activeOutDriveJob ? (
                     <div className="p-3.5 rounded-xl bg-stone-900 border border-amber-400/50 space-y-1.5">
                       <div className="text-[11px] font-bold text-amber-300">
-                        Active {activeOutDriveJob.tier === 'OUTDRIVE_X' ? 'OutDrive X' : 'OutDrive Pro'} Trip
+                        {activeOutDriveJob.status === 'PICKING_UP'
+                          ? `Step 1/2 · Pick up ${activeOutDriveJob.tier === 'OUTDRIVE_X' ? 'OutDrive X' : 'OutDrive Pro'} Rider`
+                          : `Step 2/2 · En Route to Drop-off (${activeOutDriveJob.tier === 'OUTDRIVE_X' ? 'OutDrive X' : 'OutDrive Pro'})`}
                       </div>
                       <div className="text-sm font-bold text-white">
-                        Drop off at {activeOutDriveJob.stopName}
+                        {activeOutDriveJob.status === 'PICKING_UP'
+                          ? `Pick up at ${activeOutDriveJob.pickupStopName || activeOutDriveJob.pickupLotName || 'Pickup Stop'}`
+                          : `Drop off at ${activeOutDriveJob.stopName}`}
+                      </div>
+                      <div className="text-[11px] text-stone-300">
+                        {activeOutDriveJob.status === 'PICKING_UP'
+                          ? `Then drop off at ${activeOutDriveJob.stopName}`
+                          : `Picked up from ${activeOutDriveJob.pickupStopName || activeOutDriveJob.pickupLotName || 'Pickup'}`}
                       </div>
                       <div className="text-xs text-stone-300">
                         {activeOutDriveJob.passengerLabel || 'Passenger'} ·{' '}
@@ -5003,7 +5023,9 @@ export const PhoneModal: React.FC<PhoneModalProps> = ({
                         </span>
                       </div>
                       <div className="text-[11px] text-stone-400">
-                        Keep AC ON until drop-off to collect full fare.
+                        {activeOutDriveJob.status === 'PICKING_UP'
+                          ? 'Drive to pickup pin, unlock & open door so rider can board.'
+                          : 'Keep AC ON until drop-off to collect full fare.'}
                       </div>
                     </div>
                   ) : (
@@ -5046,8 +5068,11 @@ export const PhoneModal: React.FC<PhoneModalProps> = ({
                                     : `${offer.distanceMeters} m`}
                                 </span>
                               </div>
+                              <div className="text-[11px] font-semibold text-emerald-300 truncate">
+                                Pickup: {offer.pickupStopName} ({offer.pickupDistanceMeters >= 1000 ? `${(offer.pickupDistanceMeters / 1000).toFixed(1)} km` : `${offer.pickupDistanceMeters} m`})
+                              </div>
                               <div className="text-xs font-bold text-white truncate">
-                                → {offer.stopName}
+                                Drop-off: {offer.stopName}
                               </div>
                               <div className="text-[10px] text-stone-400 truncate">
                                 {offer.requestTag}
@@ -5075,6 +5100,11 @@ export const PhoneModal: React.FC<PhoneModalProps> = ({
                                     x: offer.targetX,
                                     z: offer.targetZ,
                                     isOffCorridor: offer.isOffCorridor,
+                                    pickupStopUid: offer.pickupStopUid,
+                                    pickupStopName: offer.pickupStopName,
+                                    pickupX: offer.pickupX,
+                                    pickupZ: offer.pickupZ,
+                                    pickupIsOffCorridor: offer.pickupIsOffCorridor,
                                     passengerLabel: offer.partyLabel,
                                     pickupLotName: offer.pickupLotName,
                                     riderCount: offer.riderCount,

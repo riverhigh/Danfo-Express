@@ -629,37 +629,51 @@ export class RoadManager {
       return { type: 'MARKET_SIDE_STREET', streetName: 'Lagos Mainland Left Service Lane' };
     }
 
-    // Dedicated Bus Stop Pull-Off Bays aligned strictly with spaced DEFAULT_JUNCTIONS stops
+    // Dedicated Bus Stop Pull-Off Bays aligned strictly with Mainland DEFAULT_JUNCTIONS stops
     if (
+      gridZ === 2 ||
+      gridZ === 4 ||
       gridZ === 6 ||
-      gridZ === 14 ||
+      gridZ === 8 ||
+      gridZ === 12 ||
+      gridZ === 13 ||
+      gridZ === 16 ||
+      gridZ === 17 ||
+      gridZ === 19 ||
       gridZ === 21 ||
       gridZ === 32 ||
       gridZ === 38 ||
-      gridZ === 43 ||
+      gridZ === 44 ||
       gridZ === 54 ||
-      gridZ === 63 ||
-      gridZ === 65 ||
+      gridZ === 62 ||
+      gridZ === 64 ||
       gridZ === 67 ||
-      gridZ === 74 ||
-      gridZ === 80 ||
-      gridZ === 92 ||
+      gridZ === 73 ||
+      gridZ === 81 ||
+      gridZ === 91 ||
       gridZ === 101
     ) {
       const bayNames: Record<number, string> = {
-        6: 'Mangoro / Cement Bus Stop Bay',
-        14: 'Ikeja Along Bus Stop Bay',
-        21: 'Ikeja Underbridge Bus Stop Bay',
+        2: 'Mangoro / Cement Bus Stop Bay',
+        4: 'Abule Egba / Ile-Epo Bus Stop Bay',
+        6: 'Capitol Road Agege Bus Stop Bay',
+        8: 'Dopemu / Oniwaya Bus Stop Bay',
+        12: 'Ikeja Along Bus Stop Bay',
+        13: 'Pen Cinema Agege Bus Stop Bay',
+        16: 'Ikeja Underbridge Bus Stop Bay',
+        17: 'Ile-Zik / Dopemu Bus Stop Bay',
+        19: 'Allen Avenue Bus Stop Bay',
+        21: 'PWD / Shogunle Bus Stop Bay',
         32: 'Opebi Link / MMIA Turnoff Bay',
         38: 'Oshodi Underbridge Terminal Bay',
-        43: 'Ilupeju Bypass Bus Stop Bay',
+        44: 'Ilupeju Bypass Bus Stop Bay',
         54: 'Maryland Bus Stop Bay',
-        63: 'Ketu Bus Stop Bay',
-        65: 'Obanikoro Bus Stop Bay',
+        62: 'Ketu Bus Stop Bay',
+        64: 'Obanikoro Bus Stop Bay',
         67: 'Palmgrove Bus Stop Bay',
-        74: 'Onipanu / Fadeyi Bus Stop Bay',
-        80: 'Yaba Tech / Sabo Bus Stop Bay',
-        92: 'National Stadium Surulere Bay',
+        73: 'Onipanu / Fadeyi Bus Stop Bay',
+        81: 'Yaba Tech / Sabo Bus Stop Bay',
+        91: 'National Stadium Surulere Bay',
         101: 'Mile 2 Expressway Bus Stop Bay',
       };
       return {

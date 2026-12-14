@@ -82,6 +82,7 @@ import {
   FreightShipTierId,
   OwnedFreightShip,
   FreightVoyageOrder,
+  ActiveOutDriveJob,
 } from '../types/game';
 import {
   DRIVING_CONTROL_EVENT,
@@ -274,6 +275,8 @@ import {
   MoreVertical,
   Laptop,
   Tablet as TabletIcon,
+  Lock,
+  Unlock,
 } from 'lucide-react';
 import { NeedsPanel } from './NeedsPanel';
 import { formatWorldClock, isNightWorldMinutes, formatGameDate } from '../hooks/useGameSave';
@@ -456,18 +459,8 @@ interface ThreeDrivingSimulatorProps {
   streetHeat?: number;
   importOrders?: ImportOrderRecord[];
   bookedHotel?: BookedHotelRecord | null;
-  activeOutDriveJob?: {
-    stopUid: string;
-    stopName: string;
-    fareNaira: number;
-    tier: OutDriveTier;
-    targetX?: number;
-    targetZ?: number;
-    isOffCorridor?: boolean;
-    passengerLabel?: string;
-    pickupLotName?: string;
-    riderCount?: number;
-  } | null;
+  activeOutDriveJob?: ActiveOutDriveJob | null;
+  onPickupOutDriveCustomer?: () => void;
   onCompleteOutDriveJob?: (fareNaira: number, acWasOn: boolean) => void;
   onBookHotel?: (hotel: LagosHotelSpec, nights: number, payFrom: 'WALLET' | 'BANK') => boolean;
   onUpdateHotelFloor?: (floor: number) => void;
@@ -876,6 +869,7 @@ export const ThreeDrivingSimulator: React.FC<ThreeDrivingSimulatorProps> = ({
   importOrders = [],
   bookedHotel = null,
   activeOutDriveJob = null,
+  onPickupOutDriveCustomer,
   onCompleteOutDriveJob,
   onBookHotel,
   onUpdateHotelFloor,
@@ -1132,9 +1126,12 @@ export const ThreeDrivingSimulator: React.FC<ThreeDrivingSimulatorProps> = ({
   // UI Interactive States (Vehicle spawns with engine OFF at Bus Park!)
   const [gear, setGear] = useState<GearPosition>('P');
   const [isEngineRunning, setIsEngineRunning] = useState<boolean>(false);
-  const [doorState, setDoorState] = useState<DoorState>(
-    startOnFootInPark && !isThreeWheelerId(gameState.bus.id) ? 'OPEN' : (gameState.bus.doorState || 'CLOSED')
+  const [doorState, setDoorState] = useState<DoorState>(gameState.bus.doorState || 'CLOSED');
+  const [doorLocked, setDoorLocked] = useState<boolean>(
+    () => !isThreeWheelerId(gameState.bus.id) && (gameState.bus.doorLocked ?? true)
   );
+  const lastDoorLockWarnAtRef = useRef<number>(0);
+  const outDriveDoorWarnAtRef = useRef<number>(0);
   const [bootState, setBootState] = useState<'OPEN' | 'CLOSED'>('CLOSED');
   const [isSteppedDown, setIsSteppedDown] = useState<boolean>(startOnFootInPark);
   const [miniMapZoom, setMiniMapZoom] = useState<'CLOSE' | 'WIDE'>('CLOSE');
@@ -1681,6 +1678,7 @@ export const ThreeDrivingSimulator: React.FC<ThreeDrivingSimulatorProps> = ({
   const drugInventoryRef = useRef(drugInventory);
   const streetHeatRef = useRef(streetHeat);
   const activeOutDriveJobRef = useRef(activeOutDriveJob);
+  const onPickupOutDriveCustomerRef = useRef(onPickupOutDriveCustomer);
   const onCompleteOutDriveJobRef = useRef(onCompleteOutDriveJob);
   const onDegradeEngineHealthRef = useRef(onDegradeEngineHealth);
   const onRecordVehicleMileageRef = useRef(onRecordVehicleMileage);
@@ -1842,6 +1840,7 @@ export const ThreeDrivingSimulator: React.FC<ThreeDrivingSimulatorProps> = ({
     drugInventoryRef.current = drugInventory;
     streetHeatRef.current = streetHeat;
     activeOutDriveJobRef.current = activeOutDriveJob;
+    onPickupOutDriveCustomerRef.current = onPickupOutDriveCustomer;
     onCompleteOutDriveJobRef.current = onCompleteOutDriveJob;
     onDegradeEngineHealthRef.current = onDegradeEngineHealth;
     onRecordVehicleMileageRef.current = onRecordVehicleMileage;
@@ -1892,6 +1891,7 @@ export const ThreeDrivingSimulator: React.FC<ThreeDrivingSimulatorProps> = ({
     drugInventory,
     streetHeat,
     activeOutDriveJob,
+    onPickupOutDriveCustomer,
     onCompleteOutDriveJob,
     onDegradeEngineHealth,
     vehicleHiddenStorage,
@@ -2719,6 +2719,8 @@ export const ThreeDrivingSimulator: React.FC<ThreeDrivingSimulatorProps> = ({
     inputsRef.current.gear = 'D';
     setIsEngineRunning(true);
     setGear('D');
+    simRef.current.doorLocked = false;
+    setDoorLocked(false);
     simRef.current.doorState = 'OPEN';
     setDoorState('OPEN');
     simRef.current.isSteppedDown = false;
@@ -2989,9 +2991,8 @@ export const ThreeDrivingSimulator: React.FC<ThreeDrivingSimulatorProps> = ({
     distanceTraveled: initialDistance,
     targetDistance: gameState.targetDistanceMeters,
     steeringAngle: 0,
-    doorState: (startOnFootInPark && !isThreeWheelerId(gameState.bus.id)
-      ? 'OPEN'
-      : (gameState.bus.doorState || 'CLOSED')) as DoorState,
+    doorState: (gameState.bus.doorState || 'CLOSED') as DoorState,
+    doorLocked: !isThreeWheelerId(gameState.bus.id) && (gameState.bus.doorLocked ?? true),
     isSteppedDown: startOnFootInPark,
     activeJunctionIndex: gameState.activeJunctionIndex || 0,
     isBoarding: false,
@@ -3092,10 +3093,11 @@ export const ThreeDrivingSimulator: React.FC<ThreeDrivingSimulatorProps> = ({
       const shouldWalkInPark = !storyActive && !myMpPlayer;
       simRef.current.isSteppedDown = shouldWalkInPark;
       setIsSteppedDown(shouldWalkInPark);
-      if (shouldWalkInPark && !isThreeWheelerId(gameStateRef.current.bus.id)) {
-        simRef.current.doorState = 'OPEN';
-        setDoorState('OPEN');
-      }
+      const nextLockedReset = !isThreeWheelerId(gameStateRef.current.bus.id) && (gameStateRef.current.bus.doorLocked ?? true);
+      simRef.current.doorLocked = nextLockedReset;
+      setDoorLocked(nextLockedReset);
+      simRef.current.doorState = 'CLOSED';
+      setDoorState('CLOSED');
 
       if (engineRef.current) {
         engineRef.current.rerollLastmaPresence();
@@ -3151,8 +3153,19 @@ export const ThreeDrivingSimulator: React.FC<ThreeDrivingSimulatorProps> = ({
     inputsRef.current.hazardLights = hazardLights;
     inputsRef.current.wipersActive = wipersActive;
     simRef.current.doorState = doorState;
+    simRef.current.doorLocked = doorLocked;
+    useDanfoStore.getState().setDoorLocked(doorLocked);
     simRef.current.isSteppedDown = isSteppedDown;
-  }, [gear, isEngineRunning, turnSignal, hazardLights, wipersActive, doorState, isSteppedDown]);
+  }, [gear, isEngineRunning, turnSignal, hazardLights, wipersActive, doorState, doorLocked, isSteppedDown]);
+
+  useEffect(() => {
+    const nextLocked = !isThreeWheelerId(gameState.bus.id) && (gameStateRef.current.bus.doorLocked ?? true);
+    simRef.current.doorLocked = nextLocked;
+    setDoorLocked(nextLocked);
+    useDanfoStore.getState().setDoorLocked(nextLocked);
+    simRef.current.doorState = 'CLOSED';
+    setDoorState('CLOSED');
+  }, [gameState.bus.id]);
 
   const passengersCountRef = useRef<number>(gameState.bus.passengers?.length || 0);
   const luggageClaimedStopsRef = useRef<Record<string, boolean>>({});
@@ -4070,8 +4083,10 @@ export const ThreeDrivingSimulator: React.FC<ThreeDrivingSimulatorProps> = ({
             distToVeh <= 18
               ? `🍀 Tout Shout! +${luckyGain} Commuters gathered at ${nearStop.name} (${nextCount} waiting — hop in & open door to board!)`
               : `🍀 Tout Shout! +${luckyGain} Commuters gathered at ${nearStop.name} (${nextCount} waiting — bring your ride over!)`;
-        } else if (sim.speed <= 24 && (isKekeVehicle || sim.doorState === 'OPEN')) {
+        } else if (sim.speed <= 24 && (isKekeVehicle || (!sim.doorLocked && sim.doorState === 'OPEN'))) {
           effectSummary = `🍀 Lucky Shout! +${luckyGain} Commuters Rushed Over at ${nearStop.name} (${nextCount} waiting — tap Accept when offered!)`;
+        } else if (!isKekeVehicle && sim.doorLocked) {
+          effectSummary = `🍀 Lucky Shout! +${luckyGain} Commuters Waving at ${nearStop.name} — Unlock [L] & open door [O] to board!`;
         } else {
           effectSummary = `🍀 Lucky Shout! +${luckyGain} Commuters Waving at ${nearStop.name} (${nextCount} waiting — Slow down & open door!)`;
         }
@@ -4131,7 +4146,7 @@ export const ThreeDrivingSimulator: React.FC<ThreeDrivingSimulatorProps> = ({
           effectSummary = '🪪 Island Work Pass (₦15,000) required to pick up commuters on Lagos Island!';
           triggerCashToast(0, '🪪 Buy Island Work Pass (₦15k)');
           addFeedMessage('🪪 ISLAND WORK PASS REQUIRED: Buy your Lagos Island Work Pass (₦15,000) before picking up Island passengers!');
-        } else if ((isKekeVehicle || sim.doorState === 'OPEN') && !pendingPassengerOfferRef.current) {
+        } else if ((isKekeVehicle || (!sim.doorLocked && sim.doorState === 'OPEN')) && !pendingPassengerOfferRef.current) {
           const hailFare = Math.max(
             300,
             Math.round(((activeShortcutMetaRef.current ? 400 : 300) * onlineFareMult) / 50) * 50
@@ -4161,7 +4176,9 @@ export const ThreeDrivingSimulator: React.FC<ThreeDrivingSimulatorProps> = ({
           triggerCashToast(0, `🙋 Roadside Hail: ${hailName} (₦${hailFare})`);
           addFeedMessage(`🗣️ ${chosen} → ${effectSummary}`);
         } else {
-          effectSummary = `🙋 Commuter waved by the roadside — open your door [O] if you want to pick them up!`;
+          effectSummary = sim.doorLocked
+            ? `🙋 Commuter waved by the roadside — unlock [L] & open your door [O] first!`
+            : `🙋 Commuter waved by the roadside — open your door [O] if you want to pick them up!`;
           addFeedMessage(`🗣️ ${chosen} → ${effectSummary}`);
         }
       } else {
@@ -4325,10 +4342,39 @@ export const ThreeDrivingSimulator: React.FC<ThreeDrivingSimulatorProps> = ({
     addFeedMessage(pidginBoostQuotes[Math.floor(Math.random() * pidginBoostQuotes.length)]);
   }, [onUpdateSave, addFeedMessage, handleBuyBoost, setGameState]);
 
+  const toggleDoorLock = useCallback(() => {
+    if (isThreeWheelerId(gameStateRef.current.bus.id)) return;
+    const nextLocked = !simRef.current.doorLocked;
+    simRef.current.doorLocked = nextLocked;
+    setDoorLocked(nextLocked);
+    useDanfoStore.getState().setDoorLocked(nextLocked);
+    gameStateRef.current.bus = { ...gameStateRef.current.bus, doorLocked: nextLocked };
+    if (nextLocked && simRef.current.doorState === 'OPEN') {
+      simRef.current.doorState = 'CLOSED';
+      setDoorState('CLOSED');
+      soundEngine.playDoorSlide(false);
+    } else {
+      soundEngine.playDoorSlap();
+    }
+    triggerCashToast(0, nextLocked ? '🔒 Door Locked' : '🔓 Door Unlocked');
+    addFeedMessage(
+      nextLocked
+        ? '🔒 DOOR LOCKED: Closed & locked — nobody can enter until unlocked ([L] or 🔓 UNLOCK)!'
+        : '🔓 DOOR UNLOCKED: You can now open the door [O] or enter the vehicle!'
+    );
+  }, [addFeedMessage, triggerCashToast]);
+
   const toggleDoor = () => {
     if (isThreeWheelerId(gameStateRef.current.bus.id)) return;
-    const nextDoor: DoorState = doorState === 'CLOSED' ? 'OPEN' : 'CLOSED';
-    setDoorState(nextDoor); simRef.current.doorState = nextDoor;
+    if (simRef.current.doorLocked && simRef.current.doorState === 'CLOSED') {
+      soundEngine.playDoorSlap();
+      triggerCashToast(0, '🔒 Unlock door first ([L])!');
+      addFeedMessage('🔒 DOOR IS LOCKED: Unlock the vehicle door first ([L] or tap 🔓 UNLOCK) before opening it!');
+      return;
+    }
+    const nextDoor: DoorState = simRef.current.doorState === 'CLOSED' ? 'OPEN' : 'CLOSED';
+    setDoorState(nextDoor);
+    simRef.current.doorState = nextDoor;
     soundEngine.playDoorSlide(nextDoor === 'OPEN');
     if (nextDoor === 'OPEN') {
       addFeedMessage('🚪 PASSENGER DOOR OPENED: Sliding door rolled back for commuters!');
@@ -4432,6 +4478,16 @@ export const ThreeDrivingSimulator: React.FC<ThreeDrivingSimulatorProps> = ({
       setRidingHorseInfo(null);
     }
     const isKeke = isThreeWheelerId(gameStateRef.current.bus.id);
+    if (!isKeke && simRef.current.doorLocked) {
+      soundEngine.playDoorSlap();
+      triggerCashToast(0, '🔒 Door Locked! Unlock first ([L])');
+      addFeedMessage(
+        simRef.current.isSteppedDown
+          ? '🔒 DOOR LOCKED: Unlock the vehicle door first ([L] or tap 🔓 UNLOCK) before getting in!'
+          : '🔒 DOOR LOCKED: Unlock the door first ([L] or tap 🔓 UNLOCK) before stepping out!'
+      );
+      return;
+    }
     if (!simRef.current.isSteppedDown && simRef.current.speed > 14) {
       addFeedMessage(
         isKeke
@@ -4551,11 +4607,23 @@ export const ThreeDrivingSimulator: React.FC<ThreeDrivingSimulatorProps> = ({
   const handleAcceptPassengerOffer = useCallback(() => {
     const offer = pendingPassengerOfferRef.current;
     if (!offer) return;
-    pendingPassengerOfferRef.current = null;
-    setPendingPassengerOffer(null);
 
     const curGs = gameStateRef.current;
     const isKekeNow = isThreeWheelerId(curGs.bus.id);
+    if (!isKekeNow && (simRef.current.doorLocked || simRef.current.doorState === 'CLOSED')) {
+      soundEngine.playDoorSlap();
+      triggerCashToast(0, simRef.current.doorLocked ? '🔒 Unlock & open door first!' : '🚪 Open door first!');
+      addFeedMessage(
+        simRef.current.doorLocked
+          ? '🔒 DOOR LOCKED: Unlock ([L]) and open your door ([O]) before boarding this commuter!'
+          : '🚪 DOOR CLOSED: Open your passenger door ([O]) before boarding this commuter!'
+      );
+      return;
+    }
+
+    pendingPassengerOfferRef.current = null;
+    setPendingPassengerOffer(null);
+
     const curPax = curGs.bus.passengers || [];
     const busCap = curGs.bus.capacity || 14;
     if (curPax.length >= busCap) {
@@ -4875,6 +4943,19 @@ export const ThreeDrivingSimulator: React.FC<ThreeDrivingSimulatorProps> = ({
     (parkStop: JunctionStop) => {
       const snap = gameStateRef.current;
       const isKeke = isThreeWheelerId(snap.bus.id);
+      if (!isKeke && (simRef.current.doorLocked || simRef.current.doorState === 'CLOSED')) {
+        soundEngine.playDoorSlap();
+        triggerCashToast(
+          0,
+          simRef.current.doorLocked ? '🔒 Unlock & open door first!' : '🚪 Open door [O] first!'
+        );
+        addFeedMessage(
+          simRef.current.doorLocked
+            ? '🔒 DOOR LOCKED: Unlock ([L]) and open the door ([O]) before loading bay passengers!'
+            : '🚪 DOOR CLOSED: Open the door ([O]) before loading bay passengers!'
+        );
+        return;
+      }
       const cap = snap.bus.capacity || (isKeke ? 3 : 14);
       const currentPax = snap.bus.passengers || [];
       const openSeats = Math.max(0, cap - currentPax.length);
@@ -4955,10 +5036,6 @@ export const ThreeDrivingSimulator: React.FC<ThreeDrivingSimulatorProps> = ({
       const nextWallet = snap.walletNaira - bayFee;
       const curDay = snap.dayNumber || 1;
 
-      if (!isKeke && simRef.current.doorState === 'CLOSED') {
-        simRef.current.doorState = 'OPEN';
-        setDoorState('OPEN');
-      }
       soundEngine.playPassengerBoarding();
 
       bribesSettledRef.current += bayFee;
@@ -6146,6 +6223,7 @@ export const ThreeDrivingSimulator: React.FC<ThreeDrivingSimulatorProps> = ({
         }
         if (e.key === 'v' || e.key === 'V') cycleCameraMode();
         if (e.key === 'o' || e.key === 'O') toggleDoor();
+        if (e.key === 'l' || e.key === 'L') toggleDoorLock();
         if (e.key === 'b' || e.key === 'B') toggleBoot();
         if (e.key === 'p' || e.key === 'P') onOpenPhone();
         if (e.key === 'i' || e.key === 'I') onOpenInventory();
@@ -6280,7 +6358,7 @@ export const ThreeDrivingSimulator: React.FC<ThreeDrivingSimulatorProps> = ({
           handleCollectFares();
         }
       }
-      if (e.key === 'l' || e.key === 'L') toggleLookBack();
+      if (e.key === 'l' || e.key === 'L') toggleDoorLock();
       if (e.key === 'v' || e.key === 'V') cycleCameraMode();
     };
 
@@ -6464,6 +6542,7 @@ export const ThreeDrivingSimulator: React.FC<ThreeDrivingSimulatorProps> = ({
       if (isCoopAiDriverActive) {
         const nowPilotMs = Date.now();
         sim.isSteppedDown = false;
+        sim.doorLocked = false;
         sim.doorState = 'OPEN';
         sim.fuel = Math.max(45, sim.fuel);
         sim.health = Math.max(75, sim.health);
@@ -6529,6 +6608,7 @@ export const ThreeDrivingSimulator: React.FC<ThreeDrivingSimulatorProps> = ({
         sim.laneOffset = THREE.MathUtils.damp(sim.laneOffset, myCoopCrewForPilot.x, 10, dt);
         sim.distanceTraveled = THREE.MathUtils.damp(sim.distanceTraveled, myCoopCrewForPilot.z, 10, dt);
         sim.headingYaw = myCoopCrewForPilot.headingYaw;
+        sim.doorLocked = false;
         sim.doorState = myCoopCrewForPilot.doorOpen ? 'OPEN' : 'CLOSED';
         inp.isEngineRunning = true;
         inp.gas = false;
@@ -6886,6 +6966,7 @@ export const ThreeDrivingSimulator: React.FC<ThreeDrivingSimulatorProps> = ({
           streetHailCooldownRef.current = Math.max(0, streetHailCooldownRef.current - dt);
           if (
             streetHailCooldownRef.current <= 0 &&
+            (isKekeVehicle || (!sim.doorLocked && sim.doorState === 'OPEN')) &&
             sim.speed > 2 &&
             sim.speed <= 45 &&
             (currentGameState.bus.passengers?.length || 0) < (currentGameState.bus.capacity || 14)
@@ -7617,25 +7698,137 @@ export const ThreeDrivingSimulator: React.FC<ThreeDrivingSimulatorProps> = ({
         setParkedGarage(null);
       }
 
-      // 3B-8. OutDrive / OutDrive X Driver Dispatch Drop-Off Detection (supports Bus Stops & arbitrary GPS pins)
+      // 3B-8. OutDrive / OutDrive X Two-Stage Driver Dispatch: Pickup Rider -> Drop Off at Destination
       const activeJobNow = activeOutDriveJobRef.current;
       if (activeJobNow && !sim.isSteppedDown && sim.speed < 12) {
-        const destStop = (currentGameState.junctions || []).find((j) => j.uid === activeJobNow.stopUid);
-        const reachedByCoords =
-          typeof activeJobNow.targetX === 'number' &&
-          typeof activeJobNow.targetZ === 'number' &&
-          Math.hypot(sim.laneOffset - activeJobNow.targetX, sim.distanceTraveled - activeJobNow.targetZ) <= 45;
-        const reachedByStop =
-          Boolean(destStop) && Math.abs(sim.distanceTraveled - destStop!.distanceMarkerMeters) <= 45;
-        if (reachedByCoords || reachedByStop) {
-          const acOk = Boolean(acActiveRef.current);
-          onCompleteOutDriveJobRef.current?.(activeJobNow.fareNaira, acOk);
-          if (acOk) {
-            faresCollectedRef.current += activeJobNow.fareNaira;
-            triggerCashToast(
-              activeJobNow.fareNaira,
-              `+${activeJobNow.fareNaira.toLocaleString()} ${activeJobNow.tier === 'OUTDRIVE_X' ? 'OutDrive X' : 'OutDrive'}`
-            );
+        const nowOdMs = Date.now();
+        if (activeJobNow.status === 'PICKING_UP') {
+          const pickupStop = activeJobNow.pickupStopUid
+            ? (currentGameState.junctions || []).find((j) => j.uid === activeJobNow.pickupStopUid)
+            : undefined;
+          const px =
+            typeof activeJobNow.pickupX === 'number'
+              ? activeJobNow.pickupX
+              : pickupStop
+                ? (pickupStop.isOffCorridor ? (pickupStop.xOffsetMeters || 0) : 0)
+                : 0;
+          const pz =
+            typeof activeJobNow.pickupZ === 'number'
+              ? activeJobNow.pickupZ
+              : pickupStop?.distanceMarkerMeters ?? 0;
+          const distPickup = activeJobNow.pickupIsOffCorridor || pickupStop?.isOffCorridor
+            ? Math.hypot(sim.laneOffset - px, sim.distanceTraveled - pz)
+            : Math.abs(sim.laneOffset) <= 32
+              ? Math.abs(sim.distanceTraveled - pz)
+              : Infinity;
+
+          if (distPickup <= 42) {
+            if (!isKekeVehicle && (sim.doorLocked || sim.doorState !== 'OPEN')) {
+              if (nowOdMs - outDriveDoorWarnAtRef.current > 3500) {
+                outDriveDoorWarnAtRef.current = nowOdMs;
+                triggerCashToast(
+                  0,
+                  sim.doorLocked ? '🔒 Unlock & open door for OutDrive pickup!' : '🚪 Open door [O] for OutDrive pickup!'
+                );
+                addFeedMessage(
+                  sim.doorLocked
+                    ? `🔒 OUTDRIVE PICKUP: Unlock ([L]) & open your door ([O]) so ${activeJobNow.passengerLabel || 'the rider'} can board at ${activeJobNow.pickupStopName || 'curb'}!`
+                    : `🚪 OUTDRIVE PICKUP: Open your door ([O]) so ${activeJobNow.passengerLabel || 'the rider'} can board!`
+                );
+              }
+            } else {
+              const curPax = currentGameState.bus.passengers || [];
+              const cap = currentGameState.bus.capacity || 4;
+              if (curPax.length >= cap) {
+                if (nowOdMs - outDriveDoorWarnAtRef.current > 4000) {
+                  outDriveDoorWarnAtRef.current = nowOdMs;
+                  addFeedMessage(`🚌 VEHICLE FULL (${curPax.length}/${cap}): Drop off a passenger before picking up your OutDrive rider!`);
+                }
+              } else {
+                const odDestStop = (currentGameState.junctions || []).find((j) => j.uid === activeJobNow.stopUid);
+                const riderPax: Passenger = {
+                  id: `outdrive-pax-${Date.now()}`,
+                  name: activeJobNow.passengerLabel || 'OutDrive VIP',
+                  archetype: 'CORPORATE',
+                  archetypeLabel: activeJobNow.tier === 'OUTDRIVE_X' ? '👑 OutDrive X VIP' : '🚘 Out Drive VIP',
+                  destination: (odDestStop?.destinationTag || activeJobNow.stopName) as LagosDestination,
+                  destinationUid: activeJobNow.stopUid,
+                  fare: activeJobNow.fareNaira,
+                  amountTendered: activeJobNow.fareNaira,
+                  changeNeeded: 0,
+                  changeGiven: 0,
+                  seatsTaken: 1,
+                  paid: true,
+                  patience: 100,
+                  maxPatience: 100,
+                  hasBigBill: false,
+                  hasBootCargo: false,
+                  cargoFee: 0,
+                  seatedAt: curPax.length,
+                  satisfaction: 'HAPPY',
+                };
+                const nextPax = [...curPax, riderPax];
+                currentGameState.bus = { ...currentGameState.bus, passengers: nextPax };
+                passengersCountRef.current = nextPax.length;
+                setGameState((prev) => ({
+                  ...prev,
+                  bus: { ...prev.bus, passengers: [...(prev.bus.passengers || []), riderPax] },
+                }));
+                soundEngine.playPassengerBoarding();
+                soundEngine.playCoin();
+                triggerCashToast(
+                  0,
+                  `🙋 Picked up ${activeJobNow.passengerLabel || 'Rider'} → ${activeJobNow.stopName}`
+                );
+                onPickupOutDriveCustomerRef.current?.();
+              }
+            }
+          }
+        } else {
+          const destStop = (currentGameState.junctions || []).find((j) => j.uid === activeJobNow.stopUid);
+          const reachedByCoords =
+            typeof activeJobNow.targetX === 'number' &&
+            typeof activeJobNow.targetZ === 'number' &&
+            Math.hypot(sim.laneOffset - activeJobNow.targetX, sim.distanceTraveled - activeJobNow.targetZ) <= 45;
+          const reachedByStop =
+            Boolean(destStop) && Math.abs(sim.distanceTraveled - destStop!.distanceMarkerMeters) <= 45;
+          if (reachedByCoords || reachedByStop) {
+            if (!isKekeVehicle && sim.doorLocked) {
+              if (nowOdMs - outDriveDoorWarnAtRef.current > 3500) {
+                outDriveDoorWarnAtRef.current = nowOdMs;
+                triggerCashToast(0, '🔒 Unlock door ([L]) for OutDrive drop-off!');
+                addFeedMessage(
+                  `🔒 OUTDRIVE ARRIVAL: Unlock your door ([L]) at ${activeJobNow.stopName} so your client can alight and pay!`
+                );
+              }
+            } else {
+              if (!isKekeVehicle && sim.doorState === 'CLOSED') {
+                sim.doorState = 'OPEN';
+                setDoorState('OPEN');
+                soundEngine.playDoorSlide(true);
+              }
+              const keptPax = (currentGameState.bus.passengers || []).filter(
+                (p) => !p.id.startsWith('outdrive-pax-')
+              );
+              currentGameState.bus = { ...currentGameState.bus, passengers: keptPax };
+              passengersCountRef.current = keptPax.length;
+              setGameState((prev) => ({
+                ...prev,
+                bus: {
+                  ...prev.bus,
+                  passengers: (prev.bus.passengers || []).filter((p) => !p.id.startsWith('outdrive-pax-')),
+                },
+              }));
+              const acOk = Boolean(acActiveRef.current);
+              onCompleteOutDriveJobRef.current?.(activeJobNow.fareNaira, acOk);
+              if (acOk) {
+                faresCollectedRef.current += activeJobNow.fareNaira;
+                triggerCashToast(
+                  activeJobNow.fareNaira,
+                  `+${activeJobNow.fareNaira.toLocaleString()} ${activeJobNow.tier === 'OUTDRIVE_X' ? 'OutDrive X' : 'OutDrive'}`
+                );
+              }
+            }
           }
         }
       }
@@ -7756,7 +7949,8 @@ export const ThreeDrivingSimulator: React.FC<ThreeDrivingSimulatorProps> = ({
           }
         } else if (Math.abs(sim.laneOffset) <= 28) {
           const d = Math.abs(j.distanceMarkerMeters - sim.distanceTraveled);
-          if (d <= 55 && d < closestAbsDist) {
+          const detectRadius = j.distanceMarkerMeters <= 5400 ? 40 : 55;
+          if (d <= detectRadius && d < closestAbsDist) {
             closestAbsDist = d;
             nearJunc = j;
           }
@@ -7809,7 +8003,13 @@ export const ThreeDrivingSimulator: React.FC<ThreeDrivingSimulatorProps> = ({
         const matchedDrops: Array<{ p: Passenger; stop: JunctionStop }> = [];
         let sawTooFastDropStop: string | null = null;
         for (const p of currentGameState.bus.passengers || []) {
-          if (alightedProcessedIdsRef.current.has(p.id) || overrunProcessedRef.current.has(p.id)) continue;
+          if (
+            p.id.startsWith('outdrive-pax-') ||
+            alightedProcessedIdsRef.current.has(p.id) ||
+            overrunProcessedRef.current.has(p.id)
+          ) {
+            continue;
+          }
           const destJ = juncs.find((j) =>
             p.destinationUid
               ? j.uid === p.destinationUid
@@ -7822,7 +8022,8 @@ export const ThreeDrivingSimulator: React.FC<ThreeDrivingSimulatorProps> = ({
             : Math.abs(sim.laneOffset) <= 32
             ? Math.abs(destJ.distanceMarkerMeters - sim.distanceTraveled)
             : Infinity;
-          if (distToStop <= 55) {
+          const alightRadius = !destJ.isOffCorridor && destJ.distanceMarkerMeters <= 5400 ? 40 : 55;
+          if (distToStop <= alightRadius) {
             if (sim.speed < 15 || sim.isSteppedDown) {
               matchedDrops.push({ p, stop: destJ });
             } else {
@@ -7837,6 +8038,15 @@ export const ThreeDrivingSimulator: React.FC<ThreeDrivingSimulatorProps> = ({
         }
 
         if (matchedDrops.length > 0) {
+          if (!isKekeVehicle && sim.doorLocked) {
+            if (Date.now() - lastDoorLockWarnAtRef.current > 3500) {
+              lastDoorLockWarnAtRef.current = Date.now();
+              triggerCashToast(0, `🔒 Unlock door ([L]) to drop at ${matchedDrops[0].stop.name}!`);
+              addFeedMessage(
+                `🔒 DOOR LOCKED: Unlock the door ([L] or 🔓 UNLOCK) so ${matchedDrops.length} passenger(s) can alight at ${matchedDrops[0].stop.name}!`
+              );
+            }
+          } else {
           if (!isKekeVehicle) {
             if (sim.doorState === 'CLOSED') {
               sim.doorState = 'OPEN';
@@ -7920,6 +8130,7 @@ export const ThreeDrivingSimulator: React.FC<ThreeDrivingSimulatorProps> = ({
             };
           });
           void stopNameByPaxId;
+          }
         }
       }
 
@@ -7942,6 +8153,8 @@ export const ThreeDrivingSimulator: React.FC<ThreeDrivingSimulatorProps> = ({
           if (announcedOwaStopsRef.current.has(destJ.uid)) continue;
 
           let isApproachingStop = false;
+          const minApproach = !destJ.isOffCorridor && destJ.distanceMarkerMeters <= 5400 ? 41 : 56;
+          const maxApproach = !destJ.isOffCorridor && destJ.distanceMarkerMeters <= 5400 ? 150 : 185;
           if (destJ.isOffCorridor) {
             const euclid = Math.hypot(
               sim.laneOffset - (destJ.xOffsetMeters || 0),
@@ -7952,7 +8165,7 @@ export const ThreeDrivingSimulator: React.FC<ThreeDrivingSimulatorProps> = ({
             const signedAhead = isHeadingNorthboundNow
               ? sim.distanceTraveled - destJ.distanceMarkerMeters
               : destJ.distanceMarkerMeters - sim.distanceTraveled;
-            isApproachingStop = signedAhead > 56 && signedAhead <= 185;
+            isApproachingStop = signedAhead > minApproach && signedAhead <= maxApproach;
           }
 
           if (isApproachingStop) {
@@ -8000,7 +8213,8 @@ export const ThreeDrivingSimulator: React.FC<ThreeDrivingSimulatorProps> = ({
           ? Math.hypot(sim.laneOffset - (nearJunc.xOffsetMeters || 0), nearJunc.distanceMarkerMeters - sim.distanceTraveled)
           : nearJunc.distanceMarkerMeters - sim.distanceTraveled;
         const isCommercialPaxVehicle = isCommercialPassengerVehicleId(currentGameState.bus.id);
-        const isAtStop = Math.abs(distToJunc) <= 45 && sim.speed <= 24;
+        const stopThreshold = !nearJunc.isOffCorridor && nearJunc.distanceMarkerMeters <= 5400 ? 36 : 45;
+        const isAtStop = Math.abs(distToJunc) <= stopThreshold && sim.speed <= 24;
         const goingLeftNorthStop = resolveStopPickupSideDirection(nearJunc, sim.laneOffset, sim.headingYaw);
         const hasDownstreamStops =
           getDirectionalTargetStops(juncs, nearJunc, goingLeftNorthStop, isKekeVehicle).length > 0;
@@ -8015,7 +8229,24 @@ export const ThreeDrivingSimulator: React.FC<ThreeDrivingSimulatorProps> = ({
           addFeedMessage(`🚌 BUS FULL (${currentGameState.bus.passengers?.length}/${currentGameState.bus.capacity}): Drop off passengers at their stops first!`);
         }
 
-        const doorReady = isCommercialPaxVehicle && (isKekeVehicle ? sim.speed <= 16 : sim.doorState === 'OPEN');
+        const doorReady =
+          isCommercialPaxVehicle &&
+          (isKekeVehicle ? sim.speed <= 16 : !sim.doorLocked && sim.doorState === 'OPEN');
+        if (
+          isCommercialPaxVehicle &&
+          isAtStop &&
+          !isKekeVehicle &&
+          sim.doorLocked &&
+          !nearJunc.cleared &&
+          nearJunc.waitingPassengersCount > 0 &&
+          seatsFree &&
+          Date.now() - lastDoorLockWarnAtRef.current > 4500
+        ) {
+          lastDoorLockWarnAtRef.current = Date.now();
+          addFeedMessage(
+            `🔒 DOOR LOCKED AT ${nearJunc.name}: Unlock ([L]) & open door ([O]) so waiting commuters can board!`
+          );
+        }
         const activeDayNum = currentGameState.dayNumber || 1;
         const hasValidDailyTicket = Boolean(
           currentGameState.dailyTicketPaid &&
@@ -8205,12 +8436,13 @@ export const ThreeDrivingSimulator: React.FC<ThreeDrivingSimulatorProps> = ({
               const alightedIdsHere = new Set<string>();
               for (const p of currentPassengers) {
                 const isDropOffHere =
+                  !p.id.startsWith('outdrive-pax-') &&
                   !alightedProcessedIdsRef.current.has(p.id) &&
                   (p.destinationUid
                     ? p.destinationUid === activeJ.uid
                     : p.destination === activeJ.destinationTag);
 
-                if (isDropOffHere && !isImpoundedNow && (sim.speed < 15 || sim.isSteppedDown)) {
+                if (isDropOffHere && !isImpoundedNow && (isKekeNow || !sim.doorLocked) && (sim.speed < 15 || sim.isSteppedDown)) {
                   alightedProcessedIdsRef.current.add(p.id);
                   alightedIdsHere.add(p.id);
                   alightedCount++;
@@ -8523,7 +8755,14 @@ export const ThreeDrivingSimulator: React.FC<ThreeDrivingSimulatorProps> = ({
       // 5A-2. STRICT BUS STOP OVERRUN PENALTY: Carrying a passenger past their assigned stop insults driver & deducts -1 Cred!
       if (!sim.finished && !sim.isSteppedDown && sim.laneOffset <= 22 && (currentGameState.bus.passengers || []).length > 0 && telemetryAcc >= 0.2) {
         const missedTargets = (currentGameState.bus.passengers || []).filter((p) => {
-          if (p.id.startsWith('p-ret-') || overrunProcessedRef.current.has(p.id) || alightedProcessedIdsRef.current.has(p.id)) return false;
+          if (
+            p.id.startsWith('p-ret-') ||
+            p.id.startsWith('outdrive-pax-') ||
+            overrunProcessedRef.current.has(p.id) ||
+            alightedProcessedIdsRef.current.has(p.id)
+          ) {
+            return false;
+          }
           const destJ = juncs.find((j) =>
             p.destinationUid
               ? j.uid === p.destinationUid
@@ -9417,6 +9656,14 @@ export const ThreeDrivingSimulator: React.FC<ThreeDrivingSimulatorProps> = ({
               worldMinutes: worldMinutesRef.current,
               dayNumber: currentGameState.dayNumber || 1,
               activeGpsTarget: useDanfoStore.getState().activeGpsTarget,
+              activeOutDrivePickup: activeOutDriveJobRef.current
+                ? {
+                    x: activeOutDriveJobRef.current.pickupX ?? 0,
+                    z: activeOutDriveJobRef.current.pickupZ ?? 0,
+                    riderCount: activeOutDriveJobRef.current.riderCount ?? 1,
+                    status: activeOutDriveJobRef.current.status,
+                  }
+                : null,
               isRaining: weatherStateRef.current.isRaining,
               rainIntensity: weatherStateRef.current.rainIntensity,
               coopActive: Boolean(coopLoopState.active),
@@ -11084,16 +11331,31 @@ export const ThreeDrivingSimulator: React.FC<ThreeDrivingSimulatorProps> = ({
                               </button>
                             )}
                             {!isKekeRide && (
-                              <button
-                                onClick={toggleDoor}
-                                className={`px-1.5 py-0.5 font-black text-[8px] font-['Bungee'] rounded-md active:scale-95 ${
-                                  doorState === 'CLOSED'
-                                    ? 'bg-amber-400 text-stone-950 hover:bg-amber-300'
-                                    : 'bg-rose-500 text-white'
-                                }`}
-                              >
-                                {doorState === 'CLOSED' ? 'DOOR' : 'CLOSE'}
-                              </button>
+                              <>
+                                <button
+                                  onClick={toggleDoorLock}
+                                  className={`px-1.5 py-0.5 font-black text-[8px] font-['Bungee'] rounded-md active:scale-95 ${
+                                    doorLocked
+                                      ? 'bg-rose-500 text-white'
+                                      : 'bg-emerald-400 text-stone-950 hover:bg-emerald-300'
+                                  }`}
+                                  title="Lock / Unlock Vehicle Door (L)"
+                                >
+                                  {doorLocked ? '🔒' : '🔓'}
+                                </button>
+                                <button
+                                  onClick={toggleDoor}
+                                  className={`px-1.5 py-0.5 font-black text-[8px] font-['Bungee'] rounded-md active:scale-95 ${
+                                    doorLocked
+                                      ? 'bg-stone-700 text-stone-400'
+                                      : doorState === 'CLOSED'
+                                        ? 'bg-amber-400 text-stone-950 hover:bg-amber-300'
+                                        : 'bg-rose-500 text-white'
+                                  }`}
+                                >
+                                  {doorState === 'CLOSED' ? 'DOOR' : 'CLOSE'}
+                                </button>
+                              </>
                             )}
                           </div>
                         </div>
@@ -11271,8 +11533,22 @@ export const ThreeDrivingSimulator: React.FC<ThreeDrivingSimulatorProps> = ({
                   <div className="w-full bg-purple-950/95 border border-purple-400/60 rounded-lg px-2 py-1 shadow-md flex items-center justify-between gap-1.5">
                     <div className="text-[10px] font-semibold text-white truncate">
                       {activeOutDriveJob.tier === 'OUTDRIVE_X' ? 'OutDrive X' : 'OutDrive Pro'}
-                      {activeOutDriveJob.passengerLabel ? ` · ${activeOutDriveJob.passengerLabel}` : ''} →{' '}
-                      <span className="text-amber-300">{activeOutDriveJob.stopName}</span>
+                      {activeOutDriveJob.status === 'PICKING_UP' ? (
+                        <>
+                          {' · '}
+                          <span className="text-emerald-300">
+                            Pick up @ {activeOutDriveJob.pickupStopName || activeOutDriveJob.pickupLotName || 'Pin'}
+                          </span>
+                          {' → '}
+                          <span className="text-amber-300">{activeOutDriveJob.stopName}</span>
+                        </>
+                      ) : (
+                        <>
+                          {activeOutDriveJob.passengerLabel ? ` · ${activeOutDriveJob.passengerLabel}` : ''}
+                          {' → Drop: '}
+                          <span className="text-amber-300">{activeOutDriveJob.stopName}</span>
+                        </>
+                      )}
                     </div>
                     <div className="flex items-center gap-1.5 shrink-0">
                       {mobileDataMb <= 0 && (
@@ -12619,6 +12895,19 @@ export const ThreeDrivingSimulator: React.FC<ThreeDrivingSimulatorProps> = ({
                 {isCommercialPassengerVehicleId(gameState.bus.id) && (
                 <button
                   onClick={() => {
+                    if (!isKekeRide && (simRef.current.doorLocked || simRef.current.doorState === 'CLOSED')) {
+                      soundEngine.playDoorSlap();
+                      triggerCashToast(
+                        0,
+                        simRef.current.doorLocked ? '🔒 Unlock & open door first!' : '🚪 Open door [O] first!'
+                      );
+                      addFeedMessage(
+                        simRef.current.doorLocked
+                          ? '🔒 DOOR LOCKED: Unlock ([L]) & open door ([O]) before boarding BRT queue commuters!'
+                          : '🚪 DOOR CLOSED: Open door ([O]) before boarding BRT queue commuters!'
+                      );
+                      return;
+                    }
                     const cap = gameState.bus.capacity || 14;
                     const currList = gameState.bus.passengers || [];
                     const curr = Math.max(passengersCountRef.current, currList.length);
@@ -14054,18 +14343,34 @@ export const ThreeDrivingSimulator: React.FC<ThreeDrivingSimulatorProps> = ({
                           <span>{isEngineRunning ? 'Engine ON' : 'Start'}</span>
                         </button>
                         {!isKekeRide && (
-                          <button
-                            type="button"
-                            onClick={toggleDoor}
-                            className={`px-2 py-1.5 rounded-lg text-[10px] font-bold flex items-center gap-1 cursor-pointer ${
-                              doorState === 'OPEN'
-                                ? 'bg-amber-400 text-stone-950'
-                                : 'bg-white/5 text-stone-200 hover:bg-white/10'
-                            }`}
-                          >
-                            {doorState === 'OPEN' ? <DoorOpen className="w-3 h-3 shrink-0" /> : <DoorClosed className="w-3 h-3 shrink-0" />}
-                            <span>{doorState === 'OPEN' ? 'Close Door' : 'Door'}</span>
-                          </button>
+                          <>
+                            <button
+                              type="button"
+                              onClick={toggleDoorLock}
+                              className={`px-2 py-1.5 rounded-lg text-[10px] font-bold flex items-center gap-1 cursor-pointer ${
+                                doorLocked
+                                  ? 'bg-rose-500/25 text-rose-200 border border-rose-400/50'
+                                  : 'bg-emerald-500/20 text-emerald-300 border border-emerald-400/40'
+                              }`}
+                            >
+                              {doorLocked ? <Lock className="w-3 h-3 shrink-0" /> : <Unlock className="w-3 h-3 shrink-0" />}
+                              <span>{doorLocked ? 'Unlock' : 'Lock'}</span>
+                            </button>
+                            <button
+                              type="button"
+                              onClick={toggleDoor}
+                              className={`px-2 py-1.5 rounded-lg text-[10px] font-bold flex items-center gap-1 cursor-pointer ${
+                                doorLocked
+                                  ? 'bg-white/5 text-stone-500 cursor-not-allowed'
+                                  : doorState === 'OPEN'
+                                    ? 'bg-amber-400 text-stone-950'
+                                    : 'bg-white/5 text-stone-200 hover:bg-white/10'
+                              }`}
+                            >
+                              {doorState === 'OPEN' ? <DoorOpen className="w-3 h-3 shrink-0" /> : <DoorClosed className="w-3 h-3 shrink-0" />}
+                              <span>{doorState === 'OPEN' ? 'Close Door' : 'Door'}</span>
+                            </button>
+                          </>
                         )}
                         {!isKekeRide && (
                           <button
@@ -14581,11 +14886,25 @@ export const ThreeDrivingSimulator: React.FC<ThreeDrivingSimulatorProps> = ({
                           <>
                             <button
                               type="button"
+                              onClick={toggleDoorLock}
+                              className={`px-2 py-1.5 rounded-lg text-[10px] font-bold flex items-center gap-1 cursor-pointer ${
+                                doorLocked
+                                  ? 'bg-rose-500/25 text-rose-200 border border-rose-400/50'
+                                  : 'bg-emerald-500/20 text-emerald-300 border border-emerald-400/40'
+                              }`}
+                            >
+                              {doorLocked ? <Lock className="w-3 h-3 shrink-0" /> : <Unlock className="w-3 h-3 shrink-0" />}
+                              <span>{doorLocked ? 'Unlock' : 'Lock'}</span>
+                            </button>
+                            <button
+                              type="button"
                               onClick={toggleDoor}
                               className={`px-2 py-1.5 rounded-lg text-[10px] font-bold flex items-center gap-1 cursor-pointer ${
-                                doorState === 'OPEN'
-                                  ? 'bg-amber-400 text-stone-950'
-                                  : 'bg-white/5 text-stone-200 hover:bg-white/10'
+                                doorLocked
+                                  ? 'bg-white/5 text-stone-500 cursor-not-allowed'
+                                  : doorState === 'OPEN'
+                                    ? 'bg-amber-400 text-stone-950'
+                                    : 'bg-white/5 text-stone-200 hover:bg-white/10'
                               }`}
                             >
                               {doorState === 'OPEN' ? <DoorOpen className="w-3 h-3 shrink-0" /> : <DoorClosed className="w-3 h-3 shrink-0" />}
@@ -14735,14 +15054,35 @@ export const ThreeDrivingSimulator: React.FC<ThreeDrivingSimulatorProps> = ({
                     <span>PAY ₦{impoundFineDue.toLocaleString()} BAIL</span>
                   </button>
                 ) : (
-                  <button
-                    type="button"
-                    onClick={toggleStepDown}
-                    className="pointer-events-auto h-9 px-3 bg-amber-400 hover:bg-amber-300 text-stone-950 font-black text-[10px] rounded-xl shadow-xl border border-amber-200 active:scale-95 flex items-center gap-1 cursor-pointer shrink-0"
-                  >
-                    <span>{isKekeRide ? '🛺' : '🚌'}</span>
-                    <span>{isKekeRide ? 'GET ON KEKE' : 'GET IN BUS'}</span>
-                  </button>
+                  <div className="pointer-events-auto flex items-center gap-1.5 shrink-0">
+                    {!isKekeRide && (
+                      <button
+                        type="button"
+                        onClick={toggleDoorLock}
+                        className={`h-9 px-2.5 font-black text-[10px] rounded-xl shadow-xl border active:scale-95 flex items-center gap-1 cursor-pointer shrink-0 ${
+                          doorLocked
+                            ? 'bg-rose-600 hover:bg-rose-500 text-white border-rose-300'
+                            : 'bg-emerald-500 hover:bg-emerald-400 text-stone-950 border-emerald-200'
+                        }`}
+                        title="Unlock or Lock Vehicle Door (L)"
+                      >
+                        {doorLocked ? <Lock className="w-3.5 h-3.5" /> : <Unlock className="w-3.5 h-3.5" />}
+                        <span>{doorLocked ? 'UNLOCK' : 'LOCK'}</span>
+                      </button>
+                    )}
+                    <button
+                      type="button"
+                      onClick={toggleStepDown}
+                      className={`h-9 px-3 font-black text-[10px] rounded-xl shadow-xl border active:scale-95 flex items-center gap-1 cursor-pointer shrink-0 ${
+                        !isKekeRide && doorLocked
+                          ? 'bg-stone-800 text-stone-400 border-stone-600'
+                          : 'bg-amber-400 hover:bg-amber-300 text-stone-950 border-amber-200'
+                      }`}
+                    >
+                      <span>{isKekeRide ? '🛺' : !isKekeRide && doorLocked ? '🔒' : '🚌'}</span>
+                      <span>{isKekeRide ? 'GET ON KEKE' : 'GET IN BUS'}</span>
+                    </button>
+                  </div>
                 )}
               </div>
             )}
@@ -17673,9 +18013,21 @@ export const ThreeDrivingSimulator: React.FC<ThreeDrivingSimulatorProps> = ({
                     </span>
                   </div>
                   <div className="text-sm font-black text-white">
-                    Drop {activeOutDriveJob.passengerLabel || 'Rider'} at {activeOutDriveJob.stopName}
+                    {activeOutDriveJob.status === 'PICKING_UP'
+                      ? `Step 1/2: Pick up ${activeOutDriveJob.passengerLabel || 'Rider'} at ${activeOutDriveJob.pickupStopName || activeOutDriveJob.pickupLotName || 'Pickup Stop'}`
+                      : `Step 2/2: Drop ${activeOutDriveJob.passengerLabel || 'Rider'} at ${activeOutDriveJob.stopName}`}
                   </div>
                   <div className="space-y-1.5 text-[11px]">
+                    <div className="flex items-center gap-2 text-stone-200">
+                      <CheckCircle2
+                        className={`w-4 h-4 shrink-0 ${
+                          activeOutDriveJob.status !== 'PICKING_UP' ? 'text-emerald-400' : 'text-amber-400'
+                        }`}
+                      />
+                      <span>
+                        Pick up rider at {activeOutDriveJob.pickupStopName || activeOutDriveJob.pickupLotName || 'Pickup Pin'} (unlock &amp; open door, speed &lt;12 km/h)
+                      </span>
+                    </div>
                     <div className="flex items-center gap-2 text-stone-200">
                       <CheckCircle2 className={`w-4 h-4 shrink-0 ${acActive ? 'text-emerald-400' : 'text-amber-400'}`} />
                       <span>Keep Cabin AC Turned ON ({acActive ? 'AC ON' : 'AC OFF — Turn ON!'})</span>

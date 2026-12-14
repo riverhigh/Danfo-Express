@@ -1218,6 +1218,12 @@ export interface OutDriveProOffer {
   targetX: number;
   targetZ: number;
   isOffCorridor: boolean;
+  pickupStopUid: string;
+  pickupStopName: string;
+  pickupX: number;
+  pickupZ: number;
+  pickupIsOffCorridor: boolean;
+  pickupDistanceMeters: number;
   pickupLotName: string;
   partyKind: 'SOLO' | 'GROUP';
   riderCount: number;
@@ -1252,7 +1258,6 @@ export function generateOutDriveProRideOffers<
 }): OutDriveProOffer[] {
   const { currentX, currentZ, vehicleId, tier, stops, seed = 1 } = params;
   if (!stops || stops.length === 0) return [];
-  const originLot = getLagosLotZone(currentX, currentZ);
   const spec = DEALERSHIP_VEHICLE_MAP[vehicleId];
   const priceRatio = spec
     ? Math.max(0, Math.min(1, (spec.price - 8_000_000) / 220_000_000))
@@ -1264,9 +1269,16 @@ export function generateOutDriveProRideOffers<
     return da - db;
   });
 
-  // Pick a spread of near, medium, and cross-Lagos routes depending on current lot
+  // Nearby pickup candidates (at least ~120m away so the driver actually drives to pick up the customer!)
+  const pickupPool = sortedStops.filter((s) => {
+    const d = Math.hypot((s.xOffsetMeters ?? 0) - currentX, s.distanceMarkerMeters - currentZ);
+    return d >= 120 && d <= 1450;
+  });
+  const effectivePickupPool = pickupPool.length > 0 ? pickupPool : sortedStops.slice(Math.min(1, sortedStops.length - 1), Math.min(sortedStops.length, 10));
+
+  // Pick a spread of near, medium, and cross-Lagos drop-off routes
   const candidateIndices = [
-    Math.min(sortedStops.length - 1, 1 + (seed % 2)),
+    Math.min(sortedStops.length - 1, 2 + (seed % 3)),
     Math.min(sortedStops.length - 1, Math.floor(sortedStops.length * 0.25) + (seed % 3)),
     Math.min(sortedStops.length - 1, Math.floor(sortedStops.length * 0.5) + ((seed + 1) % 3)),
     Math.min(sortedStops.length - 1, Math.floor(sortedStops.length * 0.72) + (seed % 2)),
@@ -1277,16 +1289,23 @@ export function generateOutDriveProRideOffers<
   const offers: OutDriveProOffer[] = [];
 
   candidateIndices.forEach((idx, slot) => {
-    let stop = sortedStops[idx] || sortedStops[0];
-    if (seenUids.has(stop.uid)) {
-      const alt = sortedStops.find((s) => !seenUids.has(s.uid));
+    const pickupStop =
+      effectivePickupPool[(slot * 2 + seed) % effectivePickupPool.length] || sortedStops[0];
+    const px = pickupStop.xOffsetMeters ?? 0;
+    const pz = pickupStop.distanceMarkerMeters;
+    const pickupDist = Math.round(Math.hypot(px - currentX, pz - currentZ));
+    const pickupLot = getLagosLotZone(px, pz);
+
+    let stop = sortedStops[idx] || sortedStops[sortedStops.length - 1];
+    if (seenUids.has(stop.uid) || stop.uid === pickupStop.uid) {
+      const alt = sortedStops.find((s) => !seenUids.has(s.uid) && s.uid !== pickupStop.uid);
       if (alt) stop = alt;
     }
     seenUids.add(stop.uid);
 
     const tx = stop.xOffsetMeters ?? 0;
     const tz = stop.distanceMarkerMeters;
-    const dist = Math.round(Math.hypot(tx - currentX, tz - currentZ));
+    const dist = Math.round(Math.hypot(tx - px, tz - pz));
     const destLot = getLagosLotZone(tx, tz);
 
     const isGroup = (slot + seed) % 2 === 1 || slot === 4;
@@ -1294,7 +1313,7 @@ export function generateOutDriveProRideOffers<
     const partyLabel = isGroup ? `Group of ${riderCount} Friends` : 'Solo Rider (1 Person)';
 
     const routeBase = 14_000 + Math.min(1, dist / 7500) * 20_000;
-    const lotMult = (originLot.zoneMultiplier * 0.55 + destLot.zoneMultiplier * 0.45);
+    const lotMult = (pickupLot.zoneMultiplier * 0.55 + destLot.zoneMultiplier * 0.45);
     const groupMult = isGroup ? 1.24 + (riderCount - 2) * 0.16 : 0.94;
     const carBonus = tier === 'OUTDRIVE_X' ? 1.18 + priceRatio * 0.22 : 0.96 + priceRatio * 0.14;
 
@@ -1303,9 +1322,9 @@ export function generateOutDriveProRideOffers<
     const fareNaira = Math.round(clampedFare / 500) * 500;
 
     const tagPool = isGroup
-      ? originLot.zoneTag === 'ISLAND' || originLot.zoneTag === 'LEKKI'
+      ? pickupLot.zoneTag === 'ISLAND' || pickupLot.zoneTag === 'LEKKI'
         ? 'Nightlife Friends Group'
-        : originLot.zoneTag === 'AIRPORT'
+        : pickupLot.zoneTag === 'AIRPORT'
           ? 'Airport Arrival Group'
           : 'Group Outing'
       : destLot.zoneTag === 'ISLAND' || destLot.zoneTag === 'AIRPORT'
@@ -1313,13 +1332,19 @@ export function generateOutDriveProRideOffers<
         : 'Direct Solo Drop';
 
     offers.push({
-      id: `odp-${stop.uid}-${slot}-${seed}`,
+      id: `odp-${pickupStop.uid}-${stop.uid}-${slot}-${seed}`,
       stopUid: stop.uid,
       stopName: stop.name,
       targetX: tx,
       targetZ: tz,
       isOffCorridor: Boolean(stop.isOffCorridor),
-      pickupLotName: originLot.lotName,
+      pickupStopUid: pickupStop.uid,
+      pickupStopName: pickupStop.name,
+      pickupX: px,
+      pickupZ: pz,
+      pickupIsOffCorridor: Boolean(pickupStop.isOffCorridor),
+      pickupDistanceMeters: pickupDist,
+      pickupLotName: pickupLot.lotName,
       partyKind: isGroup ? 'GROUP' : 'SOLO',
       riderCount,
       partyLabel,

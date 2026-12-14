@@ -150,6 +150,7 @@ export interface DanfoStoreState {
   capacity: number;
   isEngineRunning: boolean;
   doorState: DoorState;
+  doorLocked: boolean;
   isBoosting: boolean;
   activeCameraMode: CameraViewMode;
   toastMessage: { text: string; amount?: number; timestamp: number } | null;
@@ -165,6 +166,7 @@ export interface DanfoStoreState {
   setFuelPercent: (fuel: number) => void;
   setEngineRunning: (running: boolean) => void;
   setDoorState: (door: DoorState) => void;
+  setDoorLocked: (locked: boolean) => void;
   setIsBoosting: (boosting: boolean) => void;
   setCameraMode: (mode: CameraViewMode) => void;
   showToast: (text: string, amount?: number) => void;
@@ -225,6 +227,7 @@ export const useDanfoStore = create<DanfoStoreState>()(
       capacity: 14,
       isEngineRunning: true,
       doorState: 'CLOSED',
+      doorLocked: true,
       isBoosting: false,
       activeCameraMode: 'THIRD_PERSON',
       toastMessage: null,
@@ -273,6 +276,7 @@ export const useDanfoStore = create<DanfoStoreState>()(
       setFuelPercent: (fuelPercent: number) => set({ fuelPercent }),
       setEngineRunning: (isEngineRunning: boolean) => set({ isEngineRunning }),
       setDoorState: (doorState: DoorState) => set({ doorState }),
+      setDoorLocked: (doorLocked: boolean) => set({ doorLocked }),
       setIsBoosting: (isBoosting: boolean) => set({ isBoosting }),
       setCameraMode: (activeCameraMode: CameraViewMode) => set({ activeCameraMode }),
 
