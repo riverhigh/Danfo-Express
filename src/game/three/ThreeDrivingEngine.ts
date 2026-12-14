@@ -594,6 +594,9 @@ export class ThreeDrivingEngine {
   private sunDiscMat: THREE.MeshBasicMaterial | null = null;
   private sunInnerHaloMat: THREE.SpriteMaterial | null = null;
   private sunCoronaMat: THREE.SpriteMaterial | null = null;
+  private moonDiscMat: THREE.MeshBasicMaterial | null = null;
+  private moonInnerHaloMat: THREE.SpriteMaterial | null = null;
+  private moonIceHaloMat: THREE.SpriteMaterial | null = null;
   private celestialTextures: THREE.Texture[] = [];
   private celestialSunDir: THREE.Vector3 = new THREE.Vector3(0, 0.62, 0.78).normalize();
   private celestialMoonDir: THREE.Vector3 = new THREE.Vector3(0, 0.48, 0.88).normalize();
@@ -5307,6 +5310,7 @@ export class ThreeDrivingEngine {
         uSunColor: { value: new THREE.Color(0xfffbeb) },
         uSunStrength: { value: 1.0 },
         uGoldenFactor: { value: 0.0 },
+        uStarStrength: { value: 0.0 },
       },
       vertexShader: `
         varying vec3 vLocalDir;
@@ -5323,6 +5327,7 @@ export class ThreeDrivingEngine {
         uniform vec3 uSunColor;
         uniform float uSunStrength;
         uniform float uGoldenFactor;
+        uniform float uStarStrength;
         varying vec3 vLocalDir;
         void main() {
           vec3 dir = normalize(vLocalDir);
@@ -5334,23 +5339,21 @@ export class ThreeDrivingEngine {
           float cloudWave = sin(dir.x * 7.2 + dir.z * 4.8) * cos(dir.z * 7.6 - dir.x * 4.1);
           float clouds = smoothstep(0.32, 0.85, cloudWave) * smoothstep(0.07, 0.36, h) * (1.0 - smoothstep(0.56, 0.95, h));
           vec3 cloudTint = mix(vec3(0.95, 0.98, 1.0), vec3(1.0, 0.78, 0.45), uGoldenFactor * 0.85);
-          col = mix(col, cloudTint, clouds * 0.28 * uSunStrength);
+          col = mix(col, cloudTint, clouds * 0.28 * uSunStrength * (1.0 - uStarStrength * 0.65));
 
-          // Rayleigh + Mie atmospheric forward scattering around centered Sun / Moon
+          // Rayleigh + Mie atmospheric forward scattering around centered Sun / Moon (soft glow only; no duplicate shader disc)
           float sunAmt = max(dot(dir, uSunDir), 0.0);
-          float wideScatter = pow(sunAmt, 4.5) * (0.14 + uGoldenFactor * 0.34) * uSunStrength;
-          float horizonBand = exp(-h * 7.5) * pow(sunAmt, 2.2) * (0.16 + uGoldenFactor * 0.48) * uSunStrength;
-          float aureole = pow(sunAmt, 24.0) * 0.28 * uSunStrength;
-          float disc = smoothstep(0.9968, 0.9993, sunAmt) * 0.65 * uSunStrength;
-          col += uSunColor * (wideScatter + horizonBand + aureole + disc);
+          float wideScatter = pow(sunAmt, 4.5) * (0.14 + uGoldenFactor * 0.32) * uSunStrength;
+          float horizonBand = exp(-h * 7.5) * pow(sunAmt, 2.2) * (0.14 + uGoldenFactor * 0.42) * uSunStrength;
+          float aureole = pow(sunAmt, 20.0) * 0.26 * uSunStrength;
+          col += uSunColor * (wideScatter + horizonBand + aureole);
 
-          // Crisp multi-magnitude starry night sky (fades out cleanly in daytime)
-          float nightFactor = clamp(1.0 - (uSunStrength - 0.32) * 1.85, 0.0, 1.0);
+          // Crisp multi-magnitude starry night sky (controlled cleanly by uStarStrength)
           vec3 starCell = floor(dir * 210.0);
           float starHash = fract(sin(dot(starCell, vec3(12.9898, 78.233, 37.719))) * 43758.5453);
-          float starMask = step(0.9935, starHash) * smoothstep(0.11, 0.44, h) * nightFactor;
-          float starBright = 0.45 + 0.55 * fract(starHash * 31.7);
-          col += vec3(0.86, 0.93, 1.0) * starMask * starBright * 0.78;
+          float starMask = step(0.9935, starHash) * smoothstep(0.10, 0.42, h) * uStarStrength;
+          float starBright = 0.5 + 0.5 * fract(starHash * 31.7);
+          col += vec3(0.88, 0.94, 1.0) * starMask * starBright * 0.82;
 
           gl_FragColor = vec4(col, 1.0);
           #include <colorspace_fragment>
@@ -5390,30 +5393,15 @@ export class ThreeDrivingEngine {
       if (ctx) {
         const cx = 256;
         const cy = 256;
-        const grad = ctx.createRadialGradient(cx, cy, 24, cx, cy, 252);
-        grad.addColorStop(0.0, '#ffffff');
-        grad.addColorStop(0.42, '#fffbe6');
-        grad.addColorStop(0.76, '#fde68a');
-        grad.addColorStop(0.94, '#fbbf24');
-        grad.addColorStop(1.0, '#f59e0b');
+        // Seamless single-tone luminous sun disc (soft feathered solar limb, no hard two-color rim)
+        const grad = ctx.createRadialGradient(cx, cy, 12, cx, cy, 248);
+        grad.addColorStop(0.0, 'rgba(255, 255, 250, 1.0)');
+        grad.addColorStop(0.55, 'rgba(255, 253, 232, 0.99)');
+        grad.addColorStop(0.82, 'rgba(254, 246, 200, 0.94)');
+        grad.addColorStop(0.94, 'rgba(254, 240, 165, 0.55)');
+        grad.addColorStop(1.0, 'rgba(254, 240, 165, 0.0)');
         ctx.fillStyle = grad;
         ctx.fillRect(0, 0, 512, 512);
-
-        // Subtle solar photosphere granulation / convection shimmer
-        for (let i = 0; i < 160; i++) {
-          const ang = (i * 2.39996) % (Math.PI * 2);
-          const rad = Math.sqrt((i + 0.5) / 160) * 218;
-          const gx = cx + Math.cos(ang) * rad;
-          const gy = cy + Math.sin(ang) * rad;
-          const gr = 10 + (i % 9) * 2.4;
-          const cell = ctx.createRadialGradient(gx, gy, 1, gx, gy, gr);
-          cell.addColorStop(0, i % 2 === 0 ? 'rgba(255,255,255,0.14)' : 'rgba(245,158,11,0.12)');
-          cell.addColorStop(1, 'rgba(255,255,255,0)');
-          ctx.fillStyle = cell;
-          ctx.beginPath();
-          ctx.arc(gx, gy, gr, 0, Math.PI * 2);
-          ctx.fill();
-        }
       }
       const tex = new THREE.CanvasTexture(c);
       tex.colorSpace = THREE.SRGBColorSpace;
@@ -5429,32 +5417,38 @@ export class ThreeDrivingEngine {
       if (ctx) {
         const cx = 256;
         const cy = 256;
-        // Limb-shaded lunar highland regolith sphere gradient
-        const baseGrad = ctx.createRadialGradient(cx - 28, cy - 28, 30, cx, cy, 256);
-        baseGrad.addColorStop(0.0, '#f8fafc');
-        baseGrad.addColorStop(0.62, '#e2e8f0');
-        baseGrad.addColorStop(0.88, '#cbd5e1');
-        baseGrad.addColorStop(1.0, '#94a3b8');
+        // Luminous silvery-white lunar disc with soft feathered anti-aliased limb
+        const baseGrad = ctx.createRadialGradient(cx - 24, cy - 24, 24, cx, cy, 248);
+        baseGrad.addColorStop(0.0, 'rgba(255, 255, 255, 1.0)');
+        baseGrad.addColorStop(0.68, 'rgba(248, 250, 252, 0.99)');
+        baseGrad.addColorStop(0.90, 'rgba(226, 232, 240, 0.92)');
+        baseGrad.addColorStop(0.97, 'rgba(226, 232, 240, 0.45)');
+        baseGrad.addColorStop(1.0, 'rgba(226, 232, 240, 0.0)');
         ctx.fillStyle = baseGrad;
         ctx.fillRect(0, 0, 512, 512);
 
-        // Basaltic Maria (dark volcanic plains resembling real near-side lunar geography)
+        ctx.save();
+        ctx.beginPath();
+        ctx.arc(cx, cy, 224, 0, Math.PI * 2);
+        ctx.clip();
+
+        // Subtle silver-slate lunar maria (soft enough that the moon gleams brightly at night)
         const maria: Array<[number, number, number, number, number, number]> = [
-          [175, 175, 72, 92, -0.35, 0.34], // Mare Imbrium / Oceanus Procellarum
-          [148, 265, 58, 76, 0.25, 0.28],
-          [295, 165, 64, 52, 0.18, 0.32], // Mare Serenitatis
-          [332, 232, 56, 48, -0.2, 0.3], // Mare Tranquillitatis
-          [385, 212, 30, 38, 0.1, 0.32], // Mare Crisium
-          [265, 290, 44, 34, 0.3, 0.24], // Mare Nectaris
+          [175, 175, 72, 92, -0.35, 0.18],
+          [148, 265, 58, 76, 0.25, 0.15],
+          [295, 165, 64, 52, 0.18, 0.17],
+          [332, 232, 56, 48, -0.2, 0.16],
+          [385, 212, 30, 38, 0.1, 0.17],
+          [265, 290, 44, 34, 0.3, 0.14],
         ];
         maria.forEach(([mx, my, rx, ry, rot, alpha]) => {
           ctx.save();
           ctx.translate(mx, my);
           ctx.rotate(rot);
           const mGrad = ctx.createRadialGradient(0, 0, 4, 0, 0, Math.max(rx, ry));
-          mGrad.addColorStop(0, `rgba(71, 85, 105, ${alpha})`);
-          mGrad.addColorStop(0.7, `rgba(100, 116, 139, ${alpha * 0.65})`);
-          mGrad.addColorStop(1, 'rgba(100, 116, 139, 0)');
+          mGrad.addColorStop(0, `rgba(148, 163, 184, ${alpha})`);
+          mGrad.addColorStop(0.7, `rgba(148, 163, 184, ${alpha * 0.55})`);
+          mGrad.addColorStop(1, 'rgba(148, 163, 184, 0)');
           ctx.fillStyle = mGrad;
           ctx.beginPath();
           ctx.ellipse(0, 0, rx, ry, 0, 0, Math.PI * 2);
@@ -5462,51 +5456,21 @@ export class ThreeDrivingEngine {
           ctx.restore();
         });
 
-        // Bright Tycho-style ejecta ray crater near southern highlands
-        ctx.save();
-        ctx.translate(238, 372);
-        for (let r = 0; r < 14; r++) {
-          const ang = (r / 14) * Math.PI * 2 + 0.18;
-          const rayLen = 65 + (r % 3) * 35;
-          const rayGrad = ctx.createLinearGradient(0, 0, Math.cos(ang) * rayLen, Math.sin(ang) * rayLen);
-          rayGrad.addColorStop(0, 'rgba(255, 255, 255, 0.36)');
-          rayGrad.addColorStop(1, 'rgba(255, 255, 255, 0)');
-          ctx.strokeStyle = rayGrad;
-          ctx.lineWidth = 2.5;
-          ctx.beginPath();
-          ctx.moveTo(0, 0);
-          ctx.lineTo(Math.cos(ang) * rayLen, Math.sin(ang) * rayLen);
-          ctx.stroke();
-        }
-        ctx.restore();
-
-        // Multi-scale shaded impact craters with bright rims & dark floors
-        for (let i = 0; i < 32; i++) {
+        // Subtle bright craters
+        for (let i = 0; i < 24; i++) {
           const h1 = Math.abs(Math.sin(i * 12.9898 + 4.14)) % 1;
           const h2 = Math.abs(Math.cos(i * 78.233 + 1.73)) % 1;
           const ang = h1 * Math.PI * 2;
-          const dist = Math.sqrt(h2) * 205;
+          const dist = Math.sqrt(h2) * 188;
           const x = cx + Math.cos(ang) * dist;
           const y = cy + Math.sin(ang) * dist;
-          const r = 6 + (i % 7) * 3.4;
-
-          ctx.fillStyle = 'rgba(71, 85, 105, 0.28)';
+          const r = 6 + (i % 6) * 3.0;
+          ctx.fillStyle = 'rgba(148, 163, 184, 0.14)';
           ctx.beginPath();
           ctx.arc(x, y, r, 0, Math.PI * 2);
           ctx.fill();
-
-          ctx.strokeStyle = 'rgba(248, 250, 252, 0.42)';
-          ctx.lineWidth = 1.6;
-          ctx.beginPath();
-          ctx.arc(x - 1, y - 1, r * 0.92, -Math.PI * 0.85, Math.PI * 0.15);
-          ctx.stroke();
-
-          ctx.strokeStyle = 'rgba(51, 65, 85, 0.35)';
-          ctx.lineWidth = 1.6;
-          ctx.beginPath();
-          ctx.arc(x + 1, y + 1, r * 0.92, Math.PI * 0.15, Math.PI * 1.15);
-          ctx.stroke();
         }
+        ctx.restore();
       }
       const tex = new THREE.CanvasTexture(c);
       tex.colorSpace = THREE.SRGBColorSpace;
@@ -5518,11 +5482,13 @@ export class ThreeDrivingEngine {
     this.sunDiscMat = new THREE.MeshBasicMaterial({
       map: makeSunPhotosphereTexture(),
       color: 0xffffff,
+      transparent: true,
+      depthWrite: false,
       fog: false,
       toneMapped: false,
     });
     const sunDisc = new THREE.Mesh(
-      new THREE.CircleGeometry(skyRadius * 0.044, 36),
+      new THREE.CircleGeometry(skyRadius * 0.048, 36),
       this.sunDiscMat
     );
     sunDisc.frustumCulled = false;
@@ -5530,10 +5496,10 @@ export class ThreeDrivingEngine {
 
     this.sunInnerHaloMat = new THREE.SpriteMaterial({
       map: makeGlowTexture([
-        [0.0, 'rgba(255,253,235,0.95)'],
-        [0.24, 'rgba(254,240,138,0.68)'],
-        [0.58, 'rgba(251,191,36,0.24)'],
-        [1.0, 'rgba(245,158,11,0)'],
+        [0.0, 'rgba(255,254,244,0.92)'],
+        [0.3, 'rgba(255,250,220,0.52)'],
+        [0.65, 'rgba(254,243,199,0.18)'],
+        [1.0, 'rgba(254,243,199,0)'],
       ]),
       color: 0xffffff,
       transparent: true,
@@ -5543,15 +5509,15 @@ export class ThreeDrivingEngine {
       toneMapped: false,
     });
     const sunInnerHalo = new THREE.Sprite(this.sunInnerHaloMat);
-    sunInnerHalo.scale.set(skyRadius * 0.19, skyRadius * 0.19, 1);
+    sunInnerHalo.scale.set(skyRadius * 0.21, skyRadius * 0.21, 1);
     sunInnerHalo.frustumCulled = false;
     sunInnerHalo.renderOrder = -8;
 
     this.sunCoronaMat = new THREE.SpriteMaterial({
       map: makeGlowTexture([
-        [0.0, 'rgba(255,244,195,0.42)'],
-        [0.4, 'rgba(251,146,60,0.18)'],
-        [1.0, 'rgba(249,115,22,0)'],
+        [0.0, 'rgba(255,251,235,0.34)'],
+        [0.45, 'rgba(254,243,199,0.14)'],
+        [1.0, 'rgba(254,243,199,0)'],
       ]),
       color: 0xffffff,
       transparent: true,
@@ -5561,7 +5527,7 @@ export class ThreeDrivingEngine {
       toneMapped: false,
     });
     const sunCorona = new THREE.Sprite(this.sunCoronaMat);
-    sunCorona.scale.set(skyRadius * 0.42, skyRadius * 0.42, 1);
+    sunCorona.scale.set(skyRadius * 0.44, skyRadius * 0.44, 1);
     sunCorona.frustumCulled = false;
     sunCorona.renderOrder = -9;
 
@@ -5570,52 +5536,53 @@ export class ThreeDrivingEngine {
     this.scene.add(this.sunGroup);
 
     this.moonGroup = new THREE.Group();
+    this.moonDiscMat = new THREE.MeshBasicMaterial({
+      map: makeMoonSurfaceTexture(),
+      color: 0xffffff,
+      transparent: true,
+      depthWrite: false,
+      fog: false,
+      toneMapped: false,
+    });
     const moonDisc = new THREE.Mesh(
-      new THREE.CircleGeometry(skyRadius * 0.037, 36),
-      new THREE.MeshBasicMaterial({
-        map: makeMoonSurfaceTexture(),
-        color: 0xf8fafc,
-        fog: false,
-        toneMapped: false,
-      })
+      new THREE.CircleGeometry(skyRadius * 0.044, 36),
+      this.moonDiscMat
     );
     moonDisc.frustumCulled = false;
     moonDisc.renderOrder = -7;
 
-    const moonInnerHalo = new THREE.Sprite(
-      new THREE.SpriteMaterial({
-        map: makeGlowTexture([
-          [0.0, 'rgba(248,250,252,0.72)'],
-          [0.32, 'rgba(203,213,225,0.34)'],
-          [0.7, 'rgba(148,163,184,0.10)'],
-          [1.0, 'rgba(148,163,184,0)'],
-        ]),
-        transparent: true,
-        blending: THREE.AdditiveBlending,
-        depthWrite: false,
-        fog: false,
-        toneMapped: false,
-      })
-    );
-    moonInnerHalo.scale.set(skyRadius * 0.14, skyRadius * 0.14, 1);
+    this.moonInnerHaloMat = new THREE.SpriteMaterial({
+      map: makeGlowTexture([
+        [0.0, 'rgba(255,255,255,0.95)'],
+        [0.28, 'rgba(224,242,254,0.58)'],
+        [0.65, 'rgba(186,230,253,0.22)'],
+        [1.0, 'rgba(147,197,253,0)'],
+      ]),
+      transparent: true,
+      blending: THREE.AdditiveBlending,
+      depthWrite: false,
+      fog: false,
+      toneMapped: false,
+    });
+    const moonInnerHalo = new THREE.Sprite(this.moonInnerHaloMat);
+    moonInnerHalo.scale.set(skyRadius * 0.22, skyRadius * 0.22, 1);
     moonInnerHalo.frustumCulled = false;
     moonInnerHalo.renderOrder = -8;
 
-    const moonIceHalo = new THREE.Sprite(
-      new THREE.SpriteMaterial({
-        map: makeGlowTexture([
-          [0.0, 'rgba(191,219,254,0.22)'],
-          [0.5, 'rgba(147,197,253,0.10)'],
-          [1.0, 'rgba(96,165,250,0)'],
-        ]),
-        transparent: true,
-        blending: THREE.AdditiveBlending,
-        depthWrite: false,
-        fog: false,
-        toneMapped: false,
-      })
-    );
-    moonIceHalo.scale.set(skyRadius * 0.30, skyRadius * 0.30, 1);
+    this.moonIceHaloMat = new THREE.SpriteMaterial({
+      map: makeGlowTexture([
+        [0.0, 'rgba(224,242,254,0.42)'],
+        [0.42, 'rgba(186,230,253,0.18)'],
+        [1.0, 'rgba(147,197,253,0)'],
+      ]),
+      transparent: true,
+      blending: THREE.AdditiveBlending,
+      depthWrite: false,
+      fog: false,
+      toneMapped: false,
+    });
+    const moonIceHalo = new THREE.Sprite(this.moonIceHaloMat);
+    moonIceHalo.scale.set(skyRadius * 0.52, skyRadius * 0.52, 1);
     moonIceHalo.frustumCulled = false;
     moonIceHalo.renderOrder = -9;
 
@@ -5897,9 +5864,16 @@ export class ThreeDrivingEngine {
       }
     }
     if (this.sunDiscMat && this.sunInnerHaloMat && this.sunCoronaMat) {
-      this.sunDiscMat.color.setHex(0xffffff).lerp(this._tmpColorB.setHex(0xffedd5), goldenFactor * 0.45);
-      this.sunInnerHaloMat.color.setHex(0xffffff).lerp(this._tmpColorB.setHex(0xfdba74), goldenFactor * 0.6);
-      this.sunCoronaMat.opacity = 0.72 + goldenFactor * 0.28;
+      this.sunDiscMat.color.setHex(0xffffff).lerp(this._tmpColorB.setHex(0xffedd5), goldenFactor * 0.38);
+      this.sunInnerHaloMat.color.setHex(0xffffff).lerp(this._tmpColorB.setHex(0xfed7aa), goldenFactor * 0.48);
+      this.sunCoronaMat.color.setHex(0xffffff).lerp(this._tmpColorB.setHex(0xfdba74), goldenFactor * 0.55);
+      this.sunCoronaMat.opacity = 0.78 + goldenFactor * 0.22;
+    }
+    if (this.moonDiscMat && this.moonInnerHaloMat && this.moonIceHaloMat) {
+      const moonClear = 1 - Math.max(0, Math.min(1, this.currentRainIntensity)) * 0.65;
+      this.moonDiscMat.opacity = moonClear;
+      this.moonInnerHaloMat.opacity = 0.96 * moonClear;
+      this.moonIceHaloMat.opacity = 0.85 * moonClear;
     }
 
     const skyRadius = this.isAndroid ? 250 : 420;
@@ -5922,7 +5896,7 @@ export class ThreeDrivingEngine {
       this.sunGroup.lookAt(this.camera.position);
     }
     if (this.moonGroup) {
-      this.moonGroup.visible = this.isNightMode && this.currentRainIntensity < 0.8;
+      this.moonGroup.visible = this.isNightMode && this.currentRainIntensity < 0.85;
       this.moonGroup.scale.setScalar(skyScale);
       this.moonGroup.position.set(
         baseCam.x + this.celestialMoonDir.x * orbitDist,
@@ -5937,16 +5911,16 @@ export class ThreeDrivingEngine {
   private applyAtmosphereColors(isNight: boolean, rainIntensity: number) {
     const r = Math.max(0, Math.min(1, rainIntensity));
     if (isNight) {
-      this._tmpColorA.setHex(0x0a1326).lerp(this._tmpColorB.setHex(0x060c1a), r * 0.7);
+      this._tmpColorA.setHex(0x0c1733).lerp(this._tmpColorB.setHex(0x060c1a), r * 0.7);
       if (this.scene.background instanceof THREE.Color) {
         this.scene.background.copy(this._tmpColorA);
       } else {
         this.scene.background = this._tmpColorA.clone();
       }
       const isLowQuality = this.graphicsQuality === 'LOW_24FPS';
-      this._tmpColorA.setHex(0x0f1c36).lerp(this._tmpColorB.setHex(0x091122), r * 0.75);
-      const nightFogScale = isLowQuality ? 1.32 : 1.0;
-      const nightFogDensity = ((this.isAndroid ? 0.0024 : 0.0019) * nightFogScale) + r * 0.0018;
+      this._tmpColorA.setHex(0x16284c).lerp(this._tmpColorB.setHex(0x091122), r * 0.75);
+      const nightFogScale = isLowQuality ? 1.25 : 1.0;
+      const nightFogDensity = ((this.isAndroid ? 0.0021 : 0.0017) * nightFogScale) + r * 0.0018;
       if (this.scene.fog instanceof THREE.FogExp2) {
         this.scene.fog.color.copy(this._tmpColorA);
         this.scene.fog.density = nightFogDensity;
@@ -5954,30 +5928,31 @@ export class ThreeDrivingEngine {
         this.scene.fog = new THREE.FogExp2(this._tmpColorA.getHex(), nightFogDensity);
       }
       if (this.renderer) {
-        this.renderer.toneMappingExposure = 1.24 - r * 0.08;
+        this.renderer.toneMappingExposure = 1.28 - r * 0.08;
       }
       if (this.scene.environment) {
-        this.scene.environmentIntensity = 0.48 - r * 0.08;
+        this.scene.environmentIntensity = 0.58 - r * 0.10;
       }
       if (this.skyDomeMat) {
-        this.skyDomeMat.uniforms.uZenithColor.value.setHex(0x071026).lerp(this._tmpColorB.setHex(0x040914), r);
-        this.skyDomeMat.uniforms.uMidColor.value.setHex(0x0e1d3d).lerp(this._tmpColorB.setHex(0x081124), r);
-        this.skyDomeMat.uniforms.uHorizonColor.value.setHex(0x1b3058).lerp(this._tmpColorB.setHex(0x101c34), r);
-        this.skyDomeMat.uniforms.uSunColor.value.setHex(0xe2e8f0);
-        this.skyDomeMat.uniforms.uSunStrength.value = 0.28 * (1 - r * 0.7);
+        this.skyDomeMat.uniforms.uZenithColor.value.setHex(0x0a1533).lerp(this._tmpColorB.setHex(0x040914), r);
+        this.skyDomeMat.uniforms.uMidColor.value.setHex(0x13254f).lerp(this._tmpColorB.setHex(0x081124), r);
+        this.skyDomeMat.uniforms.uHorizonColor.value.setHex(0x223c6b).lerp(this._tmpColorB.setHex(0x101c34), r);
+        this.skyDomeMat.uniforms.uSunColor.value.setHex(0xe0f2fe);
+        this.skyDomeMat.uniforms.uSunStrength.value = 0.72 * (1 - r * 0.72);
+        this.skyDomeMat.uniforms.uStarStrength.value = 1.0 - r * 0.85;
       }
       if (this.ambientLight) {
-        this.ambientLight.color.setHex(0x64748b);
-        this.ambientLight.intensity = (isLowQuality ? 0.88 : 0.72) - r * 0.08;
+        this.ambientLight.color.setHex(0x94a3b8);
+        this.ambientLight.intensity = (isLowQuality ? 0.98 : 0.86) - r * 0.12;
       }
       if (this.sunLight) {
-        this.sunLight.color.setHex(0xcbd5e1);
-        this.sunLight.intensity = 0.95 - r * 0.12;
+        this.sunLight.color.setHex(0xe0f2fe);
+        this.sunLight.intensity = 1.42 - r * 0.22;
       }
       if (this.skyLight) {
-        this.skyLight.color.setHex(0x475569);
-        this.skyLight.groundColor.setHex(0x334155);
-        this.skyLight.intensity = 0.78 - r * 0.10;
+        this.skyLight.color.setHex(0x6b8bb8);
+        this.skyLight.groundColor.setHex(0x3f4e63);
+        this.skyLight.intensity = 0.96 - r * 0.14;
       }
     } else {
       this._tmpColorA.setHex(0x0ea5e9).lerp(this._tmpColorB.setHex(0x475569), r * 0.85);
@@ -6014,6 +5989,7 @@ export class ThreeDrivingEngine {
         this.skyDomeMat.uniforms.uHorizonColor.value.setHex(0x7dd3fc).lerp(this._tmpColorB.setHex(0x64748b), r * 0.88);
         this.skyDomeMat.uniforms.uSunColor.value.setHex(0xfffbeb).lerp(this._tmpColorB.setHex(0xcbd5e1), r);
         this.skyDomeMat.uniforms.uSunStrength.value = 1.0 * (1 - r * 0.82);
+        this.skyDomeMat.uniforms.uStarStrength.value = 0.0;
       }
       if (this.ambientLight) {
         this.ambientLight.color.setHex(0xf0f9ff).lerp(this._tmpColorB.setHex(0x94a3b8), r * 0.75);
@@ -19221,7 +19197,7 @@ export class ThreeDrivingEngine {
         name: 'Aunty Folake',
         junctionName: 'Ikeja Along Bus Stop',
         z: 720,
-        x: 16.0, // Right roadside sidewalk
+        x: 26.8, // Raised East sidewalk cleanly outside the 48m highway
         umbrellaColor: 0x16a34a, // OPay Green
         fringeColor: 0xf8fafc, // White
         themeHex: '#16a34a',
@@ -19230,8 +19206,8 @@ export class ThreeDrivingEngine {
         id: 'pos-maryland',
         name: 'Mama Chidinma',
         junctionName: 'Maryland Bus Stop',
-        z: 2020,
-        x: -16.0, // Left roadside sidewalk
+        z: 2660,
+        x: -26.8, // Raised West sidewalk cleanly outside the 48m highway
         umbrellaColor: 0xfacc15, // MTN Yellow
         fringeColor: 0x0284c7, // Blue
         themeHex: '#facc15',
@@ -19240,8 +19216,8 @@ export class ThreeDrivingEngine {
         id: 'pos-oshodi',
         name: 'Aunty Blessing',
         junctionName: 'Oshodi Underbridge',
-        z: 2900,
-        x: 16.0, // Right roadside
+        z: 1925,
+        x: 26.8, // Raised East sidewalk outside Oshodi terminal curb
         umbrellaColor: 0xdc2626, // Airtel Red
         fringeColor: 0xf8fafc, // White
         themeHex: '#dc2626',
@@ -19250,8 +19226,8 @@ export class ThreeDrivingEngine {
         id: 'pos-ojuelegba',
         name: 'Iya Moria',
         junctionName: 'Ojuelegba Underbridge',
-        z: 3360,
-        x: -16.0, // Left roadside
+        z: 4322,
+        x: -26.8, // Raised West sidewalk at Ojuelegba (removed from center of road)
         umbrellaColor: 0x059669, // Lagos Green
         fringeColor: 0xfacc15, // Yellow
         themeHex: '#059669',
@@ -32845,11 +32821,7 @@ export class ThreeDrivingEngine {
       this.camera.position.set(0, 6, -12);
     }
     if (this.skyDomeMesh) {
-      this.skyDomeMesh.position.set(
-        this.camera.position.x,
-        Math.max(0, this.camera.position.y * 0.25),
-        this.camera.position.z
-      );
+      this.skyDomeMesh.position.copy(this.camera.position);
     }
     if (this.graphicsQuality !== 'LOW_24FPS' || this.mirrorRenderTick % 6 === 0) {
       this.updateSkyCelestials(params.worldMinutes);
@@ -38944,6 +38916,9 @@ export class ThreeDrivingEngine {
     this.sunDiscMat = null;
     this.sunInnerHaloMat = null;
     this.sunCoronaMat = null;
+    this.moonDiscMat = null;
+    this.moonInnerHaloMat = null;
+    this.moonIceHaloMat = null;
     for (const tex of this.celestialTextures) {
       try {
         tex.dispose();

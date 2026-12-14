@@ -14,7 +14,6 @@ import {
   Lightbulb,
   LogOut,
   MapPin,
-  Power,
   RotateCcw,
   Smartphone,
   Sparkles,
@@ -342,10 +341,7 @@ export const HotelShortLet2D: React.FC<HotelShortLet2DProps> = ({
   );
   const [activePoseUi, setActivePoseUi] = useState<AvatarPoseMode>('STAND');
 
-  // Hotel / Lodge / Shortlet Power System states
-  const [masterBreakerOn, setMasterBreakerOn] = useState<boolean>(true);
-  const [backupGenOn, setBackupGenOn] = useState<boolean>(() => powerSpec.defaultGenOn);
-  const [solarInverterOn, setSolarInverterOn] = useState<boolean>(() => powerSpec.hasInverterSolar);
+  // Hotel / Lodge / Shortlet Power states (automatically powered once guest pays for room/apartment)
   const [lightsOn, setLightsOn] = useState<boolean>(true);
   const [acOn, setAcOn] = useState<boolean>(true);
   const [tvActive, setTvActive] = useState<boolean>(true);
@@ -399,39 +395,16 @@ export const HotelShortLet2D: React.FC<HotelShortLet2DProps> = ({
   const curDay = gameState.dayNumber || 1;
   const hasLaptopAvailableHere = Boolean(laptopOwned && (laptopInBag || isLaptopPlacedOnTable));
 
-  // Simulated Lagos NEPA Grid Window based on in-game clock & hotel band reliability
-  const nepaGridOnline = useMemo(() => {
-    const worldHour = Math.floor(((gameState.worldMinutes ?? 480) % 1440) / 60);
-    if (hotel.id === 'hotel-yaba-budget') {
-      // Band B Yaba shortlet: light out during afternoon load-shedding (12-16h) & late night (2-5h)
-      return !((worldHour >= 12 && worldHour <= 16) || (worldHour >= 2 && worldHour <= 5));
-    }
-    if (hotel.id === 'hotel-ikeja-airport') {
-      return !(worldHour >= 13 && worldHour <= 15);
-    }
-    return true;
-  }, [gameState.worldMinutes, hotel.id]);
-
-  const activePowerSource: 'NEPA' | 'SOLAR' | 'GEN' | 'OFF' = !masterBreakerOn
-    ? 'OFF'
-    : nepaGridOnline
-    ? 'NEPA'
-    : solarInverterOn && powerSpec.hasInverterSolar
-    ? 'SOLAR'
-    : backupGenOn
-    ? 'GEN'
-    : 'OFF';
-  const effectivePowerOnline = activePowerSource !== 'OFF';
+  // Lodge / short-let apartments automatically power & light up once the guest pays/checks in
+  const activePowerSource: 'CENTRAL' | 'STANDBY' = isBookedHere ? 'CENTRAL' : 'STANDBY';
+  const effectivePowerOnline = isBookedHere;
 
   useEffect(() => {
     if (!isOpen) return;
-    setMasterBreakerOn(true);
-    setBackupGenOn(powerSpec.defaultGenOn);
-    setSolarInverterOn(powerSpec.hasInverterSolar);
     setLightsOn(true);
     setAcOn(true);
     setTvActive(true);
-  }, [isOpen, hotel.id, powerSpec.defaultGenOn, powerSpec.hasInverterSolar]);
+  }, [isOpen, hotel.id, isBookedHere]);
 
   useEffect(() => {
     if (isOpen) {
@@ -511,16 +484,8 @@ export const HotelShortLet2D: React.FC<HotelShortLet2DProps> = ({
       refs.acLedMat.emissiveIntensity = effectivePowerOnline && acOn ? 1.4 : 0.25;
     }
     if (refs.breakerLedMat) {
-      refs.breakerLedMat.emissive.set(
-        activePowerSource === 'NEPA'
-          ? '#10b981'
-          : activePowerSource === 'SOLAR'
-          ? '#f59e0b'
-          : activePowerSource === 'GEN'
-          ? '#38bdf8'
-          : '#ef4444'
-      );
-      refs.breakerLedMat.emissiveIntensity = effectivePowerOnline ? 1.6 : 0.7;
+      refs.breakerLedMat.emissive.set(effectivePowerOnline ? '#10b981' : '#f59e0b');
+      refs.breakerLedMat.emissiveIntensity = effectivePowerOnline ? 1.6 : 0.45;
     }
     if (refs.laptopScreenMat) {
       refs.laptopScreenMat.emissiveIntensity = effectivePowerOnline
@@ -595,10 +560,8 @@ export const HotelShortLet2D: React.FC<HotelShortLet2DProps> = ({
     soundEngine.playCoin();
     if (!isBookedHere) {
       showToast(`💻 Set laptop on ${isRooftopPoolFloor ? 'Cabana Table' : suiteArch.workSpot.label} (Check in for suite Wi-Fi & power!).`);
-    } else if (!effectivePowerOnline) {
-      showToast(`🔋 Suite power is OFF — switch ON Backup Gen or Master Power to charge your Laptop!`);
     } else {
-      showToast(`💻 Plugged laptop into ${isRooftopPoolFloor ? 'Rooftop Cabana Table' : suiteArch.workSpot.label} (${activePowerSource} Power)!`);
+      showToast(`💻 Plugged laptop into ${isRooftopPoolFloor ? 'Rooftop Cabana Table' : suiteArch.workSpot.label} (Suite Power Active)!`);
     }
     onOpenLaptop?.();
   };
@@ -1948,7 +1911,7 @@ export const HotelShortLet2D: React.FC<HotelShortLet2DProps> = ({
       return;
     }
     if (!effectivePowerOnline) {
-      showToast('🌑 No Power! Switch ON Backup Gen or Master Power to watch Cable TV.');
+      showToast('🔑 Check in at reception first — room power & TV turn on automatically once you pay!');
       return;
     }
     setTvActive(true);
@@ -1966,29 +1929,7 @@ export const HotelShortLet2D: React.FC<HotelShortLet2DProps> = ({
       energy: Math.min(100, (gameState.needs?.energy ?? 75) + (acOn ? 12 : 8)),
     });
     onAdvanceTime?.(30, false, false);
-    showToast(`📺 Relaxed on lounge seating watching DSTV (${activePowerSource} Power${acOn ? ' · Split AC Cool' : ''}) (+32% Fun)!`);
-  };
-
-  const handleToggleGenerator = () => {
-    soundEngine.playCoin();
-    setBackupGenOn((prev) => {
-      const next = !prev;
-      showToast(
-        next
-          ? `🔌 ${powerSpec.backupLabel} STARTED! Suite power & AC backup active.`
-          : `🛑 ${powerSpec.backupLabel} switched OFF.`
-      );
-      return next;
-    });
-  };
-
-  const handleToggleMasterBreaker = () => {
-    soundEngine.playCoin();
-    setMasterBreakerOn((prev) => {
-      const next = !prev;
-      showToast(next ? '⚡ Master Suite Power Breaker ON!' : '🌑 Master Suite Breaker OFF (Power Saver).');
-      return next;
-    });
+    showToast(`📺 Relaxed on lounge seating watching DSTV (${acOn ? 'Split AC Cool' : 'Suite Powered'}) (+32% Fun)!`);
   };
 
   return (
@@ -2030,31 +1971,21 @@ export const HotelShortLet2D: React.FC<HotelShortLet2DProps> = ({
                     : 'Executive Suite Preview'}
               </span>
             </div>
-            <button
-              type="button"
-              onClick={handleToggleMasterBreaker}
-              className={`px-2.5 py-1.5 rounded-xl border text-[11px] font-mono font-bold flex items-center gap-1 cursor-pointer ${
-                activePowerSource === 'NEPA'
+            <div
+              className={`px-2.5 py-1.5 rounded-xl border text-[11px] font-mono font-bold flex items-center gap-1 ${
+                effectivePowerOnline
                   ? 'bg-emerald-950/80 border-emerald-500/50 text-emerald-300'
-                  : activePowerSource === 'SOLAR'
-                  ? 'bg-amber-950/80 border-amber-400/50 text-amber-300'
-                  : activePowerSource === 'GEN'
-                  ? 'bg-sky-950/80 border-sky-400/50 text-sky-300'
-                  : 'bg-rose-950/85 border-rose-500/60 text-rose-300'
+                  : 'bg-stone-900 border-amber-400/35 text-amber-300'
               }`}
-              title="Click to toggle Master Suite Power Breaker"
+              title="Lodge electricity & lighting power up automatically once your room is paid for"
             >
               <Zap className="w-3 h-3" />
               <span>
-                {activePowerSource === 'NEPA'
-                  ? `${powerSpec.gridBand} ON`
-                  : activePowerSource === 'SOLAR'
-                  ? 'Solar Inverter ON'
-                  : activePowerSource === 'GEN'
-                  ? `${powerSpec.backupLabel} ON`
-                  : 'POWER OFF'}
+                {effectivePowerOnline
+                  ? `${powerSpec.badgeText.replace(/^[^\w]+/, '')} · Auto-Lit`
+                  : 'Pay Room to Power Suite'}
               </span>
-            </button>
+            </div>
           </div>
 
           <div className="flex items-center justify-center md:justify-end gap-1.5 flex-wrap">
@@ -2374,37 +2305,7 @@ export const HotelShortLet2D: React.FC<HotelShortLet2DProps> = ({
                 <span>Cable TV</span>
               </button>
 
-              {/* Hotel / Lodge / Shortlet Power & Utility Controls */}
-              <button
-                type="button"
-                onClick={handleToggleGenerator}
-                className={`px-3 py-2 rounded-xl border font-bold text-xs flex items-center gap-1.5 cursor-pointer ${
-                  backupGenOn
-                    ? 'bg-sky-500/20 hover:bg-sky-500/30 border-sky-400/60 text-sky-200'
-                    : 'bg-stone-900 hover:bg-stone-800 border-stone-700 text-stone-400'
-                }`}
-              >
-                <Power className="w-3.5 h-3.5" />
-                <span>{powerSpec.backupLabel}: {backupGenOn ? 'ON' : 'OFF'}</span>
-              </button>
-
-              {powerSpec.hasInverterSolar && (
-                <button
-                  type="button"
-                  onClick={() => {
-                    soundEngine.playCoin();
-                    setSolarInverterOn((v) => !v);
-                  }}
-                  className={`px-3 py-2 rounded-xl border font-bold text-xs flex items-center gap-1.5 cursor-pointer ${
-                    solarInverterOn
-                      ? 'bg-amber-500/20 hover:bg-amber-500/30 border-amber-400/60 text-amber-200'
-                      : 'bg-stone-900 hover:bg-stone-800 border-stone-700 text-stone-400'
-                  }`}
-                >
-                  <Zap className="w-3.5 h-3.5" />
-                  <span>Solar Inverter: {solarInverterOn ? 'ON' : 'OFF'}</span>
-                </button>
-              )}
+              {/* Suite Lights & AC Room Comfort Controls (no manual gen/solar toggles inside paid lodges) */}
 
               <button
                 type="button"
