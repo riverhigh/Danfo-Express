@@ -237,7 +237,6 @@ export const PumpAppView: React.FC<PumpAppViewProps> = ({
     lpgCylindersOwned,
   ]);
 
-  // Keep a valid destination selected whenever fuelKind or availability changes
   useEffect(() => {
     const firstAvail = destinations.find((d) => d.available) || destinations[0];
     if (firstAvail) {
@@ -293,32 +292,32 @@ export const PumpAppView: React.FC<PumpAppViewProps> = ({
   };
 
   return (
-    <div className="space-y-3 text-white pb-6">
+    <div className="space-y-3 text-slate-900 pb-6">
       {/* Header Banner */}
-      <div className={`rounded-2xl bg-gradient-to-br ${product.accent} p-3.5 border border-white/20 shadow-lg space-y-1.5`}>
+      <div className="rounded-2xl bg-orange-50 border border-orange-200 p-3.5 shadow-xs space-y-1.5">
         <div className="flex items-center justify-between gap-2">
           <div className="flex items-center gap-2">
-            <div className="w-8 h-8 rounded-xl bg-black/30 flex items-center justify-center">
+            <div className="w-8 h-8 rounded-xl bg-orange-500 flex items-center justify-center">
               <Truck className="w-4 h-4 text-white" />
             </div>
             <div>
-              <div className="text-xs font-black text-white uppercase tracking-wider">Pump Express</div>
-              <div className="text-[10px] text-white/85 font-mono">Doorstep Diesel, Fuel &amp; Gas</div>
+              <div className="text-xs font-black text-slate-900">Pump Express</div>
+              <div className="text-[10.5px] text-slate-600">Doorstep Diesel, Fuel &amp; Gas</div>
             </div>
           </div>
-          <span className="px-2 py-0.5 rounded-lg bg-black/35 border border-white/20 text-[9.5px] font-mono font-black text-amber-200">
-            ₦150k / TRIP
+          <span className="px-2 py-0.5 rounded-full bg-white border border-orange-200 text-[10px] font-bold text-orange-700">
+            ₦150k / trip
           </span>
         </div>
-        <p className="text-[10.5px] text-white/90 leading-snug">{product.description}</p>
+        <p className="text-[10.5px] text-slate-600 leading-snug">{product.description}</p>
       </div>
 
       {feedback && (
         <div
-          className={`rounded-xl px-3 py-2 text-[11px] font-bold border ${
+          className={`rounded-xl px-3 py-2 text-[11px] font-semibold border ${
             feedback.ok
-              ? 'bg-emerald-500/20 border-emerald-400/50 text-emerald-200'
-              : 'bg-rose-500/20 border-rose-400/50 text-rose-200'
+              ? 'bg-emerald-50 border-emerald-200 text-emerald-800'
+              : 'bg-rose-50 border-rose-200 text-rose-700'
           }`}
         >
           {feedback.msg}
@@ -339,20 +338,20 @@ export const PumpAppView: React.FC<PumpAppViewProps> = ({
                 setFuelKind(kind);
                 setFeedback(null);
               }}
-              className={`p-2 rounded-xl border text-left cursor-pointer transition ${
+              className={`p-2.5 rounded-xl border text-left cursor-pointer transition ${
                 active
-                  ? 'bg-amber-400 border-amber-300 text-stone-950'
-                  : 'bg-stone-900 border-stone-800 text-stone-300 hover:border-stone-600'
+                  ? 'bg-orange-500 border-orange-500 text-white shadow-xs'
+                  : 'bg-white border-slate-200 text-slate-700 hover:border-orange-300'
               }`}
             >
               <div className="flex items-center justify-between gap-1">
                 <Icon className="w-3.5 h-3.5 shrink-0" />
-                <span className="text-[9.5px] font-mono font-black">
+                <span className="text-[9.5px] font-bold">
                   ₦{spec.pricePerLiterNaira.toLocaleString()}/L
                 </span>
               </div>
               <div className="text-[11px] font-black mt-1 truncate">
-                {kind === 'DIESEL' ? 'Diesel' : kind === 'FUEL' ? 'Fuel / PMS' : 'Cooking Gas'}
+                {kind === 'DIESEL' ? 'Diesel' : kind === 'FUEL' ? 'Petrol' : 'Cooking Gas'}
               </div>
             </button>
           );
@@ -360,9 +359,9 @@ export const PumpAppView: React.FC<PumpAppViewProps> = ({
       </div>
 
       {/* Destination Tank Selector */}
-      <div className="rounded-2xl bg-stone-900 border border-stone-800 p-3 space-y-2">
-        <div className="text-[10px] font-mono font-black uppercase tracking-wider text-stone-400">
-          1. Select Delivery Tank / Destination
+      <div className="rounded-2xl bg-white border border-slate-200 p-3 space-y-2 shadow-xs">
+        <div className="text-[10.5px] font-bold uppercase tracking-wider text-slate-500">
+          1. Select Tank
         </div>
         <div className="space-y-1.5">
           {destinations.map((dest) => {
@@ -388,29 +387,29 @@ export const PumpAppView: React.FC<PumpAppViewProps> = ({
                 onClick={() => setSelectedDestKey(key)}
                 className={`w-full p-2.5 rounded-xl border text-left transition cursor-pointer disabled:opacity-45 disabled:cursor-not-allowed ${
                   isSelected && dest.available
-                    ? 'bg-amber-500/15 border-amber-400 text-white'
-                    : 'bg-stone-950 border-stone-800 text-stone-300 hover:border-stone-700'
+                    ? 'bg-orange-50 border-orange-400 text-slate-900'
+                    : 'bg-slate-50 border-slate-200 text-slate-700 hover:border-slate-300'
                 }`}
               >
                 <div className="flex items-center justify-between gap-2">
                   <div className="flex items-center gap-2 min-w-0">
-                    <DestIcon className="w-4 h-4 text-amber-300 shrink-0" />
+                    <DestIcon className="w-4 h-4 text-orange-500 shrink-0" />
                     <div className="min-w-0">
                       <div className="text-xs font-bold truncate">{dest.label}</div>
-                      <div className="text-[10px] font-mono text-stone-400 truncate">{dest.subLabel}</div>
+                      <div className="text-[10px] text-slate-500 truncate">{dest.subLabel}</div>
                     </div>
                   </div>
                   {dest.disabledReason ? (
-                    <span className="px-2 py-0.5 rounded bg-stone-800 text-[9px] font-mono text-stone-400 shrink-0">
+                    <span className="px-2 py-0.5 rounded-full bg-slate-200 text-[9px] font-bold text-slate-600 shrink-0">
                       {dest.disabledReason}
                     </span>
                   ) : isSelected ? (
-                    <CheckCircle2 className="w-4 h-4 text-amber-400 shrink-0" />
+                    <CheckCircle2 className="w-4 h-4 text-orange-500 shrink-0" />
                   ) : null}
                 </div>
                 {dest.targetKind !== 'COOKING_GAS' && dest.maxLiters > 0 && dest.available && (
-                  <div className="mt-1.5 w-full h-1.5 bg-stone-800 rounded-full overflow-hidden">
-                    <div className="h-full bg-amber-400" style={{ width: `${fillPct}%` }} />
+                  <div className="mt-1.5 w-full h-1.5 bg-slate-200 rounded-full overflow-hidden">
+                    <div className="h-full bg-orange-500" style={{ width: `${fillPct}%` }} />
                   </div>
                 )}
               </button>
@@ -420,29 +419,29 @@ export const PumpAppView: React.FC<PumpAppViewProps> = ({
       </div>
 
       {/* Quantity in Liters or Gallons */}
-      <div className="rounded-2xl bg-stone-900 border border-stone-800 p-3 space-y-2.5">
+      <div className="rounded-2xl bg-white border border-slate-200 p-3 space-y-2.5 shadow-xs">
         <div className="flex items-center justify-between gap-2">
-          <span className="text-[10px] font-mono font-black uppercase tracking-wider text-stone-400">
+          <span className="text-[10.5px] font-bold uppercase tracking-wider text-slate-500">
             2. Quantity ({unit === 'LITERS' ? 'Liters' : 'Gallons'})
           </span>
-          <div className="flex items-center gap-1 bg-stone-950 rounded-lg p-0.5 border border-stone-800">
+          <div className="flex items-center gap-1 bg-slate-100 rounded-lg p-0.5">
             <button
               type="button"
               onClick={() => handleToggleUnit('LITERS')}
-              className={`px-2.5 py-1 rounded-md text-[10px] font-mono font-black cursor-pointer ${
-                unit === 'LITERS' ? 'bg-amber-400 text-stone-950' : 'text-stone-400 hover:text-white'
+              className={`px-2.5 py-1 rounded-md text-[10px] font-bold cursor-pointer ${
+                unit === 'LITERS' ? 'bg-orange-500 text-white' : 'text-slate-600 hover:text-slate-900'
               }`}
             >
-              Liters (L)
+              Liters
             </button>
             <button
               type="button"
               onClick={() => handleToggleUnit('GALLONS')}
-              className={`px-2.5 py-1 rounded-md text-[10px] font-mono font-black cursor-pointer ${
-                unit === 'GALLONS' ? 'bg-amber-400 text-stone-950' : 'text-stone-400 hover:text-white'
+              className={`px-2.5 py-1 rounded-md text-[10px] font-bold cursor-pointer ${
+                unit === 'GALLONS' ? 'bg-orange-500 text-white' : 'text-slate-600 hover:text-slate-900'
               }`}
             >
-              Gallons (gal)
+              Gallons
             </button>
           </div>
         </div>
@@ -454,7 +453,7 @@ export const PumpAppView: React.FC<PumpAppViewProps> = ({
             step="any"
             value={amountInput}
             onChange={(e) => setAmountInput(e.target.value)}
-            className="flex-1 bg-stone-950 border border-stone-700 rounded-xl px-3 py-2 text-sm font-mono font-black text-white tabular-nums outline-none focus:border-amber-400"
+            className="flex-1 bg-slate-50 border border-slate-200 rounded-xl px-3 py-2 text-sm font-black text-slate-900 tabular-nums outline-none focus:border-orange-500"
           />
           {selectedDest && selectedDest.available && selectedDest.targetKind !== 'COOKING_GAS' && selectedDest.freeLiters > 0 && (
             <button
@@ -466,7 +465,7 @@ export const PumpAppView: React.FC<PumpAppViewProps> = ({
                     : selectedDest.freeLiters.toFixed(1);
                 setAmountInput(val);
               }}
-              className="px-3 py-2 rounded-xl bg-amber-500/20 hover:bg-amber-500/30 border border-amber-400/50 text-amber-200 text-[11px] font-black cursor-pointer shrink-0"
+              className="px-3 py-2 rounded-xl bg-orange-50 hover:bg-orange-100 border border-orange-200 text-orange-700 text-[11px] font-bold cursor-pointer shrink-0"
             >
               Fill Tank
             </button>
@@ -479,19 +478,19 @@ export const PumpAppView: React.FC<PumpAppViewProps> = ({
               key={preset}
               type="button"
               onClick={() => setAmountInput(String(preset))}
-              className="py-1.5 rounded-lg bg-stone-950 hover:bg-stone-800 border border-stone-800 text-[10.5px] font-mono font-bold text-stone-200 cursor-pointer tabular-nums"
+              className="py-1.5 rounded-xl bg-slate-50 hover:bg-slate-100 border border-slate-200 text-[10.5px] font-bold text-slate-700 cursor-pointer tabular-nums"
             >
               {preset} {unit === 'GALLONS' ? 'gal' : 'L'}
             </button>
           ))}
         </div>
 
-        <div className="text-[10.5px] font-mono text-stone-400 flex items-center justify-between">
+        <div className="text-[10.5px] text-slate-500 flex items-center justify-between">
           <span>
-            Volume: <strong className="text-white">{effectiveLiters.toFixed(1)} L</strong> ({effectiveGallons.toFixed(2)} gal)
+            Volume: <strong className="text-slate-900">{effectiveLiters.toFixed(1)} L</strong> ({effectiveGallons.toFixed(2)} gal)
           </span>
           {fuelKind === 'GAS' && (
-            <span className="text-sky-300">
+            <span className="text-sky-700 font-semibold">
               ~{Math.max(1, Math.round(effectiveLiters / 12.5))}x 12.5kg cylinder(s)
             </span>
           )}
@@ -499,43 +498,43 @@ export const PumpAppView: React.FC<PumpAppViewProps> = ({
       </div>
 
       {/* Checkout Breakdown */}
-      <div className="rounded-2xl bg-stone-900 border border-amber-400/35 p-3 space-y-2.5">
+      <div className="rounded-2xl bg-white border border-orange-200 p-3.5 space-y-2.5 shadow-xs">
         <div className="flex items-center justify-between gap-2">
-          <span className="text-[10px] font-mono font-black uppercase tracking-wider text-amber-300">
-            3. Tanker Dispatch Summary
+          <span className="text-[10.5px] font-bold uppercase tracking-wider text-orange-700">
+            3. Summary
           </span>
-          <div className="flex items-center gap-1 bg-stone-950 rounded-lg p-0.5 border border-stone-800">
+          <div className="flex items-center gap-1 bg-slate-100 rounded-lg p-0.5">
             {(['BANK', 'WALLET'] as const).map((src) => (
               <button
                 key={src}
                 type="button"
                 onClick={() => setPayFrom(src)}
-                className={`px-2 py-0.5 rounded-md text-[9.5px] font-mono font-black cursor-pointer ${
-                  payFrom === src ? 'bg-emerald-400 text-stone-950' : 'text-stone-400 hover:text-white'
+                className={`px-2 py-0.5 rounded-md text-[10px] font-bold cursor-pointer ${
+                  payFrom === src ? 'bg-emerald-500 text-white' : 'text-slate-600'
                 }`}
               >
                 {src === 'BANK'
-                  ? `Bank ₦${bankBalanceNaira.toLocaleString()}`
-                  : `Cash ₦${walletNaira.toLocaleString()}`}
+                  ? `Bank ₦${Math.round(bankBalanceNaira / 1000)}k`
+                  : `Cash ₦${Math.round(walletNaira / 1000)}k`}
               </button>
             ))}
           </div>
         </div>
 
-        <div className="space-y-1 text-xs font-mono">
-          <div className="flex items-center justify-between text-stone-300">
+        <div className="space-y-1 text-xs">
+          <div className="flex items-center justify-between text-slate-600">
             <span>
               {product.shortLabel} ({effectiveLiters.toFixed(1)}L @ ₦{product.pricePerLiterNaira.toLocaleString()}/L)
             </span>
-            <span className="font-bold text-white">₦{fuelCostNaira.toLocaleString()}</span>
+            <span className="font-bold text-slate-900">₦{fuelCostNaira.toLocaleString()}</span>
           </div>
-          <div className="flex items-center justify-between text-amber-300">
-            <span>Pump Delivery Trip Fee</span>
+          <div className="flex items-center justify-between text-orange-600">
+            <span>Delivery Fee</span>
             <span className="font-bold">+₦{PUMP_DELIVERY_TRIP_FEE_NAIRA.toLocaleString()}</span>
           </div>
-          <div className="flex items-center justify-between pt-1.5 border-t border-stone-800 text-sm font-black">
-            <span className="text-white">Total Payable</span>
-            <span className="text-emerald-300">₦{totalOrderNaira.toLocaleString()}</span>
+          <div className="flex items-center justify-between pt-1.5 border-t border-slate-100 text-sm font-black">
+            <span className="text-slate-900">Total</span>
+            <span className="text-emerald-700">₦{totalOrderNaira.toLocaleString()}</span>
           </div>
         </div>
 
@@ -555,39 +554,38 @@ export const PumpAppView: React.FC<PumpAppViewProps> = ({
             if (res.ok) soundEngine.playUpgradeChime();
             setFeedback({ ok: res.ok, msg: res.msg });
           }}
-          className="w-full py-2.5 rounded-xl bg-amber-400 hover:bg-amber-300 disabled:bg-stone-800 disabled:text-stone-500 text-stone-950 font-black text-xs cursor-pointer transition shadow"
+          className="w-full py-2.5 rounded-xl bg-orange-500 hover:bg-orange-600 disabled:bg-slate-200 disabled:text-slate-400 text-white font-bold text-xs cursor-pointer transition shadow-xs"
         >
           {!selectedDest?.available
-            ? 'Select an Available Tank Above'
+            ? 'Select an Available Tank'
             : !canAfford
-              ? `Insufficient ${payFrom === 'BANK' ? 'Bank' : 'Wallet'} Balance`
-              : `Dispatch Pump Tanker · ₦${totalOrderNaira.toLocaleString()}`}
+              ? `Insufficient ${payFrom === 'BANK' ? 'Bank' : 'Cash'} Balance`
+              : `Order Delivery · ₦${totalOrderNaira.toLocaleString()}`}
         </button>
       </div>
 
       {/* Delivery Receipts */}
       {pumpDeliveries.length > 0 && (
-        <div className="rounded-2xl bg-stone-900 border border-stone-800 p-3 space-y-2">
-          <div className="text-[10px] font-mono font-black uppercase tracking-wider text-stone-400 flex items-center gap-1.5">
+        <div className="rounded-2xl bg-white border border-slate-200 p-3 space-y-2 shadow-xs">
+          <div className="text-[10.5px] font-bold uppercase tracking-wider text-slate-500 flex items-center gap-1.5">
             <Receipt className="w-3.5 h-3.5" />
-            <span>Recent Pump Deliveries</span>
+            <span>Recent Deliveries</span>
           </div>
           <div className="space-y-1.5">
             {pumpDeliveries.slice(0, 6).map((rec) => (
               <div
                 key={rec.id}
-                className="p-2 rounded-xl bg-stone-950 border border-stone-800 flex items-center justify-between gap-2 text-[10.5px]"
+                className="p-2.5 rounded-xl bg-slate-50 border border-slate-100 flex items-center justify-between gap-2 text-[10.5px]"
               >
                 <div className="min-w-0">
-                  <div className="font-bold text-white truncate">
-                    {PUMP_FUEL_PRODUCTS[rec.fuelKind]?.shortLabel || rec.fuelKind} · {rec.deliveredLiters.toFixed(1)}L (
-                    {litersToGallons(rec.deliveredLiters).toFixed(1)} gal)
+                  <div className="font-bold text-slate-900 truncate">
+                    {PUMP_FUEL_PRODUCTS[rec.fuelKind]?.shortLabel || rec.fuelKind} · {rec.deliveredLiters.toFixed(1)}L
                   </div>
-                  <div className="text-[9.5px] font-mono text-stone-400 truncate">
-                    ➔ {rec.targetLabel} · Day {rec.dayNumber} {rec.time}
+                  <div className="text-[9.5px] text-slate-500 truncate">
+                    {rec.targetLabel} · Day {rec.dayNumber}
                   </div>
                 </div>
-                <span className="font-mono font-black text-amber-300 shrink-0">
+                <span className="font-bold text-orange-600 shrink-0">
                   ₦{rec.totalPaidNaira.toLocaleString()}
                 </span>
               </div>

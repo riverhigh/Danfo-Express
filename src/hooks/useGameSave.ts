@@ -88,6 +88,7 @@ import {
   generateUniqueLagosPhoneNumber,
   format7DigitPhone,
   normalizePhoneDigits,
+  isValidDownloadableAppId,
 } from '../game/digitalEcosystem';
 
 export interface SaveData {
@@ -1546,23 +1547,7 @@ function normalizeSave(raw: any): SaveData {
         : 180,
     firstPrepaidPromoClaimed: Boolean(parsed.firstPrepaidPromoClaimed),
     downloadedPhoneApps: Array.isArray(parsed.downloadedPhoneApps)
-      ? Array.from(
-          new Set(
-            parsed.downloadedPhoneApps.filter(
-              (id: unknown): id is DownloadableAppId =>
-                id === 'qcash' ||
-                id === 'indrive' ||
-                id === 'outdrive_pro' ||
-                id === 'naijavest' ||
-                id === '9ja_stocks' ||
-                id === 'ads_app' ||
-                id === 'mybiz' ||
-                id === 'spaces' ||
-                id === 'solar_hub' ||
-                id === 'ytube'
-            )
-          )
-        )
+      ? Array.from(new Set(parsed.downloadedPhoneApps.filter(isValidDownloadableAppId)))
       : [],
     ownedLaptopSoftware: (() => {
       const validSoft = new Set<LaptopSoftwareId>([

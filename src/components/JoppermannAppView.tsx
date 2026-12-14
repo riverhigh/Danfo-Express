@@ -191,64 +191,61 @@ export const JoppermannAppView: React.FC<JoppermannAppViewProps> = ({
   const totalDailyBoost = officeEmployees.reduce((sum, e) => sum + e.dailyRevenueBoostNaira, 0);
 
   return (
-    <div className="space-y-3 text-white pb-6">
+    <div className="space-y-3 text-slate-900 pb-6">
       {/* Header Banner */}
-      <div className="rounded-2xl bg-gradient-to-br from-emerald-900 via-teal-950 to-slate-950 border border-emerald-400/40 p-3.5 space-y-2 shadow-lg">
+      <div className="rounded-2xl bg-emerald-50 border border-emerald-200 p-3.5 space-y-2.5 shadow-xs">
         <div className="flex items-start justify-between gap-2">
           <div>
             <div className="flex items-center gap-1.5">
-              <UserCheck className="w-4 h-4 text-emerald-300" />
-              <span className="text-[10px] font-black uppercase tracking-widest text-emerald-300">
+              <UserCheck className="w-4 h-4 text-emerald-600" />
+              <span className="text-[10px] font-bold uppercase tracking-wider text-emerald-700">
                 Joppermann Nigeria
               </span>
             </div>
-            <h3 className="text-sm font-black text-white mt-0.5">
-              Hire Verified &amp; Legit Business Staff
+            <h3 className="text-sm font-black text-slate-900 mt-0.5">
+              Hire Verified Business Staff
             </h3>
           </div>
-          <span className="px-2 py-0.5 rounded-lg bg-emerald-400/20 border border-emerald-300/40 text-[9.5px] font-mono font-black text-emerald-200 shrink-0">
+          <span className="px-2 py-0.5 rounded-full bg-white border border-emerald-200 text-[9.5px] font-bold text-emerald-700 shrink-0">
             NIN VETTED
           </span>
         </div>
-        <p className="text-[11px] text-slate-300 leading-snug">
-          Recruit background-checked Nigerian professionals for your offices, CBC stores, factories, lounges, export houses, and dealership.
-        </p>
 
         {/* Sub-Nav Tabs */}
-        <div className="grid grid-cols-2 gap-1.5 pt-1">
+        <div className="grid grid-cols-2 gap-1.5">
           <button
             type="button"
             onClick={() => setTab('BROWSE')}
-            className={`py-2 rounded-xl text-[11px] font-black flex items-center justify-center gap-1.5 cursor-pointer transition ${
+            className={`py-2 rounded-xl text-[11px] font-bold flex items-center justify-center gap-1.5 cursor-pointer transition ${
               tab === 'BROWSE'
-                ? 'bg-emerald-400 text-stone-950'
-                : 'bg-stone-900/80 text-stone-300 hover:bg-stone-800 border border-white/10'
+                ? 'bg-emerald-500 text-white shadow-xs'
+                : 'bg-white text-slate-700 hover:bg-emerald-100/50 border border-emerald-200'
             }`}
           >
             <Briefcase className="w-3.5 h-3.5" />
-            <span>Talent Board ({ALL_WORKER_CANDIDATES.length})</span>
+            <span>Talent ({ALL_WORKER_CANDIDATES.length})</span>
           </button>
           <button
             type="button"
             onClick={() => setTab('ROSTER')}
-            className={`py-2 rounded-xl text-[11px] font-black flex items-center justify-center gap-1.5 cursor-pointer transition ${
+            className={`py-2 rounded-xl text-[11px] font-bold flex items-center justify-center gap-1.5 cursor-pointer transition ${
               tab === 'ROSTER'
-                ? 'bg-emerald-400 text-stone-950'
-                : 'bg-stone-900/80 text-stone-300 hover:bg-stone-800 border border-white/10'
+                ? 'bg-emerald-500 text-white shadow-xs'
+                : 'bg-white text-slate-700 hover:bg-emerald-100/50 border border-emerald-200'
             }`}
           >
             <Users className="w-3.5 h-3.5" />
-            <span>Active Staff ({officeEmployees.length})</span>
+            <span>My Staff ({officeEmployees.length})</span>
           </button>
         </div>
       </div>
 
       {feedback && (
         <div
-          className={`rounded-xl px-3 py-2 text-[11px] font-bold border ${
+          className={`rounded-xl px-3 py-2 text-[11px] font-semibold border ${
             feedback.ok
-              ? 'bg-emerald-500/20 border-emerald-400/50 text-emerald-200'
-              : 'bg-rose-500/20 border-rose-400/50 text-rose-200'
+              ? 'bg-emerald-50 border-emerald-200 text-emerald-800'
+              : 'bg-rose-50 border-rose-200 text-rose-700'
           }`}
         >
           {feedback.msg}
@@ -258,22 +255,22 @@ export const JoppermannAppView: React.FC<JoppermannAppViewProps> = ({
       {tab === 'BROWSE' ? (
         <>
           {/* Target Business Selector + Payment Method */}
-          <div className="rounded-2xl bg-slate-900 border border-white/10 p-3 space-y-2.5">
+          <div className="rounded-2xl bg-white border border-slate-200 p-3 space-y-2.5 shadow-xs">
             <div className="flex items-center justify-between gap-2">
-              <span className="text-[10px] font-mono font-black uppercase tracking-wider text-emerald-300 flex items-center gap-1">
+              <span className="text-[10.5px] font-bold uppercase tracking-wider text-emerald-700 flex items-center gap-1">
                 <Building2 className="w-3.5 h-3.5" />
-                <span>Assign Hire To Business</span>
+                <span>Assign To Business</span>
               </span>
-              <div className="flex items-center gap-1 bg-stone-950 rounded-lg p-0.5 border border-stone-800">
+              <div className="flex items-center gap-1 bg-slate-100 rounded-lg p-0.5">
                 {(['BANK', 'WALLET'] as const).map((src) => (
                   <button
                     key={src}
                     type="button"
                     onClick={() => setPayFrom(src)}
-                    className={`px-2 py-0.5 rounded-md text-[9.5px] font-mono font-black cursor-pointer ${
+                    className={`px-2 py-0.5 rounded-md text-[10px] font-bold cursor-pointer ${
                       payFrom === src
-                        ? 'bg-emerald-400 text-stone-950'
-                        : 'text-stone-400 hover:text-white'
+                        ? 'bg-emerald-500 text-white'
+                        : 'text-slate-600 hover:text-slate-900'
                     }`}
                   >
                     {src === 'BANK'
@@ -289,7 +286,7 @@ export const JoppermannAppView: React.FC<JoppermannAppViewProps> = ({
                 <select
                   value={`${activeTarget.type}:${activeTarget.id}`}
                   onChange={(e) => setSelectedTargetKey(e.target.value)}
-                  className="w-full bg-stone-950 border border-stone-700 rounded-xl px-3 py-2 text-xs font-bold text-white outline-none focus:border-emerald-400"
+                  className="w-full bg-slate-50 border border-slate-200 rounded-xl px-3 py-2 text-xs font-bold text-slate-900 outline-none focus:border-emerald-500"
                 >
                   {businessTargets.map((t) => (
                     <option key={`${t.type}:${t.id}`} value={`${t.type}:${t.id}`}>
@@ -297,11 +294,11 @@ export const JoppermannAppView: React.FC<JoppermannAppViewProps> = ({
                     </option>
                   ))}
                 </select>
-                <div className="text-[10px] text-stone-400 flex items-center justify-between font-mono">
-                  <span>Selected: {activeTarget.subLabel}</span>
+                <div className="text-[10.5px] text-slate-500 flex items-center justify-between">
+                  <span>{activeTarget.subLabel}</span>
                   <span>
                     Staffed:{' '}
-                    <strong className="text-emerald-300">
+                    <strong className="text-emerald-700">
                       {
                         officeEmployees.filter(
                           (e) =>
@@ -315,20 +312,20 @@ export const JoppermannAppView: React.FC<JoppermannAppViewProps> = ({
                 </div>
               </>
             ) : (
-              <div className="rounded-xl bg-amber-950/40 border border-amber-500/35 p-2.5 space-y-2">
-                <div className="text-[11px] font-bold text-amber-200">
-                  You don&apos;t own or lease a business yet!
+              <div className="rounded-xl bg-orange-50 border border-orange-200 p-3 space-y-2">
+                <div className="text-[11px] font-bold text-orange-800">
+                  No business or office yet
                 </div>
-                <p className="text-[10px] text-stone-300 leading-snug">
-                  Register a CBC store or lease an office in <strong>MyBiz</strong>, or buy a business at Eko Homes &amp; Business Agency (855m) before onboarding staff.
+                <p className="text-[10.5px] text-orange-700 leading-snug">
+                  Register a business or rent an office in <strong>MyBiz</strong> first to hire staff.
                 </p>
                 {onOpenMyBiz && (
                   <button
                     type="button"
                     onClick={onOpenMyBiz}
-                    className="px-3 py-1.5 rounded-lg bg-amber-400 hover:bg-amber-300 text-stone-950 text-[10.5px] font-black cursor-pointer"
+                    className="px-3 py-1.5 rounded-xl bg-orange-500 hover:bg-orange-600 text-white text-[10.5px] font-bold cursor-pointer"
                   >
-                    Open MyBiz to Register / Lease ➔
+                    Open MyBiz ➔
                   </button>
                 )}
               </div>
@@ -338,13 +335,13 @@ export const JoppermannAppView: React.FC<JoppermannAppViewProps> = ({
           {/* Search & Role Filters */}
           <div className="space-y-2">
             <div className="relative">
-              <Search className="w-3.5 h-3.5 text-stone-400 absolute left-3 top-1/2 -translate-y-1/2" />
+              <Search className="w-3.5 h-3.5 text-slate-400 absolute left-3 top-1/2 -translate-y-1/2" />
               <input
                 type="text"
                 value={searchQuery}
                 onChange={(e) => setSearchQuery(e.target.value)}
-                placeholder="Search role, skill (e.g. Rikano, ICAN, POS, Fleet)..."
-                className="w-full bg-stone-900 border border-stone-700 rounded-xl pl-8 pr-3 py-2 text-xs text-white placeholder:text-stone-500 outline-none focus:border-emerald-400"
+                placeholder="Search role or skill..."
+                className="w-full bg-white border border-slate-200 rounded-xl pl-8 pr-3 py-2 text-xs text-slate-900 placeholder:text-slate-400 outline-none focus:border-emerald-500"
               />
             </div>
 
@@ -354,10 +351,10 @@ export const JoppermannAppView: React.FC<JoppermannAppViewProps> = ({
                   key={f.id}
                   type="button"
                   onClick={() => setSpecialtyFilter(f.id)}
-                  className={`px-2.5 py-1 rounded-lg text-[10px] font-bold whitespace-nowrap cursor-pointer transition ${
+                  className={`px-2.5 py-1 rounded-full text-[10.5px] font-bold whitespace-nowrap cursor-pointer transition ${
                     specialtyFilter === f.id
-                      ? 'bg-emerald-400 text-stone-950'
-                      : 'bg-stone-900 text-stone-300 border border-stone-800 hover:border-stone-600'
+                      ? 'bg-emerald-500 text-white'
+                      : 'bg-white text-slate-600 border border-slate-200 hover:border-slate-300'
                   }`}
                 >
                   {f.label}
@@ -369,8 +366,8 @@ export const JoppermannAppView: React.FC<JoppermannAppViewProps> = ({
           {/* Candidate Cards */}
           <div className="space-y-2.5">
             {filteredCandidates.length === 0 ? (
-              <div className="rounded-2xl bg-stone-900 border border-stone-800 p-4 text-center text-xs text-stone-400">
-                No verified Joppermann candidates matched &ldquo;{searchQuery}&rdquo;.
+              <div className="rounded-2xl bg-white border border-slate-200 p-4 text-center text-xs text-slate-500">
+                No candidates matched &ldquo;{searchQuery}&rdquo;.
               </div>
             ) : (
               filteredCandidates.map((cand) => {
@@ -380,32 +377,32 @@ export const JoppermannAppView: React.FC<JoppermannAppViewProps> = ({
                 return (
                   <div
                     key={cand.id}
-                    className={`rounded-2xl border p-3 space-y-2 transition ${
+                    className={`rounded-2xl border p-3 space-y-2 transition shadow-xs ${
                       hiredRecord
-                        ? 'bg-emerald-950/35 border-emerald-500/45'
-                        : 'bg-slate-900/95 border-white/10'
+                        ? 'bg-emerald-50 border-emerald-200'
+                        : 'bg-white border-slate-200'
                     }`}
                   >
                     <div className="flex items-start justify-between gap-2.5">
                       <div className="flex items-start gap-2.5 min-w-0">
-                        <div className="w-10 h-10 rounded-xl bg-stone-800 border border-white/10 flex items-center justify-center text-xl shrink-0">
+                        <div className="w-10 h-10 rounded-xl bg-slate-100 border border-slate-200 flex items-center justify-center text-xl shrink-0">
                           {cand.avatar}
                         </div>
                         <div className="min-w-0">
                           <div className="flex items-center gap-1.5 flex-wrap">
-                            <span className="text-xs font-black text-white">{cand.name}</span>
+                            <span className="text-xs font-black text-slate-900">{cand.name}</span>
                             {cand.ninVerified !== false && (
                               <span
                                 title="NIN & Guarantor Verified"
-                                className="inline-flex items-center gap-0.5 text-[9px] font-mono font-bold text-emerald-300 bg-emerald-500/15 border border-emerald-400/35 px-1.5 py-0.5 rounded"
+                                className="inline-flex items-center gap-0.5 text-[9px] font-bold text-emerald-700 bg-emerald-100 px-1.5 py-0.5 rounded-full"
                               >
                                 <BadgeCheck className="w-3 h-3" />
                                 NIN
                               </span>
                             )}
                           </div>
-                          <div className="text-[11px] font-bold text-emerald-300">{cand.role}</div>
-                          <div className="text-[10px] text-stone-400 flex items-center gap-2 mt-0.5 flex-wrap">
+                          <div className="text-[11px] font-bold text-emerald-700">{cand.role}</div>
+                          <div className="text-[10px] text-slate-500 flex items-center gap-2 mt-0.5 flex-wrap">
                             <span>{cand.experienceYears || 4} yrs exp</span>
                             {cand.locationPreference && (
                               <span className="inline-flex items-center gap-0.5">
@@ -416,24 +413,24 @@ export const JoppermannAppView: React.FC<JoppermannAppViewProps> = ({
                           </div>
                         </div>
                       </div>
-                      <div className="text-right shrink-0 font-mono">
-                        <div className="text-[11px] font-black text-amber-300">
-                          ₦{cand.dailySalaryNaira.toLocaleString()}/day
+                      <div className="text-right shrink-0">
+                        <div className="text-[11px] font-black text-orange-600">
+                          ₦{cand.dailySalaryNaira.toLocaleString()}/d
                         </div>
-                        <div className="text-[9.5px] font-bold text-emerald-400">
-                          +₦{cand.dailyRevenueBoostNaira.toLocaleString()}/day
+                        <div className="text-[10px] font-bold text-emerald-600">
+                          +₦{cand.dailyRevenueBoostNaira.toLocaleString()}/d
                         </div>
                       </div>
                     </div>
 
-                    <p className="text-[10.5px] text-stone-300 leading-snug">{cand.bio}</p>
+                    <p className="text-[10.5px] text-slate-600 leading-snug">{cand.bio}</p>
 
                     {cand.skills && cand.skills.length > 0 && (
                       <div className="flex flex-wrap gap-1">
                         {cand.skills.map((skill) => (
                           <span
                             key={skill}
-                            className="px-1.5 py-0.5 rounded bg-stone-950 border border-stone-800 text-[9.5px] text-stone-300 font-medium"
+                            className="px-2 py-0.5 rounded-full bg-slate-100 text-[9.5px] text-slate-700 font-medium"
                           >
                             {skill}
                           </span>
@@ -442,18 +439,18 @@ export const JoppermannAppView: React.FC<JoppermannAppViewProps> = ({
                     )}
 
                     {cand.recommendedFor && (
-                      <div className="text-[9.5px] font-mono text-sky-300/90 flex items-center gap-1">
+                      <div className="text-[10px] text-sky-700 font-semibold flex items-center gap-1">
                         <Sparkles className="w-3 h-3 shrink-0" />
                         <span>Best for: {cand.recommendedFor}</span>
                       </div>
                     )}
 
                     {hiredRecord ? (
-                      <div className="pt-1 flex items-center justify-between gap-2 border-t border-emerald-500/25">
-                        <span className="text-[10px] font-mono font-bold text-emerald-300 flex items-center gap-1 truncate">
+                      <div className="pt-1.5 flex items-center justify-between gap-2 border-t border-emerald-200">
+                        <span className="text-[10.5px] font-bold text-emerald-700 flex items-center gap-1 truncate">
                           <CheckCircle2 className="w-3.5 h-3.5 shrink-0" />
                           <span className="truncate">
-                            Working at {hiredRecord.targetBusinessName || hiredRecord.officeId}
+                            At {hiredRecord.targetBusinessName || hiredRecord.officeId}
                           </span>
                         </span>
                         {onManageOfficeNpc && (
@@ -463,7 +460,7 @@ export const JoppermannAppView: React.FC<JoppermannAppViewProps> = ({
                               const res = onManageOfficeNpc(hiredRecord.id, 'FIRE');
                               setFeedback(res);
                             }}
-                            className="px-2.5 py-1 rounded-lg bg-rose-500/20 hover:bg-rose-500/30 border border-rose-400/40 text-rose-200 text-[10px] font-black cursor-pointer shrink-0"
+                            className="px-2.5 py-1 rounded-lg bg-rose-50 hover:bg-rose-100 border border-rose-200 text-rose-700 text-[10px] font-bold cursor-pointer shrink-0"
                           >
                             Release
                           </button>
@@ -486,13 +483,13 @@ export const JoppermannAppView: React.FC<JoppermannAppViewProps> = ({
                           if (res.ok) soundEngine.playUpgradeChime();
                           setFeedback(res);
                         }}
-                        className="w-full py-2 rounded-xl bg-emerald-400 hover:bg-emerald-300 disabled:bg-stone-800 disabled:text-stone-500 text-stone-950 font-black text-[11px] cursor-pointer transition"
+                        className="w-full py-2 rounded-xl bg-emerald-500 hover:bg-emerald-600 disabled:bg-slate-200 disabled:text-slate-400 text-white font-bold text-[11px] cursor-pointer transition"
                       >
                         {!activeTarget
                           ? 'Acquire a Business First'
                           : !canAfford
-                            ? `Need ₦${cand.dailySalaryNaira.toLocaleString()} in ${payFrom === 'BANK' ? 'Bank' : 'Wallet'}`
-                            : `Hire for ${activeTarget.name} (₦${cand.dailySalaryNaira.toLocaleString()} Day 1 Pay)`}
+                            ? `Need ₦${cand.dailySalaryNaira.toLocaleString()} in ${payFrom === 'BANK' ? 'Bank' : 'Cash'}`
+                            : `Hire for ${activeTarget.name} (₦${cand.dailySalaryNaira.toLocaleString()})`}
                       </button>
                     )}
                   </div>
@@ -505,59 +502,59 @@ export const JoppermannAppView: React.FC<JoppermannAppViewProps> = ({
         /* ACTIVE STAFF ROSTER */
         <div className="space-y-2.5">
           <div className="grid grid-cols-2 gap-2">
-            <div className="rounded-xl bg-slate-900 border border-white/10 p-2.5 font-mono">
-              <div className="text-[9px] text-stone-400 uppercase">Daily Payroll</div>
-              <div className="text-xs font-black text-amber-300 mt-0.5">
+            <div className="rounded-2xl bg-white border border-slate-200 p-3 shadow-xs">
+              <div className="text-[10px] text-slate-500 font-semibold uppercase">Daily Payroll</div>
+              <div className="text-xs font-black text-orange-600 mt-0.5">
                 ₦{totalDailyPayroll.toLocaleString()}/day
               </div>
             </div>
-            <div className="rounded-xl bg-slate-900 border border-white/10 p-2.5 font-mono">
-              <div className="text-[9px] text-stone-400 uppercase">Daily Output Boost</div>
-              <div className="text-xs font-black text-emerald-300 mt-0.5">
+            <div className="rounded-2xl bg-white border border-slate-200 p-3 shadow-xs">
+              <div className="text-[10px] text-slate-500 font-semibold uppercase">Daily Output</div>
+              <div className="text-xs font-black text-emerald-700 mt-0.5">
                 +₦{totalDailyBoost.toLocaleString()}/day
               </div>
             </div>
           </div>
 
           {officeEmployees.length === 0 ? (
-            <div className="rounded-2xl bg-stone-900 border border-stone-800 p-5 text-center space-y-2">
-              <Users className="w-7 h-7 text-stone-500 mx-auto" />
-              <div className="text-xs font-bold text-stone-300">No Active Workers Hired Yet</div>
-              <p className="text-[10.5px] text-stone-400">
-                Switch to Talent Board to hire verified Joppermann staff for your businesses.
+            <div className="rounded-2xl bg-white border border-slate-200 p-5 text-center space-y-2">
+              <Users className="w-7 h-7 text-slate-400 mx-auto" />
+              <div className="text-xs font-bold text-slate-800">No Active Staff Yet</div>
+              <p className="text-[10.5px] text-slate-500">
+                Switch to Talent to hire verified staff for your businesses.
               </p>
               <button
                 type="button"
                 onClick={() => setTab('BROWSE')}
-                className="px-3.5 py-1.5 rounded-xl bg-emerald-400 text-stone-950 text-[11px] font-black cursor-pointer"
+                className="px-4 py-2 rounded-xl bg-emerald-500 text-white text-[11px] font-bold cursor-pointer"
               >
-                Browse Verified Talent
+                Browse Talent
               </button>
             </div>
           ) : (
             officeEmployees.map((emp) => (
               <div
                 key={emp.id}
-                className="rounded-2xl bg-slate-900 border border-white/10 p-3 flex items-start justify-between gap-2.5"
+                className="rounded-2xl bg-white border border-slate-200 p-3 flex items-start justify-between gap-2.5 shadow-xs"
               >
                 <div className="flex items-start gap-2.5 min-w-0">
-                  <div className="w-9 h-9 rounded-xl bg-stone-800 flex items-center justify-center text-lg shrink-0">
+                  <div className="w-9 h-9 rounded-xl bg-slate-100 flex items-center justify-center text-lg shrink-0">
                     {emp.avatar}
                   </div>
                   <div className="min-w-0">
                     <div className="flex items-center gap-1.5 flex-wrap">
-                      <span className="text-xs font-black text-white">{emp.name}</span>
+                      <span className="text-xs font-black text-slate-900">{emp.name}</span>
                       {emp.hiredVia === 'JOPPERMANN' && (
-                        <span className="text-[9px] font-mono text-emerald-300 bg-emerald-500/15 px-1.5 py-0.5 rounded border border-emerald-400/30">
-                          Joppermann
+                        <span className="text-[9px] font-bold text-emerald-700 bg-emerald-50 px-1.5 py-0.5 rounded-full border border-emerald-200">
+                          Verified
                         </span>
                       )}
                     </div>
-                    <div className="text-[10.5px] text-emerald-300 font-bold">{emp.role}</div>
-                    <div className="text-[10px] text-stone-400 truncate">
-                      Assigned: {emp.targetBusinessName || emp.officeId} · Morale {emp.morale}%
+                    <div className="text-[10.5px] text-emerald-700 font-bold">{emp.role}</div>
+                    <div className="text-[10px] text-slate-500 truncate">
+                      {emp.targetBusinessName || emp.officeId} · Morale {emp.morale}%
                     </div>
-                    <div className="text-[10px] font-mono text-stone-300 mt-1">
+                    <div className="text-[10px] text-slate-700 mt-1 font-medium">
                       Pay: ₦{emp.dailySalaryNaira.toLocaleString()}/d · Boost: +₦{emp.dailyRevenueBoostNaira.toLocaleString()}/d
                     </div>
                   </div>
@@ -570,7 +567,7 @@ export const JoppermannAppView: React.FC<JoppermannAppViewProps> = ({
                         const res = onManageOfficeNpc(emp.id, 'PAY');
                         setFeedback(res);
                       }}
-                      className="px-2.5 py-1 rounded-lg bg-emerald-500/20 hover:bg-emerald-500/30 border border-emerald-400/40 text-emerald-200 text-[10px] font-black cursor-pointer"
+                      className="px-2.5 py-1 rounded-lg bg-emerald-50 hover:bg-emerald-100 border border-emerald-200 text-emerald-700 text-[10px] font-bold cursor-pointer"
                     >
                       Pay Day
                     </button>
@@ -580,7 +577,7 @@ export const JoppermannAppView: React.FC<JoppermannAppViewProps> = ({
                         const res = onManageOfficeNpc(emp.id, 'FIRE');
                         setFeedback(res);
                       }}
-                      className="px-2.5 py-1 rounded-lg bg-rose-500/20 hover:bg-rose-500/30 border border-rose-400/40 text-rose-200 text-[10px] font-black flex items-center justify-center gap-1 cursor-pointer"
+                      className="px-2.5 py-1 rounded-lg bg-rose-50 hover:bg-rose-100 border border-rose-200 text-rose-700 text-[10px] font-bold flex items-center justify-center gap-1 cursor-pointer"
                     >
                       <UserMinus className="w-3 h-3" />
                       <span>Fire</span>

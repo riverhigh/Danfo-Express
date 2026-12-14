@@ -250,6 +250,9 @@ import {
   APP_MARKET_CATALOG,
   DATA_BURN_RATES_MB,
   MOBILE_CARRIERS,
+  HOME_APP_TO_MARKET_ID,
+  MARKET_ID_TO_HOME_APP,
+  STARTER_PHONE_APP_IDS,
   getCarrierSignalAtPlace,
   isHomeBroadbandActive,
   createDefaultHomeBroadband,
@@ -263,7 +266,6 @@ import {
   QcashAppView,
   formatMbCompact,
 } from './PhoneEcosystemApps';
-import { RamazonStoreView } from './RamazonAndPayoutViews';
 import { PhonePlugMiniGame } from './PhonePlugMiniGame';
 
 interface DanfoLoanPhoneState {
@@ -705,20 +707,23 @@ export type PhoneApp =
   | 'NAIJA_VEST'
   | 'STREET_PLUG'
   | 'DARKWEB'
-  | 'RAMAZON'
   | 'YTUBE'
   | 'FLEET_HIRE'
   | 'VEHICLE_CARE';
 
 type HomeAppId =
   | 'DIALER'
-  | 'MESSAGES'
-  | 'CONTACTS'
   | 'DATA_SETTINGS'
   | 'HOTSPOT'
+  | 'CONTACTS'
   | 'APP_MARKET'
-  | 'OUTDRIVE_PRO'
+  | 'MESSAGES'
   | 'MAPS'
+  | 'BANK'
+  | 'CHOWDECK'
+  | 'TOW'
+  | 'OUT_DRIVE'
+  | 'OUTDRIVE_PRO'
   | 'TUNDAHEADBUTT'
   | 'HOUSING'
   | 'JOBS'
@@ -736,24 +741,27 @@ type HomeAppId =
   | 'MY_BIZ'
   | 'JOPPERMANN'
   | 'PUMP'
-  | 'RAMAZON'
   | 'YTUBE'
   | 'MY_ADS'
   | 'SERVER_CONNECT'
   | 'SOLAR_FIRST'
   | 'DARKWEB';
 
-const PHONE_APP_ORDER_STORAGE_KEY = 'lagos_phone_app_order_v2';
+const PHONE_APP_ORDER_STORAGE_KEY = 'lagos_phone_app_order_v3';
 const HOME_APPS_PER_PAGE = 8;
 const DEFAULT_HOME_APP_ORDER: HomeAppId[] = [
   'DIALER',
-  'MESSAGES',
-  'CONTACTS',
   'DATA_SETTINGS',
   'HOTSPOT',
+  'CONTACTS',
   'APP_MARKET',
-  'OUTDRIVE_PRO',
+  'MESSAGES',
   'MAPS',
+  'BANK',
+  'CHOWDECK',
+  'TOW',
+  'OUT_DRIVE',
+  'OUTDRIVE_PRO',
   'TUNDAHEADBUTT',
   'HOUSING',
   'JOBS',
@@ -771,23 +779,12 @@ const DEFAULT_HOME_APP_ORDER: HomeAppId[] = [
   'MY_BIZ',
   'JOPPERMANN',
   'PUMP',
-  'RAMAZON',
   'YTUBE',
   'MY_ADS',
   'SERVER_CONNECT',
   'SOLAR_FIRST',
   'DARKWEB',
 ];
-
-const HOME_APP_TO_MARKET_ID: Partial<Record<HomeAppId, DownloadableAppId>> = {
-  QCASH: 'qcash',
-  '9JA_STOCKS': '9ja_stocks',
-  NAIJA_VEST: 'naijavest',
-  MY_BIZ: 'mybiz',
-  MY_ADS: 'ads_app',
-  SERVER_CONNECT: 'spaces',
-  SOLAR_FIRST: 'solar_hub',
-};
 
 function loadSavedHomeAppOrder(): HomeAppId[] {
   try {
@@ -1090,13 +1087,20 @@ export const PhoneModal: React.FC<PhoneModalProps> = ({
   const [selectedMessage, setSelectedMessage] = useState<PhoneMessage | null>(null);
   const [contactsTab, setContactsTab] = useState<'ALL' | 'FRIENDS' | 'DISCOVER'>('ALL');
 
+  const downloadedSet = useMemo(() => new Set<DownloadableAppId>(downloadedPhoneApps || []), [downloadedPhoneApps]);
+  const uninstalledHomeSet = useMemo(() => new Set<string>(uninstalledPhoneApps || []), [uninstalledPhoneApps]);
+
   useEffect(() => {
     if (isOpen && initialApp) {
-      setActiveApp(initialApp);
+      const reqMarketId = HOME_APP_TO_MARKET_ID[initialApp];
+      if (reqMarketId && (!downloadedSet.has(reqMarketId) || uninstalledHomeSet.has(initialApp))) {
+        setActiveApp('HOME');
+        setMissingAppPrompt(reqMarketId);
+      } else {
+        setActiveApp(initialApp);
+      }
     }
-  }, [isOpen, initialApp]);
-
-  const downloadedSet = useMemo(() => new Set<DownloadableAppId>(downloadedPhoneApps || []), [downloadedPhoneApps]);
+  }, [isOpen, initialApp, downloadedSet, uninstalledHomeSet]);
   const effectiveBroadband = homeBroadband || createDefaultHomeBroadband();
   const effectiveQcash = qcashState || createDefaultQcashState();
 
@@ -1112,13 +1116,12 @@ export const PhoneModal: React.FC<PhoneModalProps> = ({
     });
   };
 
-  const uninstalledHomeSet = useMemo(() => new Set<string>(uninstalledPhoneApps || []), [uninstalledPhoneApps]);
-
   const visibleHomeApps = useMemo(() => {
     return homeAppOrder.filter((id) => {
-      if (id !== 'APP_MARKET' && uninstalledHomeSet.has(id)) return false;
-      if (id === 'RANKINGS') return Boolean(onOpenLeaderboard);
+      if ((STARTER_PHONE_APP_IDS as readonly string[]).includes(id)) return true;
+      if (uninstalledHomeSet.has(id)) return false;
       if (id === 'DARKWEB') return crimeChoice === 'CRIMINAL' && darkwebUnlocked;
+      if (id === 'RANKINGS' && !onOpenLeaderboard) return false;
       const reqMarketId = HOME_APP_TO_MARKET_ID[id];
       if (reqMarketId && !downloadedSet.has(reqMarketId)) return false;
       return true;
@@ -1258,8 +1261,7 @@ export const PhoneModal: React.FC<PhoneModalProps> = ({
     if (!isOpen) return;
     const shouldDrainYtube = activeApp === 'YTUBE' && ytubePlaying && hasInternetGlobal;
     const shouldDrainNt5 = (activeApp === '9JA_STOCKS' || activeApp === 'NAIJA_VEST') && hasInternetGlobal;
-    const shouldDrainRamazon = activeApp === 'RAMAZON' && hasInternetGlobal;
-    if (!shouldDrainYtube && !shouldDrainNt5 && !shouldDrainRamazon) return;
+    if (!shouldDrainYtube && !shouldDrainNt5) return;
 
     let tickIdx = 0;
     const iv = window.setInterval(() => {
@@ -1288,11 +1290,6 @@ export const PhoneModal: React.FC<PhoneModalProps> = ({
           silentZero: true,
         });
         setNt5PulseTick((t) => t + 1);
-      }
-      if (shouldDrainRamazon) {
-        onConsumeOnlineData?.(DATA_BURN_RATES_MB.LAPTOP_FRAUD_AND_RAMAZON_PER_MIN * (2 / 60), {
-          silentZero: true,
-        });
       }
     }, 2000);
     return () => window.clearInterval(iv);
@@ -1663,19 +1660,19 @@ export const PhoneModal: React.FC<PhoneModalProps> = ({
     <div
       onPointerDown={(e) => e.stopPropagation()}
       onPointerMove={(e) => e.stopPropagation()}
-      className="fixed inset-0 z-[110] bg-stone-950/88 flex items-center justify-center p-3"
+      className="fixed inset-0 z-[110] bg-slate-900/70 backdrop-blur-xs flex items-center justify-center p-3"
     >
       {/* PHONE CONTAINER */}
-      <div className="relative w-[360px] sm:w-[390px] h-[720px] max-h-[94vh] bg-stone-950 border-[6px] border-stone-800 rounded-[48px] shadow-[0_25px_60px_rgba(0,0,0,0.95)] flex flex-col overflow-hidden ring-2 ring-stone-700/50">
+      <div className="relative w-[360px] sm:w-[390px] h-[720px] max-h-[94vh] bg-slate-900 border-[6px] border-slate-800 rounded-[48px] shadow-[0_25px_60px_rgba(15,23,42,0.55)] flex flex-col overflow-hidden ring-2 ring-white/20">
         
         {/* Dynamic Island Pill */}
-        <div className="absolute top-3 left-1/2 -translate-x-1/2 z-50 w-28 h-7 bg-black rounded-full flex items-center justify-between px-2.5 shadow-md">
-          <div className="w-2.5 h-2.5 rounded-full bg-emerald-500/80" />
-          <span className="text-[10px] font-mono font-bold text-stone-400">DanfoOS</span>
-          <div className="w-3 h-3 rounded-full bg-stone-900 border border-stone-800" />
+        <div className="absolute top-3 left-1/2 -translate-x-1/2 z-50 w-28 h-7 bg-slate-900 rounded-full flex items-center justify-between px-2.5 shadow-md">
+          <div className="w-2.5 h-2.5 rounded-full bg-emerald-400" />
+          <span className="text-[10px] font-bold text-slate-300">DanfoOS</span>
+          <div className="w-3 h-3 rounded-full bg-slate-800 border border-slate-700" />
         </div>
 
-        {/* Top Status Bar */}
+        {/* Top Status Bar (Bright Screen Header) */}
         {(() => {
           const homeWifiLive =
             atHome &&
@@ -1683,17 +1680,17 @@ export const PhoneModal: React.FC<PhoneModalProps> = ({
             isHomeBroadbandActive(effectiveBroadband, gameState.dayNumber || 1, computedPowerSummary.effectivePowerOn);
           const sig = getCarrierSignalAtPlace(mobileCarrierId, currentPlaceName);
           return (
-            <div className="h-10 pt-2 px-7 flex items-center justify-between text-xs text-white z-40 shrink-0 font-medium select-none">
-              <span className="font-semibold text-[12px] tracking-tight font-mono tabular-nums">
+            <div className="h-10 pt-2 px-7 flex items-center justify-between text-xs bg-sky-50 text-slate-900 z-40 shrink-0 font-medium select-none border-b border-slate-200/70">
+              <span className="font-bold text-[12px] tracking-tight tabular-nums text-slate-900">
                 {gameState.shiftClockDisplay || '08:00 AM'}
               </span>
-              <div className="flex items-center gap-1.5 opacity-95 text-[10.5px]">
+              <div className="flex items-center gap-1.5 text-[10.5px]">
                 {phoneHotspotEnabled && (
                   <button
                     type="button"
                     onClick={() => setActiveApp('HOTSPOT')}
                     title="Personal Hotspot Active"
-                    className="inline-flex items-center gap-0.5 px-1.5 py-0.5 rounded-full bg-indigo-500/35 border border-indigo-400/50 text-indigo-200 font-mono text-[9.5px] font-bold cursor-pointer"
+                    className="inline-flex items-center gap-0.5 px-1.5 py-0.5 rounded-full bg-sky-100 border border-sky-300 text-sky-700 text-[9.5px] font-bold cursor-pointer"
                   >
                     <Radio className="w-2.5 h-2.5" />
                     <span>HS</span>
@@ -1703,20 +1700,20 @@ export const PhoneModal: React.FC<PhoneModalProps> = ({
                   type="button"
                   onClick={() => setActiveApp('DATA_SETTINGS')}
                   title="Tap to check SIM MB & top up Data / Home Wi-Fi"
-                  className="inline-flex items-center gap-1 px-1.5 py-0.5 rounded-full bg-white/10 hover:bg-white/20 transition cursor-pointer"
+                  className="inline-flex items-center gap-1 px-2 py-0.5 rounded-full bg-white border border-slate-200 hover:bg-sky-50 transition cursor-pointer shadow-xs"
                 >
-                  <span className="font-mono text-[10px] font-bold text-amber-300">
+                  <span className="text-[10px] font-bold text-orange-600">
                     {MOBILE_CARRIERS[mobileCarrierId].name}
                   </span>
                   {homeWifiLive ? (
-                    <span className="inline-flex items-center gap-0.5 text-emerald-300 font-mono text-[10px] font-bold">
+                    <span className="inline-flex items-center gap-0.5 text-emerald-600 text-[10px] font-bold">
                       <Wifi className="w-3 h-3" />
                       {effectiveBroadband.provider === 'MOONLINK' ? 'Moon' : 'F2'}·{effectiveBroadband.remainingGb.toFixed(1)}G
                     </span>
                   ) : (
                     <span
-                      className={`inline-flex items-center gap-0.5 font-mono text-[10px] font-bold ${
-                        mobileDataMb > 0 ? 'text-sky-300' : 'text-rose-400 animate-pulse'
+                      className={`inline-flex items-center gap-0.5 text-[10px] font-bold ${
+                        mobileDataMb > 0 ? 'text-sky-600' : 'text-rose-600 animate-pulse'
                       }`}
                     >
                       <Signal className="w-3 h-3" />
@@ -1726,15 +1723,15 @@ export const PhoneModal: React.FC<PhoneModalProps> = ({
                 </button>
                 <div className="flex items-center gap-0.5 tabular-nums">
                   <span
-                    className={`text-[10px] font-mono font-bold ${
-                      isBatteryLow ? 'text-rose-400' : phoneBattery <= 20 ? 'text-amber-300' : 'text-emerald-300'
+                    className={`text-[10px] font-bold ${
+                      isBatteryLow ? 'text-rose-600' : phoneBattery <= 20 ? 'text-orange-600' : 'text-emerald-600'
                     }`}
                   >
                     {phoneBattery}%
                   </span>
                   <Battery
                     className={`w-4 h-4 ${
-                      isBatteryLow ? 'text-rose-400' : phoneBattery <= 20 ? 'text-amber-300' : 'text-emerald-400'
+                      isBatteryLow ? 'text-rose-600' : phoneBattery <= 20 ? 'text-orange-500' : 'text-emerald-600'
                     }`}
                   />
                 </div>
@@ -1745,7 +1742,7 @@ export const PhoneModal: React.FC<PhoneModalProps> = ({
 
         {/* Hardware Fault Strip (Battery / Charging Port / Cracked Screen) */}
         {(phoneIssues.battery || phoneIssues.chargingPort || phoneIssues.screen) && (
-          <div className="mx-3 mt-1 px-2.5 py-1 rounded-xl bg-rose-950/90 border border-rose-500/45 text-[10px] text-rose-200 flex items-center justify-between gap-2 z-40 shrink-0">
+          <div className="mx-3 mt-1 px-2.5 py-1 rounded-xl bg-rose-50 border border-rose-200 text-[10px] text-rose-800 flex items-center justify-between gap-2 z-40 shrink-0">
             <span className="truncate font-semibold">
               🛠️ Hardware Issue:{' '}
               {[
@@ -1756,7 +1753,7 @@ export const PhoneModal: React.FC<PhoneModalProps> = ({
                 .filter(Boolean)
                 .join(' · ')}
             </span>
-            <span className="font-mono text-[9.5px] text-amber-300 shrink-0">
+            <span className="text-[9.5px] font-bold text-orange-700 shrink-0">
               {phoneHealth.battery}%/{phoneHealth.chargingPort}%/{phoneHealth.screen}%
             </span>
           </div>
@@ -1766,18 +1763,18 @@ export const PhoneModal: React.FC<PhoneModalProps> = ({
         {phoneIssues.screen && (
           <svg
             viewBox="0 0 360 720"
-            className="pointer-events-none absolute inset-0 w-full h-full z-40 opacity-55"
+            className="pointer-events-none absolute inset-0 w-full h-full z-40 opacity-45"
             preserveAspectRatio="none"
           >
             <path
               d="M340 40 L275 118 L245 148 L190 230 M275 118 L315 170 L348 215 M245 148 L185 162 L120 198 M190 230 L215 310 L175 395 M340 40 L295 85 L220 75"
-              stroke="rgba(255,255,255,0.62)"
+              stroke="rgba(100,116,139,0.75)"
               strokeWidth="1.6"
               fill="none"
             />
             <path
               d="M275 118 L255 210 M185 162 L152 245 M215 310 L275 345"
-              stroke="rgba(203,213,225,0.38)"
+              stroke="rgba(148,163,184,0.55)"
               strokeWidth="1"
               fill="none"
             />
@@ -1788,7 +1785,7 @@ export const PhoneModal: React.FC<PhoneModalProps> = ({
         {activeApp !== 'AGS' && activeApp !== 'SOLAR_FIRST' && activeApp !== 'TUNDAHEADBUTT' && activeApp !== 'SERVER_CONNECT' && (
           <button
             onClick={onClose}
-            className="absolute top-12 right-5 z-40 bg-stone-900/90 hover:bg-stone-800 text-stone-200 px-3 py-1 rounded-full text-xs font-bold border border-stone-700 flex items-center gap-1 shadow-md transition-transform active:scale-95 cursor-pointer"
+            className="absolute top-12 right-5 z-40 bg-white/95 hover:bg-white text-slate-700 px-3 py-1 rounded-full text-xs font-bold border border-slate-200 flex items-center gap-1 shadow-sm transition-transform active:scale-95 cursor-pointer"
           >
             <X className="w-3 h-3" />
             <span>Close</span>
@@ -1799,18 +1796,18 @@ export const PhoneModal: React.FC<PhoneModalProps> = ({
         {/* APP VIEW ROUTER OR HOME SCREEN */}
         {/* ======================================================== */}
         <div
-          className={`flex-1 overflow-hidden flex flex-col relative bg-gradient-to-b from-[#2e1065] via-[#1e1b4b] to-[#09090b] transition-all ${
-            isBatteryLow ? 'brightness-75' : ''
+          className={`flex-1 overflow-hidden flex flex-col relative bg-gradient-to-b from-sky-50 via-white to-orange-50/70 transition-all ${
+            isBatteryLow ? 'brightness-90' : ''
           }`}
         >
           {isBatteryDead ? (
-            <div className="flex-1 bg-stone-950 flex flex-col items-center justify-center p-6 text-center space-y-4">
-              <div className="w-16 h-16 rounded-2xl bg-rose-500/15 border border-rose-500/40 flex items-center justify-center">
-                <Battery className="w-9 h-9 text-rose-400" />
+            <div className="flex-1 bg-white flex flex-col items-center justify-center p-6 text-center space-y-4">
+              <div className="w-16 h-16 rounded-2xl bg-rose-50 border border-rose-200 flex items-center justify-center">
+                <Battery className="w-9 h-9 text-rose-500" />
               </div>
               <div className="space-y-1">
-                <h2 className="text-base font-['Bungee'] text-rose-300">PHONE BATTERY 0%</h2>
-                <p className="text-xs text-stone-300 max-w-[260px]">
+                <h2 className="text-base font-black text-rose-600">PHONE BATTERY 0%</h2>
+                <p className="text-xs text-slate-600 max-w-[260px]">
                   {phoneIssues.chargingPort
                     ? 'Your charging port is damaged! Replace it using a DIY Phone Repair Kit in your Bag or at Computer Village.'
                     : atHome
@@ -1825,7 +1822,7 @@ export const PhoneModal: React.FC<PhoneModalProps> = ({
                     onClick={() => {
                       if (onUsePowerBank()) soundEngine.playUpgradeChime();
                     }}
-                    className="w-full py-2.5 rounded-xl bg-sky-400 hover:bg-sky-300 text-stone-950 font-black text-xs cursor-pointer"
+                    className="w-full py-2.5 rounded-xl bg-sky-500 hover:bg-sky-600 text-white font-bold text-xs cursor-pointer shadow-xs"
                   >
                     🔋 Charge From Power Bank ({pbPercent}%)
                   </button>
@@ -1836,13 +1833,13 @@ export const PhoneModal: React.FC<PhoneModalProps> = ({
                     onClick={() => {
                       if (onBuyPowerBank('WALLET')) soundEngine.playUpgradeChime();
                     }}
-                    className="w-full py-2.5 rounded-xl bg-amber-400 hover:bg-amber-300 text-stone-950 font-black text-xs cursor-pointer"
+                    className="w-full py-2.5 rounded-xl bg-orange-500 hover:bg-orange-600 text-white font-bold text-xs cursor-pointer shadow-xs"
                   >
                     🛒 Order 20,000mAh Power Bank (₦{POWER_BANK_PRICE.toLocaleString()})
                   </button>
                 )}
                 {!computedPowerSummary.effectivePowerOn && atHome && (
-                  <p className="text-[10.5px] font-mono text-amber-300/90">
+                  <p className="text-[10.5px] font-semibold text-orange-600">
                     Home NEPA is OFF — start Generator or Solar, then charge phone on your table!
                   </p>
                 )}
@@ -1956,6 +1953,22 @@ export const PhoneModal: React.FC<PhoneModalProps> = ({
                   case 'MESSAGES':
                     setActiveApp('MESSAGES');
                     break;
+                  case 'BANK':
+                    soundEngine.playCoin();
+                    setActiveApp('BANK');
+                    break;
+                  case 'CHOWDECK':
+                    soundEngine.playCoin();
+                    setActiveApp('CHOWDECK');
+                    break;
+                  case 'TOW':
+                    soundEngine.playCoin();
+                    setActiveApp('TOW');
+                    break;
+                  case 'OUT_DRIVE':
+                    soundEngine.playCoin();
+                    setActiveApp('OUT_DRIVE');
+                    break;
                   case 'SERVER_CONNECT':
                     soundEngine.playCoin();
                     onDrainPhoneBattery?.(4);
@@ -2024,10 +2037,6 @@ export const PhoneModal: React.FC<PhoneModalProps> = ({
                     soundEngine.playCoin();
                     setActiveApp('PUMP');
                     break;
-                  case 'RAMAZON':
-                    soundEngine.playCoin();
-                    setActiveApp('RAMAZON');
-                    break;
                   case 'YTUBE':
                     soundEngine.playCoin();
                     setActiveApp('YTUBE');
@@ -2059,14 +2068,14 @@ export const PhoneModal: React.FC<PhoneModalProps> = ({
 
               let iconNode: React.ReactNode = null;
               let label = '';
-              let labelClass = 'text-stone-200';
+              let labelClass = 'text-slate-700 font-semibold';
               let badgeNode: React.ReactNode = null;
 
               switch (appId) {
                 case 'DIALER':
                   label = 'Phone';
                   iconNode = (
-                    <div className="w-14 h-14 rounded-2xl bg-gradient-to-br from-emerald-400 to-green-700 flex items-center justify-center shadow-lg shadow-emerald-950/40">
+                    <div className="w-14 h-14 rounded-2xl bg-gradient-to-br from-emerald-400 to-green-600 flex items-center justify-center shadow-md shadow-emerald-200">
                       <Phone className="w-7 h-7 text-white" />
                     </div>
                   );
@@ -2074,13 +2083,13 @@ export const PhoneModal: React.FC<PhoneModalProps> = ({
                 case 'DATA_SETTINGS':
                   label = 'Network';
                   iconNode = (
-                    <div className="w-14 h-14 rounded-2xl bg-gradient-to-br from-slate-600 to-zinc-800 border border-white/20 flex items-center justify-center shadow-lg">
-                      <Settings className="w-7 h-7 text-sky-300" />
+                    <div className="w-14 h-14 rounded-2xl bg-gradient-to-br from-sky-400 to-blue-600 flex items-center justify-center shadow-md shadow-sky-200">
+                      <Settings className="w-7 h-7 text-white" />
                     </div>
                   );
                   if (mobileDataMb <= 0) {
                     badgeNode = (
-                      <span className="absolute top-0 right-1 px-1.5 py-0.5 bg-rose-500 text-white rounded-full text-[9px] font-black border border-stone-900">
+                      <span className="absolute top-0 right-1 px-1.5 py-0.5 bg-rose-500 text-white rounded-full text-[9px] font-black border border-white shadow">
                         0MB
                       </span>
                     );
@@ -2088,13 +2097,13 @@ export const PhoneModal: React.FC<PhoneModalProps> = ({
                   break;
                 case 'HOTSPOT':
                   label = 'Hotspot';
-                  labelClass = phoneHotspotEnabled ? 'text-indigo-200 font-semibold' : 'text-stone-200';
+                  labelClass = phoneHotspotEnabled ? 'text-sky-700 font-bold' : 'text-slate-700 font-semibold';
                   iconNode = (
                     <div
-                      className={`w-14 h-14 rounded-2xl border flex items-center justify-center shadow-lg ${
+                      className={`w-14 h-14 rounded-2xl border flex items-center justify-center shadow-md ${
                         phoneHotspotEnabled
-                          ? 'bg-gradient-to-br from-indigo-500 via-sky-500 to-emerald-600 border-emerald-300/70'
-                          : 'bg-gradient-to-br from-indigo-700 to-slate-800 border-indigo-400/40'
+                          ? 'bg-gradient-to-br from-sky-400 to-emerald-500 border-emerald-200 shadow-sky-200'
+                          : 'bg-gradient-to-br from-sky-500 to-indigo-500 border-sky-200 shadow-sky-100'
                       }`}
                     >
                       <Radio className="w-7 h-7 text-white" />
@@ -2102,7 +2111,7 @@ export const PhoneModal: React.FC<PhoneModalProps> = ({
                   );
                   if (phoneHotspotEnabled) {
                     badgeNode = (
-                      <span className="absolute top-0 right-1 px-1.5 py-0.5 bg-emerald-400 text-stone-950 rounded-full text-[9px] font-black border border-stone-900 shadow">
+                      <span className="absolute top-0 right-1 px-1.5 py-0.5 bg-emerald-500 text-white rounded-full text-[9px] font-black border border-white shadow">
                         ON
                       </span>
                     );
@@ -2111,17 +2120,17 @@ export const PhoneModal: React.FC<PhoneModalProps> = ({
                 case 'APP_MARKET':
                   label = 'App Market';
                   iconNode = (
-                    <div className="w-14 h-14 rounded-2xl bg-gradient-to-br from-sky-500 via-indigo-600 to-violet-700 border border-sky-300/50 flex items-center justify-center shadow-lg">
+                    <div className="w-14 h-14 rounded-2xl bg-gradient-to-br from-sky-400 to-sky-600 flex items-center justify-center shadow-md shadow-sky-200">
                       <Store className="w-7 h-7 text-white" />
                     </div>
                   );
                   break;
                 case 'OUTDRIVE_PRO':
                   label = 'OutDrive Pro';
-                  labelClass = 'text-emerald-200 font-semibold';
+                  labelClass = 'text-emerald-800 font-semibold';
                   iconNode = (
                     <div
-                      className={`w-14 h-14 rounded-2xl bg-gradient-to-br from-emerald-500 via-teal-600 to-slate-900 border border-emerald-300/60 flex items-center justify-center shadow-lg ${
+                      className={`w-14 h-14 rounded-2xl bg-gradient-to-br from-emerald-400 to-teal-600 flex items-center justify-center shadow-md shadow-emerald-200 ${
                         !downloadedSet.has('outdrive_pro') ? 'opacity-70 grayscale-[35%]' : ''
                       }`}
                     >
@@ -2130,13 +2139,13 @@ export const PhoneModal: React.FC<PhoneModalProps> = ({
                   );
                   if (!downloadedSet.has('outdrive_pro')) {
                     badgeNode = (
-                      <span className="absolute top-0 right-1 px-1.5 py-0.5 bg-sky-500 text-white rounded-full text-[9px] font-black border border-stone-900 shadow">
+                      <span className="absolute top-0 right-1 px-1.5 py-0.5 bg-sky-500 text-white rounded-full text-[9px] font-black border border-white shadow">
                         GET
                       </span>
                     );
                   } else if (activeOutDriveJob) {
                     badgeNode = (
-                      <span className="absolute top-0 right-1 px-1.5 py-0.5 bg-amber-400 text-stone-950 rounded-full text-[9px] font-black border border-stone-900 shadow">
+                      <span className="absolute top-0 right-1 px-1.5 py-0.5 bg-orange-500 text-white rounded-full text-[9px] font-black border border-white shadow">
                         TRIP
                       </span>
                     );
@@ -2145,7 +2154,7 @@ export const PhoneModal: React.FC<PhoneModalProps> = ({
                 case 'MAPS':
                   label = 'Maps';
                   iconNode = (
-                    <div className="w-14 h-14 rounded-2xl bg-gradient-to-br from-teal-500 to-cyan-700 border border-teal-300/50 flex items-center justify-center shadow-lg">
+                    <div className="w-14 h-14 rounded-2xl bg-gradient-to-br from-teal-400 to-sky-600 flex items-center justify-center shadow-md shadow-sky-200">
                       <MapIcon className="w-7 h-7 text-white" />
                     </div>
                   );
@@ -2153,13 +2162,13 @@ export const PhoneModal: React.FC<PhoneModalProps> = ({
                 case 'QCASH':
                   label = 'Qcash';
                   iconNode = (
-                    <div className="w-14 h-14 rounded-2xl bg-gradient-to-br from-rose-500 via-orange-600 to-amber-600 border border-rose-300/50 flex items-center justify-center shadow-lg">
+                    <div className="w-14 h-14 rounded-2xl bg-gradient-to-br from-orange-400 to-rose-500 flex items-center justify-center shadow-md shadow-orange-200">
                       <HandCoins className="w-7 h-7 text-white" />
                     </div>
                   );
                   if (effectiveQcash.activeLoan) {
                     badgeNode = (
-                      <span className="absolute top-0 right-1 px-1.5 py-0.5 bg-rose-500 text-white rounded-full text-[9px] font-black border border-stone-900">
+                      <span className="absolute top-0 right-1 px-1.5 py-0.5 bg-rose-500 text-white rounded-full text-[9px] font-black border border-white shadow">
                         DUE
                       </span>
                     );
@@ -2167,9 +2176,9 @@ export const PhoneModal: React.FC<PhoneModalProps> = ({
                   break;
                 case '9JA_STOCKS':
                   label = '9ja Stocks';
-                  labelClass = 'text-emerald-200 font-semibold';
+                  labelClass = 'text-emerald-800 font-semibold';
                   iconNode = (
-                    <div className="w-14 h-14 rounded-2xl bg-gradient-to-br from-emerald-500 via-green-600 to-teal-900 border border-emerald-300/60 flex items-center justify-center shadow-lg shadow-emerald-950/50">
+                    <div className="w-14 h-14 rounded-2xl bg-gradient-to-br from-emerald-400 to-green-600 flex items-center justify-center shadow-md shadow-emerald-200">
                       <BarChart3 className="w-7 h-7 text-white" />
                     </div>
                   );
@@ -2177,7 +2186,7 @@ export const PhoneModal: React.FC<PhoneModalProps> = ({
                 case 'JOBS':
                   label = 'Jobs';
                   iconNode = (
-                    <div className="w-14 h-14 rounded-2xl bg-gradient-to-br from-emerald-500 to-teal-700 flex items-center justify-center shadow-lg shadow-emerald-950/40">
+                    <div className="w-14 h-14 rounded-2xl bg-gradient-to-br from-emerald-400 to-teal-600 flex items-center justify-center shadow-md shadow-emerald-200">
                       <Briefcase className="w-7 h-7 text-white" />
                     </div>
                   );
@@ -2185,13 +2194,13 @@ export const PhoneModal: React.FC<PhoneModalProps> = ({
                 case 'MESSAGES':
                   label = 'Messages';
                   iconNode = (
-                    <div className="w-14 h-14 rounded-2xl bg-gradient-to-br from-blue-500 to-indigo-600 flex items-center justify-center shadow-lg shadow-blue-950/40">
+                    <div className="w-14 h-14 rounded-2xl bg-gradient-to-br from-sky-400 to-blue-600 flex items-center justify-center shadow-md shadow-sky-200">
                       <MessageSquare className="w-7 h-7 text-white" />
                     </div>
                   );
                   if (unreadCount > 0) {
                     badgeNode = (
-                      <span className="absolute top-0 right-1 w-5 h-5 bg-rose-500 text-white rounded-full text-[10px] font-bold flex items-center justify-center border-2 border-stone-900 shadow tabular-nums">
+                      <span className="absolute top-0 right-1 w-5 h-5 bg-rose-500 text-white rounded-full text-[10px] font-bold flex items-center justify-center border-2 border-white shadow tabular-nums">
                         {unreadCount}
                       </span>
                     );
@@ -2199,15 +2208,15 @@ export const PhoneModal: React.FC<PhoneModalProps> = ({
                   break;
                 case 'SERVER_CONNECT':
                   label = 'Connect';
-                  labelClass = 'text-stone-100 font-semibold';
+                  labelClass = 'text-sky-800 font-semibold';
                   iconNode = (
-                    <div className="w-14 h-14 rounded-2xl bg-gradient-to-br from-cyan-400 via-sky-500 to-indigo-700 border border-cyan-300/60 flex items-center justify-center shadow-lg shadow-sky-950/60">
-                      <Radio className="w-7 h-7 text-white drop-shadow-md" />
+                    <div className="w-14 h-14 rounded-2xl bg-gradient-to-br from-sky-400 to-cyan-600 flex items-center justify-center shadow-md shadow-sky-200">
+                      <Radio className="w-7 h-7 text-white" />
                     </div>
                   );
                   if (mpActiveServerId) {
                     badgeNode = (
-                      <span className="absolute top-0 right-1 px-1.5 py-0.5 bg-emerald-400 text-stone-950 rounded-full text-[9px] font-black border border-stone-900 shadow tabular-nums">
+                      <span className="absolute top-0 right-1 px-1.5 py-0.5 bg-emerald-500 text-white rounded-full text-[9px] font-black border border-white shadow tabular-nums">
                         {mpRoomSnapshot?.players.length || 1}
                       </span>
                     );
@@ -2216,7 +2225,7 @@ export const PhoneModal: React.FC<PhoneModalProps> = ({
                 case 'HOUSING':
                   label = 'Housing';
                   iconNode = (
-                    <div className="w-14 h-14 rounded-2xl bg-gradient-to-br from-amber-600 to-amber-800 flex items-center justify-center shadow-lg shadow-amber-950/40">
+                    <div className="w-14 h-14 rounded-2xl bg-gradient-to-br from-orange-400 to-amber-500 flex items-center justify-center shadow-md shadow-orange-200">
                       <Home className="w-7 h-7 text-white" />
                     </div>
                   );
@@ -2224,43 +2233,40 @@ export const PhoneModal: React.FC<PhoneModalProps> = ({
                 case 'GUIDE':
                   label = 'Guide';
                   iconNode = (
-                    <div className="w-14 h-14 rounded-2xl bg-gradient-to-br from-amber-400 to-yellow-600 flex items-center justify-center shadow-lg shadow-amber-950/40">
-                      <HelpCircle className="w-7 h-7 text-stone-950" />
+                    <div className="w-14 h-14 rounded-2xl bg-gradient-to-br from-amber-400 to-orange-500 flex items-center justify-center shadow-md shadow-orange-200">
+                      <HelpCircle className="w-7 h-7 text-white" />
                     </div>
                   );
                   break;
                 case 'AGS':
                   label = 'AGS';
-                  labelClass = 'text-stone-200 font-semibold';
+                  labelClass = 'text-sky-800 font-semibold';
                   iconNode = (
-                    <div className="w-14 h-14 rounded-2xl bg-gradient-to-br from-blue-700 via-indigo-900 to-slate-900 border border-blue-400/50 flex items-center justify-center shadow-lg shadow-indigo-950/60 relative overflow-hidden ring-1 ring-amber-400/30">
-                      <div className="absolute inset-0 bg-gradient-to-t from-black/30 to-transparent pointer-events-none" />
-                      <GraduationCap className="w-7 h-7 text-amber-300 drop-shadow-md" />
+                    <div className="w-14 h-14 rounded-2xl bg-gradient-to-br from-sky-500 to-blue-600 flex items-center justify-center shadow-md shadow-sky-200">
+                      <GraduationCap className="w-7 h-7 text-white" />
                     </div>
                   );
                   break;
                 case 'SOLAR_FIRST':
                   label = 'SolarFirst';
-                  labelClass = 'text-stone-200 font-semibold';
+                  labelClass = 'text-orange-700 font-semibold';
                   iconNode = (
-                    <div className="w-14 h-14 rounded-2xl bg-gradient-to-br from-amber-400 via-orange-500 to-emerald-600 border border-yellow-300/50 flex items-center justify-center shadow-lg shadow-amber-950/60 relative overflow-hidden ring-1 ring-emerald-400/30">
-                      <div className="absolute inset-0 bg-gradient-to-t from-black/20 to-transparent pointer-events-none" />
-                      <Sun className="w-7 h-7 text-yellow-100 drop-shadow-md" />
+                    <div className="w-14 h-14 rounded-2xl bg-gradient-to-br from-orange-400 to-emerald-500 flex items-center justify-center shadow-md shadow-orange-200">
+                      <Sun className="w-7 h-7 text-white" />
                     </div>
                   );
                   break;
                 case 'TUNDAHEADBUTT':
                   label = 'TundeHeadbutt';
-                  labelClass = 'text-stone-200 font-semibold';
+                  labelClass = 'text-orange-700 font-semibold';
                   iconNode = (
-                    <div className="w-14 h-14 rounded-2xl bg-gradient-to-br from-rose-600 via-orange-500 to-amber-500 border border-rose-400/60 flex items-center justify-center shadow-lg shadow-rose-950/60 relative overflow-hidden ring-1 ring-amber-400/40">
-                      <div className="absolute inset-0 bg-gradient-to-t from-black/25 to-transparent pointer-events-none" />
-                      <Megaphone className="w-7 h-7 text-white drop-shadow-md" />
+                    <div className="w-14 h-14 rounded-2xl bg-gradient-to-br from-orange-500 to-rose-500 flex items-center justify-center shadow-md shadow-orange-200">
+                      <Megaphone className="w-7 h-7 text-white" />
                     </div>
                   );
                   if (tundaUnreadCount > 0) {
                     badgeNode = (
-                      <span className="absolute top-0 right-1 w-5 h-5 bg-rose-500 text-white rounded-full text-[10px] font-bold flex items-center justify-center border-2 border-stone-900 shadow tabular-nums">
+                      <span className="absolute top-0 right-1 w-5 h-5 bg-rose-500 text-white rounded-full text-[10px] font-bold flex items-center justify-center border-2 border-white shadow tabular-nums">
                         {tundaUnreadCount}
                       </span>
                     );
@@ -2268,39 +2274,39 @@ export const PhoneModal: React.FC<PhoneModalProps> = ({
                   break;
                 case 'RANKINGS':
                   label = 'Rankings';
-                  labelClass = 'text-stone-200 font-semibold';
+                  labelClass = 'text-orange-700 font-semibold';
                   iconNode = (
-                    <div className="w-14 h-14 rounded-2xl bg-gradient-to-br from-amber-400 via-yellow-500 to-orange-600 border border-amber-200/70 flex items-center justify-center shadow-lg shadow-amber-950/60">
-                      <Trophy className="w-7 h-7 text-stone-950 drop-shadow-sm" />
+                    <div className="w-14 h-14 rounded-2xl bg-gradient-to-br from-amber-400 to-orange-500 flex items-center justify-center shadow-md shadow-orange-200">
+                      <Trophy className="w-7 h-7 text-white" />
                     </div>
                   );
                   break;
                 case 'CONTACTS':
                   label = 'Contacts';
-                  labelClass = 'text-stone-200 font-semibold';
+                  labelClass = 'text-emerald-800 font-semibold';
                   iconNode = (
-                    <div className="w-14 h-14 rounded-2xl bg-gradient-to-br from-teal-500 to-emerald-700 border border-teal-300/50 flex items-center justify-center shadow-lg shadow-teal-950/50">
+                    <div className="w-14 h-14 rounded-2xl bg-gradient-to-br from-emerald-400 to-teal-600 flex items-center justify-center shadow-md shadow-emerald-200">
                       <BookUser className="w-7 h-7 text-white" />
                     </div>
                   );
                   badgeNode = (
-                    <span className="absolute top-0 right-1 px-1.5 py-0.5 bg-teal-400 text-stone-950 rounded-full text-[9px] font-black border border-stone-900 shadow tabular-nums">
+                    <span className="absolute top-0 right-1 px-1.5 py-0.5 bg-emerald-500 text-white rounded-full text-[9px] font-black border border-white shadow tabular-nums">
                       {encounteredNpcIds.length}
                     </span>
                   );
                   break;
                 case 'CAR_IMPORT': {
                   label = 'Car Import';
-                  labelClass = 'text-stone-200 font-semibold';
+                  labelClass = 'text-sky-800 font-semibold';
                   const pendingImports = importOrders.filter((o) => !o.cleared).length;
                   iconNode = (
-                    <div className="w-14 h-14 rounded-2xl bg-gradient-to-br from-cyan-500 to-blue-800 border border-cyan-300/50 flex items-center justify-center shadow-lg shadow-cyan-950/50">
+                    <div className="w-14 h-14 rounded-2xl bg-gradient-to-br from-sky-400 to-cyan-600 flex items-center justify-center shadow-md shadow-sky-200">
                       <Ship className="w-7 h-7 text-white" />
                     </div>
                   );
                   if (pendingImports > 0) {
                     badgeNode = (
-                      <span className="absolute top-0 right-1 px-1.5 py-0.5 bg-amber-400 text-stone-950 rounded-full text-[9px] font-black border border-stone-900 shadow tabular-nums">
+                      <span className="absolute top-0 right-1 px-1.5 py-0.5 bg-orange-500 text-white rounded-full text-[9px] font-black border border-white shadow tabular-nums">
                         {pendingImports}
                       </span>
                     );
@@ -2309,30 +2315,30 @@ export const PhoneModal: React.FC<PhoneModalProps> = ({
                 }
                 case 'SHORT_LET':
                   label = 'Short-Let';
-                  labelClass = 'text-stone-200 font-semibold';
+                  labelClass = 'text-orange-700 font-semibold';
                   iconNode = (
-                    <div className="w-14 h-14 rounded-2xl bg-gradient-to-br from-fuchsia-500 to-purple-800 border border-fuchsia-300/50 flex items-center justify-center shadow-lg shadow-purple-950/50">
+                    <div className="w-14 h-14 rounded-2xl bg-gradient-to-br from-orange-400 to-rose-500 flex items-center justify-center shadow-md shadow-orange-200">
                       <Hotel className="w-7 h-7 text-white" />
                     </div>
                   );
                   if (bookedHotel) {
                     badgeNode = (
-                      <span className="absolute top-0 right-1 w-3.5 h-3.5 bg-emerald-400 rounded-full border-2 border-stone-900 shadow" />
+                      <span className="absolute top-0 right-1 w-3.5 h-3.5 bg-emerald-500 rounded-full border-2 border-white shadow" />
                     );
                   }
                   break;
                 case 'RARE_BNB': {
                   label = 'rareBnB';
-                  labelClass = 'text-rose-200 font-semibold';
+                  labelClass = 'text-rose-700 font-semibold';
                   const listedCount = ownedProperties.filter((p) => p.isListedOnRareBnb).length;
                   iconNode = (
-                    <div className="w-14 h-14 rounded-2xl bg-gradient-to-br from-rose-500 via-pink-600 to-rose-800 border border-rose-300/60 flex items-center justify-center shadow-lg shadow-rose-950/50">
+                    <div className="w-14 h-14 rounded-2xl bg-gradient-to-br from-rose-400 to-orange-500 flex items-center justify-center shadow-md shadow-rose-200">
                       <Home className="w-7 h-7 text-white" />
                     </div>
                   );
                   if (listedCount > 0) {
                     badgeNode = (
-                      <span className="absolute top-0 right-1 px-1.5 py-0.5 bg-emerald-400 text-stone-950 rounded-full text-[9px] font-black border border-stone-900 shadow tabular-nums">
+                      <span className="absolute top-0 right-1 px-1.5 py-0.5 bg-emerald-500 text-white rounded-full text-[9px] font-black border border-white shadow tabular-nums">
                         {listedCount}
                       </span>
                     );
@@ -2341,24 +2347,24 @@ export const PhoneModal: React.FC<PhoneModalProps> = ({
                 }
                 case 'NAIJA_VEST':
                   label = '9jaVest';
-                  labelClass = 'text-amber-200 font-semibold';
+                  labelClass = 'text-orange-700 font-semibold';
                   iconNode = (
-                    <div className="w-14 h-14 rounded-2xl bg-gradient-to-br from-amber-500 via-orange-600 to-slate-900 border border-amber-300/60 flex items-center justify-center shadow-lg shadow-amber-950/50">
-                      <Bitcoin className="w-7 h-7 text-amber-200" />
+                    <div className="w-14 h-14 rounded-2xl bg-gradient-to-br from-orange-400 to-amber-500 flex items-center justify-center shadow-md shadow-orange-200">
+                      <Bitcoin className="w-7 h-7 text-white" />
                     </div>
                   );
                   break;
                 case 'MY_BIZ':
                   label = 'MyBiz';
-                  labelClass = 'text-emerald-200 font-semibold';
+                  labelClass = 'text-emerald-800 font-semibold';
                   iconNode = (
-                    <div className="w-14 h-14 rounded-2xl bg-gradient-to-br from-emerald-500 via-teal-600 to-indigo-800 border border-emerald-300/60 flex items-center justify-center shadow-lg shadow-emerald-950/50">
+                    <div className="w-14 h-14 rounded-2xl bg-gradient-to-br from-emerald-400 to-teal-600 flex items-center justify-center shadow-md shadow-emerald-200">
                       <Building2 className="w-7 h-7 text-white" />
                     </div>
                   );
                   if (cbcCompanies.length > 0) {
                     badgeNode = (
-                      <span className="absolute top-0 right-1 px-1.5 py-0.5 bg-emerald-400 text-stone-950 rounded-full text-[9px] font-black border border-stone-900 shadow tabular-nums">
+                      <span className="absolute top-0 right-1 px-1.5 py-0.5 bg-emerald-500 text-white rounded-full text-[9px] font-black border border-white shadow tabular-nums">
                         {cbcCompanies.length}
                       </span>
                     );
@@ -2366,15 +2372,15 @@ export const PhoneModal: React.FC<PhoneModalProps> = ({
                   break;
                 case 'JOPPERMANN':
                   label = 'Joppermann';
-                  labelClass = 'text-emerald-200 font-semibold';
+                  labelClass = 'text-emerald-800 font-semibold';
                   iconNode = (
-                    <div className="w-14 h-14 rounded-2xl bg-gradient-to-br from-emerald-500 via-teal-600 to-emerald-900 border border-emerald-300/60 flex items-center justify-center shadow-lg shadow-emerald-950/50">
+                    <div className="w-14 h-14 rounded-2xl bg-gradient-to-br from-emerald-400 to-green-600 flex items-center justify-center shadow-md shadow-emerald-200">
                       <UserCheck className="w-7 h-7 text-white" />
                     </div>
                   );
                   if (officeEmployees.length > 0) {
                     badgeNode = (
-                      <span className="absolute top-0 right-1 px-1.5 py-0.5 bg-emerald-400 text-stone-950 rounded-full text-[9px] font-black border border-stone-900 shadow tabular-nums">
+                      <span className="absolute top-0 right-1 px-1.5 py-0.5 bg-emerald-500 text-white rounded-full text-[9px] font-black border border-white shadow tabular-nums">
                         {officeEmployees.length}
                       </span>
                     );
@@ -2382,71 +2388,83 @@ export const PhoneModal: React.FC<PhoneModalProps> = ({
                   break;
                 case 'PUMP':
                   label = 'Pump';
-                  labelClass = 'text-amber-200 font-semibold';
+                  labelClass = 'text-orange-700 font-semibold';
                   iconNode = (
-                    <div className="w-14 h-14 rounded-2xl bg-gradient-to-br from-amber-500 via-orange-600 to-rose-700 border border-amber-300/60 flex items-center justify-center shadow-lg shadow-amber-950/50">
+                    <div className="w-14 h-14 rounded-2xl bg-gradient-to-br from-orange-400 to-orange-600 flex items-center justify-center shadow-md shadow-orange-200">
                       <Fuel className="w-7 h-7 text-white" />
                     </div>
                   );
                   if (pumpDeliveries.length > 0) {
                     badgeNode = (
-                      <span className="absolute top-0 right-1 px-1.5 py-0.5 bg-amber-300 text-stone-950 rounded-full text-[9px] font-black border border-stone-900 shadow tabular-nums">
+                      <span className="absolute top-0 right-1 px-1.5 py-0.5 bg-orange-500 text-white rounded-full text-[9px] font-black border border-white shadow tabular-nums">
                         {pumpDeliveries.length}
                       </span>
                     );
                   }
                   break;
-                case 'RAMAZON': {
-                  label = 'Ramazon';
-                  labelClass = 'text-cyan-200 font-semibold';
-                  const readyToClaim = ramazonShipments.filter(
-                    (s) => s.claimedQty < s.qty && (gameState.dayNumber || 1) >= s.arrivalDay
-                  ).length;
+                case 'BANK':
+                  label = '9jaBank';
                   iconNode = (
-                    <div className="w-14 h-14 rounded-2xl bg-gradient-to-br from-amber-500 via-orange-600 to-cyan-700 border border-amber-300/60 flex items-center justify-center shadow-lg shadow-amber-950/50">
-                      <ShoppingBag className="w-7 h-7 text-white" />
+                    <div className="w-14 h-14 rounded-2xl bg-gradient-to-br from-sky-500 to-blue-600 flex items-center justify-center shadow-md shadow-sky-200">
+                      <Building2 className="w-7 h-7 text-white" />
                     </div>
                   );
-                  if (readyToClaim > 0) {
-                    badgeNode = (
-                      <span className="absolute top-0 right-1 px-1.5 py-0.5 bg-emerald-400 text-stone-950 rounded-full text-[9px] font-black border border-stone-900 shadow tabular-nums">
-                        {readyToClaim}
-                      </span>
-                    );
-                  }
                   break;
-                }
+                case 'CHOWDECK':
+                  label = 'Chowdeck';
+                  iconNode = (
+                    <div className="w-14 h-14 rounded-2xl bg-gradient-to-br from-orange-400 to-orange-600 flex items-center justify-center shadow-md shadow-orange-200">
+                      <Utensils className="w-7 h-7 text-white" />
+                    </div>
+                  );
+                  break;
+                case 'TOW':
+                  label = 'Tow';
+                  iconNode = (
+                    <div className="w-14 h-14 rounded-2xl bg-gradient-to-br from-orange-500 to-rose-500 flex items-center justify-center shadow-md shadow-orange-200">
+                      <Truck className="w-7 h-7 text-white" />
+                    </div>
+                  );
+                  break;
+                case 'OUT_DRIVE':
+                  label = 'OutDrive';
+                  iconNode = (
+                    <div className="w-14 h-14 rounded-2xl bg-gradient-to-br from-emerald-400 to-green-600 flex items-center justify-center shadow-md shadow-emerald-200">
+                      <Car className="w-7 h-7 text-white" />
+                    </div>
+                  );
+                  break;
                 case 'YTUBE':
                   label = 'YTUBE';
-                  labelClass = 'text-rose-200 font-semibold';
+                  labelClass = 'text-rose-700 font-semibold';
                   iconNode = (
-                    <div className="w-14 h-14 rounded-2xl bg-gradient-to-br from-rose-600 via-red-600 to-rose-900 border border-rose-300/60 flex items-center justify-center shadow-lg shadow-rose-950/60">
+                    <div className="w-14 h-14 rounded-2xl bg-gradient-to-br from-rose-500 to-red-600 flex items-center justify-center shadow-md shadow-rose-200">
                       <Play className="w-7 h-7 text-white fill-white" />
                     </div>
                   );
                   break;
                 case 'DARKWEB': {
                   label = darkwebDownloaded ? 'EkoDarkNet' : 'Get Darkweb';
-                  labelClass = 'text-fuchsia-200 font-semibold';
+                  labelClass = 'text-rose-700 font-semibold';
                   const pendingDarkweb = darkwebOrders.filter((o) => !o.completed).length;
                   iconNode = (
-                    <div className="w-14 h-14 rounded-2xl bg-gradient-to-br from-rose-700 via-purple-900 to-stone-950 border border-fuchsia-400/60 flex items-center justify-center shadow-lg shadow-rose-950/60">
+                    <div className="w-14 h-14 rounded-2xl bg-gradient-to-br from-rose-600 to-purple-700 flex items-center justify-center shadow-md shadow-rose-200">
                       {darkwebDownloaded ? (
-                        <Flame className="w-7 h-7 text-rose-300" />
+                        <Flame className="w-7 h-7 text-white" />
                       ) : (
-                        <Download className="w-7 h-7 text-fuchsia-300" />
+                        <Download className="w-7 h-7 text-white" />
                       )}
                     </div>
                   );
                   if (!darkwebDownloaded) {
                     badgeNode = (
-                      <span className="absolute top-0 right-1 px-1.5 py-0.5 bg-fuchsia-400 text-stone-950 rounded-full text-[9px] font-black border border-stone-900 shadow">
+                      <span className="absolute top-0 right-1 px-1.5 py-0.5 bg-purple-600 text-white rounded-full text-[9px] font-black border border-white shadow">
                         APK
                       </span>
                     );
                   } else if (pendingDarkweb > 0) {
                     badgeNode = (
-                      <span className="absolute top-0 right-1 px-1.5 py-0.5 bg-rose-500 text-white rounded-full text-[9px] font-black border border-stone-900 shadow tabular-nums">
+                      <span className="absolute top-0 right-1 px-1.5 py-0.5 bg-rose-500 text-white rounded-full text-[9px] font-black border border-white shadow tabular-nums">
                         {pendingDarkweb}
                       </span>
                     );
@@ -2455,16 +2473,16 @@ export const PhoneModal: React.FC<PhoneModalProps> = ({
                 }
                 case 'MY_ADS':
                   label = 'My Ads';
-                  labelClass = 'text-amber-200 font-semibold';
+                  labelClass = 'text-orange-700 font-semibold';
                   iconNode = (
-                    <div className="w-14 h-14 rounded-2xl bg-gradient-to-br from-fuchsia-600 via-purple-700 to-amber-500 border border-fuchsia-300/60 flex items-center justify-center shadow-lg shadow-fuchsia-950/50">
+                    <div className="w-14 h-14 rounded-2xl bg-gradient-to-br from-orange-400 to-pink-500 flex items-center justify-center shadow-md shadow-orange-200">
                       <Megaphone className="w-7 h-7 text-white" />
                     </div>
                   );
                   break;
                 case 'FLEET_HIRE': {
                   label = 'Fleet Hire';
-                  labelClass = 'text-emerald-200 font-semibold';
+                  labelClass = 'text-emerald-800 font-semibold';
                   const activeFleetHires =
                     hiredVehicles && hiredVehicles.length > 0
                       ? hiredVehicles.length
@@ -2472,13 +2490,13 @@ export const PhoneModal: React.FC<PhoneModalProps> = ({
                         ? 1
                         : 0;
                   iconNode = (
-                    <div className="w-14 h-14 rounded-2xl bg-gradient-to-br from-emerald-500 via-teal-600 to-cyan-800 border border-emerald-300/60 flex items-center justify-center shadow-lg shadow-emerald-950/50">
+                    <div className="w-14 h-14 rounded-2xl bg-gradient-to-br from-emerald-400 to-teal-600 flex items-center justify-center shadow-md shadow-emerald-200">
                       <KeyRound className="w-7 h-7 text-white" />
                     </div>
                   );
                   if (activeFleetHires > 0) {
                     badgeNode = (
-                      <span className="absolute top-0 right-1 px-1.5 py-0.5 bg-amber-400 text-stone-950 rounded-full text-[9px] font-black border border-stone-900 shadow tabular-nums">
+                      <span className="absolute top-0 right-1 px-1.5 py-0.5 bg-orange-500 text-white rounded-full text-[9px] font-black border border-white shadow tabular-nums">
                         {activeFleetHires}
                       </span>
                     );
@@ -2487,7 +2505,7 @@ export const PhoneModal: React.FC<PhoneModalProps> = ({
                 }
                 case 'VEHICLE_CARE': {
                   label = 'AutoCare';
-                  labelClass = 'text-sky-200 font-semibold';
+                  labelClass = 'text-sky-800 font-semibold';
                   const activeMaint = vehicleMaintenance[selectedBusId];
                   const activeSpec = DEALERSHIP_VEHICLE_MAP[selectedBusId];
                   const hasAc = activeSpec ? activeSpec.hasAC !== false : true;
@@ -2503,13 +2521,13 @@ export const PhoneModal: React.FC<PhoneModalProps> = ({
                     (fuelPct < 20 ? 1 : 0) +
                     ((activeMaint?.damagedParts?.length || 0) > 0 ? 1 : 0);
                   iconNode = (
-                    <div className="w-14 h-14 rounded-2xl bg-gradient-to-br from-sky-500 via-blue-600 to-indigo-800 border border-sky-300/60 flex items-center justify-center shadow-lg shadow-sky-950/50">
+                    <div className="w-14 h-14 rounded-2xl bg-gradient-to-br from-sky-400 to-blue-600 flex items-center justify-center shadow-md shadow-sky-200">
                       <Gauge className="w-7 h-7 text-white" />
                     </div>
                   );
                   if (alertCount > 0) {
                     badgeNode = (
-                      <span className="absolute top-0 right-1 px-1.5 py-0.5 bg-rose-500 text-white rounded-full text-[9px] font-black border border-stone-900 shadow tabular-nums">
+                      <span className="absolute top-0 right-1 px-1.5 py-0.5 bg-rose-500 text-white rounded-full text-[9px] font-black border border-white shadow tabular-nums">
                         {alertCount}
                       </span>
                     );
@@ -2534,9 +2552,9 @@ export const PhoneModal: React.FC<PhoneModalProps> = ({
                   <div
                     className={`rounded-2xl transition-all ${
                       isSelectedForMove
-                        ? 'ring-2 ring-amber-400 ring-offset-2 ring-offset-stone-950 shadow-[0_0_16px_rgba(250,204,21,0.5)]'
+                        ? 'ring-2 ring-orange-500 ring-offset-2 ring-offset-white shadow-md'
                         : isReorderingApps
-                          ? 'ring-1 ring-white/25'
+                          ? 'ring-1 ring-sky-300'
                           : ''
                     }`}
                   >
@@ -2561,16 +2579,16 @@ export const PhoneModal: React.FC<PhoneModalProps> = ({
                             }
                           }}
                           title={`Uninstall ${label}`}
-                          className="absolute -top-1 left-1 w-5 h-5 rounded-full bg-rose-500 hover:bg-rose-400 text-white text-[10px] font-black border border-stone-950 shadow flex items-center justify-center cursor-pointer z-10"
+                          className="absolute -top-1 left-1 w-5 h-5 rounded-full bg-rose-500 hover:bg-rose-600 text-white text-[10px] font-black border border-white shadow flex items-center justify-center cursor-pointer z-10"
                         >
                           ✕
                         </span>
                       )}
                       <span
-                        className={`absolute -top-1 right-1 px-1.5 py-0.5 rounded-full text-[8px] font-mono font-black border border-stone-950 shadow ${
+                        className={`absolute -top-1 right-1 px-1.5 py-0.5 rounded-full text-[8px] font-bold border shadow ${
                           isSelectedForMove
-                            ? 'bg-amber-400 text-stone-950'
-                            : 'bg-stone-800 text-stone-200'
+                            ? 'bg-orange-500 border-white text-white'
+                            : 'bg-white border-slate-300 text-slate-700'
                         }`}
                       >
                         {isSelectedForMove ? 'MOVE' : 'SWAP'}
@@ -2588,13 +2606,13 @@ export const PhoneModal: React.FC<PhoneModalProps> = ({
             <div className="flex-1 flex flex-col justify-between p-5 pt-3 overflow-hidden">
               <div>
                 {isBatteryLow && (
-                  <div className="mb-2 p-2 rounded-xl bg-rose-950/90 border border-rose-500/50 text-[10.5px] text-rose-200 flex items-center justify-between gap-2">
+                  <div className="mb-2 p-2.5 rounded-xl bg-rose-50 border border-rose-200 text-[10.5px] text-rose-700 flex items-center justify-between gap-2 shadow-xs">
                     <span>🪫 Battery {phoneBattery}% — OutDrive, Ads &amp; Bank transfers paused!</span>
                     {ownPowerBank && pbPercent > 0 && onUsePowerBank ? (
                       <button
                         type="button"
                         onClick={() => onUsePowerBank()}
-                        className="px-2 py-0.5 rounded-lg bg-emerald-400 text-stone-950 font-black shrink-0 cursor-pointer"
+                        className="px-2 py-0.5 rounded-lg bg-emerald-500 text-white font-bold shrink-0 cursor-pointer"
                       >
                         Use Power Bank
                       </button>
@@ -2602,7 +2620,7 @@ export const PhoneModal: React.FC<PhoneModalProps> = ({
                       <button
                         type="button"
                         onClick={() => onBuyPowerBank('WALLET')}
-                        className="px-2 py-0.5 rounded-lg bg-amber-400 text-stone-950 font-black shrink-0 cursor-pointer"
+                        className="px-2 py-0.5 rounded-lg bg-orange-500 text-white font-bold shrink-0 cursor-pointer"
                       >
                         ₦{(POWER_BANK_PRICE / 1000).toFixed(0)}k Bank
                       </button>
@@ -2611,12 +2629,12 @@ export const PhoneModal: React.FC<PhoneModalProps> = ({
                 )}
 
                 {/* Header Big Clock & Date + Reorder Mode Controls */}
-                <div className="pt-1 flex items-start justify-between gap-2 text-white">
+                <div className="pt-1 flex items-start justify-between gap-2 text-slate-900">
                   <div className="min-w-0">
-                    <h1 className="text-3xl sm:text-4xl font-extralight tracking-tight font-sans tabular-nums">
+                    <h1 className="text-3xl sm:text-4xl font-light tracking-tight font-sans tabular-nums text-slate-900">
                       {gameState.shiftClockDisplay || '08:00 AM'}
                     </h1>
-                    <p className="text-[11px] text-stone-300 font-medium mt-0.5 truncate">
+                    <p className="text-[11px] text-slate-600 font-medium mt-0.5 truncate">
                       {formatGameDate(gameState.dayNumber || 1, 'full')} · {gameState.isNightTrip ? '🌙 Night' : '☀️ Day'} · Lagos
                     </p>
                   </div>
@@ -2630,7 +2648,7 @@ export const PhoneModal: React.FC<PhoneModalProps> = ({
                           setSelectedMoveAppId(null);
                           soundEngine.playCoin();
                         }}
-                        className="h-7 px-2 rounded-lg bg-stone-800 hover:bg-stone-700 border border-stone-600 text-stone-300 text-[10px] font-bold flex items-center gap-1 cursor-pointer"
+                        className="h-7 px-2 rounded-lg bg-white hover:bg-slate-50 border border-slate-200 text-slate-700 text-[10px] font-bold flex items-center gap-1 cursor-pointer shadow-xs"
                         title="Reset app icons to default order"
                       >
                         <RotateCcw className="w-3 h-3" />
@@ -2643,10 +2661,10 @@ export const PhoneModal: React.FC<PhoneModalProps> = ({
                         setIsReorderingApps((v) => !v);
                         setSelectedMoveAppId(null);
                       }}
-                      className={`h-7 px-2.5 rounded-lg border text-[10px] font-bold flex items-center gap-1 transition-colors cursor-pointer ${
+                      className={`h-7 px-2.5 rounded-lg border text-[10px] font-bold flex items-center gap-1 transition-colors cursor-pointer shadow-xs ${
                         isReorderingApps
-                          ? 'bg-amber-400 border-amber-300 text-stone-950'
-                          : 'bg-white/10 hover:bg-white/15 border-white/15 text-stone-200'
+                          ? 'bg-orange-500 border-orange-500 text-white'
+                          : 'bg-white hover:bg-slate-50 border-slate-200 text-slate-700'
                       }`}
                       title="Reorder or uninstall apps across screens"
                     >
@@ -2657,7 +2675,7 @@ export const PhoneModal: React.FC<PhoneModalProps> = ({
                 </div>
 
                 {isReorderingApps && (
-                  <div className="mt-2 px-2.5 py-1.5 rounded-xl bg-amber-500/15 border border-amber-400/40 text-[10px] text-amber-200 flex items-center justify-between gap-2">
+                  <div className="mt-2 px-2.5 py-1.5 rounded-xl bg-orange-50 border border-orange-200 text-[10px] text-orange-800 flex items-center justify-between gap-2">
                     <span className="truncate">
                       {selectedMoveAppId
                         ? 'Tap another icon (or swipe page) to swap slots'
@@ -2668,7 +2686,7 @@ export const PhoneModal: React.FC<PhoneModalProps> = ({
                         <button
                           type="button"
                           onClick={() => handleNudgeSelectedApp(-1)}
-                          className="w-6 h-6 rounded-md bg-stone-900 border border-amber-400/50 text-amber-300 flex items-center justify-center cursor-pointer"
+                          className="w-6 h-6 rounded-md bg-white border border-orange-300 text-orange-600 flex items-center justify-center cursor-pointer"
                           title="Move Left / Earlier Screen"
                         >
                           <ChevronLeft className="w-3.5 h-3.5" />
@@ -2676,7 +2694,7 @@ export const PhoneModal: React.FC<PhoneModalProps> = ({
                         <button
                           type="button"
                           onClick={() => handleNudgeSelectedApp(1)}
-                          className="w-6 h-6 rounded-md bg-stone-900 border border-amber-400/50 text-amber-300 flex items-center justify-center cursor-pointer"
+                          className="w-6 h-6 rounded-md bg-white border border-orange-300 text-orange-600 flex items-center justify-center cursor-pointer"
                           title="Move Right / Next Screen"
                         >
                           <ChevronRight className="w-3.5 h-3.5" />
@@ -2758,117 +2776,139 @@ export const PhoneModal: React.FC<PhoneModalProps> = ({
               </div>
 
               {/* Screen Indicator Dots + Arrow Controls */}
-              <div className="flex items-center justify-center gap-3 pt-1 pb-2">
-                <button
-                  type="button"
-                  onClick={() => setHomePageIndex((p) => Math.max(0, p - 1))}
-                  disabled={safePage === 0}
-                  className="w-6 h-6 rounded-full bg-white/10 hover:bg-white/20 disabled:opacity-25 text-stone-200 flex items-center justify-center cursor-pointer disabled:cursor-default transition-opacity"
-                  aria-label="Previous app page"
-                >
-                  <ChevronLeft className="w-3.5 h-3.5" />
-                </button>
-                <div className="flex items-center gap-1.5">
-                  {homeAppPages.map((_, pIdx) => (
-                    <button
-                      key={pIdx}
-                      type="button"
-                      onClick={() => setHomePageIndex(pIdx)}
-                      aria-label={`App page ${pIdx + 1}`}
-                      className={`h-2 rounded-full transition-all cursor-pointer ${
-                        pIdx === safePage ? 'w-5 bg-amber-400' : 'w-2 bg-white/30 hover:bg-white/50'
-                      }`}
-                    />
-                  ))}
+              {totalPages > 1 && (
+                <div className="flex items-center justify-center gap-3 pt-1 pb-2">
+                  <button
+                    type="button"
+                    onClick={() => setHomePageIndex((p) => Math.max(0, p - 1))}
+                    disabled={safePage === 0}
+                    className="w-6 h-6 rounded-full bg-white hover:bg-slate-50 border border-slate-200 disabled:opacity-35 text-slate-700 flex items-center justify-center cursor-pointer disabled:cursor-default transition-opacity"
+                    aria-label="Previous app page"
+                  >
+                    <ChevronLeft className="w-3.5 h-3.5" />
+                  </button>
+                  <div className="flex items-center gap-1.5">
+                    {homeAppPages.map((_, pIdx) => (
+                      <button
+                        key={pIdx}
+                        type="button"
+                        onClick={() => setHomePageIndex(pIdx)}
+                        aria-label={`App page ${pIdx + 1}`}
+                        className={`h-2 rounded-full transition-all cursor-pointer ${
+                          pIdx === safePage ? 'w-5 bg-sky-500' : 'w-2 bg-slate-300 hover:bg-slate-400'
+                        }`}
+                      />
+                    ))}
+                  </div>
+                  <button
+                    type="button"
+                    onClick={() => setHomePageIndex((p) => Math.min(totalPages - 1, p + 1))}
+                    disabled={safePage >= totalPages - 1}
+                    className="w-6 h-6 rounded-full bg-white hover:bg-slate-50 border border-slate-200 disabled:opacity-35 text-slate-700 flex items-center justify-center cursor-pointer disabled:cursor-default transition-opacity"
+                    aria-label="Next app page"
+                  >
+                    <ChevronRight className="w-3.5 h-3.5" />
+                  </button>
                 </div>
-                <button
-                  type="button"
-                  onClick={() => setHomePageIndex((p) => Math.min(totalPages - 1, p + 1))}
-                  disabled={safePage >= totalPages - 1}
-                  className="w-6 h-6 rounded-full bg-white/10 hover:bg-white/20 disabled:opacity-25 text-stone-200 flex items-center justify-center cursor-pointer disabled:cursor-default transition-opacity"
-                  aria-label="Next app page"
-                >
-                  <ChevronRight className="w-3.5 h-3.5" />
-                </button>
-              </div>
+              )}
 
-              {/* Bottom App Dock (Tow Service, Chowdeck, Bank, Out Drive) */}
-              <div className="w-full bg-stone-900/75 border border-white/10 rounded-3xl p-3 flex items-center justify-around shadow-2xl shrink-0">
-                {/* Tow Service */}
-                <button
-                  onClick={() => {
-                    soundEngine.playCoin();
-                    setActiveApp('TOW');
-                  }}
-                  className="flex flex-col items-center gap-1 active:scale-95 transition-transform cursor-pointer"
-                >
-                  <div className="w-12 h-12 rounded-2xl bg-gradient-to-br from-orange-500 to-red-700 flex items-center justify-center shadow-md">
-                    <Truck className="w-6 h-6 text-white" />
+              {/* Bottom App Dock (Only shows installed quick-access apps; hidden for new users until installed) */}
+              {(() => {
+                const dockCandidates: Array<{
+                  id: 'TOW' | 'CHOWDECK' | 'BANK' | 'OUT_DRIVE';
+                  marketId: DownloadableAppId;
+                  label: string;
+                  bg: string;
+                  icon: React.ReactNode;
+                }> = [
+                  {
+                    id: 'TOW',
+                    marketId: 'tow_service',
+                    label: 'Tow',
+                    bg: 'from-orange-500 to-rose-500',
+                    icon: <Truck className="w-6 h-6 text-white" />,
+                  },
+                  {
+                    id: 'CHOWDECK',
+                    marketId: 'chowdeck',
+                    label: 'Chowdeck',
+                    bg: 'from-orange-400 to-orange-600',
+                    icon: <Utensils className="w-6 h-6 text-white" />,
+                  },
+                  {
+                    id: 'BANK',
+                    marketId: 'bank_app',
+                    label: 'Bank',
+                    bg: 'from-sky-500 to-blue-600',
+                    icon: <Building2 className="w-6 h-6 text-white" />,
+                  },
+                  {
+                    id: 'OUT_DRIVE',
+                    marketId: 'indrive',
+                    label: 'OutDrive',
+                    bg: 'from-emerald-400 to-green-600',
+                    icon: <Car className="w-6 h-6 text-white" />,
+                  },
+                ];
+                const installedDockApps = dockCandidates.filter(
+                  (d) => downloadedSet.has(d.marketId) && !uninstalledHomeSet.has(d.id)
+                );
+                if (installedDockApps.length === 0) {
+                  return (
+                    <div className="w-full rounded-2xl bg-white/90 border border-sky-200 p-3 flex items-center justify-between gap-2 shadow-sm shrink-0">
+                      <div className="min-w-0">
+                        <div className="text-[11px] font-bold text-slate-900">Get More Apps</div>
+                        <div className="text-[10px] text-slate-500 truncate">
+                          Install 9jaBank, Chowdeck, Maps, OutDrive &amp; more in App Market.
+                        </div>
+                      </div>
+                      <button
+                        type="button"
+                        onClick={() => setActiveApp('APP_MARKET')}
+                        className="px-3 py-1.5 rounded-xl bg-sky-500 hover:bg-sky-600 text-white text-[11px] font-bold shrink-0 cursor-pointer"
+                      >
+                        Open Market
+                      </button>
+                    </div>
+                  );
+                }
+                return (
+                  <div className="w-full bg-white/90 border border-slate-200 rounded-3xl p-3 flex items-center justify-around shadow-md shrink-0">
+                    {installedDockApps.map((dockApp) => (
+                      <button
+                        key={dockApp.id}
+                        type="button"
+                        onClick={() => {
+                          soundEngine.playCoin();
+                          setActiveApp(dockApp.id);
+                        }}
+                        className="flex flex-col items-center gap-1 active:scale-95 transition-transform cursor-pointer"
+                      >
+                        <div className={`w-12 h-12 rounded-2xl bg-gradient-to-br ${dockApp.bg} flex items-center justify-center shadow-sm`}>
+                          {dockApp.icon}
+                        </div>
+                        <span className="text-[10px] font-semibold text-slate-700">{dockApp.label}</span>
+                      </button>
+                    ))}
                   </div>
-                  <span className="text-[10px] font-medium text-stone-300">Tow</span>
-                </button>
-
-                {/* Chowdeck */}
-                <button
-                  onClick={() => setActiveApp('CHOWDECK')}
-                  className="flex flex-col items-center gap-1 active:scale-95 transition-transform cursor-pointer"
-                >
-                  <div className="w-12 h-12 rounded-2xl bg-gradient-to-br from-rose-500 to-red-600 flex items-center justify-center shadow-md">
-                    <Utensils className="w-6 h-6 text-white" />
-                  </div>
-                  <span className="text-[10px] font-medium text-stone-300">Chowdeck</span>
-                </button>
-
-                {/* Bank */}
-                <button
-                  onClick={() => setActiveApp('BANK')}
-                  className="flex flex-col items-center gap-1 active:scale-95 transition-transform cursor-pointer"
-                >
-                  <div className="w-12 h-12 rounded-2xl bg-gradient-to-br from-indigo-500 to-purple-700 flex items-center justify-center shadow-md">
-                    <Building2 className="w-6 h-6 text-white" />
-                  </div>
-                  <span className="text-[10px] font-medium text-stone-300">Bank</span>
-                </button>
-
-                {/* Out Drive (Ride-Hailing, requires App Market install) */}
-                <button
-                  onClick={() => {
-                    soundEngine.playCoin();
-                    if (!downloadedSet.has('indrive')) {
-                      setMissingAppPrompt('indrive');
-                      return;
-                    }
-                    setActiveApp('OUT_DRIVE');
-                  }}
-                  className="flex flex-col items-center gap-1 active:scale-95 transition-transform cursor-pointer relative"
-                >
-                  <div className={`w-12 h-12 rounded-2xl bg-gradient-to-br from-emerald-400 to-green-700 flex items-center justify-center shadow-md ${!downloadedSet.has('indrive') ? 'opacity-70 grayscale-[35%]' : ''}`}>
-                    <Car className="w-6 h-6 text-stone-950" />
-                  </div>
-                  {!downloadedSet.has('indrive') && (
-                    <span className="absolute -top-1 -right-1 px-1 py-0.5 rounded-md bg-sky-500 text-white text-[8px] font-black">
-                      GET
-                    </span>
-                  )}
-                  <span className="text-[10px] font-medium text-stone-200">OutDrive</span>
-                </button>
-              </div>
+                );
+              })()}
 
               {missingAppPrompt && (() => {
                 const missingSpec = APP_MARKET_CATALOG.find((a) => a.id === missingAppPrompt);
                 if (!missingSpec) return null;
                 return (
-                  <div className="absolute inset-0 z-50 bg-black/75 flex items-center justify-center p-5">
-                    <div className="w-full rounded-3xl bg-slate-900 border border-sky-400/40 p-4 text-center space-y-3 shadow-2xl">
-                      <Store className="w-8 h-8 text-sky-400 mx-auto" />
-                      <div className="text-sm font-black text-white">{missingSpec.name} Not Installed</div>
-                      <p className="text-xs text-slate-300">
-                        Download <strong>{missingSpec.name}</strong> ({missingSpec.sizeMb} MB) from App Market to unlock it.
+                  <div className="absolute inset-0 z-50 bg-slate-900/50 backdrop-blur-xs flex items-center justify-center p-5">
+                    <div className="w-full rounded-3xl bg-white border border-sky-200 p-4 text-center space-y-3 shadow-xl">
+                      <Store className="w-8 h-8 text-sky-500 mx-auto" />
+                      <div className="text-sm font-black text-slate-900">{missingSpec.name} Not Installed</div>
+                      <p className="text-xs text-slate-600">
+                        Download <strong>{missingSpec.name}</strong> ({missingSpec.sizeMb} MB) from App Market to use it.
                       </p>
                       <div className="flex gap-2">
                         <button
                           onClick={() => setMissingAppPrompt(null)}
-                          className="flex-1 py-2 rounded-xl bg-white/10 text-xs font-bold text-slate-300 cursor-pointer"
+                          className="flex-1 py-2 rounded-xl bg-slate-100 hover:bg-slate-200 text-xs font-bold text-slate-700 cursor-pointer"
                         >
                           Cancel
                         </button>
@@ -2877,7 +2917,7 @@ export const PhoneModal: React.FC<PhoneModalProps> = ({
                             setMissingAppPrompt(null);
                             setActiveApp('APP_MARKET');
                           }}
-                          className="flex-1 py-2 rounded-xl bg-sky-500 text-slate-950 text-xs font-black cursor-pointer"
+                          className="flex-1 py-2 rounded-xl bg-sky-500 hover:bg-sky-600 text-white text-xs font-bold cursor-pointer"
                         >
                           App Market
                         </button>
@@ -2889,6 +2929,52 @@ export const PhoneModal: React.FC<PhoneModalProps> = ({
             </div>
             );
           })()}
+
+          {/* Gated App Guard (if opened externally before installation) */}
+          {(() => {
+            const reqMarketId = activeApp !== 'HOME' ? HOME_APP_TO_MARKET_ID[activeApp] : undefined;
+            const isBlocked = Boolean(
+              reqMarketId && (!downloadedSet.has(reqMarketId) || uninstalledHomeSet.has(activeApp))
+            );
+            if (!isBlocked || !reqMarketId) return null;
+            const spec = APP_MARKET_CATALOG.find((a) => a.id === reqMarketId);
+            return (
+              <div className="flex-1 bg-slate-50 flex flex-col items-center justify-center p-6 text-center space-y-3">
+                <div className="w-14 h-14 rounded-2xl bg-sky-100 border border-sky-200 flex items-center justify-center">
+                  <Store className="w-7 h-7 text-sky-600" />
+                </div>
+                <div className="text-sm font-black text-slate-900">
+                  {spec?.name || 'App'} Is Not Installed
+                </div>
+                <p className="text-xs text-slate-600 max-w-[250px]">
+                  New phones only come with Phone, Network, Hotspot, Contacts, and App Market. Install {spec?.name || 'this app'} ({spec?.sizeMb ?? 18} MB) in App Market first.
+                </p>
+                <div className="flex gap-2 w-full max-w-[240px]">
+                  <button
+                    type="button"
+                    onClick={() => setActiveApp('HOME')}
+                    className="flex-1 py-2 rounded-xl bg-white border border-slate-200 text-slate-700 text-xs font-bold cursor-pointer"
+                  >
+                    Home
+                  </button>
+                  <button
+                    type="button"
+                    onClick={() => setActiveApp('APP_MARKET')}
+                    className="flex-1 py-2 rounded-xl bg-sky-500 hover:bg-sky-600 text-white text-xs font-bold cursor-pointer"
+                  >
+                    Open App Market
+                  </button>
+                </div>
+              </div>
+            );
+          })()}
+
+          {!(
+            activeApp !== 'HOME' &&
+            HOME_APP_TO_MARKET_ID[activeApp] &&
+            (!downloadedSet.has(HOME_APP_TO_MARKET_ID[activeApp]!) || uninstalledHomeSet.has(activeApp))
+          ) && (
+            <>
 
           {/* ======================================================== */}
           {/* APP: SERVER CONNECT (JOIN SERVER, INTERACT & COMPETE)     */}
@@ -2918,29 +3004,29 @@ export const PhoneModal: React.FC<PhoneModalProps> = ({
             });
 
             return (
-              <div className="flex-1 bg-stone-950 flex flex-col overflow-hidden">
+              <div className="flex-1 bg-slate-50 flex flex-col overflow-hidden">
                 {/* Header */}
-                <div className="h-12 border-b border-stone-800 bg-stone-900/95 px-3.5 flex items-center justify-between gap-2 shrink-0">
+                <div className="h-12 border-b border-slate-200 bg-white px-3.5 flex items-center justify-between gap-2 shrink-0">
                   <div className="flex items-center gap-2 min-w-0">
                     <button
                       onClick={() => setActiveApp('HOME')}
-                      className="w-8 h-8 rounded-xl bg-stone-800 hover:bg-stone-700 flex items-center justify-center text-stone-200 cursor-pointer shrink-0"
+                      className="w-8 h-8 rounded-xl bg-slate-100 hover:bg-slate-200 flex items-center justify-center text-slate-700 cursor-pointer shrink-0"
                     >
                       <ArrowLeft className="w-4 h-4" />
                     </button>
                     <div className="min-w-0">
-                      <h2 className="font-bold text-xs text-cyan-300 font-mono truncate flex items-center gap-1.5">
-                        <Radio className="w-3.5 h-3.5 text-cyan-400 shrink-0" />
-                        <span>Server Connect</span>
+                      <h2 className="font-black text-xs text-sky-700 truncate flex items-center gap-1.5">
+                        <Radio className="w-3.5 h-3.5 text-sky-500 shrink-0" />
+                        <span>Lagos Spaces</span>
                       </h2>
-                      <div className="text-[10px] font-mono text-stone-400 truncate">
+                      <div className="text-[10px] text-slate-500 truncate">
                         {mpConnected ? 'Connected' : mpConnecting ? 'Connecting...' : 'Offline'}
                       </div>
                     </div>
                   </div>
                   <button
                     onClick={onClose}
-                    className="px-2.5 py-1 rounded-full bg-stone-800 hover:bg-stone-700 text-stone-200 text-[11px] font-bold flex items-center gap-1 cursor-pointer shrink-0"
+                    className="px-2.5 py-1 rounded-full bg-slate-100 hover:bg-slate-200 text-slate-700 text-[11px] font-bold flex items-center gap-1 cursor-pointer shrink-0"
                   >
                     <X className="w-3 h-3" />
                     <span>Close</span>
@@ -2948,24 +3034,24 @@ export const PhoneModal: React.FC<PhoneModalProps> = ({
                 </div>
 
                 {/* Current Place Ribbon */}
-                <div className="px-3.5 py-2 bg-stone-900/75 border-b border-stone-800 flex items-center justify-between gap-2 text-[11px] font-mono shrink-0">
-                  <div className="flex items-center gap-1.5 text-amber-300 min-w-0">
-                    <MapPin className="w-3.5 h-3.5 shrink-0" />
+                <div className="px-3.5 py-2 bg-sky-50 border-b border-sky-100 flex items-center justify-between gap-2 text-[11px] shrink-0">
+                  <div className="flex items-center gap-1.5 text-sky-800 min-w-0">
+                    <MapPin className="w-3.5 h-3.5 text-sky-500 shrink-0" />
                     <span className="truncate font-bold">{currentPlace}</span>
                   </div>
                   {mpActiveServerId && (
-                    <span className="px-2 py-0.5 rounded-full bg-emerald-500/15 border border-emerald-500/35 text-emerald-300 text-[10px] font-bold shrink-0 whitespace-nowrap tabular-nums">
-                      {samePlacePlayers.length} Here
+                    <span className="px-2 py-0.5 rounded-full bg-emerald-100 border border-emerald-200 text-emerald-700 text-[10px] font-bold shrink-0 whitespace-nowrap tabular-nums">
+                      {samePlacePlayers.length} Nearby
                     </span>
                   )}
                 </div>
 
                 {scNotice && (
                   <div
-                    className={`mx-3.5 mt-2.5 px-3 py-2 rounded-xl border text-[11px] font-mono shrink-0 ${
+                    className={`mx-3.5 mt-2.5 px-3 py-2 rounded-xl border text-[11px] font-medium shrink-0 ${
                       scNotice.kind === 'ok'
-                        ? 'bg-emerald-500/15 border-emerald-500/40 text-emerald-200'
-                        : 'bg-rose-500/15 border-rose-500/40 text-rose-200'
+                        ? 'bg-emerald-50 border-emerald-200 text-emerald-800'
+                        : 'bg-rose-50 border-rose-200 text-rose-800'
                     }`}
                   >
                     {scNotice.text}
@@ -2981,7 +3067,7 @@ export const PhoneModal: React.FC<PhoneModalProps> = ({
                       />
                     )}
                     {(mpLastJoinError || mpConnectionError || mpServersError) && (
-                      <div className="p-2.5 rounded-xl bg-rose-500/15 border border-rose-500/40 text-rose-200 text-xs font-mono flex items-center justify-between gap-2">
+                      <div className="p-2.5 rounded-xl bg-rose-50 border border-rose-200 text-rose-700 text-xs flex items-center justify-between gap-2">
                         <span className="min-w-0 break-words">
                           {mpLastJoinError || mpConnectionError || mpServersError}
                         </span>
@@ -2992,7 +3078,7 @@ export const PhoneModal: React.FC<PhoneModalProps> = ({
                             mpConnect(true);
                             void refreshServers();
                           }}
-                          className="px-2 py-1 rounded-lg bg-rose-500/30 hover:bg-rose-500/45 text-white font-bold text-[10px] shrink-0 cursor-pointer"
+                          className="px-2.5 py-1 rounded-lg bg-rose-500 hover:bg-rose-600 text-white font-bold text-[10px] shrink-0 cursor-pointer"
                         >
                           Retry
                         </button>
@@ -3001,17 +3087,17 @@ export const PhoneModal: React.FC<PhoneModalProps> = ({
 
                     {/* Driver & Conductor Co-Op Fare Race Banner */}
                     {onOpenCoopModal && (
-                      <div className="p-3 rounded-2xl bg-gradient-to-br from-amber-500/20 to-emerald-500/15 border border-amber-400/50 space-y-2">
+                      <div className="p-3.5 rounded-2xl bg-orange-50 border border-orange-200 space-y-2 shadow-xs">
                         <div className="flex items-center justify-between gap-2">
                           <div className="min-w-0">
-                            <div className="text-xs font-black font-['Bungee'] text-amber-300 leading-tight">
-                              DRIVER + CONDUCTOR CO-OP
+                            <div className="text-xs font-black text-orange-800 leading-tight">
+                              Driver + Conductor Co-Op
                             </div>
-                            <div className="text-[10px] text-stone-200 mt-0.5">
-                              Share 1 Danfo with a friend or AI teammate · First crew to ₦15,000 wins!
+                            <div className="text-[11px] text-slate-600 mt-0.5">
+                              Share 1 Danfo with a friend or AI teammate. First crew to ₦15,000 wins!
                             </div>
                           </div>
-                          <Users className="w-5 h-5 text-amber-300 shrink-0" />
+                          <Users className="w-5 h-5 text-orange-500 shrink-0" />
                         </div>
                         <button
                           type="button"
@@ -3020,18 +3106,18 @@ export const PhoneModal: React.FC<PhoneModalProps> = ({
                             onClose();
                             onOpenCoopModal();
                           }}
-                          className="w-full py-2 rounded-xl bg-amber-400 hover:bg-amber-300 text-stone-950 font-black font-['Bungee'] text-[11px] cursor-pointer"
+                          className="w-full py-2 rounded-xl bg-orange-500 hover:bg-orange-600 text-white font-bold text-xs cursor-pointer"
                         >
-                          LAUNCH CO-OP FARE RACE
+                          Launch Co-Op Fare Race
                         </button>
                       </div>
                     )}
 
                     {/* Competition Mode Selector */}
-                    <div className="p-3 rounded-2xl bg-stone-900 border border-stone-800 space-y-2">
+                    <div className="p-3 rounded-2xl bg-white border border-slate-200 space-y-2 shadow-xs">
                       <div className="flex items-center justify-between">
-                        <span className="text-[10px] font-mono uppercase tracking-wider text-stone-400 font-bold">
-                          Competition Mode
+                        <span className="text-[10px] uppercase tracking-wider text-slate-500 font-bold">
+                          Game Mode
                         </span>
                         <button
                           onClick={() => {
@@ -3039,13 +3125,13 @@ export const PhoneModal: React.FC<PhoneModalProps> = ({
                             mpConnect(true);
                             void refreshServers();
                           }}
-                          className="text-[10px] font-mono text-cyan-300 hover:text-cyan-200 flex items-center gap-1 cursor-pointer"
+                          className="text-[11px] font-bold text-sky-600 hover:text-sky-700 flex items-center gap-1 cursor-pointer"
                         >
                           <RotateCw className={`w-3 h-3 ${mpServersLoading ? 'animate-spin' : ''}`} />
                           <span>Refresh</span>
                         </button>
                       </div>
-                      <div className="grid grid-cols-3 gap-1 bg-stone-950 p-1 rounded-xl border border-stone-800 text-[10px] font-mono font-bold">
+                      <div className="grid grid-cols-3 gap-1 bg-slate-100 p-1 rounded-xl text-[10px] font-bold">
                         {([
                           { id: 'RACE' as MultiplayerCompetitionMode, label: 'Street Race' },
                           { id: 'HIGHEST_FARES' as MultiplayerCompetitionMode, label: 'Fare Hustle' },
@@ -3056,8 +3142,8 @@ export const PhoneModal: React.FC<PhoneModalProps> = ({
                             onClick={() => setJoinMode(m.id)}
                             className={`py-1.5 rounded-lg cursor-pointer whitespace-nowrap ${
                               joinMode === m.id
-                                ? 'bg-cyan-400 text-stone-950'
-                                : 'text-stone-400 hover:text-white'
+                                ? 'bg-sky-500 text-white shadow-xs'
+                                : 'text-slate-600 hover:text-slate-900'
                             }`}
                           >
                             {m.label}
@@ -3068,11 +3154,11 @@ export const PhoneModal: React.FC<PhoneModalProps> = ({
 
                     {/* Live Servers List */}
                     <div className="space-y-2">
-                      <div className="text-[10px] font-mono uppercase tracking-wider text-stone-400 font-bold">
-                        Lagos Live Servers ({mpServers.length})
+                      <div className="text-[10px] uppercase tracking-wider text-slate-500 font-bold">
+                        Live Servers ({mpServers.length})
                       </div>
                       {mpServers.length === 0 ? (
-                        <div className="p-4 rounded-2xl bg-stone-900 border border-stone-800 text-center text-xs text-stone-400 font-mono space-y-2.5">
+                        <div className="p-4 rounded-2xl bg-white border border-slate-200 text-center text-xs text-slate-500 space-y-2.5">
                           <div>
                             {mpServersLoading || mpConnecting
                               ? 'Loading Lagos servers...'
@@ -3085,7 +3171,7 @@ export const PhoneModal: React.FC<PhoneModalProps> = ({
                               mpConnect(true);
                               void refreshServers();
                             }}
-                            className="px-3 py-1.5 rounded-xl bg-cyan-400 hover:bg-cyan-300 text-stone-950 font-black text-[11px] cursor-pointer"
+                            className="px-3 py-1.5 rounded-xl bg-sky-500 hover:bg-sky-600 text-white font-bold text-[11px] cursor-pointer"
                           >
                             Reload Servers
                           </button>
@@ -3096,22 +3182,22 @@ export const PhoneModal: React.FC<PhoneModalProps> = ({
                           return (
                             <div
                               key={srv.id}
-                              className="p-3 rounded-2xl bg-stone-900 border border-stone-800 space-y-2 shadow-md"
+                              className="p-3 rounded-2xl bg-white border border-slate-200 space-y-2 shadow-xs"
                             >
                               <div className="flex items-start justify-between gap-2">
                                 <div className="min-w-0">
                                   <div className="flex items-center gap-1.5">
-                                    <Server className="w-3.5 h-3.5 text-cyan-400 shrink-0" />
-                                    <span className="text-xs font-black text-white truncate">{srv.name}</span>
+                                    <Server className="w-3.5 h-3.5 text-sky-500 shrink-0" />
+                                    <span className="text-xs font-bold text-slate-900 truncate">{srv.name}</span>
                                   </div>
-                                  <div className="text-[10px] text-stone-400 truncate mt-0.5">{srv.route}</div>
+                                  <div className="text-[10px] text-slate-500 truncate mt-0.5">{srv.route}</div>
                                 </div>
-                                <span className="px-2 py-0.5 rounded-md bg-stone-950 border border-stone-700 text-[10px] font-mono text-amber-300 font-bold shrink-0 tabular-nums">
+                                <span className="px-2 py-0.5 rounded-full bg-orange-50 border border-orange-200 text-[10px] text-orange-700 font-bold shrink-0 tabular-nums">
                                   {srv.playerCount}/{srv.maxPlayers}
                                 </span>
                               </div>
                               <div className="flex items-center justify-between gap-2 pt-1">
-                                <span className="text-[10px] font-mono text-stone-400 truncate">
+                                <span className="text-[10px] text-slate-500 truncate">
                                   {srv.topDriverName ? `Leader: ${srv.topDriverName}` : `Code: ${srv.code}`}
                                 </span>
                                 <button
@@ -3148,9 +3234,9 @@ export const PhoneModal: React.FC<PhoneModalProps> = ({
                                       });
                                     }
                                   }}
-                                  className="px-3 py-1.5 rounded-xl bg-cyan-400 hover:bg-cyan-300 disabled:bg-stone-800 disabled:text-stone-500 text-stone-950 font-black font-mono text-[11px] cursor-pointer shrink-0 whitespace-nowrap"
+                                  className="px-3 py-1.5 rounded-xl bg-sky-500 hover:bg-sky-600 disabled:bg-slate-100 disabled:text-slate-400 text-white font-bold text-[11px] cursor-pointer shrink-0 whitespace-nowrap"
                                 >
-                                  {!hasInternetGlobal ? 'NO DATA' : isFull ? 'FULL' : 'JOIN SERVER'}
+                                  {!hasInternetGlobal ? 'No Data' : isFull ? 'Full' : 'Join'}
                                 </button>
                               </div>
                             </div>
@@ -3162,12 +3248,12 @@ export const PhoneModal: React.FC<PhoneModalProps> = ({
                 ) : (
                   <div className="flex-1 flex flex-col overflow-hidden">
                     {/* Joined Server Banner */}
-                    <div className="p-3 bg-stone-900/90 border-b border-stone-800 flex items-center justify-between gap-2 shrink-0">
+                    <div className="p-3 bg-white border-b border-slate-200 flex items-center justify-between gap-2 shrink-0">
                       <div className="min-w-0">
-                        <div className="text-xs font-black text-white truncate">
+                        <div className="text-xs font-black text-slate-900 truncate">
                           {activeServer?.name || 'Connected Server'}
                         </div>
-                        <div className="text-[10px] font-mono text-emerald-400 tabular-nums">
+                        <div className="text-[10px] font-semibold text-emerald-600 tabular-nums">
                           {roomPlayers.length}/{activeServer?.maxPlayers || 12} Drivers · Round #{activeServer?.raceRound || 1}
                         </div>
                       </div>
@@ -3176,7 +3262,7 @@ export const PhoneModal: React.FC<PhoneModalProps> = ({
                           leaveServer();
                           setScNotice({ text: 'Disconnected from server.', kind: 'ok' });
                         }}
-                        className="px-2.5 py-1.5 rounded-xl bg-rose-950/80 hover:bg-rose-900 border border-rose-500/40 text-rose-200 text-[10px] font-mono font-bold flex items-center gap-1 cursor-pointer shrink-0"
+                        className="px-2.5 py-1.5 rounded-xl bg-rose-50 hover:bg-rose-100 border border-rose-200 text-rose-700 text-[10px] font-bold flex items-center gap-1 cursor-pointer shrink-0"
                       >
                         <LogOut className="w-3 h-3" />
                         <span>Leave</span>
@@ -3185,20 +3271,20 @@ export const PhoneModal: React.FC<PhoneModalProps> = ({
 
                     {/* Tabs */}
                     <div className="px-3 pt-2.5 shrink-0">
-                      <div className="grid grid-cols-3 gap-1 bg-stone-900 p-1 rounded-xl border border-stone-800 text-[10px] font-mono font-bold">
+                      <div className="grid grid-cols-3 gap-1 bg-slate-100 p-1 rounded-xl text-[10px] font-bold">
                         <button
                           onClick={() => setScTab('PLAYERS')}
                           className={`py-1.5 rounded-lg cursor-pointer flex items-center justify-center gap-1 whitespace-nowrap ${
-                            scTab === 'PLAYERS' ? 'bg-cyan-400 text-stone-950' : 'text-stone-400 hover:text-white'
+                            scTab === 'PLAYERS' ? 'bg-sky-500 text-white shadow-xs' : 'text-slate-600 hover:text-slate-900'
                           }`}
                         >
                           <Users className="w-3 h-3" />
-                          <span>Players ({roomPlayers.length})</span>
+                          <span>Drivers ({roomPlayers.length})</span>
                         </button>
                         <button
                           onClick={() => setScTab('COMPETE')}
                           className={`py-1.5 rounded-lg cursor-pointer flex items-center justify-center gap-1 whitespace-nowrap ${
-                            scTab === 'COMPETE' ? 'bg-amber-400 text-stone-950' : 'text-stone-400 hover:text-white'
+                            scTab === 'COMPETE' ? 'bg-orange-500 text-white shadow-xs' : 'text-slate-600 hover:text-slate-900'
                           }`}
                         >
                           <Trophy className="w-3 h-3" />
@@ -3207,7 +3293,7 @@ export const PhoneModal: React.FC<PhoneModalProps> = ({
                         <button
                           onClick={() => setScTab('CHAT')}
                           className={`py-1.5 rounded-lg cursor-pointer flex items-center justify-center gap-1 whitespace-nowrap ${
-                            scTab === 'CHAT' ? 'bg-emerald-400 text-stone-950' : 'text-stone-400 hover:text-white'
+                            scTab === 'CHAT' ? 'bg-emerald-500 text-white shadow-xs' : 'text-slate-600 hover:text-slate-900'
                           }`}
                         >
                           <MessageSquare className="w-3 h-3" />
@@ -3229,39 +3315,39 @@ export const PhoneModal: React.FC<PhoneModalProps> = ({
                                 key={p.playerId}
                                 className={`p-3 rounded-2xl border space-y-2 ${
                                   isMe
-                                    ? 'bg-amber-400/10 border-amber-400/50'
+                                    ? 'bg-orange-50 border-orange-200'
                                     : isSamePlace
-                                    ? 'bg-emerald-950/30 border-emerald-500/40'
-                                    : 'bg-stone-900 border-stone-800'
+                                    ? 'bg-emerald-50 border-emerald-200'
+                                    : 'bg-white border-slate-200'
                                 }`}
                               >
                                 <div className="flex items-start justify-between gap-2">
                                   <div className="flex items-center gap-2 min-w-0">
                                     <span
-                                      className="w-3 h-3 rounded-full border border-white/40 shrink-0"
+                                      className="w-3 h-3 rounded-full border border-slate-300 shrink-0"
                                       style={{ backgroundColor: p.colorHex || '#facc15' }}
                                     />
                                     <div className="min-w-0">
-                                      <div className="text-xs font-black text-white truncate">
+                                      <div className="text-xs font-bold text-slate-900 truncate">
                                         {p.name} {isMe ? '(You)' : ''}
                                       </div>
-                                      <div className="text-[10px] font-mono text-stone-400 truncate">
+                                      <div className="text-[10px] text-slate-500 truncate">
                                         {p.busId.replace(/_/g, ' ')} · {p.speedKmH} km/h
                                       </div>
                                     </div>
                                   </div>
                                   <span
-                                    className={`px-2 py-0.5 rounded-full text-[9px] font-mono font-bold shrink-0 max-w-[130px] truncate ${
+                                    className={`px-2 py-0.5 rounded-full text-[9px] font-bold shrink-0 max-w-[130px] truncate ${
                                       isSamePlace
-                                        ? 'bg-emerald-400 text-stone-950'
-                                        : 'bg-stone-800 text-stone-300'
+                                        ? 'bg-emerald-500 text-white'
+                                        : 'bg-slate-100 text-slate-600'
                                     }`}
                                   >
-                                    {isSamePlace ? 'SAME PLACE' : p.placeName || 'Expressway'}
+                                    {isSamePlace ? 'Nearby' : p.placeName || 'Expressway'}
                                   </span>
                                 </div>
 
-                                <div className="flex items-center justify-between text-[10px] font-mono text-stone-300 bg-stone-950/70 px-2.5 py-1.5 rounded-xl border border-stone-800 tabular-nums">
+                                <div className="flex items-center justify-between text-[10px] text-slate-700 bg-slate-50 px-2.5 py-1.5 rounded-xl border border-slate-200 tabular-nums font-medium">
                                   <span>Fares: ₦{p.faresCollected.toLocaleString()}</span>
                                   <span>Trips: {p.tripsCompleted}</span>
                                   <span>Pax: {p.passengersDelivered}</span>
@@ -3275,9 +3361,9 @@ export const PhoneModal: React.FC<PhoneModalProps> = ({
                                         sendInteraction(p.playerId, 'WAVE_HONK');
                                         setScNotice({ text: `Honked & waved at ${p.name}!`, kind: 'ok' });
                                       }}
-                                      className="px-2 py-1 rounded-lg bg-stone-800 hover:bg-stone-700 text-stone-100 text-[10px] font-mono font-bold flex items-center gap-1 cursor-pointer"
+                                      className="px-2 py-1 rounded-lg bg-slate-100 hover:bg-slate-200 text-slate-700 text-[10px] font-bold flex items-center gap-1 cursor-pointer"
                                     >
-                                      <Hand className="w-3 h-3 text-amber-300" />
+                                      <Hand className="w-3 h-3 text-orange-500" />
                                       <span>Honk</span>
                                     </button>
                                     <button
@@ -3286,17 +3372,17 @@ export const PhoneModal: React.FC<PhoneModalProps> = ({
                                         sendInteraction(p.playerId, 'CHALLENGE_SPRINT');
                                         setScNotice({ text: `Sent Sprint Duel to ${p.name}!`, kind: 'ok' });
                                       }}
-                                      className="px-2 py-1 rounded-lg bg-amber-500/20 hover:bg-amber-500/30 border border-amber-400/40 text-amber-200 text-[10px] font-mono font-bold flex items-center gap-1 cursor-pointer"
+                                      className="px-2 py-1 rounded-lg bg-orange-50 hover:bg-orange-100 border border-orange-200 text-orange-700 text-[10px] font-bold flex items-center gap-1 cursor-pointer"
                                     >
                                       <Swords className="w-3 h-3" />
-                                      <span>Sprint Duel</span>
+                                      <span>Sprint</span>
                                     </button>
                                     <button
                                       onClick={() => {
                                         sendInteraction(p.playerId, 'CHALLENGE_FARES');
                                         setScNotice({ text: `Challenged ${p.name} to Fare Hustle!`, kind: 'ok' });
                                       }}
-                                      className="px-2 py-1 rounded-lg bg-cyan-500/20 hover:bg-cyan-500/30 border border-cyan-400/40 text-cyan-200 text-[10px] font-mono font-bold flex items-center gap-1 cursor-pointer"
+                                      className="px-2 py-1 rounded-lg bg-sky-50 hover:bg-sky-100 border border-sky-200 text-sky-700 text-[10px] font-bold flex items-center gap-1 cursor-pointer"
                                     >
                                       <Coins className="w-3 h-3" />
                                       <span>Fare Duel</span>
@@ -3316,7 +3402,7 @@ export const PhoneModal: React.FC<PhoneModalProps> = ({
                                         sendInteraction(p.playerId, 'TIP_NAIRA', tipAmt);
                                         setScNotice({ text: `Sent ₦500 dash to ${p.name}!`, kind: 'ok' });
                                       }}
-                                      className="px-2 py-1 rounded-lg bg-emerald-500/20 hover:bg-emerald-500/30 border border-emerald-400/40 text-emerald-200 text-[10px] font-mono font-bold flex items-center gap-1 cursor-pointer"
+                                      className="px-2 py-1 rounded-lg bg-emerald-50 hover:bg-emerald-100 border border-emerald-200 text-emerald-700 text-[10px] font-bold flex items-center gap-1 cursor-pointer"
                                     >
                                       <span>Dash ₦500</span>
                                     </button>
@@ -3325,7 +3411,7 @@ export const PhoneModal: React.FC<PhoneModalProps> = ({
                                         sendInteraction(p.playerId, 'CHEER');
                                         setScNotice({ text: `Cheered on ${p.name}!`, kind: 'ok' });
                                       }}
-                                      className="px-2 py-1 rounded-lg bg-stone-800 hover:bg-stone-700 text-pink-300 text-[10px] font-mono font-bold flex items-center gap-1 cursor-pointer"
+                                      className="px-2 py-1 rounded-lg bg-slate-100 hover:bg-slate-200 text-rose-600 text-[10px] font-bold flex items-center gap-1 cursor-pointer"
                                     >
                                       <Sparkles className="w-3 h-3" />
                                       <span>Cheer</span>
@@ -3337,14 +3423,14 @@ export const PhoneModal: React.FC<PhoneModalProps> = ({
                           })}
 
                           {mpInteractions.length > 0 && (
-                            <div className="p-2.5 rounded-2xl bg-stone-900/70 border border-stone-800 space-y-1">
-                              <div className="text-[9px] font-mono uppercase tracking-wider text-stone-400 font-bold">
-                                Recent Server Activity
+                            <div className="p-2.5 rounded-2xl bg-white border border-slate-200 space-y-1">
+                              <div className="text-[9px] uppercase tracking-wider text-slate-500 font-bold">
+                                Recent Activity
                               </div>
                               {mpInteractions.slice(-4).reverse().map((ev) => (
-                                <div key={ev.id} className="text-[10px] font-mono text-stone-300 leading-snug">
-                                  <span className="text-amber-300 font-bold">{ev.fromName}</span> →{' '}
-                                  <span className="text-cyan-300 font-bold">{ev.toName}</span>:{' '}
+                                <div key={ev.id} className="text-[10.5px] text-slate-600 leading-snug">
+                                  <span className="text-orange-600 font-bold">{ev.fromName}</span> →{' '}
+                                  <span className="text-sky-600 font-bold">{ev.toName}</span>:{' '}
                                   <span>
                                     {ev.kind === 'WAVE_HONK'
                                       ? 'Honked & Waved'
@@ -3365,11 +3451,11 @@ export const PhoneModal: React.FC<PhoneModalProps> = ({
 
                       {scTab === 'COMPETE' && (
                         <div className="space-y-3">
-                          <div className="p-3 rounded-2xl bg-stone-900 border border-stone-800 space-y-2">
-                            <div className="text-[10px] font-mono uppercase text-stone-400 font-bold">
-                              Active Competition Rule
+                          <div className="p-3 rounded-2xl bg-white border border-slate-200 space-y-2">
+                            <div className="text-[10px] uppercase text-slate-500 font-bold">
+                              Competition Rule
                             </div>
-                            <div className="grid grid-cols-3 gap-1 bg-stone-950 p-1 rounded-xl border border-stone-800 text-[10px] font-mono font-bold">
+                            <div className="grid grid-cols-3 gap-1 bg-slate-100 p-1 rounded-xl text-[10px] font-bold">
                               {([
                                 { id: 'RACE' as MultiplayerCompetitionMode, label: 'Race' },
                                 { id: 'HIGHEST_FARES' as MultiplayerCompetitionMode, label: 'Fares' },
@@ -3380,8 +3466,8 @@ export const PhoneModal: React.FC<PhoneModalProps> = ({
                                   onClick={() => setCompetitionMode(m.id)}
                                   className={`py-1.5 rounded-lg cursor-pointer ${
                                     (activeServer?.mode || 'RACE') === m.id
-                                      ? 'bg-amber-400 text-stone-950'
-                                      : 'text-stone-400 hover:text-white'
+                                      ? 'bg-orange-500 text-white'
+                                      : 'text-slate-600 hover:text-slate-900'
                                   }`}
                                 >
                                   {m.label}
@@ -3394,15 +3480,15 @@ export const PhoneModal: React.FC<PhoneModalProps> = ({
                                 startRace(activeServer?.raceTargetMeters || 5800, activeServer?.mode || 'RACE');
                                 setScNotice({ text: 'Started fresh competition round!', kind: 'ok' });
                               }}
-                              className="w-full py-2 rounded-xl bg-amber-400 hover:bg-amber-300 text-stone-950 font-black font-mono text-xs flex items-center justify-center gap-1.5 cursor-pointer"
+                              className="w-full py-2 rounded-xl bg-orange-500 hover:bg-orange-600 text-white font-bold text-xs flex items-center justify-center gap-1.5 cursor-pointer"
                             >
                               <Flag className="w-3.5 h-3.5" />
-                              <span>START FRESH ROUND</span>
+                              <span>Start Fresh Round</span>
                             </button>
                           </div>
 
                           <div className="space-y-1.5">
-                            <div className="text-[10px] font-mono uppercase text-stone-400 font-bold">
+                            <div className="text-[10px] uppercase text-slate-500 font-bold">
                               Live Standings
                             </div>
                             {sortedRoomPlayers.map((p, idx) => {
@@ -3410,32 +3496,32 @@ export const PhoneModal: React.FC<PhoneModalProps> = ({
                               return (
                                 <div
                                   key={p.playerId}
-                                  className={`p-2.5 rounded-xl border flex items-center justify-between gap-2 text-xs font-mono ${
+                                  className={`p-2.5 rounded-xl border flex items-center justify-between gap-2 text-xs ${
                                     isMe
-                                      ? 'bg-amber-400/15 border-amber-400/60 text-white'
-                                      : 'bg-stone-900 border-stone-800 text-stone-200'
+                                      ? 'bg-orange-50 border-orange-200 text-slate-900'
+                                      : 'bg-white border-slate-200 text-slate-800'
                                   }`}
                                 >
                                   <div className="flex items-center gap-2 min-w-0">
-                                    <span className="font-black text-amber-400 w-5 shrink-0 tabular-nums">
+                                    <span className="font-black text-orange-600 w-5 shrink-0 tabular-nums">
                                       #{idx + 1}
                                     </span>
                                     <div className="min-w-0">
                                       <div className="font-bold truncate">
                                         {p.name} {isMe ? '(You)' : ''}
                                       </div>
-                                      <div className="text-[10px] text-stone-400 truncate">
+                                      <div className="text-[10px] text-slate-500 truncate">
                                         {p.placeName || 'Expressway'}
                                       </div>
                                     </div>
                                   </div>
-                                  <div className="text-right shrink-0 tabular-nums font-black">
+                                  <div className="text-right shrink-0 tabular-nums font-bold">
                                     {(activeServer?.mode || 'RACE') === 'HIGHEST_FARES' ? (
-                                      <span className="text-emerald-400">₦{p.faresCollected.toLocaleString()}</span>
+                                      <span className="text-emerald-600">₦{p.faresCollected.toLocaleString()}</span>
                                     ) : (activeServer?.mode || 'RACE') === 'TOTAL_TRIPS' ? (
-                                      <span className="text-sky-400">{p.tripsCompleted} trips</span>
+                                      <span className="text-sky-600">{p.tripsCompleted} trips</span>
                                     ) : (
-                                      <span className="text-amber-300">
+                                      <span className="text-orange-600">
                                         {p.raceRank ? `🏁 #${p.raceRank}` : `${p.raceProgressMeters}m`}
                                       </span>
                                     )}
@@ -3449,13 +3535,13 @@ export const PhoneModal: React.FC<PhoneModalProps> = ({
 
                       {scTab === 'CHAT' && (
                         <div className="flex flex-col h-full gap-2">
-                          <div className="flex-1 min-h-[220px] max-h-[340px] overflow-y-auto space-y-1.5 bg-stone-900 border border-stone-800 rounded-2xl p-3 font-mono text-[11px]">
+                          <div className="flex-1 min-h-[220px] max-h-[340px] overflow-y-auto space-y-1.5 bg-white border border-slate-200 rounded-2xl p-3 text-[11px]">
                             {mpChatMessages.map((m) => (
                               <div key={m.id} className="leading-snug">
-                                <span className={m.isSystem ? 'text-cyan-400 font-bold' : 'text-amber-400 font-bold'}>
+                                <span className={m.isSystem ? 'text-sky-600 font-bold' : 'text-orange-600 font-bold'}>
                                   {m.sender}:{' '}
                                 </span>
-                                <span className="text-stone-200">{m.text}</span>
+                                <span className="text-slate-700">{m.text}</span>
                               </div>
                             ))}
                           </div>
@@ -3479,12 +3565,12 @@ export const PhoneModal: React.FC<PhoneModalProps> = ({
                               onChange={(e) => setScChatInput(e.target.value)}
                               placeholder={hasInternetGlobal ? 'Message drivers in server...' : 'No Data — Top up to chat...'}
                               maxLength={140}
-                              className="flex-1 min-w-0 bg-stone-900 border border-stone-700 rounded-xl px-3 py-2 text-xs font-mono text-white focus:outline-none focus:border-cyan-400"
+                              className="flex-1 min-w-0 bg-white border border-slate-200 rounded-xl px-3 py-2 text-xs text-slate-900 focus:outline-none focus:border-sky-500"
                             />
                             <button
                               type="submit"
                               disabled={!hasInternetGlobal}
-                              className="px-3 py-2 rounded-xl bg-cyan-400 hover:bg-cyan-300 disabled:bg-stone-800 disabled:text-stone-500 text-stone-950 font-black cursor-pointer shrink-0"
+                              className="px-3 py-2 rounded-xl bg-sky-500 hover:bg-sky-600 disabled:bg-slate-200 disabled:text-slate-400 text-white font-bold cursor-pointer shrink-0"
                             >
                               <Send className="w-4 h-4" />
                             </button>
@@ -3502,21 +3588,24 @@ export const PhoneModal: React.FC<PhoneModalProps> = ({
           {/* APP 1: MESSAGES (LANDLORD, NEPA, WIFE, CHAIRMAN) */}
           {/* ======================================================== */}
           {activeApp === 'MESSAGES' && (
-            <div className="flex-1 bg-stone-950 flex flex-col overflow-hidden">
-              <div className="h-12 border-b border-stone-800 px-4 flex items-center gap-3 shrink-0">
-                <button onClick={() => { setActiveApp('HOME'); setSelectedMessage(null); }}>
-                  <ArrowLeft className="w-5 h-5 text-stone-300" />
+            <div className="flex-1 bg-slate-50 flex flex-col overflow-hidden">
+              <div className="h-12 border-b border-slate-200 bg-white px-4 flex items-center gap-3 shrink-0">
+                <button
+                  onClick={() => { setActiveApp('HOME'); setSelectedMessage(null); }}
+                  className="w-8 h-8 rounded-xl bg-slate-100 hover:bg-slate-200 flex items-center justify-center text-slate-700 cursor-pointer"
+                >
+                  <ArrowLeft className="w-4 h-4" />
                 </button>
-                <h2 className="font-bold text-sm text-white">Lagos Messages</h2>
+                <h2 className="font-black text-sm text-slate-900">Messages</h2>
               </div>
 
               {selectedMessage ? (
                 <div className="flex-1 p-4 overflow-y-auto space-y-4">
-                  <div className="flex items-center gap-2 border-b border-stone-800 pb-3">
+                  <div className="flex items-center gap-2.5 border-b border-slate-200 pb-3">
                     <span className="text-2xl">{selectedMessage.avatar}</span>
                     <div>
-                      <div className="font-bold text-sm text-white">{selectedMessage.sender}</div>
-                      <div className="text-[10px] text-stone-400 font-mono">
+                      <div className="font-bold text-sm text-slate-900">{selectedMessage.sender}</div>
+                      <div className="text-[10.5px] text-slate-500">
                         {selectedMessage.timestamp} · Expires in{' '}
                         {Math.max(
                           1,
@@ -3529,19 +3618,19 @@ export const PhoneModal: React.FC<PhoneModalProps> = ({
                     </div>
                   </div>
 
-                  <div className="p-4 bg-stone-900 border border-stone-800 rounded-2xl text-xs text-stone-200 leading-relaxed">
+                  <div className="p-4 bg-white border border-slate-200 rounded-2xl text-xs text-slate-700 leading-relaxed shadow-xs">
                     {selectedMessage.fullText}
                   </div>
 
                   {selectedMessage.actionRequired && selectedMessage.costNaira && (
-                    <div className="p-3 bg-amber-400/10 border border-amber-400/40 rounded-xl space-y-2">
-                      <div className="text-xs font-bold text-amber-300 flex items-center gap-1.5">
-                        <AlertTriangle className="w-4 h-4 text-amber-400" />
+                    <div className="p-3.5 bg-orange-50 border border-orange-200 rounded-2xl space-y-2">
+                      <div className="text-xs font-bold text-orange-800 flex items-center gap-1.5">
+                        <AlertTriangle className="w-4 h-4 text-orange-500" />
                         {selectedMessage.actionRequired === 'DANFO_OFFER'
                           ? `Rustic Danfo Down Payment: ₦${selectedMessage.costNaira.toLocaleString()}`
                           : selectedMessage.actionRequired === 'DANFO_WEEKLY_PAY'
                             ? `Weekly Danfo Installment: ₦${selectedMessage.costNaira.toLocaleString()}`
-                            : `Urgent Payment Required: ₦${selectedMessage.costNaira.toLocaleString()}`}
+                            : `Payment Due: ₦${selectedMessage.costNaira.toLocaleString()}`}
                       </div>
                       <button
                         onClick={() => {
@@ -3562,19 +3651,19 @@ export const PhoneModal: React.FC<PhoneModalProps> = ({
                           handlePayBill(action, selectedMessage.costNaira!);
                           setSelectedMessage(null);
                         }}
-                        className="w-full py-2 bg-emerald-500 hover:bg-emerald-400 text-stone-950 font-black text-xs rounded-lg shadow font-mono cursor-pointer"
+                        className="w-full py-2.5 bg-emerald-500 hover:bg-emerald-600 text-white font-bold text-xs rounded-xl shadow-xs cursor-pointer"
                       >
                         {selectedMessage.actionRequired === 'DANFO_OFFER'
-                          ? `ACCEPT DANFO DEAL (₦${selectedMessage.costNaira.toLocaleString()})`
+                          ? `Accept Danfo Deal (₦${selectedMessage.costNaira.toLocaleString()})`
                           : selectedMessage.actionRequired === 'DANFO_WEEKLY_PAY'
-                            ? `PAY WEEKLY ₦${selectedMessage.costNaira.toLocaleString()}`
-                            : `PAY VIA BANK (₦${selectedMessage.costNaira.toLocaleString()})`}
+                            ? `Pay Weekly ₦${selectedMessage.costNaira.toLocaleString()}`
+                            : `Pay via Bank (₦${selectedMessage.costNaira.toLocaleString()})`}
                       </button>
                     </div>
                   )}
                 </div>
               ) : (
-                <div className="flex-1 overflow-y-auto divide-y divide-stone-900">
+                <div className="flex-1 overflow-y-auto divide-y divide-slate-200 bg-white">
                   {gameState.messages.map((m) => {
                     const unread = isMsgUnread(m);
                     const daysLeft = Math.max(
@@ -3586,24 +3675,24 @@ export const PhoneModal: React.FC<PhoneModalProps> = ({
                       <button
                         key={m.id}
                         onClick={() => handleOpenMessage(m)}
-                        className="w-full p-3.5 text-left flex items-start gap-3 hover:bg-stone-900/60 transition-colors cursor-pointer"
+                        className="w-full p-3.5 text-left flex items-start gap-3 hover:bg-sky-50/60 transition-colors cursor-pointer"
                       >
                         <span className="text-2xl shrink-0">{m.avatar}</span>
                         <div className="flex-1 overflow-hidden">
                           <div className="flex items-center justify-between gap-2">
-                            <span className={`text-xs truncate ${unread ? 'font-black text-white' : 'font-semibold text-stone-300'}`}>
+                            <span className={`text-xs truncate ${unread ? 'font-black text-slate-900' : 'font-semibold text-slate-700'}`}>
                               {m.sender}
                             </span>
-                            <span className="text-[10px] font-mono text-stone-500 shrink-0">
+                            <span className="text-[10px] text-slate-400 shrink-0">
                               {m.timestamp} · {daysLeft}d left
                             </span>
                           </div>
-                          <p className={`text-xs truncate mt-0.5 ${unread ? 'text-stone-200 font-medium' : 'text-stone-500'}`}>
+                          <p className={`text-xs truncate mt-0.5 ${unread ? 'text-slate-700 font-medium' : 'text-slate-500'}`}>
                             {m.preview}
                           </p>
                         </div>
                         {unread && (
-                          <span className="w-2.5 h-2.5 rounded-full bg-emerald-400 shrink-0 self-center" />
+                          <span className="w-2.5 h-2.5 rounded-full bg-sky-500 shrink-0 self-center" />
                         )}
                       </button>
                     );
@@ -3643,31 +3732,34 @@ export const PhoneModal: React.FC<PhoneModalProps> = ({
             const canAfford = totalFunds >= towFee;
 
             return (
-              <div className="flex-1 bg-stone-950 flex flex-col overflow-hidden">
-                <div className="h-12 border-b border-stone-800 px-4 flex items-center gap-3 shrink-0">
-                  <button onClick={() => setActiveApp('HOME')}>
-                    <ArrowLeft className="w-5 h-5 text-stone-300" />
+              <div className="flex-1 bg-slate-50 flex flex-col overflow-hidden">
+                <div className="h-12 border-b border-slate-200 bg-white px-4 flex items-center gap-3 shrink-0">
+                  <button
+                    onClick={() => setActiveApp('HOME')}
+                    className="w-8 h-8 rounded-xl bg-slate-100 hover:bg-slate-200 flex items-center justify-center text-slate-700 cursor-pointer"
+                  >
+                    <ArrowLeft className="w-4 h-4" />
                   </button>
-                  <h2 className="font-bold text-sm text-orange-400 font-mono">Lagos Roadside Tow Service</h2>
+                  <h2 className="font-black text-sm text-orange-600">Roadside Tow</h2>
                 </div>
 
                 <div className="flex-1 p-4 overflow-y-auto space-y-4">
                   {/* Vehicle Status */}
-                  <div className="p-3.5 rounded-2xl bg-stone-900 border border-stone-800 space-y-2">
-                    <div className="flex items-center justify-between text-xs font-bold text-stone-300">
+                  <div className="p-3.5 rounded-2xl bg-white border border-slate-200 space-y-2 shadow-xs">
+                    <div className="flex items-center justify-between text-xs font-bold text-slate-800">
                       <span>{gameState.bus.name}</span>
-                      <span className="font-mono text-stone-400 tabular-nums">{Math.round(curZ)}m Marker</span>
+                      <span className="text-slate-500 tabular-nums">{Math.round(curZ)}m Marker</span>
                     </div>
                     <div className="grid grid-cols-2 gap-2 text-xs">
-                      <div className="bg-stone-950 rounded-xl p-2.5 border border-stone-800">
-                        <div className="text-[10px] text-stone-400">Fuel Level</div>
-                        <div className={`font-black font-mono text-sm tabular-nums ${gameState.bus.fuelPercent <= 15 ? 'text-red-400' : 'text-emerald-400'}`}>
+                      <div className="bg-slate-50 rounded-xl p-2.5 border border-slate-200">
+                        <div className="text-[10px] text-slate-500">Fuel Level</div>
+                        <div className={`font-black text-sm tabular-nums ${gameState.bus.fuelPercent <= 15 ? 'text-rose-600' : 'text-emerald-600'}`}>
                           {Math.round(gameState.bus.fuelPercent)}%
                         </div>
                       </div>
-                      <div className="bg-stone-950 rounded-xl p-2.5 border border-stone-800">
-                        <div className="text-[10px] text-stone-400">Engine Health</div>
-                        <div className={`font-black font-mono text-sm tabular-nums ${gameState.bus.durability <= 30 ? 'text-red-400' : 'text-sky-400'}`}>
+                      <div className="bg-slate-50 rounded-xl p-2.5 border border-slate-200">
+                        <div className="text-[10px] text-slate-500">Body Health</div>
+                        <div className={`font-black text-sm tabular-nums ${gameState.bus.durability <= 30 ? 'text-rose-600' : 'text-sky-600'}`}>
                           {Math.round(gameState.bus.durability)}%
                         </div>
                       </div>
@@ -3676,30 +3768,30 @@ export const PhoneModal: React.FC<PhoneModalProps> = ({
 
                   {/* Destination Selector */}
                   <div className="space-y-2">
-                    <div className="text-[11px] font-black uppercase tracking-wider text-stone-400">
-                      Choose Tow Destination
+                    <div className="text-[11px] font-bold uppercase tracking-wider text-slate-500">
+                      Where should we tow your ride?
                     </div>
 
                     <button
                       onClick={() => setSelectedTowDest('GAS')}
                       className={`w-full p-3.5 rounded-2xl border text-left transition cursor-pointer flex items-center justify-between ${
                         selectedTowDest === 'GAS'
-                          ? 'bg-emerald-950/60 border-emerald-400 text-white'
-                          : 'bg-stone-900 border-stone-800 text-stone-300 hover:border-stone-700'
+                          ? 'bg-emerald-50 border-emerald-400 text-slate-900 shadow-xs'
+                          : 'bg-white border-slate-200 text-slate-700 hover:border-slate-300'
                       }`}
                     >
                       <div className="flex items-center gap-3">
-                        <div className="w-10 h-10 rounded-xl bg-emerald-500/20 flex items-center justify-center text-emerald-400">
+                        <div className="w-10 h-10 rounded-xl bg-emerald-100 flex items-center justify-center text-emerald-600">
                           <Fuel className="w-5 h-5" />
                         </div>
                         <div>
-                          <div className="text-xs font-black">Nearest Petrol Station</div>
-                          <div className="text-[11px] text-stone-400">{nearestGas.name}</div>
+                          <div className="text-xs font-bold text-slate-900">Nearest Petrol Station</div>
+                          <div className="text-[11px] text-slate-500">{nearestGas.name}</div>
                         </div>
                       </div>
-                      <div className="text-right font-mono tabular-nums">
-                        <div className="text-xs font-black text-emerald-400">{gasDist}m</div>
-                        <div className="text-[10px] text-stone-400">₦{Math.min(5500, 1500 + gasDist * 3).toLocaleString()}</div>
+                      <div className="text-right tabular-nums">
+                        <div className="text-xs font-black text-emerald-600">{gasDist}m</div>
+                        <div className="text-[10px] text-slate-500">₦{Math.min(5500, 1500 + gasDist * 3).toLocaleString()}</div>
                       </div>
                     </button>
 
@@ -3707,39 +3799,39 @@ export const PhoneModal: React.FC<PhoneModalProps> = ({
                       onClick={() => setSelectedTowDest('MECHANIC')}
                       className={`w-full p-3.5 rounded-2xl border text-left transition cursor-pointer flex items-center justify-between ${
                         selectedTowDest === 'MECHANIC'
-                          ? 'bg-amber-950/60 border-amber-400 text-white'
-                          : 'bg-stone-900 border-stone-800 text-stone-300 hover:border-stone-700'
+                          ? 'bg-orange-50 border-orange-400 text-slate-900 shadow-xs'
+                          : 'bg-white border-slate-200 text-slate-700 hover:border-slate-300'
                       }`}
                     >
                       <div className="flex items-center gap-3">
-                        <div className="w-10 h-10 rounded-xl bg-amber-500/20 flex items-center justify-center text-amber-400">
+                        <div className="w-10 h-10 rounded-xl bg-orange-100 flex items-center justify-center text-orange-600">
                           <Wrench className="w-5 h-5" />
                         </div>
                         <div>
-                          <div className="text-xs font-black">Nearest Mechanic Yard</div>
-                          <div className="text-[11px] text-stone-400">{nearestMech.name}</div>
+                          <div className="text-xs font-bold text-slate-900">Nearest Mechanic Yard</div>
+                          <div className="text-[11px] text-slate-500">{nearestMech.name}</div>
                         </div>
                       </div>
-                      <div className="text-right font-mono tabular-nums">
-                        <div className="text-xs font-black text-amber-400">{mechDist}m</div>
-                        <div className="text-[10px] text-stone-400">₦{Math.min(5500, 1500 + mechDist * 3).toLocaleString()}</div>
+                      <div className="text-right tabular-nums">
+                        <div className="text-xs font-black text-orange-600">{mechDist}m</div>
+                        <div className="text-[10px] text-slate-500">₦{Math.min(5500, 1500 + mechDist * 3).toLocaleString()}</div>
                       </div>
                     </button>
                   </div>
 
                   {/* Fee & Confirm */}
-                  <div className="p-4 rounded-2xl bg-stone-900 border border-stone-800 space-y-3">
+                  <div className="p-4 rounded-2xl bg-white border border-slate-200 space-y-3 shadow-xs">
                     <div className="flex items-center justify-between text-xs">
-                      <span className="text-stone-400">Distance to {chosenTarget.name}:</span>
-                      <span className="font-mono font-bold text-white tabular-nums">{chosenDist}m</span>
+                      <span className="text-slate-500">Distance to {chosenTarget.name}</span>
+                      <span className="font-bold text-slate-900 tabular-nums">{chosenDist}m</span>
                     </div>
-                    <div className="flex items-center justify-between text-sm border-t border-stone-800 pt-2">
-                      <span className="font-bold text-stone-300">Flatbed Tow Fee:</span>
-                      <span className="font-mono font-black text-orange-400 tabular-nums">₦{towFee.toLocaleString()}</span>
+                    <div className="flex items-center justify-between text-sm border-t border-slate-200 pt-2">
+                      <span className="font-bold text-slate-700">Flatbed Tow Fee</span>
+                      <span className="font-black text-orange-600 tabular-nums">₦{towFee.toLocaleString()}</span>
                     </div>
 
                     {!onRequestTow && (
-                      <p className="text-[11px] text-amber-300">
+                      <p className="text-[11px] text-orange-600">
                         Start driving on the road first to call a flatbed tow truck to your vehicle.
                       </p>
                     )}
@@ -3752,7 +3844,7 @@ export const PhoneModal: React.FC<PhoneModalProps> = ({
                         onClose();
                         onRequestTow(selectedTowDest, chosenTarget.name, towFee);
                       }}
-                      className="w-full py-3 rounded-xl bg-orange-500 hover:bg-orange-400 disabled:bg-stone-800 disabled:text-stone-500 text-stone-950 font-black uppercase text-xs tracking-wider cursor-pointer transition"
+                      className="w-full py-3 rounded-xl bg-orange-500 hover:bg-orange-600 disabled:bg-slate-200 disabled:text-slate-400 text-white font-bold text-xs cursor-pointer transition"
                     >
                       {!canAfford
                         ? `Insufficient Funds (Need ₦${towFee.toLocaleString()})`
@@ -3768,79 +3860,81 @@ export const PhoneModal: React.FC<PhoneModalProps> = ({
           {/* APP 2: BANK (DIGITAL TRANSFERS, MONTHLY BILLS & SHOP)    */}
           {/* ======================================================== */}
           {activeApp === 'BANK' && (
-            <div className="flex-1 bg-stone-950 flex flex-col overflow-hidden">
-              <div className="h-12 border-b border-stone-800 px-4 flex items-center gap-3 shrink-0">
-                <button onClick={() => setActiveApp('HOME')}>
-                  <ArrowLeft className="w-5 h-5 text-stone-300" />
+            <div className="flex-1 bg-slate-50 text-slate-900 flex flex-col overflow-hidden">
+              <div className="h-12 bg-white border-b border-slate-200 px-3.5 flex items-center gap-2.5 shrink-0">
+                <button
+                  onClick={() => setActiveApp('HOME')}
+                  className="w-8 h-8 rounded-xl bg-slate-100 hover:bg-slate-200 flex items-center justify-center text-slate-700 cursor-pointer"
+                >
+                  <ArrowLeft className="w-4 h-4" />
                 </button>
-                <h2 className="font-bold text-sm text-purple-400 font-mono">Eko Trust Mobile Bank</h2>
+                <h2 className="font-bold text-sm text-slate-900">Eko Trust Bank</h2>
               </div>
 
-                <div className="flex-1 p-4 overflow-y-auto space-y-3.5">
+              <div className="flex-1 p-3.5 overflow-y-auto space-y-3">
                 {!hasInternetGlobal && (
                   <NoDataPromptBanner
                     title="No Data — Eko Trust Bank Offline (1.0 MB/action)"
                     onTopUp={() => setActiveApp('DATA_SETTINGS')}
                   />
                 )}
-                {/* Digital Bank Account Balance Card (No Cash Deposit/Withdraw on Phone) */}
-                <div className="p-4 bg-gradient-to-br from-indigo-900 via-purple-900 to-stone-900 rounded-2xl border border-purple-500/30 text-white shadow-xl space-y-2.5">
+
+                <div className="p-4 bg-gradient-to-br from-sky-500 to-emerald-500 rounded-2xl text-white shadow-sm space-y-2.5">
                   <div>
-                    <div className="text-[10px] uppercase font-mono text-purple-300 tracking-wider">
+                    <div className="text-[11px] font-semibold text-white/85">
                       Digital Bank Balance
                     </div>
-                    <div className="text-2xl font-black font-mono text-sky-300 tabular-nums">
+                    <div className="text-2xl font-black tabular-nums">
                       ₦{(gameState.bankBalanceNaira || 0).toLocaleString()}
                     </div>
                   </div>
-                  <div className="pt-2 border-t border-white/10 flex items-center justify-between text-xs font-mono">
-                    <span className="text-stone-300">Physical Pocket Cash:</span>
-                    <span className="text-emerald-400 font-black tabular-nums">
+                  <div className="pt-2 border-t border-white/20 flex items-center justify-between text-xs">
+                    <span className="text-white/90">Pocket Cash</span>
+                    <span className="font-bold tabular-nums">
                       ₦{gameState.walletNaira.toLocaleString()}
                     </span>
                   </div>
-                  <div className="text-[10px] text-purple-200/80 font-mono leading-snug bg-black/25 px-2.5 py-1.5 rounded-xl border border-white/10">
-                    Cash deposits &amp; withdrawals happen in person at roadside POS umbrellas or the Bank Hall.
+                  <div className="text-[11px] text-white/95 leading-snug bg-white/15 px-3 py-1.5 rounded-xl">
+                    Deposit or withdraw cash in person at roadside POS booths or the Bank Hall.
                   </div>
                 </div>
 
-                {/* Bank App Navigation Tabs */}
-                <div className="grid grid-cols-3 gap-1 bg-stone-900 p-1 rounded-xl border border-stone-800 text-[10px] font-mono font-bold">
+                <div className="grid grid-cols-3 gap-1 bg-slate-100 p-1 rounded-xl text-[11px] font-bold">
                   <button
                     onClick={() => setBankTab('OVERVIEW')}
-                    className={`py-1.5 rounded-lg cursor-pointer ${
-                      bankTab === 'OVERVIEW' ? 'bg-purple-600 text-white' : 'text-stone-400'
+                    className={`py-1.5 rounded-lg cursor-pointer transition ${
+                      bankTab === 'OVERVIEW' ? 'bg-white text-slate-900 shadow-xs' : 'text-slate-500 hover:text-slate-800'
                     }`}
                   >
                     Bills &amp; Feed
                   </button>
                   <button
                     onClick={() => setBankTab('TRANSFER')}
-                    className={`py-1.5 rounded-lg cursor-pointer ${
-                      bankTab === 'TRANSFER' ? 'bg-purple-600 text-white' : 'text-stone-400'
+                    className={`py-1.5 rounded-lg cursor-pointer transition ${
+                      bankTab === 'TRANSFER' ? 'bg-white text-slate-900 shadow-xs' : 'text-slate-500 hover:text-slate-800'
                     }`}
                   >
                     Transfer
                   </button>
                   <button
                     onClick={() => setBankTab('SHOP')}
-                    className={`py-1.5 rounded-lg cursor-pointer ${
-                      bankTab === 'SHOP' ? 'bg-purple-600 text-white' : 'text-stone-400'
+                    className={`py-1.5 rounded-lg cursor-pointer transition ${
+                      bankTab === 'SHOP' ? 'bg-white text-slate-900 shadow-xs' : 'text-slate-500 hover:text-slate-800'
                     }`}
                   >
-                    Online Buy
+                    Quick Buy
                   </button>
                 </div>
 
                 {bankTab === 'TRANSFER' && (
-                  <div className="space-y-3 bg-stone-900 border border-stone-800 rounded-2xl p-3">
-                    <div className="text-[11px] font-bold text-white flex items-center gap-1.5">
-                      <Send className="w-3.5 h-3.5 text-purple-400" />
-                      <span>Instant Naira Bank Transfer</span>
+                  <div className="space-y-3 bg-white border border-slate-200 rounded-2xl p-3.5 shadow-xs">
+                    <div className="text-xs font-bold text-slate-900 flex items-center gap-1.5">
+                      <Send className="w-3.5 h-3.5 text-sky-600" />
+                      <span>Send Bank Transfer</span>
                     </div>
-                    <div className="space-y-1">
-                      <label className="text-[10px] font-mono text-stone-400">Select Beneficiary</label>
-                      <div className="flex flex-wrap gap-1">
+                    <div className="space-y-1.5">
+                      <label className="text-[11px] font-semibold text-slate-500">Recipient</label>
+                      <div className="flex flex-wrap gap-1.5">
                         {[
                           'Conductor Rasaki',
                           'Mechanic Baba Kazeem',
@@ -3851,10 +3945,10 @@ export const PhoneModal: React.FC<PhoneModalProps> = ({
                           <button
                             key={person}
                             onClick={() => setTransferRecipient(person)}
-                            className={`px-2 py-1 rounded-lg text-[10px] font-mono cursor-pointer border ${
+                            className={`px-2.5 py-1 rounded-lg text-[11px] cursor-pointer border transition ${
                               transferRecipient === person
-                                ? 'bg-purple-600 border-purple-400 text-white font-bold'
-                                : 'bg-stone-950 border-stone-800 text-stone-400'
+                                ? 'bg-sky-500 border-sky-500 text-white font-bold'
+                                : 'bg-slate-50 border-slate-200 text-slate-700 hover:border-slate-300'
                             }`}
                           >
                             {person}
@@ -3863,17 +3957,17 @@ export const PhoneModal: React.FC<PhoneModalProps> = ({
                       </div>
                     </div>
 
-                    <div className="space-y-1">
-                      <label className="text-[10px] font-mono text-stone-400">Amount (₦)</label>
+                    <div className="space-y-1.5">
+                      <label className="text-[11px] font-semibold text-slate-500">Amount (₦)</label>
                       <div className="grid grid-cols-4 gap-1.5">
                         {[500, 1000, 2000, 5000].map((amt) => (
                           <button
                             key={amt}
                             onClick={() => setTransferAmount(amt)}
-                            className={`py-1.5 rounded-lg text-[10px] font-mono font-bold cursor-pointer border ${
+                            className={`py-1.5 rounded-lg text-[11px] font-bold cursor-pointer border tabular-nums ${
                               transferAmount === amt
-                                ? 'bg-emerald-500 border-emerald-400 text-stone-950'
-                                : 'bg-stone-950 border-stone-800 text-stone-300'
+                                ? 'bg-emerald-500 border-emerald-500 text-white'
+                                : 'bg-slate-50 border-slate-200 text-slate-700 hover:border-slate-300'
                             }`}
                           >
                             ₦{amt.toLocaleString()}
@@ -3887,28 +3981,28 @@ export const PhoneModal: React.FC<PhoneModalProps> = ({
                         step={100}
                         value={transferAmount}
                         onChange={(e) => setTransferAmount(Math.max(0, Number(e.target.value) || 0))}
-                        className="w-full mt-1.5 px-3 py-2 rounded-xl bg-stone-950 border border-stone-700 text-white font-mono text-xs"
+                        className="w-full mt-1 px-3 py-2 rounded-xl bg-white border border-slate-200 text-slate-900 text-xs tabular-nums outline-none focus:border-sky-400"
                       />
                     </div>
 
                     <button
                       onClick={handleRecipientTransfer}
                       disabled={!hasInternetGlobal || isBatteryLow || (gameState.bankBalanceNaira || 0) < transferAmount || transferAmount < 100}
-                      className="w-full py-2.5 bg-purple-600 hover:bg-purple-500 disabled:bg-stone-800 disabled:text-stone-500 text-white font-black text-xs rounded-xl font-mono cursor-pointer"
+                      className="w-full py-2.5 bg-sky-500 hover:bg-sky-600 disabled:bg-slate-200 disabled:text-slate-400 text-white font-bold text-xs rounded-xl cursor-pointer transition"
                     >
                       {!hasInternetGlobal
-                        ? '📵 NO DATA — TOP UP TO SEND TRANSFER'
+                        ? 'No Data — Top Up Bundle'
                         : isBatteryLow
-                          ? '🪫 LOW BATTERY (<=5%): CHARGE PHONE FIRST'
-                          : `SEND ₦${(transferAmount || 0).toLocaleString()} FROM BANK`}
+                          ? 'Low Battery (<=5%): Charge Phone'
+                          : `Send ₦${(transferAmount || 0).toLocaleString()}`}
                     </button>
                   </div>
                 )}
 
                 {bankTab === 'SHOP' && (
                   <div className="space-y-2">
-                    <div className="text-[10px] font-mono text-stone-400 uppercase tracking-wider">
-                      Online Store (Debits Bank Balance Directly · 1.0 MB/order)
+                    <div className="text-[11px] font-semibold text-slate-500">
+                      Instant Bank Purchases (1.0 MB/order)
                     </div>
                     {[
                       { id: 'online-fuel', name: 'Fuel Voucher (+25% Tank)', price: 1800, icon: '⛽', desc: 'Delivered to your Danfo immediately', kind: 'FUEL' as const },
@@ -3918,19 +4012,19 @@ export const PhoneModal: React.FC<PhoneModalProps> = ({
                     ].map((item) => (
                       <div
                         key={item.id}
-                        className="p-2.5 bg-stone-900 border border-stone-800 rounded-xl flex items-center justify-between gap-2"
+                        className="p-3 bg-white border border-slate-200 rounded-2xl flex items-center justify-between gap-2 shadow-xs"
                       >
-                        <div className="flex items-center gap-2 min-w-0">
-                          <span className="text-xl shrink-0">{item.icon}</span>
+                        <div className="flex items-center gap-2.5 min-w-0">
+                          <span className="text-2xl shrink-0">{item.icon}</span>
                           <div className="min-w-0">
-                            <div className="font-bold text-xs text-white truncate">{item.name}</div>
-                            <div className="text-[10px] text-stone-400 truncate">{item.desc}</div>
+                            <div className="font-bold text-xs text-slate-900 truncate">{item.name}</div>
+                            <div className="text-[11px] text-slate-500 truncate">{item.desc}</div>
                           </div>
                         </div>
                         <button
                           onClick={() => handleBankOnlinePurchase(item)}
                           disabled={!hasInternetGlobal || (gameState.bankBalanceNaira || 0) < item.price}
-                          className="px-2.5 py-1.5 bg-emerald-500 hover:bg-emerald-400 disabled:bg-stone-800 disabled:text-stone-500 text-stone-950 font-black text-[10px] rounded-lg font-mono shrink-0 cursor-pointer"
+                          className="px-3 py-1.5 bg-emerald-500 hover:bg-emerald-600 disabled:bg-slate-200 disabled:text-slate-400 text-white font-bold text-[11px] rounded-xl shrink-0 cursor-pointer tabular-nums"
                         >
                           ₦{item.price.toLocaleString()}
                         </button>
@@ -3940,27 +4034,27 @@ export const PhoneModal: React.FC<PhoneModalProps> = ({
                 )}
 
                 {bankTab === 'OVERVIEW' && (
-                  <div className="space-y-2">
+                  <div className="space-y-2.5">
                     {danfoLoanState && (danfoLoanState.unlocked || danfoLoanState.accepted) && (
-                      <div className="p-3 bg-amber-500/10 border border-amber-400/40 rounded-xl space-y-2 mb-2">
+                      <div className="p-3.5 bg-orange-50 border border-orange-200 rounded-2xl space-y-2">
                         <div className="flex items-center justify-between gap-2">
-                          <div className="font-bold text-xs text-amber-300">
-                            🚌 Rustic Danfo Plan (₦7M Total)
+                          <div className="font-bold text-xs text-orange-800">
+                            🚌 Rustic Danfo Plan (₦7M)
                           </div>
-                          <span className="text-[10px] font-mono text-amber-200">
+                          <span className="text-[11px] font-bold text-orange-700 tabular-nums">
                             {danfoLoanState.paidOff
-                              ? 'PAID IN FULL'
+                              ? 'Paid in Full'
                               : danfoLoanState.accepted
                                 ? `Bal: ₦${danfoLoanState.balanceNaira.toLocaleString()}`
-                                : '₦200K Down'}
+                                : '₦200k Down'}
                           </span>
                         </div>
                         {!danfoLoanState.accepted ? (
                           <button
                             onClick={() => onAcceptDanfoOffer?.()}
-                            className="w-full py-2 bg-amber-400 hover:bg-amber-300 text-stone-950 font-black text-[11px] rounded-lg font-mono cursor-pointer"
+                            className="w-full py-2 bg-orange-500 hover:bg-orange-600 text-white font-bold text-xs rounded-xl cursor-pointer"
                           >
-                            ACCEPT DANFO BUS (₦200,000 DOWN)
+                            Accept Danfo Bus (₦200,000 Down)
                           </button>
                         ) : !danfoLoanState.paidOff && danfoLoanState.balanceNaira > 0 ? (() => {
                           const weeklyMin = Math.min(danfoLoanState.installmentNaira || 50000, danfoLoanState.balanceNaira);
@@ -3986,8 +4080,8 @@ export const PhoneModal: React.FC<PhoneModalProps> = ({
                           };
                           return (
                             <div className="space-y-2">
-                              <div className="text-[10px] text-stone-300 font-mono">
-                                Weekly min: ₦50,000 · Next due: {formatGameDate(danfoLoanState.nextPayDay, 'short')} (Today: {formatGameDate(danfoLoanState.currentDay, 'short')})
+                              <div className="text-[11px] text-orange-700">
+                                Weekly min: ₦50,000 · Due: {formatGameDate(danfoLoanState.nextPayDay, 'short')} (Today: {formatGameDate(danfoLoanState.currentDay, 'short')})
                               </div>
                               <div className="grid grid-cols-4 gap-1">
                                 {[
@@ -4000,10 +4094,10 @@ export const PhoneModal: React.FC<PhoneModalProps> = ({
                                     key={preset.label}
                                     type="button"
                                     onClick={() => setCustomLoanPay(preset.val)}
-                                    className={`py-1 rounded-lg text-[9px] font-mono font-bold border cursor-pointer ${
+                                    className={`py-1 rounded-lg text-[10px] font-bold border cursor-pointer ${
                                       clampedCustom === preset.val
-                                        ? 'bg-amber-400 border-amber-300 text-stone-950'
-                                        : 'bg-stone-950 border-stone-800 text-stone-300 hover:border-stone-600'
+                                        ? 'bg-orange-500 border-orange-500 text-white'
+                                        : 'bg-white border-orange-200 text-slate-700 hover:border-orange-300'
                                     }`}
                                   >
                                     {preset.label}
@@ -4018,15 +4112,15 @@ export const PhoneModal: React.FC<PhoneModalProps> = ({
                                   step={5000}
                                   value={customLoanPay}
                                   onChange={(e) => setCustomLoanPay(Math.max(0, Number(e.target.value) || 0))}
-                                  className="w-28 px-2 py-1.5 rounded-lg bg-stone-950 border border-stone-700 text-white font-mono text-[11px]"
+                                  className="w-28 px-2.5 py-1.5 rounded-xl bg-white border border-orange-200 text-slate-900 text-xs tabular-nums"
                                 />
                                 <button
                                   type="button"
                                   disabled={bankBal < clampedCustom}
                                   onClick={() => payFromBank(clampedCustom)}
-                                  className="flex-1 py-2 bg-emerald-500 hover:bg-emerald-400 disabled:bg-stone-800 disabled:text-stone-500 text-stone-950 font-black text-[10px] rounded-lg font-mono cursor-pointer truncate px-2"
+                                  className="flex-1 py-2 bg-emerald-500 hover:bg-emerald-600 disabled:bg-slate-200 disabled:text-slate-400 text-white font-bold text-[11px] rounded-xl cursor-pointer truncate px-2 tabular-nums"
                                 >
-                                  PAY ₦{clampedCustom.toLocaleString()} FROM BANK
+                                  Pay ₦{clampedCustom.toLocaleString()}
                                 </button>
                               </div>
                             </div>
@@ -4035,23 +4129,22 @@ export const PhoneModal: React.FC<PhoneModalProps> = ({
                       </div>
                     )}
 
-                    <div className="text-xs font-bold text-stone-400 uppercase tracking-wider">
-                      Monthly Bills &amp; Taxes (Bank Pay Only)
+                    <div className="text-[11px] font-bold text-slate-500 uppercase tracking-wider">
+                      Bills &amp; Power Feeder
                     </div>
 
-                    {/* Electricity Tariff Band Selector (Band A / B / C / D) & Consumption Summary */}
-                    <div className="p-3 bg-stone-900 border border-amber-400/30 rounded-xl space-y-2.5">
+                    <div className="p-3 bg-white border border-slate-200 rounded-2xl space-y-2.5 shadow-xs">
                       <div className="flex items-center justify-between gap-2">
-                        <div className="text-[11px] font-bold text-amber-300 flex items-center gap-1.5">
-                          <Zap className="w-3.5 h-3.5 shrink-0" />
-                          <span>DisCo Tariff Feeder · {computedPowerSummary.powerSourceLabel}</span>
+                        <div className="text-xs font-bold text-slate-900 flex items-center gap-1.5">
+                          <Zap className="w-3.5 h-3.5 text-orange-500 shrink-0" />
+                          <span>Band {activePowerBand} · {computedPowerSummary.powerSourceLabel}</span>
                         </div>
-                        <span className="text-[10px] font-mono text-stone-300 font-bold shrink-0">
-                          {computedPowerSummary.totalDailyUnits} kWh/day
+                        <span className="text-[11px] text-slate-600 font-bold shrink-0 tabular-nums">
+                          {computedPowerSummary.totalDailyUnits} kWh/d
                         </span>
                       </div>
 
-                      <div className="grid grid-cols-4 gap-1">
+                      <div className="grid grid-cols-4 gap-1.5">
                         {(['A', 'B', 'C', 'D'] as PowerBandId[]).map((bId) => {
                           const cfg = POWER_BAND_CONFIGS[bId];
                           const isSelected = activePowerBand === bId;
@@ -4067,26 +4160,26 @@ export const PhoneModal: React.FC<PhoneModalProps> = ({
                                   addFeedMessage(`⚡ Switched home feeder to Band ${bId} (₦${cfg.tariffPerUnitNaira}/kWh · ~${cfg.dailyHours}h/day).`);
                                 }
                               }}
-                              className={`py-1.5 px-1 rounded-lg border text-center font-mono transition-colors cursor-pointer ${
+                              className={`py-1.5 px-1 rounded-xl border text-center transition-colors cursor-pointer ${
                                 isSelected
-                                  ? 'bg-amber-400 text-stone-950 border-amber-300 font-black'
-                                  : 'bg-stone-950 text-stone-300 border-stone-800 hover:border-amber-400/50'
+                                  ? 'bg-orange-500 text-white border-orange-500 font-bold'
+                                  : 'bg-slate-50 text-slate-700 border-slate-200 hover:border-orange-300'
                               }`}
                             >
-                              <div className="text-[10px] font-black">Band {bId}</div>
-                              <div className="text-[8px] opacity-85">₦{cfg.tariffPerUnitNaira}/u</div>
-                              <div className="text-[8px] opacity-75">{cfg.dailyHours}h/d</div>
+                              <div className="text-[10px] font-bold">Band {bId}</div>
+                              <div className="text-[9px] opacity-85">₦{cfg.tariffPerUnitNaira}/u</div>
+                              <div className="text-[9px] opacity-75">{cfg.dailyHours}h/d</div>
                             </button>
                           );
                         })}
                       </div>
 
-                      <div className="text-[10px] font-mono text-stone-400 flex flex-wrap items-center justify-between gap-1 pt-0.5 border-t border-stone-800/80">
+                      <div className="text-[10px] text-slate-500 flex flex-wrap items-center justify-between gap-1 pt-1.5 border-t border-slate-100">
                         <span>
                           Home {computedPowerSummary.baseHomeUnits}u + Items {computedPowerSummary.applianceUnits}u
                           {computedPowerSummary.evChargingUnits > 0 ? ` + EV ${computedPowerSummary.evChargingUnits}u` : ''}
                         </span>
-                        <span className={computedPowerSummary.solarPoweredNow ? 'text-emerald-400 font-bold' : 'text-amber-300 font-bold'}>
+                        <span className={computedPowerSummary.solarPoweredNow ? 'text-emerald-600 font-bold' : 'text-orange-600 font-bold'}>
                           {computedPowerSummary.solarPoweredNow
                             ? `☀️ Solar -${computedPowerSummary.solarCoveragePercent}% → ₦${computedPowerSummary.effectiveMonthlyBillNaira.toLocaleString()}/mo`
                             : `Est. ₦${computedPowerSummary.effectiveMonthlyBillNaira.toLocaleString()}/mo`}
@@ -4094,42 +4187,40 @@ export const PhoneModal: React.FC<PhoneModalProps> = ({
                       </div>
                     </div>
 
-                    {/* 1. Monthly NEPA Electricity Bill */}
                     {(() => {
                       const nepaDue = Math.max(0, gameState.nepaBillDue ?? 0);
                       const nextNepaDay = gameState.nextNepaDueDay || ((gameState.dayNumber || 1) + 30);
                       const canPayNepa = nepaDue > 0 && (gameState.bankBalanceNaira || 0) >= nepaDue;
                       return (
-                        <div className="p-3 bg-stone-900 border border-stone-800 rounded-xl flex items-center justify-between gap-2">
+                        <div className="p-3 bg-white border border-slate-200 rounded-2xl flex items-center justify-between gap-2 shadow-xs">
                           <div className="min-w-0">
-                            <div className="font-bold text-xs text-white flex items-center gap-1.5">
-                              <Zap className="w-3.5 h-3.5 text-amber-400 shrink-0" />
-                              <span className="truncate">EKEDC / NEPA Power (Band {activePowerBand})</span>
+                            <div className="font-bold text-xs text-slate-900 flex items-center gap-1.5">
+                              <Zap className="w-3.5 h-3.5 text-orange-500 shrink-0" />
+                              <span className="truncate">EKEDC / NEPA (Band {activePowerBand})</span>
                             </div>
-                            <div className="text-[10px] text-stone-400 font-mono truncate">
+                            <div className="text-[11px] text-slate-500 truncate">
                               {nepaDue > 0
-                                ? `Monthly · Due ${formatGameDate(nextNepaDay, 'short')}`
-                                : `PAID ✓ · Next bill ${formatGameDate(nextNepaDay, 'short')}`}
+                                ? `Due ${formatGameDate(nextNepaDay, 'short')}`
+                                : `Paid · Next ${formatGameDate(nextNepaDay, 'short')}`}
                             </div>
                           </div>
                           <button
                             disabled={nepaDue <= 0 || !canPayNepa}
                             onClick={() => handlePayBill('NEPA', nepaDue)}
-                            className={`px-3 py-1.5 font-black text-xs rounded-lg font-mono shrink-0 tabular-nums cursor-pointer ${
+                            className={`px-3 py-1.5 font-bold text-xs rounded-xl shrink-0 tabular-nums cursor-pointer ${
                               nepaDue <= 0
-                                ? 'bg-emerald-500/20 border border-emerald-500/40 text-emerald-300 cursor-default'
+                                ? 'bg-emerald-50 border border-emerald-200 text-emerald-700 cursor-default'
                                 : canPayNepa
-                                ? 'bg-amber-400 hover:bg-amber-300 text-stone-950'
-                                : 'bg-stone-800 text-stone-500 cursor-not-allowed'
+                                ? 'bg-orange-500 hover:bg-orange-600 text-white'
+                                : 'bg-slate-200 text-slate-400 cursor-not-allowed'
                             }`}
                           >
-                            {nepaDue <= 0 ? 'PAID ✓' : `PAY ₦${nepaDue.toLocaleString()}`}
+                            {nepaDue <= 0 ? 'Paid ✓' : `Pay ₦${nepaDue.toLocaleString()}`}
                           </button>
                         </div>
                       );
                     })()}
 
-                    {/* 2. Monthly Landlord House Rent */}
                     {(() => {
                       const rentDue = Math.max(0, gameState.rentDue ?? 0);
                       const nextRentDay = gameState.nextRentDueDay || ((gameState.dayNumber || 1) + 30);
@@ -4137,64 +4228,62 @@ export const PhoneModal: React.FC<PhoneModalProps> = ({
                       const isOverdue = rentDue > 0 && (gameState.dayNumber || 1) > nextRentDay;
                       const canPayRent = rentDue > 0 && (gameState.bankBalanceNaira || 0) >= rentDue;
                       return (
-                        <div className="p-3 bg-stone-900 border border-stone-800 rounded-xl flex items-center justify-between gap-2">
+                        <div className="p-3 bg-white border border-slate-200 rounded-2xl flex items-center justify-between gap-2 shadow-xs">
                           <div className="min-w-0">
-                            <div className="font-bold text-xs text-white flex items-center gap-1.5">
-                              <Home className="w-3.5 h-3.5 text-emerald-400 shrink-0" />
+                            <div className="font-bold text-xs text-slate-900 flex items-center gap-1.5">
+                              <Home className="w-3.5 h-3.5 text-emerald-600 shrink-0" />
                               <span className="truncate">{gameState.house.title} Rent</span>
                             </div>
-                            <div className={`text-[10px] font-mono truncate ${isOverdue || interestTotal > 0 ? 'text-rose-400 font-bold' : 'text-stone-400'}`}>
+                            <div className={`text-[11px] truncate ${isOverdue || interestTotal > 0 ? 'text-rose-600 font-semibold' : 'text-slate-500'}`}>
                               {rentDue > 0
                                 ? isOverdue || interestTotal > 0
-                                  ? `OVERDUE (Due ${formatGameDate(nextRentDay, 'short')}) · +₦${interestTotal.toLocaleString()} interest`
-                                  : `Due ${formatGameDate(nextRentDay, 'short')} · 10%/day late fee after due date`
-                                : `PAID ✓ · Next Payment: ${formatGameDate(nextRentDay, 'short')}`}
+                                  ? `Overdue (Due ${formatGameDate(nextRentDay, 'short')}) · +₦${interestTotal.toLocaleString()}`
+                                  : `Due ${formatGameDate(nextRentDay, 'short')}`
+                                : `Paid · Next ${formatGameDate(nextRentDay, 'short')}`}
                             </div>
                           </div>
                           <button
                             disabled={rentDue <= 0 || !canPayRent}
                             onClick={() => handlePayBill('RENT', rentDue)}
-                            className={`px-3 py-1.5 font-black text-xs rounded-lg font-mono shrink-0 tabular-nums cursor-pointer ${
+                            className={`px-3 py-1.5 font-bold text-xs rounded-xl shrink-0 tabular-nums cursor-pointer ${
                               rentDue <= 0
-                                ? 'bg-emerald-500/20 border border-emerald-500/40 text-emerald-300 cursor-default'
+                                ? 'bg-emerald-50 border border-emerald-200 text-emerald-700 cursor-default'
                                 : canPayRent
-                                ? 'bg-emerald-500 hover:bg-emerald-400 text-stone-950'
-                                : 'bg-stone-800 text-stone-500 cursor-not-allowed'
+                                ? 'bg-emerald-500 hover:bg-emerald-600 text-white'
+                                : 'bg-slate-200 text-slate-400 cursor-not-allowed'
                             }`}
                           >
-                            {rentDue <= 0 ? 'PAID ✓' : `PAY ₦${rentDue.toLocaleString()}`}
+                            {rentDue <= 0 ? 'Paid ✓' : `Pay ₦${rentDue.toLocaleString()}`}
                           </button>
                         </div>
                       );
                     })()}
 
-                    {/* 3. Park Chairman Union Tax */}
-                    <div className="p-3 bg-stone-900 border border-stone-800 rounded-xl flex items-center justify-between gap-2">
+                    <div className="p-3 bg-white border border-slate-200 rounded-2xl flex items-center justify-between gap-2 shadow-xs">
                       <div className="min-w-0">
-                        <div className="font-bold text-xs text-white flex items-center gap-1.5">
-                          <Briefcase className="w-3.5 h-3.5 text-sky-400 shrink-0" />
-                          <span className="truncate">Park Chairman Union Levy</span>
+                        <div className="font-bold text-xs text-slate-900 flex items-center gap-1.5">
+                          <Briefcase className="w-3.5 h-3.5 text-sky-600 shrink-0" />
+                          <span className="truncate">Park Union Levy</span>
                         </div>
-                        <div className="text-[10px] text-stone-400 font-mono truncate">
-                          Third Mainland pass: ₦3,500
+                        <div className="text-[11px] text-slate-500 truncate">
+                          Third Mainland pass · ₦3,500
                         </div>
                       </div>
                       <button
                         disabled={(gameState.bankBalanceNaira || 0) < 3500}
                         onClick={() => handlePayBill('LEVY', 3500)}
-                        className="px-3 py-1.5 bg-sky-500 hover:bg-sky-400 disabled:bg-stone-800 disabled:text-stone-500 text-stone-950 font-black text-xs rounded-lg font-mono shrink-0 tabular-nums cursor-pointer"
+                        className="px-3 py-1.5 bg-sky-500 hover:bg-sky-600 disabled:bg-slate-200 disabled:text-slate-400 text-white font-bold text-xs rounded-xl shrink-0 tabular-nums cursor-pointer"
                       >
-                        PAY ₦3,500
+                        Pay ₦3,500
                       </button>
                     </div>
                   </div>
                 )}
 
-                {/* Live Bank & NURTW Expense Ledger */}
                 <div className="space-y-1.5 pt-1">
                   <div className="flex items-center justify-between gap-2">
-                    <div className="text-[10px] font-mono text-stone-400 uppercase tracking-wider">
-                      Recent Bank &amp; Union Activity
+                    <div className="text-[11px] font-bold text-slate-500 uppercase tracking-wider">
+                      Recent Activity
                     </div>
                     {(() => {
                       const curDay = gameState.dayNumber || 1;
@@ -4204,13 +4293,13 @@ export const PhoneModal: React.FC<PhoneModalProps> = ({
                       );
                       return (
                         <span
-                          className={`px-1.5 py-0.5 rounded border text-[9px] font-mono font-black ${
+                          className={`px-2 py-0.5 rounded-full border text-[10px] font-bold ${
                             ticketPaid
-                              ? 'bg-emerald-500/20 border-emerald-400/50 text-emerald-300'
-                              : 'bg-amber-500/20 border-amber-400/50 text-amber-300'
+                              ? 'bg-emerald-50 border-emerald-200 text-emerald-700'
+                              : 'bg-orange-50 border-orange-200 text-orange-700'
                           }`}
                         >
-                          {ticketPaid ? 'TICKET: PAID' : 'TICKET: UNPAID'}
+                          {ticketPaid ? 'Ticket: Paid' : 'Ticket: Unpaid'}
                         </span>
                       );
                     })()}
@@ -4227,16 +4316,16 @@ export const PhoneModal: React.FC<PhoneModalProps> = ({
                     return merged.slice(0, 10).map((log) => (
                       <div
                         key={log.id}
-                        className="px-2.5 py-2 bg-stone-900/70 border border-stone-800/80 rounded-xl flex items-center justify-between text-[11px] font-mono gap-2"
+                        className="px-3 py-2 bg-white border border-slate-200 rounded-xl flex items-center justify-between text-xs gap-2"
                       >
                         <div className="min-w-0">
-                          <div className="text-stone-200 truncate">{log.title}</div>
-                          <div className="text-[9px] text-stone-500">{log.time}</div>
+                          <div className="text-slate-900 font-medium truncate">{log.title}</div>
+                          <div className="text-[10px] text-slate-400">{log.time}</div>
                         </div>
                         {log.amount > 0 && (
                           <span
-                            className={`shrink-0 ${
-                              log.kind === 'CREDIT' ? 'text-emerald-400 font-bold' : 'text-rose-400 font-bold'
+                            className={`shrink-0 tabular-nums font-bold ${
+                              log.kind === 'CREDIT' ? 'text-emerald-600' : 'text-rose-600'
                             }`}
                           >
                             {log.kind === 'CREDIT' ? '+' : '-'}₦{log.amount.toLocaleString()}
@@ -4254,44 +4343,44 @@ export const PhoneModal: React.FC<PhoneModalProps> = ({
           {/* APP 3: CHOWDECK (LAGOS FOOD TAKEOUT) */}
           {/* ======================================================== */}
           {activeApp === 'CHOWDECK' && (
-            <div className="flex-1 bg-stone-950 flex flex-col overflow-hidden">
-              <div className="h-12 border-b border-stone-800 px-4 flex items-center gap-3 shrink-0">
-                <button onClick={() => setActiveApp('HOME')}>
-                  <ArrowLeft className="w-5 h-5 text-stone-300" />
+            <div className="flex-1 bg-slate-50 text-slate-900 flex flex-col overflow-hidden">
+              <div className="h-12 bg-white border-b border-slate-200 px-3.5 flex items-center gap-2.5 shrink-0">
+                <button
+                  onClick={() => setActiveApp('HOME')}
+                  className="w-8 h-8 rounded-xl bg-slate-100 hover:bg-slate-200 flex items-center justify-center text-slate-700 cursor-pointer"
+                >
+                  <ArrowLeft className="w-4 h-4" />
                 </button>
                 <div>
-                  <h2 className="font-bold text-sm text-red-500 font-mono">Chowdeck Lagos</h2>
-                  <span className="text-[9px] text-stone-400">
+                  <h2 className="font-bold text-sm text-orange-600">Chowdeck Lagos</h2>
+                  <span className="text-[10px] text-slate-500">
                     Delivers to Bag · Store in Fridge/Cupboard (3d fresh)
                   </span>
                 </div>
               </div>
 
-              <div className="flex-1 p-3 overflow-y-auto space-y-3">
+              <div className="flex-1 p-3.5 overflow-y-auto space-y-2.5">
                 {CHOWDECK_MENU.map((food) => (
                   <div
                     key={food.id}
-                    className="p-3 bg-stone-900 border border-stone-800 rounded-2xl flex items-center justify-between gap-3 shadow-md"
+                    className="p-3 bg-white border border-slate-200 rounded-2xl flex items-center justify-between gap-3 shadow-xs"
                   >
                     <div className="flex items-center gap-2.5 min-w-0">
                       <span className="text-3xl shrink-0">{food.icon}</span>
                       <div className="min-w-0">
-                        <div className="font-bold text-xs text-white">{food.name}</div>
-                        <div className="text-[10px] text-stone-400">{food.restaurant}</div>
-                        <div className="text-[10px] font-mono text-emerald-400 font-bold mt-0.5 tabular-nums">
-                          ₦{food.price.toLocaleString()} • +{food.hungerGain} Hunger · +{food.energyGain} Energy
-                        </div>
-                        <div className="text-[9px] font-mono text-amber-300/85 mt-0.5">
-                          Delivered to Bag · Spoils after 3 days
+                        <div className="font-bold text-xs text-slate-900">{food.name}</div>
+                        <div className="text-[11px] text-slate-500">{food.restaurant}</div>
+                        <div className="text-[11px] text-emerald-600 font-bold mt-0.5 tabular-nums">
+                          ₦{food.price.toLocaleString()} · +{food.hungerGain} Hunger · +{food.energyGain} Energy
                         </div>
                       </div>
                     </div>
 
                     <button
                       onClick={() => handleOrderFood(food)}
-                      className="min-h-[40px] px-3 py-1.5 bg-red-600 hover:bg-red-500 text-white font-black text-xs rounded-xl shadow shrink-0 font-mono cursor-pointer"
+                      className="min-h-[38px] px-3.5 py-1.5 bg-orange-500 hover:bg-orange-600 text-white font-bold text-xs rounded-xl shrink-0 cursor-pointer"
                     >
-                      ORDER
+                      Order
                     </button>
                   </div>
                 ))}
@@ -4303,30 +4392,32 @@ export const PhoneModal: React.FC<PhoneModalProps> = ({
           {/* APP 4: HOUSING INFO (READ-ONLY RESIDENCE & UTILITY STATUS) */}
           {/* ======================================================== */}
           {activeApp === 'HOUSING' && (
-            <div className="flex-1 bg-stone-950 flex flex-col overflow-hidden">
-              <div className="h-12 border-b border-stone-800 px-4 flex items-center gap-3 shrink-0">
-                <button onClick={() => setActiveApp('HOME')}>
-                  <ArrowLeft className="w-5 h-5 text-stone-300" />
+            <div className="flex-1 bg-slate-50 text-slate-900 flex flex-col overflow-hidden">
+              <div className="h-12 bg-white border-b border-slate-200 px-3.5 flex items-center gap-2.5 shrink-0">
+                <button
+                  onClick={() => setActiveApp('HOME')}
+                  className="w-8 h-8 rounded-xl bg-slate-100 hover:bg-slate-200 flex items-center justify-center text-slate-700 cursor-pointer"
+                >
+                  <ArrowLeft className="w-4 h-4" />
                 </button>
-                <h2 className="font-bold text-sm text-amber-400">House Info &amp; Utilities</h2>
+                <h2 className="font-bold text-sm text-slate-900">Home &amp; Utilities</h2>
               </div>
 
-              <div className="flex-1 p-3.5 overflow-y-auto space-y-3.5">
-                {/* Current Home Overview Card */}
-                <div className="p-4 bg-stone-900 border border-amber-400/40 rounded-2xl space-y-3 shadow-lg">
+              <div className="flex-1 p-3.5 overflow-y-auto space-y-3">
+                <div className="p-4 bg-white border border-slate-200 rounded-2xl space-y-3 shadow-xs">
                   <div className="flex items-start justify-between gap-2">
                     <div>
-                      <div className="text-[10px] uppercase font-mono font-bold text-amber-400 tracking-wider">
+                      <div className="text-[10px] uppercase font-bold text-sky-600 tracking-wider">
                         Current Residence
                       </div>
-                      <div className="font-black text-base text-white mt-0.5">{gameState.house.title}</div>
-                      <div className="text-[11px] text-stone-400">{gameState.house.location}</div>
+                      <div className="font-bold text-base text-slate-900 mt-0.5">{gameState.house.title}</div>
+                      <div className="text-[11px] text-slate-500">{gameState.house.location}</div>
                     </div>
                     <div className="text-right shrink-0">
-                      <div className="text-[10px] text-stone-400 font-mono">
-                        {gameState.house.isOwned ? 'TENURE' : 'MONTHLY RENT'}
+                      <div className="text-[10px] text-slate-500 font-semibold">
+                        {gameState.house.isOwned ? 'Tenure' : 'Monthly Rent'}
                       </div>
-                      <div className="font-mono font-black text-xs text-emerald-400">
+                      <div className="font-bold text-xs text-emerald-600 tabular-nums">
                         {gameState.house.isOwned
                           ? 'Owned Outright'
                           : `₦${gameState.house.rentCost.toLocaleString()}/mo`}
@@ -4334,49 +4425,48 @@ export const PhoneModal: React.FC<PhoneModalProps> = ({
                     </div>
                   </div>
 
-                  <p className="text-xs text-stone-300 leading-relaxed border-t border-stone-800/80 pt-2.5">
+                  <p className="text-xs text-slate-600 leading-relaxed border-t border-slate-100 pt-2.5">
                     {gameState.house.description}
                   </p>
 
-                  {/* Property & Utility Specs Grid */}
-                  <div className="grid grid-cols-2 gap-2 text-[11px] font-mono pt-1">
-                    <div className="p-2.5 bg-stone-950 rounded-xl border border-stone-800">
-                      <span className="text-stone-400 block text-[9px]">NEPA / ELECTRICITY</span>
-                      <strong className={computedPowerSummary.effectivePowerOn ? 'text-emerald-400' : 'text-rose-400'}>
+                  <div className="grid grid-cols-2 gap-2 text-xs pt-1">
+                    <div className="p-2.5 bg-slate-50 rounded-xl border border-slate-200">
+                      <span className="text-slate-500 block text-[10px]">Electricity</span>
+                      <strong className={computedPowerSummary.effectivePowerOn ? 'text-emerald-600' : 'text-rose-600'}>
                         {computedPowerSummary.solarPoweredNow
                           ? '☀️ Solar ON'
                           : computedPowerSummary.generatorPoweredNow
                           ? '🔌 Gen ON'
                           : computedPowerSummary.gridOnlineNow
                           ? `⚡ Band ${activePowerBand} ON`
-                          : '🌑 Blackout'}
+                          : 'Blackout'}
                       </strong>
                     </div>
 
-                    <div className="p-2.5 bg-stone-950 rounded-xl border border-stone-800">
-                      <span className="text-stone-400 block text-[9px]">GENERATOR</span>
-                      <strong className={gameState.house.hasGenerator ? 'text-emerald-400' : 'text-stone-500'}>
+                    <div className="p-2.5 bg-slate-50 rounded-xl border border-slate-200">
+                      <span className="text-slate-500 block text-[10px]">Generator</span>
+                      <strong className={gameState.house.hasGenerator ? 'text-emerald-600' : 'text-slate-400'}>
                         {gameState.house.hasGenerator
-                          ? `🔌 ${(gameState.house.generatorFuelLiters ?? 0).toFixed(1)}/${gameState.house.generatorFuelCapacityLiters ?? 12}L (${litersToGallons(gameState.house.generatorFuelLiters ?? 0).toFixed(1)}g)`
+                          ? `${(gameState.house.generatorFuelLiters ?? 0).toFixed(1)}/${gameState.house.generatorFuelCapacityLiters ?? 12}L`
                           : 'Not Installed'}
                       </strong>
                     </div>
 
-                    <div className="p-2.5 bg-stone-950 rounded-xl border border-stone-800">
-                      <span className="text-stone-400 block text-[9px]">COMFORT RATING</span>
-                      <strong className="text-amber-300">{gameState.house.comfortRating} / 100</strong>
+                    <div className="p-2.5 bg-slate-50 rounded-xl border border-slate-200">
+                      <span className="text-slate-500 block text-[10px]">Comfort Rating</span>
+                      <strong className="text-orange-600">{gameState.house.comfortRating} / 100</strong>
                     </div>
 
-                    <div className="p-2.5 bg-stone-950 rounded-xl border border-stone-800">
-                      <span className="text-stone-400 block text-[9px]">KITCHEN / STOVE</span>
-                      <strong className={gameState.house.hasStove ? 'text-sky-400' : 'text-stone-500'}>
+                    <div className="p-2.5 bg-slate-50 rounded-xl border border-slate-200">
+                      <span className="text-slate-500 block text-[10px]">Kitchen / Stove</span>
+                      <strong className={gameState.house.hasStove ? 'text-sky-600' : 'text-slate-400'}>
                         {gameState.house.hasStove ? 'Available' : 'Not Installed'}
                       </strong>
                     </div>
 
-                    <div className="p-2.5 bg-stone-950 rounded-xl border border-stone-800">
-                      <span className="text-stone-400 block text-[9px]">FREE PARKING BAYS</span>
-                      <strong className={getParkingSlotsForHouse((HOUSE_TIERS[homeTierIndex]?.id || 'FACE_ME_I_SLAP_YOU') as HouseTierId, apartmentUnitType) > 0 ? 'text-sky-400' : 'text-stone-500'}>
+                    <div className="p-2.5 bg-slate-50 rounded-xl border border-slate-200">
+                      <span className="text-slate-500 block text-[10px]">Parking Bays</span>
+                      <strong className={getParkingSlotsForHouse((HOUSE_TIERS[homeTierIndex]?.id || 'FACE_ME_I_SLAP_YOU') as HouseTierId, apartmentUnitType) > 0 ? 'text-sky-600' : 'text-slate-500'}>
                         {(() => {
                           const slots = getParkingSlotsForHouse((HOUSE_TIERS[homeTierIndex]?.id || 'FACE_ME_I_SLAP_YOU') as HouseTierId, apartmentUnitType);
                           return slots > 0 ? `${slots} Free ${slots === 1 ? 'Slot' : 'Slots'}` : 'Street Parking';
@@ -4384,14 +4474,14 @@ export const PhoneModal: React.FC<PhoneModalProps> = ({
                       </strong>
                     </div>
 
-                    <div className="p-2.5 bg-stone-950 rounded-xl border border-stone-800">
-                      <span className="text-stone-400 block text-[9px]">WALL MPPT &amp; BATTERIES</span>
-                      <strong className={solarBatteryCount > 0 ? 'text-emerald-400' : 'text-stone-500'}>
+                    <div className="p-2.5 bg-slate-50 rounded-xl border border-slate-200">
+                      <span className="text-slate-500 block text-[10px]">Solar Batteries</span>
+                      <strong className={solarBatteryCount > 0 ? 'text-emerald-600' : 'text-slate-400'}>
                         {solarBatteryCount > 0
                           ? `${solarBatteryCount}/6 ${solarBatteryType === 'LITHIUM' ? 'LiFePO4' : 'Lead-Acid'}`
                           : activeSolarPkgId
                           ? 'Wall MPPT Only'
-                          : 'None Installed'}
+                          : 'None'}
                       </strong>
                     </div>
                   </div>
@@ -4402,14 +4492,13 @@ export const PhoneModal: React.FC<PhoneModalProps> = ({
                       soundEngine.playCoin();
                       setActiveApp('RARE_BNB');
                     }}
-                    className="w-full py-2 px-3 rounded-xl bg-rose-500/20 hover:bg-rose-500/30 border border-rose-400/50 text-rose-200 font-bold text-[11px] font-mono cursor-pointer flex items-center justify-center gap-1.5"
+                    className="w-full py-2.5 px-3 rounded-xl bg-orange-50 hover:bg-orange-100 border border-orange-200 text-orange-700 font-bold text-xs cursor-pointer flex items-center justify-center gap-1.5"
                   >
-                    <Home className="w-3.5 h-3.5 text-rose-300" />
-                    <span>Open rareBnB · Manage Properties &amp; 2004 Apartments</span>
+                    <Home className="w-3.5 h-3.5 text-orange-600" />
+                    <span>Open rareBnB · Manage Properties</span>
                   </button>
                 </div>
 
-                {/* Home Generator Control & Refuel / Rikano Upgrade Card */}
                 {(() => {
                   const hasGen = Boolean(gameState.house.hasGenerator);
                   const genModel = (gameState.house.generatorModel || 'BETTER_PASS') as HomeGeneratorModelId;
@@ -4427,36 +4516,36 @@ export const PhoneModal: React.FC<PhoneModalProps> = ({
                   const rikanoPrice = getHomeGeneratorPrice('RIKANO_250KVA', selectedHomeRikanoTank);
                   const canAffordRikano = gameState.walletNaira + (gameState.bankBalanceNaira ?? 0) >= rikanoPrice;
                   return (
-                    <div className="p-3.5 bg-stone-900 border border-amber-400/35 rounded-2xl space-y-2.5">
+                    <div className="p-3.5 bg-white border border-slate-200 rounded-2xl space-y-2.5 shadow-xs">
                       <div className="flex items-center justify-between gap-2">
-                        <span className="text-[10px] font-mono font-bold uppercase tracking-wider text-amber-300">
-                          {isRikanoHome ? '🛢️ Rikano 250kVA Diesel Backup' : '🔌 Home Generator & Backup'}
+                        <span className="text-xs font-bold text-slate-900">
+                          {isRikanoHome ? '🛢️ Rikano 250kVA Diesel' : '🔌 Home Generator'}
                         </span>
                         {hasGen && (
-                          <span className="text-[10px] font-mono font-bold text-emerald-300 tabular-nums">
+                          <span className="text-[11px] font-bold text-emerald-600 tabular-nums">
                             {genFuel.toFixed(1)}/{genCap}L · {litersToGallons(genFuel).toFixed(2)} gal
                           </span>
                         )}
                       </div>
                       {hasGen ? (
                         <>
-                          <div className="text-[11px] text-stone-300 flex items-center justify-between gap-2">
-                            <span className="truncate">{genSpec.name}</span>
-                            <span className="text-[10px] font-mono text-stone-400 shrink-0">
+                          <div className="text-xs text-slate-600 flex items-center justify-between gap-2">
+                            <span className="truncate font-medium">{genSpec.name}</span>
+                            <span className="text-[11px] text-slate-500 shrink-0">
                               {genSpec.fuelType} · {genSpec.litersPerGameHour} L/hr
                             </span>
                           </div>
-                          <div className="w-full h-2 bg-stone-950 rounded-full overflow-hidden border border-stone-800">
+                          <div className="w-full h-2 bg-slate-100 rounded-full overflow-hidden">
                             <div
-                              className={`h-full ${genFuel <= 1 ? 'bg-rose-500' : 'bg-amber-400'}`}
+                              className={`h-full ${genFuel <= 1 ? 'bg-rose-500' : 'bg-orange-500'}`}
                               style={{ width: `${Math.min(100, Math.round((genFuel / Math.max(1, genCap)) * 100))}%` }}
                             />
                           </div>
-                          <div className="flex items-center justify-between text-[10px] font-mono text-stone-400">
-                            <span>Health: <strong className={genHp <= 25 ? 'text-rose-400' : 'text-emerald-300'}>{genHp}%</strong></span>
+                          <div className="flex items-center justify-between text-[11px] text-slate-500">
+                            <span>Health: <strong className={genHp <= 25 ? 'text-rose-600' : 'text-emerald-600'}>{genHp}%</strong></span>
                             {isRikanoHome && svcStatus && (
-                              <span className={svcStatus.isDue ? 'text-rose-400 font-bold' : 'text-sky-300'}>
-                                {svcStatus.isDue ? '2-Mo Service DUE!' : `Service in ${svcStatus.daysUntilService}d`}
+                              <span className={svcStatus.isDue ? 'text-rose-600 font-bold' : 'text-sky-600'}>
+                                {svcStatus.isDue ? 'Service Due' : `Service in ${svcStatus.daysUntilService}d`}
                               </span>
                             )}
                           </div>
@@ -4465,28 +4554,28 @@ export const PhoneModal: React.FC<PhoneModalProps> = ({
                               type="button"
                               disabled={!onToggleGenerator}
                               onClick={() => onToggleGenerator?.()}
-                              className={`py-2 px-2.5 rounded-xl text-[11px] font-black cursor-pointer ${
-                                genOn ? 'bg-emerald-400 text-stone-950' : 'bg-amber-400 text-stone-950'
+                              className={`py-2 px-2.5 rounded-xl text-xs font-bold text-white cursor-pointer ${
+                                genOn ? 'bg-emerald-500 hover:bg-emerald-600' : 'bg-orange-500 hover:bg-orange-600'
                               }`}
                             >
-                              {genOn ? '🔌 GEN: ON' : '🔌 START GEN'}
+                              {genOn ? 'Gen: ON' : 'Start Gen'}
                             </button>
                             {isRikanoHome ? (
                               <button
                                 type="button"
                                 onClick={() => setActiveApp('PUMP')}
-                                className="py-2 px-2.5 rounded-xl bg-sky-400 hover:bg-sky-300 text-stone-950 text-[11px] font-black cursor-pointer"
+                                className="py-2 px-2.5 rounded-xl bg-sky-500 hover:bg-sky-600 text-white text-xs font-bold cursor-pointer"
                               >
-                                🛢️ ORDER DIESEL
+                                Order Diesel
                               </button>
                             ) : (
                               <button
                                 type="button"
                                 disabled={!onRefuelGeneratorWithJerrycan || !filledCan || genFuel >= genCap - 0.1}
                                 onClick={() => onRefuelGeneratorWithJerrycan?.(filledCan?.id)}
-                                className="py-2 px-2.5 rounded-xl bg-sky-400 hover:bg-sky-300 disabled:bg-stone-800 disabled:text-stone-500 text-stone-950 text-[11px] font-black cursor-pointer"
+                                className="py-2 px-2.5 rounded-xl bg-sky-500 hover:bg-sky-600 disabled:bg-slate-200 disabled:text-slate-400 text-white text-xs font-bold cursor-pointer"
                               >
-                                🛢️ POUR JERRYCAN
+                                Pour Jerrycan
                               </button>
                             )}
                           </div>
@@ -4494,19 +4583,19 @@ export const PhoneModal: React.FC<PhoneModalProps> = ({
                             <button
                               type="button"
                               onClick={() => onServiceGenerator('BANK')}
-                              className="w-full py-2 px-2.5 rounded-xl bg-amber-500/20 hover:bg-amber-500/30 border border-amber-400/45 text-amber-200 text-[10.5px] font-black cursor-pointer"
+                              className="w-full py-2 px-2.5 rounded-xl bg-orange-50 hover:bg-orange-100 border border-orange-200 text-orange-700 text-xs font-bold cursor-pointer"
                             >
-                              🔧 Service {isRikanoHome ? 'Rikano 250kVA' : 'Generator'} (₦{svcCost.toLocaleString()})
+                              Service {isRikanoHome ? 'Rikano 250kVA' : 'Generator'} (₦{svcCost.toLocaleString()})
                             </button>
                           )}
                         </>
                       ) : (
-                        <div className="text-[11px] text-stone-400">
-                          Buy a backup petrol generator or heavy Rikano 250kVA diesel Lister to stay powered during NEPA blackouts.
+                        <div className="text-xs text-slate-600">
+                          Buy a backup petrol generator or Rikano 250kVA diesel Lister to stay powered during blackouts.
                         </div>
                       )}
                       {onBuyGenerator && (!hasGen || !isRikanoHome) && (
-                        <div className="space-y-2 pt-1.5 border-t border-stone-800">
+                        <div className="space-y-2 pt-2 border-t border-slate-100">
                           {(!hasGen || genModel === 'BETTER_PASS') &&
                             (['BETTER_PASS', 'SOUNDPROOF_5KVA'] as HomeGeneratorModelId[]).map((mId) => {
                               if (hasGen && genModel === mId) return null;
@@ -4518,33 +4607,32 @@ export const PhoneModal: React.FC<PhoneModalProps> = ({
                                   type="button"
                                   disabled={!canAfford}
                                   onClick={() => onBuyGenerator(mId, 'WALLET')}
-                                  className="w-full p-2.5 rounded-xl bg-stone-950 hover:bg-stone-800 disabled:opacity-45 border border-stone-800 flex items-center justify-between gap-2 text-left cursor-pointer"
+                                  className="w-full p-2.5 rounded-xl bg-slate-50 hover:bg-slate-100 disabled:opacity-45 border border-slate-200 flex items-center justify-between gap-2 text-left cursor-pointer"
                                 >
                                   <div className="min-w-0">
-                                    <div className="text-[11px] font-bold text-white truncate">{spec.name}</div>
-                                    <div className="text-[10px] font-mono text-stone-400">
-                                      {spec.tankCapacityLiters}L ({litersToGallons(spec.tankCapacityLiters).toFixed(1)} gal) · Petrol · {spec.litersPerGameHour} L/hr
+                                    <div className="text-xs font-bold text-slate-900 truncate">{spec.name}</div>
+                                    <div className="text-[11px] text-slate-500">
+                                      {spec.tankCapacityLiters}L · Petrol · {spec.litersPerGameHour} L/hr
                                     </div>
                                   </div>
-                                  <span className="text-xs font-mono font-black text-amber-300 shrink-0">
+                                  <span className="text-xs font-bold text-orange-600 shrink-0 tabular-nums">
                                     ₦{spec.priceNaira.toLocaleString()}
                                   </span>
                                 </button>
                               );
                             })}
 
-                          {/* Rikano Lister 250kVA Diesel Generator (200L / 300L / 600L tanks) */}
-                          <div className="p-2.5 rounded-xl bg-stone-950 border border-amber-400/35 space-y-2">
+                          <div className="p-3 rounded-xl bg-orange-50/70 border border-orange-200 space-y-2">
                             <div className="flex items-start justify-between gap-2">
                               <div>
-                                <div className="text-[11px] font-black text-amber-300">
-                                  Rikano Lister 250 kVA Diesel Gen
+                                <div className="text-xs font-bold text-orange-800">
+                                  Rikano Lister 250 kVA Diesel
                                 </div>
-                                <div className="text-[9.5px] text-stone-400">
-                                  Uses Diesel (Pump app) · Service every 2 months (60 days)
+                                <div className="text-[10px] text-slate-600">
+                                  Uses Diesel (Pump app) · Service every 60 days
                                 </div>
                               </div>
-                              <span className="text-[11px] font-mono font-black text-amber-300 shrink-0">
+                              <span className="text-xs font-bold text-orange-700 shrink-0 tabular-nums">
                                 ₦{rikanoPrice.toLocaleString()}
                               </span>
                             </div>
@@ -4556,12 +4644,12 @@ export const PhoneModal: React.FC<PhoneModalProps> = ({
                                   onClick={() => setSelectedHomeRikanoTank(opt.capacityLiters)}
                                   className={`p-1.5 rounded-lg border text-left cursor-pointer ${
                                     selectedHomeRikanoTank === opt.capacityLiters
-                                      ? 'bg-amber-400/20 border-amber-400 text-white'
-                                      : 'bg-stone-900 border-stone-800 text-stone-300'
+                                      ? 'bg-orange-500 border-orange-500 text-white'
+                                      : 'bg-white border-orange-200 text-slate-700'
                                   }`}
                                 >
-                                  <div className="text-[10px] font-black">{opt.capacityLiters}L Tank</div>
-                                  <div className="text-[9px] font-mono text-amber-300">
+                                  <div className="text-[11px] font-bold">{opt.capacityLiters}L Tank</div>
+                                  <div className={`text-[10px] tabular-nums ${selectedHomeRikanoTank === opt.capacityLiters ? 'text-white/90' : 'text-orange-600'}`}>
                                     ₦{(opt.priceNaira / 1_000_000).toFixed(2).replace(/\.00$/, '')}M
                                   </div>
                                 </button>
@@ -4571,9 +4659,9 @@ export const PhoneModal: React.FC<PhoneModalProps> = ({
                               type="button"
                               disabled={!canAffordRikano}
                               onClick={() => onBuyGenerator('RIKANO_250KVA', 'BANK', selectedHomeRikanoTank)}
-                              className="w-full py-2 rounded-xl bg-amber-400 hover:bg-amber-300 disabled:bg-stone-800 disabled:text-stone-500 text-stone-950 text-[11px] font-black cursor-pointer"
+                              className="w-full py-2 rounded-xl bg-orange-500 hover:bg-orange-600 disabled:bg-slate-200 disabled:text-slate-400 text-white text-xs font-bold cursor-pointer"
                             >
-                              Install Rikano 250kVA ({selectedHomeRikanoTank}L Diesel) · ₦{rikanoPrice.toLocaleString()}
+                              Install Rikano 250kVA ({selectedHomeRikanoTank}L) · ₦{rikanoPrice.toLocaleString()}
                             </button>
                           </div>
                         </div>
@@ -4582,91 +4670,89 @@ export const PhoneModal: React.FC<PhoneModalProps> = ({
                   );
                 })()}
 
-                {/* Bills & Tenancy Info Card */}
-                <div className="p-3.5 bg-stone-900 border border-stone-800 rounded-2xl space-y-2">
-                  <div className="text-[10px] font-mono font-bold uppercase tracking-wider text-stone-400">
+                <div className="p-3.5 bg-white border border-slate-200 rounded-2xl space-y-2 shadow-xs">
+                  <div className="text-xs font-bold text-slate-900">
                     Account &amp; Tenancy Summary
                   </div>
-                  <div className="flex items-center justify-between text-xs font-mono py-1 border-b border-stone-800/80">
-                    <span className="text-stone-300">Rent Balance Due</span>
-                    <span className={gameState.rentDue > 0 ? 'text-amber-400 font-bold' : 'text-emerald-400 font-bold'}>
+                  <div className="flex items-center justify-between text-xs py-1 border-b border-slate-100">
+                    <span className="text-slate-500">Rent Balance Due</span>
+                    <span className={`tabular-nums font-bold ${gameState.rentDue > 0 ? 'text-orange-600' : 'text-emerald-600'}`}>
                       ₦{gameState.rentDue.toLocaleString()}
                     </span>
                   </div>
-                  <div className="flex items-center justify-between text-xs font-mono py-1 border-b border-stone-800/80">
-                    <span className="text-stone-300">Next Payment Date</span>
-                    <span className="text-sky-300 font-bold">
+                  <div className="flex items-center justify-between text-xs py-1 border-b border-slate-100">
+                    <span className="text-slate-500">Next Payment Date</span>
+                    <span className="text-sky-600 font-bold">
                       {formatGameDate(gameState.nextRentDueDay || ((gameState.dayNumber || 1) + 30), 'full')}
                     </span>
                   </div>
                   {(gameState.rentInterestTotalNaira || 0) > 0 && (
-                    <div className="flex items-center justify-between text-xs font-mono py-1 border-b border-stone-800/80">
-                      <span className="text-rose-300">Landlord Late Interest</span>
-                      <span className="text-rose-400 font-bold">
+                    <div className="flex items-center justify-between text-xs py-1 border-b border-slate-100">
+                      <span className="text-rose-600">Late Interest</span>
+                      <span className="text-rose-600 font-bold tabular-nums">
                         +₦{(gameState.rentInterestTotalNaira || 0).toLocaleString()}
                       </span>
                     </div>
                   )}
-                  <div className="flex items-center justify-between text-xs font-mono py-1">
-                    <span className="text-stone-300">NEPA / EKEDC Bill Due</span>
-                    <span className={gameState.nepaBillDue > 0 ? 'text-amber-400 font-bold' : 'text-emerald-400 font-bold'}>
+                  <div className="flex items-center justify-between text-xs py-1">
+                    <span className="text-slate-500">NEPA / EKEDC Bill</span>
+                    <span className={`tabular-nums font-bold ${gameState.nepaBillDue > 0 ? 'text-orange-600' : 'text-emerald-600'}`}>
                       ₦{gameState.nepaBillDue.toLocaleString()}
                     </span>
                   </div>
-                  <p className="text-[11px] text-stone-400 leading-relaxed pt-1">
-                    To move to another house, drive to <strong className="text-amber-300">Eko Homes &amp; Tenancy Agency (855m, Right Side -X)</strong>, walk inside, and pay the ₦10,000 agency fee.
+                  <p className="text-[11px] text-slate-500 leading-relaxed pt-1">
+                    To move houses, visit <strong className="text-slate-800">Eko Homes Agency (855m)</strong> and pay the ₦10,000 agency fee.
                   </p>
                 </div>
 
-                {/* Civil Registry & Citizen IDs Card */}
-                <div className="p-3.5 bg-stone-900 border border-emerald-500/35 rounded-2xl space-y-2">
-                  <div className="text-[10px] font-mono font-bold uppercase tracking-wider text-emerald-400">
+                <div className="p-3.5 bg-white border border-emerald-200 rounded-2xl space-y-2 shadow-xs">
+                  <div className="text-xs font-bold text-emerald-700">
                     Civil Registry &amp; Official IDs (Alausa · 800m)
                   </div>
-                  <div className="space-y-1.5 text-xs font-mono">
-                    <div className="flex items-center justify-between py-1 border-b border-stone-800/80 gap-2">
-                      <span className="text-stone-300">Birth Certificate</span>
-                      <span className={civilRegistry?.birthCertificate ? 'text-emerald-400 font-bold' : 'text-stone-500'}>
+                  <div className="space-y-1.5 text-xs">
+                    <div className="flex items-center justify-between py-1 border-b border-slate-100 gap-2">
+                      <span className="text-slate-500">Birth Certificate</span>
+                      <span className={civilRegistry?.birthCertificate ? 'text-emerald-600 font-bold' : 'text-slate-400'}>
                         {civilRegistry?.birthCertificate
                           ? `${civilRegistry.birthCertificate.idNumber} · Permanent`
                           : 'Not Registered'}
                       </span>
                     </div>
-                    <div className="flex items-center justify-between py-1 border-b border-stone-800/80 gap-2">
-                      <span className="text-stone-300">NIN (No Renewal)</span>
-                      <span className={civilRegistry?.nin ? 'text-emerald-400 font-bold' : 'text-stone-500'}>
+                    <div className="flex items-center justify-between py-1 border-b border-slate-100 gap-2">
+                      <span className="text-slate-500">NIN (No Renewal)</span>
+                      <span className={civilRegistry?.nin ? 'text-emerald-600 font-bold' : 'text-slate-400'}>
                         {civilRegistry?.nin
                           ? `${civilRegistry.nin.idNumber} · Lifetime`
                           : 'Not Enrolled'}
                       </span>
                     </div>
-                    <div className="flex items-center justify-between py-1 border-b border-stone-800/80 gap-2">
-                      <span className="text-stone-300">Driver&apos;s License</span>
-                      <span className={civilRegistry?.driverLicense ? 'text-sky-300 font-bold' : 'text-stone-500'}>
+                    <div className="flex items-center justify-between py-1 border-b border-slate-100 gap-2">
+                      <span className="text-slate-500">Driver&apos;s License</span>
+                      <span className={civilRegistry?.driverLicense ? 'text-sky-600 font-bold' : 'text-slate-400'}>
                         {civilRegistry?.driverLicense
                           ? `${civilRegistry.driverLicense.validityYears || 3} Yrs · Exp ${formatGameDate(civilRegistry.driverLicense.expiresDay || 1, 'short')}`
                           : 'Not Issued'}
                       </span>
                     </div>
-                    <div className="flex items-center justify-between py-1 border-b border-stone-800/80 gap-2">
-                      <span className="text-stone-300">Int&apos;l Passport</span>
-                      <span className={civilRegistry?.internationalPassport ? 'text-emerald-300 font-bold' : 'text-stone-500'}>
+                    <div className="flex items-center justify-between py-1 border-b border-slate-100 gap-2">
+                      <span className="text-slate-500">Int&apos;l Passport</span>
+                      <span className={civilRegistry?.internationalPassport ? 'text-emerald-600 font-bold' : 'text-slate-400'}>
                         {civilRegistry?.internationalPassport
                           ? `${civilRegistry.internationalPassport.validityYears || 5} Yrs · Exp ${formatGameDate(civilRegistry.internationalPassport.expiresDay || 1, 'short')}`
                           : 'Not Issued'}
                       </span>
                     </div>
                     <div className="flex items-center justify-between py-1 gap-2">
-                      <span className="text-stone-300">Island Work Pass</span>
-                      <span className={civilRegistry?.islandWorkPass ? 'text-cyan-300 font-bold' : 'text-stone-500'}>
+                      <span className="text-slate-500">Island Work Pass</span>
+                      <span className={civilRegistry?.islandWorkPass ? 'text-sky-600 font-bold' : 'text-slate-400'}>
                         {civilRegistry?.islandWorkPass
                           ? `1 Yr · Exp ${formatGameDate(civilRegistry.islandWorkPass.expiresDay || 1, 'short')}`
                           : 'Not Issued'}
                       </span>
                     </div>
                   </div>
-                  <p className="text-[11px] text-stone-400 leading-relaxed pt-1">
-                    Drive to <strong className="text-emerald-300">Lagos Civil Registry &amp; Passport Office (800m, Right Side -X)</strong> to register or renew (1, 3, or 5 years; only NIN needs no renewal).
+                  <p className="text-[11px] text-slate-500 leading-relaxed pt-1">
+                    Visit <strong className="text-emerald-700">Lagos Civil Registry (800m)</strong> to register or renew IDs.
                   </p>
                 </div>
               </div>
@@ -4697,68 +4783,70 @@ export const PhoneModal: React.FC<PhoneModalProps> = ({
             const totalWeeklyIncome = activeContracts.reduce((sum, c) => sum + (c.weeklyRateNaira || 0), 0);
 
             return (
-              <div className="flex-1 bg-stone-950 flex flex-col overflow-hidden">
-                <div className="h-12 border-b border-stone-800 px-4 flex items-center justify-between shrink-0 bg-gradient-to-r from-emerald-950/60 to-stone-950">
-                  <div className="flex items-center gap-3">
-                    <button onClick={() => setActiveApp('HOME')} className="cursor-pointer">
-                      <ArrowLeft className="w-5 h-5 text-stone-300" />
+              <div className="flex-1 bg-slate-50 text-slate-900 flex flex-col overflow-hidden">
+                <div className="h-12 bg-white border-b border-slate-200 px-3.5 flex items-center justify-between shrink-0">
+                  <div className="flex items-center gap-2.5">
+                    <button
+                      onClick={() => setActiveApp('HOME')}
+                      className="w-8 h-8 rounded-xl bg-slate-100 hover:bg-slate-200 flex items-center justify-center text-slate-700 cursor-pointer"
+                    >
+                      <ArrowLeft className="w-4 h-4" />
                     </button>
                     <div>
-                      <h2 className="font-black text-sm text-emerald-400">Fleet Hire &amp; Retrieve</h2>
-                      <div className="text-[9px] font-mono text-stone-400">
+                      <h2 className="font-bold text-sm text-slate-900">Fleet Hire</h2>
+                      <div className="text-[10px] text-slate-500">
                         {ownedVehicles.length} Owned · {activeContracts.length} Out on Hire
                       </div>
                     </div>
                   </div>
-                  <span className="text-[10px] font-mono font-bold text-emerald-300">
+                  <span className="text-xs font-bold text-emerald-600 tabular-nums">
                     ₦{totalWeeklyIncome.toLocaleString()}/wk
                   </span>
                 </div>
 
-                <div className="flex-1 p-3 overflow-y-auto space-y-3">
-                  <div className="p-3 bg-emerald-950/30 border border-emerald-400/40 rounded-xl space-y-1">
-                    <div className="text-xs font-black text-emerald-300">Hire Out or Retrieve Your Fleet</div>
-                    <p className="text-[11px] text-stone-300 leading-snug">
-                      Put idle vehicles to work on weekly hire contracts or retrieve any hired-out vehicle back to your garage whenever you want to drive it yourself.
+                <div className="flex-1 p-3.5 overflow-y-auto space-y-3">
+                  <div className="p-3 bg-emerald-50 border border-emerald-200 rounded-2xl space-y-1">
+                    <div className="text-xs font-bold text-emerald-800">Hire Out or Retrieve Your Fleet</div>
+                    <p className="text-[11px] text-emerald-700 leading-snug">
+                      Rent out idle vehicles on weekly contracts or recall them to your garage anytime.
                     </p>
                   </div>
 
-                  {/* Currently Rented / Retrieve List */}
                   <div className="space-y-2">
-                    <div className="text-[10px] font-mono font-bold text-amber-300 uppercase">
-                      Hired Out Vehicles ({activeContracts.length})
+                    <div className="text-[11px] font-bold text-slate-500 uppercase">
+                      Hired Out ({activeContracts.length})
                     </div>
                     {activeContracts.length === 0 ? (
-                      <div className="p-3 bg-stone-900 border border-stone-800 rounded-xl text-[11px] text-stone-400">
-                        No vehicles are currently hired out. Rent out an extra vehicle below to earn weekly payouts!
+                      <div className="p-3 bg-white border border-slate-200 rounded-2xl text-xs text-slate-500">
+                        No vehicles are hired out yet.
                       </div>
                     ) : (
                       activeContracts.map((contract) => (
                         <div
                           key={contract.vehicleId}
-                          className="p-3 bg-stone-900 border-2 border-emerald-400/50 rounded-xl space-y-1.5 text-xs"
+                          className="p-3 bg-white border border-emerald-200 rounded-2xl space-y-1.5 text-xs shadow-xs"
                         >
                           <div className="flex items-center justify-between gap-2">
-                            <span className="font-black text-white truncate">
+                            <span className="font-bold text-slate-900 truncate">
                               {BUS_PRESETS[contract.vehicleId]?.name ||
                                 DEALERSHIP_VEHICLE_MAP[contract.vehicleId]?.name ||
                                 contract.vehicleName}
                             </span>
-                            <span className="text-[10px] font-mono bg-emerald-500/20 text-emerald-300 px-2 py-0.5 rounded shrink-0">
+                            <span className="text-[11px] font-bold bg-emerald-50 text-emerald-700 px-2 py-0.5 rounded-full shrink-0 tabular-nums">
                               ₦{contract.weeklyRateNaira.toLocaleString()}/wk
                             </span>
                           </div>
                           <div className="flex justify-between text-[11px]">
-                            <span className="text-stone-400">Driver / Lessee</span>
-                            <span className="font-bold text-amber-300">{contract.lesseeName}</span>
+                            <span className="text-slate-500">Driver</span>
+                            <span className="font-semibold text-slate-800">{contract.lesseeName}</span>
                           </div>
                           <div className="flex justify-between text-[11px]">
-                            <span className="text-stone-400">Next Payout</span>
-                            <span className="font-mono text-white">{formatGameDate(contract.nextPayDay, 'short')}</span>
+                            <span className="text-slate-500">Next Payout</span>
+                            <span className="text-slate-800">{formatGameDate(contract.nextPayDay, 'short')}</span>
                           </div>
                           <div className="flex justify-between text-[11px]">
-                            <span className="text-stone-400">Total Earned</span>
-                            <span className="font-mono font-bold text-emerald-400">
+                            <span className="text-slate-500">Total Earned</span>
+                            <span className="font-bold text-emerald-600 tabular-nums">
                               ₦{(contract.totalEarnedNaira || 0).toLocaleString()}
                             </span>
                           </div>
@@ -4767,34 +4855,33 @@ export const PhoneModal: React.FC<PhoneModalProps> = ({
                               soundEngine.playCoin();
                               onRecallHiredBus?.(contract.vehicleId);
                             }}
-                            className="w-full py-2 mt-1 rounded-xl bg-rose-900/75 hover:bg-rose-800 border border-rose-500/60 text-rose-100 font-black text-[11px] cursor-pointer"
+                            className="w-full py-2 mt-1 rounded-xl bg-rose-50 hover:bg-rose-100 border border-rose-200 text-rose-700 font-bold text-xs cursor-pointer"
                           >
-                            🔑 RETRIEVE VEHICLE TO GARAGE
+                            Retrieve Vehicle to Garage
                           </button>
                         </div>
                       ))
                     )}
                   </div>
 
-                  {/* Hire Out Available Vehicles */}
                   <div className="space-y-2">
-                    <div className="text-[10px] font-mono font-bold text-cyan-300 uppercase">
+                    <div className="text-[11px] font-bold text-slate-500 uppercase">
                       Available in Garage ({hireableVehicles.length})
                     </div>
                     {hireableVehicles.length <= 1 ? (
-                      <div className="p-3 bg-stone-900 border border-stone-800 rounded-xl text-[11px] text-stone-400">
-                        You need at least 2 unrented owned vehicles so you still have one ride left for yourself before hiring another out.
+                      <div className="p-3 bg-white border border-slate-200 rounded-2xl text-xs text-slate-500">
+                        You need at least 2 unrented vehicles so one stays free for you to drive.
                       </div>
                     ) : (
-                      <div className="p-3 bg-stone-900 border border-stone-800 rounded-xl space-y-2.5 text-xs">
+                      <div className="p-3.5 bg-white border border-slate-200 rounded-2xl space-y-3 text-xs shadow-xs">
                         <div>
-                          <label className="text-[10px] font-mono text-stone-400 uppercase block mb-1">
-                            Select Owned Vehicle
+                          <label className="text-[11px] font-semibold text-slate-500 block mb-1">
+                            Select Vehicle
                           </label>
                           <select
                             value={effectiveHireBusId}
                             onChange={(e) => setSelectedHireBusId(e.target.value)}
-                            className="w-full bg-stone-950 border border-stone-700 rounded-xl px-3 py-2 text-xs text-white"
+                            className="w-full bg-white border border-slate-200 rounded-xl px-3 py-2 text-xs text-slate-900"
                           >
                             {hireableVehicles.map((id) => {
                               const rate = getVehicleWeeklyRentalRate(id);
@@ -4809,8 +4896,8 @@ export const PhoneModal: React.FC<PhoneModalProps> = ({
                         </div>
 
                         <div>
-                          <label className="text-[10px] font-mono text-stone-400 uppercase block mb-1">
-                            Choose Trusted Driver
+                          <label className="text-[11px] font-semibold text-slate-500 block mb-1">
+                            Choose Driver
                           </label>
                           <div className="space-y-1.5">
                             {lesseePresets.map((lp, idx) => (
@@ -4819,15 +4906,15 @@ export const PhoneModal: React.FC<PhoneModalProps> = ({
                                 onClick={() => setSelectedLesseePreset(idx)}
                                 className={`w-full p-2.5 rounded-xl border text-left transition-all cursor-pointer flex items-center justify-between ${
                                   selectedLesseePreset === idx
-                                    ? 'bg-emerald-500/20 border-emerald-400 text-white'
-                                    : 'bg-stone-950 border-stone-800 text-stone-300'
+                                    ? 'bg-emerald-50 border-emerald-400 text-slate-900'
+                                    : 'bg-slate-50 border-slate-200 text-slate-700'
                                 }`}
                               >
                                 <div>
                                   <div className="font-bold text-xs">{lp.name}</div>
-                                  <div className="text-[10px] text-stone-400">{lp.label}</div>
+                                  <div className="text-[10px] text-slate-500">{lp.label}</div>
                                 </div>
-                                <span className="font-mono font-black text-emerald-400 text-[11px]">
+                                <span className="font-bold text-emerald-600 text-xs tabular-nums">
                                   ₦{selectedWeeklyRate.toLocaleString()}/wk
                                 </span>
                               </button>
@@ -4852,9 +4939,9 @@ export const PhoneModal: React.FC<PhoneModalProps> = ({
                             soundEngine.playUpgradeChime();
                             onHireOutBus?.(effectiveHireBusId as BusModelId, preset.name, preset.relation);
                           }}
-                          className="w-full py-2.5 rounded-xl bg-amber-400 hover:bg-amber-300 text-stone-950 font-black text-xs font-['Bungee'] cursor-pointer"
+                          className="w-full py-2.5 rounded-xl bg-orange-500 hover:bg-orange-600 text-white font-bold text-xs cursor-pointer"
                         >
-                          🤝 HIRE OUT (₦{selectedWeeklyRate.toLocaleString()} / WK)
+                          Hire Out (₦{selectedWeeklyRate.toLocaleString()} / wk)
                         </button>
                       </div>
                     )}
@@ -4901,53 +4988,54 @@ export const PhoneModal: React.FC<PhoneModalProps> = ({
             const totalSpendable = (gameState.walletNaira || 0) + (gameState.bankBalanceNaira || 0);
 
             return (
-              <div className="flex-1 bg-stone-950 flex flex-col overflow-hidden">
-                <div className="h-12 border-b border-stone-800 px-4 flex items-center justify-between shrink-0 bg-stone-950">
-                  <div className="flex items-center gap-3">
-                    <button onClick={() => setActiveApp('HOME')} className="cursor-pointer">
-                      <ArrowLeft className="w-5 h-5 text-stone-300" />
+              <div className="flex-1 bg-slate-50 text-slate-900 flex flex-col overflow-hidden">
+                <div className="h-12 bg-white border-b border-slate-200 px-3.5 flex items-center justify-between shrink-0">
+                  <div className="flex items-center gap-2.5">
+                    <button
+                      onClick={() => setActiveApp('HOME')}
+                      className="w-8 h-8 rounded-xl bg-slate-100 hover:bg-slate-200 flex items-center justify-center text-slate-700 cursor-pointer"
+                    >
+                      <ArrowLeft className="w-4 h-4" />
                     </button>
                     <div>
-                      <h2 className="font-bold text-sm text-white">OutDrive</h2>
-                      <div className="text-[10px] text-stone-400">{originLot.lotName}</div>
+                      <h2 className="font-bold text-sm text-slate-900">OutDrive</h2>
+                      <div className="text-[10px] text-slate-500">{originLot.lotName}</div>
                     </div>
                   </div>
-                  <span className="text-xs font-mono font-bold text-emerald-400 tabular-nums">
+                  <span className="text-xs font-bold text-emerald-600 tabular-nums">
                     ₦{totalSpendable.toLocaleString()}
                   </span>
                 </div>
 
-                <div className="flex-1 p-3.5 overflow-y-auto space-y-3.5">
+                <div className="flex-1 p-3.5 overflow-y-auto space-y-3">
                   {!hasInternetGlobal && (
                     <NoDataPromptBanner
-                      title="No Data — OutDrive Rider Offline"
+                      title="No Data — OutDrive Offline"
                       onTopUp={() => setActiveApp('DATA_SETTINGS')}
                     />
                   )}
 
-                  {/* Pickup Origin Summary */}
-                  <div className="p-3 rounded-xl bg-stone-900 border border-stone-800 flex items-center justify-between gap-2">
+                  <div className="p-3 rounded-2xl bg-white border border-slate-200 flex items-center justify-between gap-2 shadow-xs">
                     <div className="min-w-0">
-                      <div className="text-[10px] uppercase tracking-wider text-stone-400">Pickup Location</div>
-                      <div className="text-xs font-semibold text-white truncate">
+                      <div className="text-[10px] font-semibold uppercase tracking-wider text-slate-400">Pickup Location</div>
+                      <div className="text-xs font-bold text-slate-900 truncate">
                         {liveOriginLabel} · {Math.round(liveZ)}m
                       </div>
                     </div>
-                    <span className="text-[10px] font-mono text-stone-400 shrink-0">1.5 MB/min</span>
+                    <span className="text-[11px] text-slate-400 shrink-0">1.5 MB/min</span>
                   </div>
 
-                  {/* Destination Select */}
                   <div className="space-y-1.5">
                     <div className="flex items-center justify-between gap-2">
-                      <label className="text-[11px] font-medium text-stone-300">Drop-Off Destination</label>
+                      <label className="text-xs font-semibold text-slate-700">Destination</label>
                       {isGpsRide && (
-                        <span className="text-[10px] font-mono font-semibold text-cyan-300">GPS Pin Selected</span>
+                        <span className="text-[11px] font-semibold text-sky-600">GPS Pin Selected</span>
                       )}
                     </div>
                     <select
                       value={selectedRideStopUid}
                       onChange={(e) => setSelectedRideStopUid(e.target.value)}
-                      className="w-full bg-stone-900 border border-stone-700 rounded-xl px-3 py-2.5 text-xs text-white font-medium"
+                      className="w-full bg-white border border-slate-200 rounded-xl px-3 py-2.5 text-xs text-slate-900 font-medium"
                     >
                       {activeGpsTarget && (
                         <option value="__GPS_TARGET__">
@@ -4967,19 +5055,18 @@ export const PhoneModal: React.FC<PhoneModalProps> = ({
                     </select>
                   </div>
 
-                  {/* Rider Group Size Selector */}
                   <div className="space-y-1.5">
-                    <label className="text-[11px] font-medium text-stone-300 block">Riders in Booking</label>
+                    <label className="text-xs font-semibold text-slate-700 block">Riders</label>
                     <div className="grid grid-cols-4 gap-1.5">
                       {([1, 2, 3, 4] as const).map((cnt) => (
                         <button
                           key={cnt}
                           type="button"
                           onClick={() => setOutDrivePartyCount(cnt)}
-                          className={`py-2 rounded-xl border text-[11px] font-semibold cursor-pointer transition ${
+                          className={`py-2 rounded-xl border text-[11px] font-bold cursor-pointer transition ${
                             outDrivePartyCount === cnt
-                              ? 'bg-emerald-500 text-stone-950 border-emerald-400'
-                              : 'bg-stone-900 text-stone-300 border-stone-800 hover:bg-stone-800'
+                              ? 'bg-emerald-500 text-white border-emerald-500'
+                              : 'bg-white text-slate-700 border-slate-200 hover:bg-slate-100'
                           }`}
                         >
                           {cnt === 1 ? 'Solo (1)' : `${cnt} Friends`}
@@ -4988,23 +5075,22 @@ export const PhoneModal: React.FC<PhoneModalProps> = ({
                     </div>
                   </div>
 
-                  {/* Fare Breakdown Card */}
                   {(chosenStop || isGpsRide) && (
-                    <div className="p-3.5 bg-stone-900 border border-stone-800 rounded-xl space-y-2.5 text-xs">
+                    <div className="p-3.5 bg-white border border-slate-200 rounded-2xl space-y-2.5 text-xs shadow-xs">
                       <div className="flex justify-between gap-2">
-                        <span className="text-stone-400">Destination</span>
-                        <span className="font-semibold text-white text-right truncate">{rideDestName}</span>
+                        <span className="text-slate-500">Destination</span>
+                        <span className="font-bold text-slate-900 text-right truncate">{rideDestName}</span>
                       </div>
                       <div className="flex justify-between">
-                        <span className="text-stone-400">Distance · Party</span>
-                        <span className="font-mono text-stone-200 tabular-nums">
+                        <span className="text-slate-500">Distance · Riders</span>
+                        <span className="text-slate-800 font-medium tabular-nums">
                           {rideDist >= 1000 ? `${(rideDist / 1000).toFixed(1)} km` : `${Math.round(rideDist)} m`} ·{' '}
                           {outDrivePartyCount === 1 ? '1 Rider' : `${outDrivePartyCount} Friends`}
                         </span>
                       </div>
-                      <div className="flex justify-between pt-2 border-t border-stone-800">
-                        <span className="text-stone-300 font-medium">Trip Fare (₦14k–₦80k)</span>
-                        <span className="font-mono font-bold text-emerald-400 text-sm tabular-nums">
+                      <div className="flex justify-between pt-2 border-t border-slate-100">
+                        <span className="text-slate-700 font-semibold">Trip Fare</span>
+                        <span className="font-bold text-emerald-600 text-sm tabular-nums">
                           ₦{rideFare.toLocaleString()}
                         </span>
                       </div>
@@ -5038,15 +5124,15 @@ export const PhoneModal: React.FC<PhoneModalProps> = ({
                         disabled={!hasInternetGlobal || isBatteryLow || totalSpendable < rideFare}
                         className={`w-full py-2.5 rounded-xl font-bold text-xs cursor-pointer ${
                           hasInternetGlobal && !isBatteryLow && totalSpendable >= rideFare
-                            ? 'bg-emerald-500 hover:bg-emerald-400 text-stone-950'
-                            : 'bg-stone-800 text-stone-500 cursor-not-allowed'
+                            ? 'bg-emerald-500 hover:bg-emerald-600 text-white'
+                            : 'bg-slate-200 text-slate-400 cursor-not-allowed'
                         }`}
                       >
                         {!hasInternetGlobal
                           ? 'No Data — Top Up Bundle'
                           : isBatteryLow
                             ? 'Low Battery (<=5%)'
-                            : `Confirm OutDrive · ₦${rideFare.toLocaleString()}`}
+                            : `Book Ride · ₦${rideFare.toLocaleString()}`}
                       </button>
                     </div>
                   )}
@@ -5083,15 +5169,18 @@ export const PhoneModal: React.FC<PhoneModalProps> = ({
             });
 
             return (
-              <div className="flex-1 bg-stone-950 flex flex-col overflow-hidden">
-                <div className="h-12 border-b border-stone-800 px-4 flex items-center justify-between shrink-0 bg-stone-950">
-                  <div className="flex items-center gap-3 min-w-0">
-                    <button onClick={() => setActiveApp('HOME')} className="cursor-pointer shrink-0">
-                      <ArrowLeft className="w-5 h-5 text-stone-300" />
+              <div className="flex-1 bg-slate-50 text-slate-900 flex flex-col overflow-hidden">
+                <div className="h-12 bg-white border-b border-slate-200 px-3.5 flex items-center justify-between shrink-0">
+                  <div className="flex items-center gap-2.5 min-w-0">
+                    <button
+                      onClick={() => setActiveApp('HOME')}
+                      className="w-8 h-8 rounded-xl bg-slate-100 hover:bg-slate-200 flex items-center justify-center text-slate-700 cursor-pointer shrink-0"
+                    >
+                      <ArrowLeft className="w-4 h-4" />
                     </button>
                     <div className="min-w-0">
-                      <h2 className="font-bold text-sm text-emerald-400 truncate">OutDrive Pro</h2>
-                      <div className="text-[10px] text-stone-400 truncate">
+                      <h2 className="font-bold text-sm text-emerald-600 truncate">OutDrive Pro</h2>
+                      <div className="text-[10px] text-slate-500 truncate tabular-nums">
                         {uberTripsCompleted} trips · ₦{uberEarningsTotal.toLocaleString()}
                       </div>
                     </div>
@@ -5101,12 +5190,12 @@ export const PhoneModal: React.FC<PhoneModalProps> = ({
                       type="button"
                       disabled={activeMaint?.acWorking === false}
                       onClick={onToggleAc}
-                      className={`px-2.5 py-1 rounded-lg text-[10px] font-bold flex items-center gap-1 cursor-pointer shrink-0 ${
+                      className={`px-2.5 py-1 rounded-xl text-[11px] font-bold flex items-center gap-1 cursor-pointer shrink-0 ${
                         activeMaint?.acWorking === false
-                          ? 'bg-rose-950 text-rose-300 border border-rose-500/40'
+                          ? 'bg-rose-50 text-rose-700 border border-rose-200'
                           : acActive
-                            ? 'bg-sky-400 text-stone-950'
-                            : 'bg-stone-800 text-stone-300'
+                            ? 'bg-sky-500 text-white'
+                            : 'bg-slate-100 text-slate-700'
                       }`}
                     >
                       <Snowflake className="w-3 h-3" />
@@ -5118,42 +5207,41 @@ export const PhoneModal: React.FC<PhoneModalProps> = ({
                 <div className="flex-1 p-3.5 overflow-y-auto space-y-3">
                   {!hasInternetGlobal && (
                     <NoDataPromptBanner
-                      title="No Data — OutDrive Pro Dispatch Offline"
+                      title="No Data — OutDrive Pro Offline"
                       onTopUp={() => setActiveApp('DATA_SETTINGS')}
                     />
                   )}
 
-                  {/* Clean Current Lot & Vehicle Status Row */}
-                  <div className="p-3 rounded-xl bg-stone-900 border border-stone-800 space-y-1.5">
+                  <div className="p-3 rounded-2xl bg-white border border-slate-200 space-y-1.5 shadow-xs">
                     <div className="flex items-center justify-between gap-2">
-                      <span className="text-xs font-bold text-white truncate">
+                      <span className="text-xs font-bold text-slate-900 truncate">
                         {activeSpec?.name || selectedBusId} ({activeSpec?.year ?? 2010})
                       </span>
                       <span
-                        className={`px-2 py-0.5 rounded text-[10px] font-mono font-bold shrink-0 ${
+                        className={`px-2 py-0.5 rounded-full text-[10px] font-bold shrink-0 ${
                           elig.tier === 'OUTDRIVE_X'
-                            ? 'bg-purple-400 text-stone-950'
+                            ? 'bg-sky-100 text-sky-700'
                             : elig.eligible
-                              ? 'bg-emerald-400 text-stone-950'
-                              : 'bg-rose-500/20 text-rose-300'
+                              ? 'bg-emerald-100 text-emerald-700'
+                              : 'bg-rose-100 text-rose-700'
                         }`}
                       >
-                        {elig.tier === 'OUTDRIVE_X' ? 'OUTDRIVE X' : elig.eligible ? 'STANDARD' : 'LOCKED'}
+                        {elig.tier === 'OUTDRIVE_X' ? 'OutDrive X' : elig.eligible ? 'Standard' : 'Locked'}
                       </span>
                     </div>
-                    <div className="text-[11px] text-stone-400">
-                      Current Lot: <span className="text-stone-200 font-medium">{currentLot.lotName}</span>
+                    <div className="text-[11px] text-slate-500">
+                      Current Lot: <span className="text-slate-800 font-semibold">{currentLot.lotName}</span>
                     </div>
                   </div>
 
                   {outDriveRegFeedback && (
-                    <div className="p-2.5 rounded-xl bg-emerald-950/60 border border-emerald-500/40 text-[11px] font-medium text-emerald-200">
+                    <div className="p-2.5 rounded-xl bg-emerald-50 border border-emerald-200 text-xs font-medium text-emerald-800">
                       {outDriveRegFeedback}
                     </div>
                   )}
 
                   {!elig.eligible ? (
-                    <div className="p-3.5 bg-rose-950/30 border border-rose-500/40 rounded-xl text-xs text-rose-200 space-y-2.5">
+                    <div className="p-3.5 bg-rose-50 border border-rose-200 rounded-2xl text-xs text-rose-700 space-y-2.5">
                       <div className="font-semibold">{elig.reason}</div>
                       {eligibleOwnedList.length > 0 && !isUberRegistered && onRegisterUber && (
                         <button
@@ -5165,7 +5253,7 @@ export const PhoneModal: React.FC<PhoneModalProps> = ({
                               `Switched to ${DEALERSHIP_VEHICLE_MAP[eligibleOwnedList[0]]?.name || eligibleOwnedList[0]} & registered for OutDrive Pro.`
                             );
                           }}
-                          className="w-full py-2.5 rounded-xl bg-emerald-500 hover:bg-emerald-400 text-stone-950 font-bold text-xs cursor-pointer"
+                          className="w-full py-2.5 rounded-xl bg-emerald-500 hover:bg-emerald-600 text-white font-bold text-xs cursor-pointer"
                         >
                           Switch to {DEALERSHIP_VEHICLE_MAP[eligibleOwnedList[0]]?.name || eligibleOwnedList[0]} &amp; Register
                         </button>
@@ -5181,34 +5269,34 @@ export const PhoneModal: React.FC<PhoneModalProps> = ({
                           `Registered ${activeSpec?.name || selectedBusId} on OutDrive Pro. Keep AC ON to accept requests.`
                         );
                       }}
-                      className="w-full py-3 rounded-xl bg-emerald-500 hover:bg-emerald-400 text-stone-950 font-bold text-xs cursor-pointer"
+                      className="w-full py-3 rounded-xl bg-emerald-500 hover:bg-emerald-600 text-white font-bold text-xs cursor-pointer"
                     >
-                      Register for OutDrive Pro Dispatch
+                      Register for OutDrive Pro
                     </button>
                   ) : activeOutDriveJob ? (
-                    <div className="p-3.5 rounded-xl bg-stone-900 border border-amber-400/50 space-y-1.5">
-                      <div className="text-[11px] font-bold text-amber-300">
+                    <div className="p-3.5 rounded-2xl bg-orange-50 border border-orange-200 space-y-1.5">
+                      <div className="text-xs font-bold text-orange-700">
                         {activeOutDriveJob.status === 'PICKING_UP'
                           ? `Step 1/2 · Pick up ${activeOutDriveJob.tier === 'OUTDRIVE_X' ? 'OutDrive X' : 'OutDrive Pro'} Rider`
                           : `Step 2/2 · En Route to Drop-off (${activeOutDriveJob.tier === 'OUTDRIVE_X' ? 'OutDrive X' : 'OutDrive Pro'})`}
                       </div>
-                      <div className="text-sm font-bold text-white">
+                      <div className="text-sm font-bold text-slate-900">
                         {activeOutDriveJob.status === 'PICKING_UP'
                           ? `Pick up at ${activeOutDriveJob.pickupStopName || activeOutDriveJob.pickupLotName || 'Pickup Stop'}`
                           : `Drop off at ${activeOutDriveJob.stopName}`}
                       </div>
-                      <div className="text-[11px] text-stone-300">
+                      <div className="text-xs text-slate-600">
                         {activeOutDriveJob.status === 'PICKING_UP'
                           ? `Then drop off at ${activeOutDriveJob.stopName}`
                           : `Picked up from ${activeOutDriveJob.pickupStopName || activeOutDriveJob.pickupLotName || 'Pickup'}`}
                       </div>
-                      <div className="text-xs text-stone-300">
+                      <div className="text-xs text-slate-700">
                         {activeOutDriveJob.passengerLabel || 'Passenger'} ·{' '}
-                        <span className="font-mono font-bold text-emerald-400 tabular-nums">
+                        <span className="font-bold text-emerald-600 tabular-nums">
                           ₦{activeOutDriveJob.fareNaira.toLocaleString()}
                         </span>
                       </div>
-                      <div className="text-[11px] text-stone-400">
+                      <div className="text-[11px] text-slate-500">
                         {activeOutDriveJob.status === 'PICKING_UP'
                           ? 'Drive to pickup pin, unlock & open door so rider can board.'
                           : 'Keep AC ON until drop-off to collect full fare.'}
@@ -5218,15 +5306,15 @@ export const PhoneModal: React.FC<PhoneModalProps> = ({
                     <div className="space-y-2.5">
                       <div className="flex items-center justify-between gap-2">
                         <div>
-                          <div className="text-xs font-bold text-white">Lot Requests (₦14k–₦80k)</div>
-                          <div className="text-[10px] text-stone-400">
+                          <div className="text-xs font-bold text-slate-900">Ride Requests (₦14k–₦80k)</div>
+                          <div className="text-[11px] text-slate-500">
                             {acActive ? 'Rates scale by lot, group & car tier' : 'Turn AC ON in header to accept rides'}
                           </div>
                         </div>
                         <button
                           type="button"
                           onClick={() => setOutDriveProOfferSeed((s) => s + 1)}
-                          className="px-2.5 py-1 rounded-lg bg-stone-900 hover:bg-stone-800 border border-stone-700 text-[10px] font-semibold text-stone-200 cursor-pointer"
+                          className="px-2.5 py-1 rounded-xl bg-white hover:bg-slate-100 border border-slate-200 text-xs font-semibold text-slate-700 cursor-pointer"
                         >
                           Refresh
                         </button>
@@ -5236,37 +5324,37 @@ export const PhoneModal: React.FC<PhoneModalProps> = ({
                         {liveOffers.map((offer) => (
                           <div
                             key={offer.id}
-                            className="p-3 rounded-xl bg-stone-900 border border-stone-800 flex items-center justify-between gap-2.5"
+                            className="p-3 rounded-2xl bg-white border border-slate-200 flex items-center justify-between gap-2.5 shadow-xs"
                           >
                             <div className="min-w-0 flex-1 space-y-0.5">
-                              <div className="flex items-center gap-1.5 text-[10px] font-mono">
+                              <div className="flex items-center gap-1.5 text-[11px]">
                                 <span
                                   className={
-                                    offer.partyKind === 'GROUP' ? 'text-amber-300 font-bold' : 'text-sky-300 font-bold'
+                                    offer.partyKind === 'GROUP' ? 'text-orange-600 font-bold' : 'text-sky-600 font-bold'
                                   }
                                 >
                                   {offer.partyLabel}
                                 </span>
-                                <span className="text-stone-500">·</span>
-                                <span className="text-stone-400 tabular-nums">
+                                <span className="text-slate-300">·</span>
+                                <span className="text-slate-500 tabular-nums">
                                   {offer.distanceMeters >= 1000
                                     ? `${(offer.distanceMeters / 1000).toFixed(1)} km`
                                     : `${offer.distanceMeters} m`}
                                 </span>
                               </div>
-                              <div className="text-[11px] font-semibold text-emerald-300 truncate">
+                              <div className="text-xs font-semibold text-emerald-700 truncate">
                                 Pickup: {offer.pickupStopName} ({offer.pickupDistanceMeters >= 1000 ? `${(offer.pickupDistanceMeters / 1000).toFixed(1)} km` : `${offer.pickupDistanceMeters} m`})
                               </div>
-                              <div className="text-xs font-bold text-white truncate">
+                              <div className="text-xs font-bold text-slate-900 truncate">
                                 Drop-off: {offer.stopName}
                               </div>
-                              <div className="text-[10px] text-stone-400 truncate">
+                              <div className="text-[11px] text-slate-500 truncate">
                                 {offer.requestTag}
                               </div>
                             </div>
 
-                            <div className="flex flex-col items-end gap-1 shrink-0">
-                              <span className="text-xs font-mono font-bold text-emerald-400 tabular-nums">
+                            <div className="flex flex-col items-end gap-1.5 shrink-0">
+                              <span className="text-xs font-bold text-emerald-600 tabular-nums">
                                 ₦{offer.fareNaira.toLocaleString()}
                               </span>
                               <button
@@ -5301,12 +5389,12 @@ export const PhoneModal: React.FC<PhoneModalProps> = ({
                                     onClose();
                                   }
                                 }}
-                                className={`px-3 py-1.5 rounded-lg text-[11px] font-bold cursor-pointer ${
+                                className={`px-3 py-1.5 rounded-xl text-xs font-bold cursor-pointer ${
                                   hasInternetGlobal && !isBatteryLow && canGoOnline
                                     ? offer.tier === 'OUTDRIVE_X'
-                                      ? 'bg-purple-400 hover:bg-purple-300 text-stone-950'
-                                      : 'bg-emerald-500 hover:bg-emerald-400 text-stone-950'
-                                    : 'bg-stone-800 text-stone-500 cursor-not-allowed'
+                                      ? 'bg-sky-500 hover:bg-sky-600 text-white'
+                                      : 'bg-emerald-500 hover:bg-emerald-600 text-white'
+                                    : 'bg-slate-200 text-slate-400 cursor-not-allowed'
                                 }`}
                               >
                                 Accept
@@ -5362,24 +5450,26 @@ export const PhoneModal: React.FC<PhoneModalProps> = ({
             const upgrades = isActiveCar ? gameState.bus.upgrades : undefined;
 
             return (
-              <div className="flex-1 bg-stone-950 flex flex-col overflow-hidden">
-                <div className="h-12 border-b border-stone-800 px-4 flex items-center justify-between gap-2 shrink-0">
-                  <div className="flex items-center gap-3 min-w-0">
-                    <button onClick={() => setActiveApp('HOME')} className="cursor-pointer">
-                      <ArrowLeft className="w-5 h-5 text-stone-300" />
+              <div className="flex-1 bg-slate-50 text-slate-900 flex flex-col overflow-hidden">
+                <div className="h-12 bg-white border-b border-slate-200 px-3.5 flex items-center justify-between gap-2 shrink-0">
+                  <div className="flex items-center gap-2.5 min-w-0">
+                    <button
+                      onClick={() => setActiveApp('HOME')}
+                      className="w-8 h-8 rounded-xl bg-slate-100 hover:bg-slate-200 flex items-center justify-center text-slate-700 cursor-pointer shrink-0"
+                    >
+                      <ArrowLeft className="w-4 h-4" />
                     </button>
-                    <h2 className="font-bold text-sm text-sky-400 truncate flex items-center gap-1.5">
+                    <h2 className="font-bold text-sm text-sky-600 truncate flex items-center gap-1.5">
                       <Activity className="w-4 h-4 shrink-0" />
-                      <span>AutoCare Diagnostics</span>
+                      <span>AutoCare</span>
                     </h2>
                   </div>
-                  <span className="text-[10px] font-mono font-black px-2 py-0.5 rounded bg-stone-900 border border-stone-700 text-stone-300 shrink-0">
+                  <span className="text-[11px] font-bold px-2.5 py-0.5 rounded-full bg-slate-100 text-slate-600 shrink-0">
                     Day {currentDay}
                   </span>
                 </div>
 
-                <div className="flex-1 p-3 overflow-y-auto space-y-3">
-                  {/* Fleet Switcher */}
+                <div className="flex-1 p-3.5 overflow-y-auto space-y-3">
                   <div className="flex gap-1.5 overflow-x-auto pb-1 no-scrollbar">
                     {fleetIds.map((vid) => {
                       const label = DEALERSHIP_VEHICLE_MAP[vid]?.name || BUS_PRESETS[vid]?.name || vid;
@@ -5389,10 +5479,10 @@ export const PhoneModal: React.FC<PhoneModalProps> = ({
                           key={vid}
                           type="button"
                           onClick={() => setCareVehicleId(vid)}
-                          className={`px-2.5 py-1.5 rounded-xl text-[10px] font-bold whitespace-nowrap shrink-0 border cursor-pointer ${
+                          className={`px-3 py-1.5 rounded-xl text-[11px] font-bold whitespace-nowrap shrink-0 border cursor-pointer ${
                             sel
-                              ? 'bg-sky-400 text-stone-950 border-sky-300'
-                              : 'bg-stone-900 text-stone-300 border-stone-800 hover:border-stone-600'
+                              ? 'bg-sky-500 text-white border-sky-500'
+                              : 'bg-white text-slate-700 border-slate-200 hover:border-slate-300'
                           }`}
                         >
                           {vid === selectedBusId ? `★ ${label}` : label}
@@ -5401,104 +5491,100 @@ export const PhoneModal: React.FC<PhoneModalProps> = ({
                     })}
                   </div>
 
-                  {/* Composite Vehicle Score Card */}
-                  <div className="p-3.5 rounded-2xl bg-gradient-to-br from-sky-950/60 via-stone-900 to-stone-950 border border-sky-400/40 flex items-center justify-between gap-3">
+                  <div className="p-3.5 rounded-2xl bg-gradient-to-br from-sky-50 to-white border border-sky-200 flex items-center justify-between gap-3 shadow-xs">
                     <div className="min-w-0">
-                      <div className="text-[10px] font-mono text-sky-300 uppercase font-bold">
-                        {isActiveCar ? 'Active Vehicle Telemetry' : 'Garage Fleet Diagnostics'}
+                      <div className="text-[10px] text-sky-600 uppercase font-bold">
+                        {isActiveCar ? 'Active Vehicle' : 'Garage Fleet'}
                       </div>
-                      <div className="text-sm font-black text-white truncate mt-0.5">{vName}</div>
-                      <div className="text-[10px] font-mono text-stone-400 mt-0.5">
-                        Odometer: <span className="text-amber-300 font-bold">{mileageKm.toFixed(1)} km</span> · {isEv ? `${tankCapL} kWh Pack` : `${tankCapGal.toFixed(1)} gal (${tankCapL}L) Tank`} · {hasAc ? 'Factory AC' : 'No Factory AC'}
+                      <div className="text-sm font-bold text-slate-900 truncate mt-0.5">{vName}</div>
+                      <div className="text-[11px] text-slate-500 mt-0.5">
+                        {mileageKm.toFixed(1)} km · {isEv ? `${tankCapL} kWh` : `${tankCapGal.toFixed(1)} gal (${tankCapL}L)`} · {hasAc ? 'Factory AC' : 'No AC'}
                       </div>
                       {(() => {
                         const resale = computeVehicleResaleValuation(inspectId, maint);
                         return (
-                          <div className="text-[10px] font-mono text-cyan-300 mt-0.5">
-                            Market Resale: <strong>₦{resale.resalePriceNaira.toLocaleString()}</strong> ({resale.conditionTag})
+                          <div className="text-[11px] text-emerald-700 font-medium mt-0.5 tabular-nums">
+                            Resale: <strong>₦{resale.resalePriceNaira.toLocaleString()}</strong> ({resale.conditionTag})
                           </div>
                         );
                       })()}
                     </div>
                     <div className="text-right shrink-0">
-                      <div className={`text-2xl font-black font-mono tabular-nums ${
-                        overallScore >= 75 ? 'text-emerald-400' : overallScore >= 45 ? 'text-amber-300' : 'text-rose-400'
+                      <div className={`text-2xl font-black tabular-nums ${
+                        overallScore >= 75 ? 'text-emerald-600' : overallScore >= 45 ? 'text-orange-600' : 'text-rose-600'
                       }`}>
                         {engineKnocked ? 'KNOCK' : `${overallScore}%`}
                       </div>
-                      <div className="text-[9px] font-mono text-stone-400 uppercase">Overall Health</div>
+                      <div className="text-[10px] font-semibold text-slate-500">Health</div>
                     </div>
                   </div>
 
-                  {/* Core Telemetry Bars */}
-                  <div className="space-y-2">
-                    {/* Engine Health & 30-Day Service */}
-                    <div className="p-3 rounded-xl bg-stone-900 border border-stone-800 space-y-1.5">
+                  <div className="space-y-2.5">
+                    <div className="p-3 rounded-2xl bg-white border border-slate-200 space-y-1.5 shadow-xs">
                       <div className="flex items-center justify-between text-xs">
-                        <span className="font-bold text-white flex items-center gap-1.5">
-                          <Wrench className="w-3.5 h-3.5 text-amber-400" />
-                          <span>Engine Block &amp; Oil Service</span>
+                        <span className="font-bold text-slate-900 flex items-center gap-1.5">
+                          <Wrench className="w-3.5 h-3.5 text-orange-500" />
+                          <span>Engine &amp; Oil Service</span>
                         </span>
-                        <span className={`font-mono font-black tabular-nums ${
-                          engineKnocked || engineHealth <= 35 ? 'text-rose-400' : engineHealth < 70 ? 'text-amber-300' : 'text-emerald-400'
+                        <span className={`font-bold tabular-nums ${
+                          engineKnocked || engineHealth <= 35 ? 'text-rose-600' : engineHealth < 70 ? 'text-orange-600' : 'text-emerald-600'
                         }`}>
-                          {engineKnocked ? 'KNOCKED OUT' : `${engineHealth}%`}
+                          {engineKnocked ? 'Knocked Out' : `${engineHealth}%`}
                         </span>
                       </div>
-                      <div className="w-full h-2 bg-stone-950 rounded-full overflow-hidden">
+                      <div className="w-full h-2 bg-slate-100 rounded-full overflow-hidden">
                         <div
-                          className={`h-full ${engineKnocked || engineHealth <= 35 ? 'bg-rose-500' : engineHealth < 70 ? 'bg-amber-400' : 'bg-emerald-400'}`}
+                          className={`h-full ${engineKnocked || engineHealth <= 35 ? 'bg-rose-500' : engineHealth < 70 ? 'bg-orange-500' : 'bg-emerald-500'}`}
                           style={{ width: `${engineHealth}%` }}
                         />
                       </div>
-                      <div className="flex items-center justify-between text-[10px] font-mono text-stone-400">
-                        <span>Oil Cycle (6 Mo): {daysSinceSvc} / 180 days</span>
-                        <span className={daysSinceSvc >= 180 ? 'text-rose-400 font-bold' : 'text-emerald-400'}>
-                          {daysSinceSvc >= 180 ? 'OVERDUE — SERVICE AT MECHANIC!' : `${180 - daysSinceSvc}d remaining`}
+                      <div className="flex items-center justify-between text-[11px] text-slate-500">
+                        <span>Oil Cycle: {daysSinceSvc} / 180 days</span>
+                        <span className={daysSinceSvc >= 180 ? 'text-rose-600 font-bold' : 'text-emerald-600 font-medium'}>
+                          {daysSinceSvc >= 180 ? 'Service Overdue' : `${180 - daysSinceSvc}d left`}
                         </span>
                       </div>
                     </div>
 
-                    {/* AC Compressor Health */}
-                    <div className={`p-3 rounded-xl bg-stone-900 border space-y-2 ${acBlown ? 'border-rose-500/60' : 'border-stone-800'}`}>
+                    <div className={`p-3 rounded-2xl bg-white border space-y-2 shadow-xs ${acBlown ? 'border-rose-300' : 'border-slate-200'}`}>
                       <div className="flex items-center justify-between text-xs">
-                        <span className="font-bold text-white flex items-center gap-1.5">
-                          <Snowflake className="w-3.5 h-3.5 text-sky-400" />
-                          <span>AC Compressor Health</span>
+                        <span className="font-bold text-slate-900 flex items-center gap-1.5">
+                          <Snowflake className="w-3.5 h-3.5 text-sky-500" />
+                          <span>AC Compressor</span>
                         </span>
-                        <span className={`font-mono font-black tabular-nums ${
-                          !hasAc ? 'text-stone-500' : acBlown ? 'text-rose-400' : compHealth < 55 ? 'text-amber-300' : 'text-sky-300'
+                        <span className={`font-bold tabular-nums ${
+                          !hasAc ? 'text-slate-400' : acBlown ? 'text-rose-600' : compHealth < 55 ? 'text-orange-600' : 'text-sky-600'
                         }`}>
-                          {!hasAc ? 'NO AC' : acBlown ? `BLOWN (${compHealth}%)` : `${compHealth}%`}
+                          {!hasAc ? 'No AC' : acBlown ? `Blown (${compHealth}%)` : `${compHealth}%`}
                         </span>
                       </div>
                       {hasAc ? (
                         <>
-                          <div className="w-full h-2 bg-stone-950 rounded-full overflow-hidden">
+                          <div className="w-full h-2 bg-slate-100 rounded-full overflow-hidden">
                             <div
-                              className={`h-full ${acBlown ? 'bg-rose-500' : compHealth < 55 ? 'bg-amber-400' : 'bg-sky-400'}`}
+                              className={`h-full ${acBlown ? 'bg-rose-500' : compHealth < 55 ? 'bg-orange-500' : 'bg-sky-500'}`}
                               style={{ width: `${compHealth}%` }}
                             />
                           </div>
-                          <div className="flex items-center justify-between gap-2 text-[10px]">
-                            <span className="text-stone-400">
+                          <div className="flex items-center justify-between gap-2 text-[11px]">
+                            <span className="text-slate-500">
                               {acBlown
-                                ? `AC disabled — buy a new compressor at Ladipo (~₦${compReplacePrice.toLocaleString()}).`
+                                ? `AC off — buy compressor at Ladipo (~₦${compReplacePrice.toLocaleString()}).`
                                 : isActiveCar
                                 ? acActive
                                   ? 'Compressor active & cooling cabin.'
-                                  : 'AC switched OFF (saves fuel & compressor wear).'
-                                : 'Healthy compressor ready for OutDrive.'}
+                                  : 'AC switched OFF.'
+                                : 'Healthy compressor ready.'}
                             </span>
                             {isActiveCar && !acBlown && onToggleAc && (
                               <button
                                 type="button"
                                 onClick={onToggleAc}
-                                className={`px-2 py-1 rounded-lg font-mono font-black shrink-0 cursor-pointer ${
-                                  acActive ? 'bg-sky-400 text-stone-950' : 'bg-stone-800 text-stone-200 border border-stone-700'
+                                className={`px-2.5 py-1 rounded-lg font-bold shrink-0 cursor-pointer ${
+                                  acActive ? 'bg-sky-500 text-white' : 'bg-slate-100 text-slate-700'
                                 }`}
                               >
-                                {acActive ? 'TURN OFF' : 'TURN ON'}
+                                {acActive ? 'Turn OFF' : 'Turn ON'}
                               </button>
                             )}
                           </div>
@@ -5515,45 +5601,43 @@ export const PhoneModal: React.FC<PhoneModalProps> = ({
                                   category: 'DEALERSHIP',
                                 });
                               }}
-                              className="w-full py-1.5 px-3 rounded-lg bg-sky-500/20 hover:bg-sky-500/30 border border-sky-400/50 text-sky-200 text-[10px] font-black flex items-center justify-center gap-1.5 cursor-pointer"
+                              className="w-full py-2 px-3 rounded-xl bg-sky-50 hover:bg-sky-100 border border-sky-200 text-sky-700 text-xs font-bold flex items-center justify-center gap-1.5 cursor-pointer"
                             >
-                              <MapPin className="w-3 h-3" />
-                              <span>GPS TO LADIPO FOR NEW AC COMPRESSOR (1210m)</span>
+                              <MapPin className="w-3.5 h-3.5" />
+                              <span>GPS to Ladipo AC Spares (1210m)</span>
                             </button>
                           )}
                         </>
                       ) : (
-                        <div className="text-[10px] text-stone-400">Open-cabin / starter build without factory AC.</div>
+                        <div className="text-[11px] text-slate-500">Starter build without factory AC.</div>
                       )}
                     </div>
 
-                    {/* Fuel Tank (Gallons & Liters) */}
-                    <div className="p-3 rounded-xl bg-stone-900 border border-stone-800 space-y-1.5">
+                    <div className="p-3 rounded-2xl bg-white border border-slate-200 space-y-1.5 shadow-xs">
                       <div className="flex items-center justify-between text-xs">
-                        <span className="font-bold text-white flex items-center gap-1.5">
-                          <Fuel className="w-3.5 h-3.5 text-emerald-400" />
-                          <span>{isEv ? 'EV Battery Pack' : 'Fuel Tank Capacity'}</span>
+                        <span className="font-bold text-slate-900 flex items-center gap-1.5">
+                          <Fuel className="w-3.5 h-3.5 text-emerald-500" />
+                          <span>{isEv ? 'EV Battery Pack' : 'Fuel Tank'}</span>
                         </span>
-                        <span className={`font-mono font-black tabular-nums ${fuelPct < 20 ? 'text-rose-400' : 'text-emerald-400'}`}>
+                        <span className={`font-bold tabular-nums ${fuelPct < 20 ? 'text-rose-600' : 'text-emerald-600'}`}>
                           {isEv
                             ? `${fuelPct}% · ${curTankL.toFixed(1)}/${tankCapL} kWh`
-                            : `${fuelPct}% · ${curTankGal.toFixed(1)}/${tankCapGal.toFixed(1)} gal (${curTankL.toFixed(0)}/${tankCapL}L)`}
+                            : `${fuelPct}% · ${curTankGal.toFixed(1)}/${tankCapGal.toFixed(1)} gal`}
                         </span>
                       </div>
-                      <div className="w-full h-2 bg-stone-950 rounded-full overflow-hidden">
+                      <div className="w-full h-2 bg-slate-100 rounded-full overflow-hidden">
                         <div
-                          className={`h-full ${fuelPct < 20 ? 'bg-rose-500' : fuelPct < 55 ? 'bg-amber-400' : 'bg-emerald-400'}`}
+                          className={`h-full ${fuelPct < 20 ? 'bg-rose-500' : fuelPct < 55 ? 'bg-orange-500' : 'bg-emerald-500'}`}
                           style={{ width: `${fuelPct}%` }}
                         />
                       </div>
                     </div>
 
-                    {/* Body Durability & Radiator Temp */}
                     <div className="grid grid-cols-2 gap-2">
-                      <div className="p-3 rounded-xl bg-stone-900 border border-stone-800 space-y-1">
-                        <div className="text-[10px] text-stone-400 font-mono">CHASSIS &amp; BODY</div>
-                        <div className={`text-base font-black font-mono tabular-nums ${
-                          bodyDurability <= 30 ? 'text-rose-400' : bodyDurability < 70 ? 'text-amber-300' : 'text-emerald-400'
+                      <div className="p-3 rounded-2xl bg-white border border-slate-200 space-y-1 shadow-xs">
+                        <div className="text-[10px] text-slate-500 font-semibold">Body Durability</div>
+                        <div className={`text-base font-black tabular-nums ${
+                          bodyDurability <= 30 ? 'text-rose-600' : bodyDurability < 70 ? 'text-orange-600' : 'text-emerald-600'
                         }`}>
                           {bodyDurability}%
                         </div>
@@ -5561,38 +5645,37 @@ export const PhoneModal: React.FC<PhoneModalProps> = ({
                           <button
                             type="button"
                             onClick={onUseRepairKit}
-                            className="w-full py-1 px-2 rounded-lg bg-amber-400 text-stone-950 font-black text-[10px] cursor-pointer"
+                            className="w-full py-1 px-2 rounded-lg bg-orange-500 text-white font-bold text-[11px] cursor-pointer"
                           >
-                            🧰 Use Kit ({repairKitsCount})
+                            Use Kit ({repairKitsCount})
                           </button>
                         )}
                       </div>
 
-                      <div className="p-3 rounded-xl bg-stone-900 border border-stone-800 space-y-1">
-                        <div className="text-[10px] text-stone-400 font-mono flex items-center gap-1">
-                          <Thermometer className="w-3 h-3 text-orange-400" />
-                          <span>RADIATOR TEMP</span>
+                      <div className="p-3 rounded-2xl bg-white border border-slate-200 space-y-1 shadow-xs">
+                        <div className="text-[10px] text-slate-500 font-semibold flex items-center gap-1">
+                          <Thermometer className="w-3 h-3 text-orange-500" />
+                          <span>Radiator Temp</span>
                         </div>
-                        <div className={`text-base font-black font-mono tabular-nums ${
-                          radiatorHeat >= 82 ? 'text-rose-400' : radiatorHeat >= 65 ? 'text-amber-300' : 'text-sky-300'
+                        <div className={`text-base font-black tabular-nums ${
+                          radiatorHeat >= 82 ? 'text-rose-600' : radiatorHeat >= 65 ? 'text-orange-600' : 'text-sky-600'
                         }`}>
                           {radiatorHeat}°C
                         </div>
-                        <div className="text-[9.5px] text-stone-400">
-                          {radiatorHeat >= 82 ? 'Overheating wears AC fast!' : 'Operating normal'}
+                        <div className="text-[10px] text-slate-500">
+                          {radiatorHeat >= 82 ? 'Running hot!' : 'Normal'}
                         </div>
                       </div>
                     </div>
 
-                    {/* Salvage Parts / Installed Upgrades */}
                     {damagedParts.length > 0 && (
-                      <div className="p-3 rounded-xl bg-rose-950/35 border border-rose-500/40 space-y-1.5">
-                        <div className="text-[10px] font-mono font-bold text-rose-300 uppercase">
-                          ⚠️ Damaged Salvage Components ({damagedParts.length})
+                      <div className="p-3 rounded-2xl bg-rose-50 border border-rose-200 space-y-1.5">
+                        <div className="text-xs font-bold text-rose-700">
+                          Damaged Parts ({damagedParts.length})
                         </div>
-                        <div className="flex flex-wrap gap-1">
+                        <div className="flex flex-wrap gap-1.5">
                           {damagedParts.map((pid) => (
-                            <span key={pid} className="text-[10px] px-2 py-0.5 rounded bg-stone-950 border border-rose-500/40 text-rose-200">
+                            <span key={pid} className="text-[11px] px-2 py-0.5 rounded-lg bg-white border border-rose-200 text-rose-700">
                               {REPAIR_PART_MAP[pid]?.icon || '🔩'} {REPAIR_PART_MAP[pid]?.name || pid}
                             </span>
                           ))}
@@ -5601,22 +5684,21 @@ export const PhoneModal: React.FC<PhoneModalProps> = ({
                     )}
 
                     {upgrades && (
-                      <div className="p-3 rounded-xl bg-stone-900 border border-stone-800 space-y-1.5">
-                        <div className="text-[10px] font-mono font-bold text-stone-400 uppercase">Installed Mods</div>
-                        <div className="flex flex-wrap gap-1 text-[10px]">
-                          {upgrades.dualRadiatorFan && <span className="px-2 py-0.5 rounded bg-sky-500/20 text-sky-300">❄️ Dual Radiator Fan</span>}
-                          {upgrades.offroadSuspension && <span className="px-2 py-0.5 rounded bg-emerald-500/20 text-emerald-300">🛞 Heavy Suspension</span>}
-                          {upgrades.heavyBullBar && <span className="px-2 py-0.5 rounded bg-amber-500/20 text-amber-300">🛡️ Bull Bar</span>}
-                          {upgrades.roofMegaSpeakers && <span className="px-2 py-0.5 rounded bg-purple-500/20 text-purple-300">🔊 Mega Speakers</span>}
+                      <div className="p-3 rounded-2xl bg-white border border-slate-200 space-y-1.5 shadow-xs">
+                        <div className="text-xs font-bold text-slate-600">Installed Mods</div>
+                        <div className="flex flex-wrap gap-1.5 text-[11px]">
+                          {upgrades.dualRadiatorFan && <span className="px-2 py-0.5 rounded-full bg-sky-50 text-sky-700 font-medium">Dual Fan</span>}
+                          {upgrades.offroadSuspension && <span className="px-2 py-0.5 rounded-full bg-emerald-50 text-emerald-700 font-medium">Heavy Suspension</span>}
+                          {upgrades.heavyBullBar && <span className="px-2 py-0.5 rounded-full bg-orange-50 text-orange-700 font-medium">Bull Bar</span>}
+                          {upgrades.roofMegaSpeakers && <span className="px-2 py-0.5 rounded-full bg-sky-50 text-sky-700 font-medium">Mega Speakers</span>}
                           {!upgrades.dualRadiatorFan && !upgrades.offroadSuspension && !upgrades.heavyBullBar && !upgrades.roofMegaSpeakers && (
-                            <span className="text-stone-500">Stock factory configuration — visit Mechanic Yard to upgrade.</span>
+                            <span className="text-slate-500">Stock factory setup — visit a Mechanic Yard to upgrade.</span>
                           )}
                         </div>
                       </div>
                     )}
                   </div>
 
-                  {/* Quick Mechanic / Tow Dispatch */}
                   <div className="grid grid-cols-2 gap-2 pt-1">
                     {onPinWorldCoords && (
                       <button
@@ -5631,17 +5713,17 @@ export const PhoneModal: React.FC<PhoneModalProps> = ({
                             category: 'MECHANIC',
                           })
                         }
-                        className="py-2.5 px-2.5 rounded-xl bg-stone-900 hover:bg-stone-800 border border-stone-700 text-stone-200 text-[10px] font-black cursor-pointer"
+                        className="py-2.5 px-2.5 rounded-xl bg-white hover:bg-slate-100 border border-slate-200 text-slate-700 text-xs font-bold cursor-pointer"
                       >
-                        📍 GPS Ladipo Mechanic
+                        GPS Ladipo Mech
                       </button>
                     )}
                     <button
                       type="button"
                       onClick={() => setActiveApp('TOW')}
-                      className="py-2.5 px-2.5 rounded-xl bg-amber-400 hover:bg-amber-300 text-stone-950 text-[10px] font-black cursor-pointer"
+                      className="py-2.5 px-2.5 rounded-xl bg-orange-500 hover:bg-orange-600 text-white text-xs font-bold cursor-pointer"
                     >
-                      🚚 Call Tow Truck
+                      Call Tow Truck
                     </button>
                   </div>
                 </div>
@@ -5653,37 +5735,39 @@ export const PhoneModal: React.FC<PhoneModalProps> = ({
           {/* APP 6: JOBS & SHIFTS */}
           {/* ======================================================== */}
           {activeApp === 'JOBS' && (
-            <div className="flex-1 bg-stone-950 flex flex-col overflow-hidden">
-              <div className="h-12 border-b border-stone-800 px-4 flex items-center gap-3 shrink-0">
-                <button onClick={() => setActiveApp('HOME')}>
-                  <ArrowLeft className="w-5 h-5 text-stone-300" />
+            <div className="flex-1 bg-slate-50 text-slate-900 flex flex-col overflow-hidden">
+              <div className="h-12 bg-white border-b border-slate-200 px-3.5 flex items-center gap-2.5 shrink-0">
+                <button
+                  onClick={() => setActiveApp('HOME')}
+                  className="w-8 h-8 rounded-xl bg-slate-100 hover:bg-slate-200 flex items-center justify-center text-slate-700 cursor-pointer"
+                >
+                  <ArrowLeft className="w-4 h-4" />
                 </button>
-                <h2 className="font-bold text-sm text-teal-400">Lagos Dispatch &amp; Legit Careers</h2>
+                <h2 className="font-bold text-sm text-slate-900">Jobs &amp; Careers</h2>
               </div>
 
-              <div className="flex-1 p-3 overflow-y-auto space-y-3">
-                <div className="p-3.5 bg-stone-900 border border-stone-800 rounded-xl space-y-2">
-                  <div className="font-bold text-xs text-white">Third Mainland Rush Hour Express</div>
-                  <p className="text-[11px] text-stone-400">
-                    Drive the morning/evening commuter rush from Ikeja Along all the way to CMS Marina. Pick passengers at all junctions.
+              <div className="flex-1 p-3.5 overflow-y-auto space-y-3">
+                <div className="p-4 bg-white border border-slate-200 rounded-2xl space-y-2.5 shadow-xs">
+                  <div className="font-bold text-xs text-slate-900">Third Mainland Rush Hour Express</div>
+                  <p className="text-xs text-slate-600 leading-relaxed">
+                    Drive the commuter rush from Ikeja Along to CMS Marina and pick up passengers at each junction.
                   </p>
                   <button
                     onClick={() => {
                       onClose();
                       if (onStartShift) onStartShift();
                     }}
-                    className="w-full py-2 bg-amber-400 hover:bg-amber-300 text-stone-950 font-black text-xs rounded-lg font-['Bungee'] cursor-pointer"
+                    className="w-full py-2.5 bg-orange-500 hover:bg-orange-600 text-white font-bold text-xs rounded-xl cursor-pointer"
                   >
-                    START RUSH SHIFT NOW
+                    Start Rush Shift
                   </button>
                 </div>
 
-                {/* UNILAG Graduated Professional Careers */}
-                <div className="p-3.5 bg-stone-900 border border-emerald-500/30 rounded-xl space-y-2.5">
+                <div className="p-4 bg-white border border-emerald-200 rounded-2xl space-y-2.5 shadow-xs">
                   <div className="flex items-center justify-between gap-2">
-                    <div className="font-bold text-xs text-emerald-300 flex items-center gap-1.5">
+                    <div className="font-bold text-xs text-emerald-700 flex items-center gap-1.5">
                       <GraduationCap className="w-4 h-4" />
-                      <span>UNILAG Accredited Legit Careers</span>
+                      <span>UNILAG Accredited Careers</span>
                     </div>
                     <button
                       type="button"
@@ -5698,18 +5782,18 @@ export const PhoneModal: React.FC<PhoneModalProps> = ({
                         });
                         onClose();
                       }}
-                      className="px-2 py-1 rounded bg-stone-800 hover:bg-stone-700 text-[10px] font-bold text-sky-300 cursor-pointer"
+                      className="px-2.5 py-1 rounded-lg bg-sky-50 hover:bg-sky-100 text-xs font-semibold text-sky-700 cursor-pointer"
                     >
-                      📍 Pin UNILAG
+                      Pin UNILAG
                     </button>
                   </div>
 
                   {careerShiftNotice && (
                     <div
-                      className={`px-2.5 py-1.5 rounded-lg text-[11px] font-bold ${
+                      className={`px-3 py-2 rounded-xl text-xs font-semibold ${
                         careerShiftNotice.ok
-                          ? 'bg-emerald-950/70 text-emerald-200 border border-emerald-500/40'
-                          : 'bg-rose-950/70 text-rose-200 border border-rose-500/40'
+                          ? 'bg-emerald-50 text-emerald-700 border border-emerald-200'
+                          : 'bg-rose-50 text-rose-700 border border-rose-200'
                       }`}
                     >
                       {careerShiftNotice.msg}
@@ -5717,8 +5801,8 @@ export const PhoneModal: React.FC<PhoneModalProps> = ({
                   )}
 
                   {(unilagEnrollment?.completedDegrees?.length ?? 0) === 0 ? (
-                    <div className="text-[11px] text-stone-400 leading-relaxed">
-                      No UNILAG degree yet. Visit <strong className="text-white">University of Lagos (Akoka, 3,122m)</strong> to study Computer Science, Finance, Law, Pilot, or Medicine and unlock high-paying legit jobs &amp; daily retainers.
+                    <div className="text-xs text-slate-600 leading-relaxed">
+                      No degree yet. Visit <strong className="text-slate-900">UNILAG (Akoka, 3,122m)</strong> to study and unlock career shifts and daily pay.
                     </div>
                   ) : (
                     <div className="space-y-2">
@@ -5728,21 +5812,21 @@ export const PhoneModal: React.FC<PhoneModalProps> = ({
                         return (
                           <div
                             key={degId}
-                            className="p-2.5 rounded-lg bg-stone-950 border border-stone-800 flex items-center justify-between gap-2"
+                            className="p-3 rounded-xl bg-slate-50 border border-slate-200 flex items-center justify-between gap-2"
                           >
                             <div className="min-w-0">
-                              <div className="text-xs font-bold text-white truncate">
+                              <div className="text-xs font-bold text-slate-900 truncate">
                                 {deg.icon} {deg.careerTitle}
                               </div>
-                              <div className="text-[10px] text-emerald-300">
-                                Shift: ₦{deg.shiftPayoutNaira.toLocaleString()} · Daily Salary: ₦{deg.dailySalaryNaira.toLocaleString()}
+                              <div className="text-[11px] text-emerald-700 tabular-nums">
+                                Shift: ₦{deg.shiftPayoutNaira.toLocaleString()} · Salary: ₦{deg.dailySalaryNaira.toLocaleString()}/day
                               </div>
                             </div>
                             {onWorkUnilagCareerShift && (
                               <button
                                 type="button"
                                 onClick={() => setCareerShiftNotice(onWorkUnilagCareerShift(degId))}
-                                className="px-2.5 py-1.5 rounded-lg bg-emerald-500 hover:bg-emerald-400 text-stone-950 text-[10px] font-black shrink-0 cursor-pointer"
+                                className="px-3 py-1.5 rounded-xl bg-emerald-500 hover:bg-emerald-600 text-white text-xs font-bold shrink-0 cursor-pointer"
                               >
                                 Work Shift
                               </button>
@@ -5761,26 +5845,29 @@ export const PhoneModal: React.FC<PhoneModalProps> = ({
           {/* APP 8: GUIDE */}
           {/* ======================================================== */}
           {activeApp === 'GUIDE' && (
-            <div className="flex-1 bg-stone-950 flex flex-col overflow-hidden">
-              <div className="h-12 border-b border-stone-800 px-4 flex items-center gap-3 shrink-0">
-                <button onClick={() => setActiveApp('HOME')}>
-                  <ArrowLeft className="w-5 h-5 text-stone-300" />
+            <div className="flex-1 bg-slate-50 text-slate-900 flex flex-col overflow-hidden">
+              <div className="h-12 bg-white border-b border-slate-200 px-3.5 flex items-center gap-2.5 shrink-0">
+                <button
+                  onClick={() => setActiveApp('HOME')}
+                  className="w-8 h-8 rounded-xl bg-slate-100 hover:bg-slate-200 flex items-center justify-center text-slate-700 cursor-pointer"
+                >
+                  <ArrowLeft className="w-4 h-4" />
                 </button>
-                <h2 className="font-bold text-sm text-yellow-400">Driver Survival Guide</h2>
+                <h2 className="font-bold text-sm text-slate-900">Driver Guide</h2>
               </div>
 
-              <div className="flex-1 p-4 overflow-y-auto space-y-3 text-xs text-stone-300 leading-relaxed">
-                <div className="p-3 bg-stone-900 border border-stone-800 rounded-xl">
-                  <strong className="text-amber-400 block mb-1">1. Driving Controls:</strong>
-                  Use the rotary steering wheel on the left or keyboard [A/D]. Tap GAS to accelerate and BRAKE to stop.
+              <div className="flex-1 p-3.5 overflow-y-auto space-y-3 text-xs text-slate-600 leading-relaxed">
+                <div className="p-3.5 bg-white border border-slate-200 rounded-2xl shadow-xs">
+                  <strong className="text-orange-600 block mb-1">1. Driving Controls</strong>
+                  Use the steering wheel on the left or keyboard [A/D]. Tap GAS to accelerate and BRAKE to stop.
                 </div>
-                <div className="p-3 bg-stone-900 border border-stone-800 rounded-xl">
-                  <strong className="text-amber-400 block mb-1">2. Bus Stop Pickups:</strong>
-                  Stop at the yellow curb markers at each junction and click [DOOR OPEN] to board commuters!
+                <div className="p-3.5 bg-white border border-slate-200 rounded-2xl shadow-xs">
+                  <strong className="text-sky-600 block mb-1">2. Bus Stop Pickups</strong>
+                  Stop at yellow curb markers at each junction and tap Door Open to board passengers.
                 </div>
-                <div className="p-3 bg-stone-900 border border-stone-800 rounded-xl">
-                  <strong className="text-amber-400 block mb-1">3. Life & Housing:</strong>
-                  You start in a Mushin "Face-Me-I-Face-You" room. Pay your rent and NEPA bills on time or get padlocked! Save up to buy a Lekki Duplex!
+                <div className="p-3.5 bg-white border border-slate-200 rounded-2xl shadow-xs">
+                  <strong className="text-emerald-600 block mb-1">3. Life &amp; Housing</strong>
+                  Pay your rent and NEPA bills on time in Eko Trust Bank, and save up to upgrade your Lagos home.
                 </div>
               </div>
             </div>
@@ -5858,23 +5945,22 @@ export const PhoneModal: React.FC<PhoneModalProps> = ({
             );
 
             return (
-              <div className="flex-1 bg-stone-950 flex flex-col overflow-hidden">
-                {/* IN-PHONE NAVIGATION BAR */}
-                <div className="h-12 border-b border-stone-800 bg-stone-900 px-3 flex items-center justify-between gap-2 shrink-0 z-30">
+              <div className="flex-1 bg-slate-50 text-slate-900 flex flex-col overflow-hidden">
+                <div className="h-12 border-b border-slate-200 bg-white px-3 flex items-center justify-between gap-2 shrink-0 z-30">
                   <button
                     onClick={() => setActiveApp('HOME')}
-                    className="flex items-center gap-1 px-2.5 py-1.5 rounded-xl bg-stone-800 hover:bg-stone-700 active:scale-95 text-stone-200 border border-stone-700 text-xs font-bold transition-all shadow-sm shrink-0 cursor-pointer"
+                    className="flex items-center gap-1 px-2.5 py-1.5 rounded-xl bg-slate-100 hover:bg-slate-200 text-slate-700 text-xs font-bold transition-all shrink-0 cursor-pointer"
                     title="Return to Phone Home Screen"
                     aria-label="Back to home screen"
                   >
-                    <ChevronLeft className="w-4 h-4 text-amber-400 -mr-0.5" />
-                    <span className="text-[11px] text-stone-300">Home</span>
+                    <ChevronLeft className="w-4 h-4 text-slate-600 -mr-0.5" />
+                    <span className="text-[11px]">Home</span>
                   </button>
 
-                  <div className="flex-1 min-w-0 bg-stone-950/90 border border-stone-800 rounded-xl px-2.5 py-1 flex items-center justify-between gap-1 shadow-inner">
+                  <div className="flex-1 min-w-0 bg-slate-100 border border-slate-200 rounded-xl px-2.5 py-1 flex items-center justify-between gap-1">
                     <div className="flex items-center gap-1.5 min-w-0 truncate">
-                      <Lock className="w-3 h-3 text-emerald-400 shrink-0" />
-                      <span className="text-[11px] font-mono text-stone-200 truncate font-semibold">
+                      <Lock className="w-3 h-3 text-emerald-600 shrink-0" />
+                      <span className="text-[11px] text-slate-700 truncate font-semibold">
                         {realDomain}
                       </span>
                     </div>
@@ -5882,7 +5968,7 @@ export const PhoneModal: React.FC<PhoneModalProps> = ({
                       href={targetUrl}
                       target="_blank"
                       rel="noopener noreferrer"
-                      className="p-1 text-stone-400 hover:text-amber-400 rounded transition-colors shrink-0"
+                      className="p-1 text-slate-500 hover:text-sky-600 rounded transition-colors shrink-0"
                       title={`Open ${realDomain} in browser`}
                     >
                       <ExternalLink className="w-3 h-3" />
@@ -5891,99 +5977,96 @@ export const PhoneModal: React.FC<PhoneModalProps> = ({
 
                   <button
                     onClick={onClose}
-                    className="flex items-center gap-1 px-2.5 py-1.5 rounded-xl bg-rose-950/80 hover:bg-rose-900 active:scale-95 text-rose-200 border border-rose-800/70 text-xs font-bold transition-all shadow-sm shrink-0 cursor-pointer"
+                    className="flex items-center gap-1 px-2.5 py-1.5 rounded-xl bg-rose-50 hover:bg-rose-100 text-rose-700 border border-rose-200 text-xs font-bold transition-all shrink-0 cursor-pointer"
                     title="Exit Phone Completely"
                     aria-label="Close phone"
                   >
-                    <X className="w-3.5 h-3.5 text-rose-300" />
+                    <X className="w-3.5 h-3.5" />
                     <span className="text-[11px]">Close</span>
                   </button>
                 </div>
 
-                {/* PORTAL CONTENT */}
                 {!isAgs ? (
-                  <div className="flex-1 overflow-y-auto bg-gradient-to-b from-slate-950 via-stone-950 to-emerald-950/30 p-3.5 space-y-3.5">
-                    {/* Hero Card */}
-                    <div className="p-4 rounded-2xl bg-gradient-to-br from-amber-500/15 via-stone-900 to-emerald-950/60 border border-amber-400/35 shadow-lg space-y-2">
+                  <div className="flex-1 overflow-y-auto bg-slate-50 p-3.5 space-y-3">
+                    <div className="p-4 rounded-2xl bg-gradient-to-br from-orange-50 via-white to-emerald-50 border border-orange-200 shadow-xs space-y-2">
                       <div className="flex items-center justify-between">
                         <div className="flex items-center gap-2">
-                          <div className="w-8 h-8 rounded-xl bg-gradient-to-br from-amber-400 to-orange-500 flex items-center justify-center shadow">
-                            <Sun className="w-4.5 h-4.5 text-stone-950" />
+                          <div className="w-8 h-8 rounded-xl bg-gradient-to-br from-orange-400 to-orange-500 flex items-center justify-center shadow-xs">
+                            <Sun className="w-4 h-4 text-white" />
                           </div>
                           <div>
-                            <div className="text-xs font-black text-white tracking-tight">SolarFirst Nigeria</div>
-                            <div className="text-[10px] font-mono text-emerald-400">Clean 24/7 Power · EV Solar Charging</div>
+                            <div className="text-xs font-bold text-slate-900">SolarFirst Nigeria</div>
+                            <div className="text-[10px] text-emerald-700 font-semibold">Clean 24/7 Power · EV Charging</div>
                           </div>
                         </div>
                         <a
                           href={targetUrl}
                           target="_blank"
                           rel="noopener noreferrer"
-                          className="px-2.5 py-1 rounded-lg bg-amber-400 hover:bg-amber-300 text-stone-950 text-[10px] font-black font-mono flex items-center gap-1"
+                          className="px-2.5 py-1 rounded-lg bg-orange-500 hover:bg-orange-600 text-white text-[10px] font-bold flex items-center gap-1"
                         >
-                          <span>Visit Site</span>
+                          <span>Site</span>
                           <ExternalLink className="w-2.5 h-2.5" />
                         </a>
                       </div>
-                      <h3 className="text-sm font-black text-amber-300 leading-snug">
-                        Kill Blackouts, Slash Band {activePowerBand} Bills &amp; Charge EVs Free.
+                      <h3 className="text-sm font-bold text-slate-900 leading-snug">
+                        Stop Blackouts &amp; Slash Band {activePowerBand} Bills
                       </h3>
-                      <p className="text-[11px] text-stone-300 leading-relaxed">
-                        Band {activePowerBand} costs ₦{computedPowerSummary.bandConfig.tariffPerUnitNaira}/kWh (~{computedPowerSummary.bandConfig.dailyHours}h/day). Installing Solar keeps lights, appliances &amp; TV running 24/7 even during NEPA blackouts.
+                      <p className="text-[11px] text-slate-600 leading-relaxed">
+                        Band {activePowerBand} costs ₦{computedPowerSummary.bandConfig.tariffPerUnitNaira}/kWh (~{computedPowerSummary.bandConfig.dailyHours}h/day). Solar keeps your home running 24/7.
                       </p>
                     </div>
 
-                    {/* Live Home Power, Solar Widget & Band Monitor */}
-                    <div className="p-3 rounded-2xl bg-stone-900/95 border border-stone-800 space-y-2.5">
-                      <div className="flex items-center justify-between gap-2 text-[10px] font-mono">
-                        <span className="text-emerald-300 font-bold">
-                          ☀️ Battery: {getSolarTierFromPackageId(activeSolarPkgId) > 0 ? `${Math.round(computedPowerSummary.solarBatteryPercent ?? gameState.solarBatteryPercent ?? 100)}% (${(computedPowerSummary.batteryStoredKwh ?? 0).toFixed(1)}/${computedPowerSummary.batteryCapacityKwh.toFixed(1)} kWh)` : '0%'} • Grid: {computedPowerSummary.gridOnlineNow ? 'ON' : 'OFF'}
+                    <div className="p-3 rounded-2xl bg-white border border-slate-200 space-y-2.5 shadow-xs">
+                      <div className="flex items-center justify-between gap-2 text-[11px]">
+                        <span className="text-emerald-700 font-bold">
+                          Battery: {getSolarTierFromPackageId(activeSolarPkgId) > 0 ? `${Math.round(computedPowerSummary.solarBatteryPercent ?? gameState.solarBatteryPercent ?? 100)}% (${(computedPowerSummary.batteryStoredKwh ?? 0).toFixed(1)}/${computedPowerSummary.batteryCapacityKwh.toFixed(1)} kWh)` : '0%'} · Grid: {computedPowerSummary.gridOnlineNow ? 'ON' : 'OFF'}
                         </span>
-                        <span className="text-stone-400">
-                          {PLAYER_HOUSE_LOCATIONS[homeTierIndex]?.locationName || 'Mushin'} (Band {getDistrictNepaBand(PLAYER_HOUSE_LOCATIONS[homeTierIndex]?.locationName || 'Mushin')})
+                        <span className="text-slate-500">
+                          {PLAYER_HOUSE_LOCATIONS[homeTierIndex]?.locationName || 'Mushin'}
                         </span>
                       </div>
                       <div className="flex items-center justify-between gap-2">
-                        <span className="text-[10px] font-mono font-bold uppercase text-stone-400">
-                          Live Residence Power (Band {activePowerBand})
+                        <span className="text-[11px] font-semibold text-slate-500">
+                          Residence Power (Band {activePowerBand})
                         </span>
                         <span
-                          className={`px-2 py-0.5 rounded-lg text-[10px] font-mono font-bold border ${
+                          className={`px-2 py-0.5 rounded-full text-[10px] font-bold border ${
                             computedPowerSummary.solarPoweredNow
-                              ? 'bg-emerald-500/20 border-emerald-400/50 text-emerald-300'
+                              ? 'bg-emerald-50 border-emerald-200 text-emerald-700'
                               : computedPowerSummary.gridOnlineNow
-                              ? 'bg-amber-500/20 border-amber-400/50 text-amber-300'
-                              : 'bg-rose-500/20 border-rose-400/50 text-rose-300'
+                              ? 'bg-orange-50 border-orange-200 text-orange-700'
+                              : 'bg-rose-50 border-rose-200 text-rose-700'
                           }`}
                         >
                           {computedPowerSummary.powerSourceLabel}
                         </span>
                       </div>
-                      <div className="grid grid-cols-3 gap-2 text-center font-mono">
-                        <div className="p-2 rounded-xl bg-stone-950 border border-stone-800">
-                          <div className="text-[9px] text-stone-500">ACTIVE LOAD</div>
-                          <div className="text-xs font-black text-amber-400 mt-0.5">
+                      <div className="grid grid-cols-3 gap-2 text-center">
+                        <div className="p-2 rounded-xl bg-slate-50 border border-slate-200">
+                          <div className="text-[10px] text-slate-500">Active Load</div>
+                          <div className="text-xs font-bold text-orange-600 mt-0.5 tabular-nums">
                             {(computedPowerSummary.activeLoadKw ?? 0.35).toFixed(2)} kW
                           </div>
                         </div>
-                        <div className="p-2 rounded-xl bg-stone-950 border border-stone-800">
-                          <div className="text-[9px] text-stone-500">GRID-OFF LEFT</div>
-                          <div className="text-xs font-black text-emerald-400 mt-0.5">
+                        <div className="p-2 rounded-xl bg-slate-50 border border-slate-200">
+                          <div className="text-[10px] text-slate-500">Backup Left</div>
+                          <div className="text-xs font-bold text-emerald-600 mt-0.5 tabular-nums">
                             {computedPowerSummary.batteryCapacityKwh > 0
                               ? formatBackupDuration(computedPowerSummary.batteryRuntimeHours ?? 0)
                               : '0m'}
                           </div>
                         </div>
-                        <div className="p-2 rounded-xl bg-stone-950 border border-stone-800">
-                          <div className="text-[9px] text-stone-500">NEPA / MONTH</div>
-                          <div className="text-xs font-black text-sky-400 mt-0.5">
+                        <div className="p-2 rounded-xl bg-slate-50 border border-slate-200">
+                          <div className="text-[10px] text-slate-500">NEPA / Mo</div>
+                          <div className="text-xs font-bold text-sky-600 mt-0.5 tabular-nums">
                             ₦{computedPowerSummary.effectiveMonthlyBillNaira.toLocaleString()}
                           </div>
                         </div>
                       </div>
                       {monthlySavings > 0 && (
-                        <div className="text-[10px] font-mono text-emerald-300 bg-emerald-950/50 border border-emerald-500/30 rounded-xl px-2.5 py-1.5 text-center">
-                          ☀️ Solar saves you ₦{monthlySavings.toLocaleString()}/month · Panels mounted on your 3D roof!
+                        <div className="text-[11px] text-emerald-700 bg-emerald-50 border border-emerald-200 rounded-xl px-2.5 py-1.5 text-center font-medium">
+                          Solar saves ₦{monthlySavings.toLocaleString()}/month
                         </div>
                       )}
                       {gameState.house?.hasGenerator &&
@@ -5993,29 +6076,28 @@ export const PhoneModal: React.FC<PhoneModalProps> = ({
                         <button
                           type="button"
                           onClick={() => onServiceGenerator('BANK')}
-                          className="w-full py-1.5 rounded-xl bg-amber-400/20 hover:bg-amber-400/30 border border-amber-400/40 text-amber-200 font-mono font-bold text-[10px] cursor-pointer"
+                          className="w-full py-2 rounded-xl bg-orange-50 hover:bg-orange-100 border border-orange-200 text-orange-700 font-bold text-xs cursor-pointer"
                         >
-                          🔧 Service {gameState.house?.generatorModel === 'RIKANO_250KVA' ? 'Rikano 250kVA' : 'Home Gen'} ({Math.round(generatorHealth ?? gameState.generatorHealth ?? 100)}% HP · ₦{getGeneratorServiceCost(gameState.house?.generatorModel).toLocaleString()})
+                          Service {gameState.house?.generatorModel === 'RIKANO_250KVA' ? 'Rikano 250kVA' : 'Home Gen'} ({Math.round(generatorHealth ?? gameState.generatorHealth ?? 100)}% HP · ₦{getGeneratorServiceCost(gameState.house?.generatorModel).toLocaleString()})
                         </button>
                       )}
                     </div>
 
-                    {/* Portable EV Solar Gen Kit Card (Roadside EV Charging) */}
-                    <div className="p-3 rounded-2xl bg-gradient-to-r from-cyan-950/70 to-emerald-950/60 border border-cyan-400/40 space-y-2 shadow">
+                    <div className="p-3.5 rounded-2xl bg-sky-50 border border-sky-200 space-y-2 shadow-xs">
                       <div className="flex items-start justify-between gap-2">
                         <div>
                           <div className="flex items-center gap-1.5">
-                            <span className="text-xs font-black text-cyan-200">⚡ Portable EV Solar Gen Kit</span>
-                            <span className="px-1.5 py-0.5 rounded bg-cyan-400/15 text-cyan-300 border border-cyan-400/30 text-[8px] font-mono font-bold">
-                              ROAD CHARGER
+                            <span className="text-xs font-bold text-slate-900">Portable EV Solar Gen Kit</span>
+                            <span className="px-2 py-0.5 rounded-full bg-white text-sky-700 border border-sky-200 text-[9px] font-bold">
+                              Road Charger
                             </span>
                           </div>
-                          <div className="text-[10px] text-stone-300 mt-0.5">
-                            Foldable 1.2 kW boot solar panel + LiFePO4 pack to charge Teslas &amp; Electric Vehicles anywhere on the Lagos road for ₦0!
+                          <div className="text-[11px] text-slate-600 mt-0.5">
+                            Foldable 1.2 kW solar panel + battery pack to charge Electric Vehicles anywhere on the road.
                           </div>
                         </div>
-                        <div className="text-right shrink-0 font-mono">
-                          <div className="text-xs font-black text-emerald-300">
+                        <div className="text-right shrink-0">
+                          <div className="text-xs font-bold text-emerald-700 tabular-nums">
                             ₦{PORTABLE_SOLAR_GEN_PRICE.toLocaleString()}
                           </div>
                         </div>
@@ -6047,32 +6129,31 @@ export const PhoneModal: React.FC<PhoneModalProps> = ({
                             hasPortableSolarGen: true,
                           }));
                         }}
-                        className={`w-full py-2 rounded-xl text-[11px] font-mono font-black transition-colors cursor-pointer ${
+                        className={`w-full py-2 rounded-xl text-xs font-bold transition-colors cursor-pointer ${
                           activePortableSolarGen
-                            ? 'bg-emerald-500/20 border border-emerald-500/40 text-emerald-300 cursor-default'
-                            : 'bg-cyan-400 hover:bg-cyan-300 text-stone-950'
+                            ? 'bg-emerald-100 border border-emerald-200 text-emerald-700 cursor-default'
+                            : 'bg-sky-500 hover:bg-sky-600 text-white'
                         }`}
                       >
                         {activePortableSolarGen
-                          ? '✓ PORTABLE SOLAR GEN OWNED (FREE EV CHARGE)'
-                          : `BUY PORTABLE EV SOLAR GEN (₦${PORTABLE_SOLAR_GEN_PRICE.toLocaleString()})`}
+                          ? 'Owned — Free EV Road Charge'
+                          : `Buy Portable Solar Kit (₦${PORTABLE_SOLAR_GEN_PRICE.toLocaleString()})`}
                       </button>
                     </div>
 
-                    {/* Payment Plan Selector */}
                     <div className="space-y-1.5">
                       <div className="flex items-center justify-between">
-                        <span className="text-[10px] font-mono font-bold uppercase text-stone-400">
-                          Flexible Financing Plan
+                        <span className="text-[11px] font-bold text-slate-600">
+                          Payment Plan
                         </span>
-                        <span className="text-[10px] font-mono text-emerald-400">
+                        <span className="text-[11px] font-bold text-emerald-600 tabular-nums">
                           Bank: ₦{(gameState.bankBalanceNaira || 0).toLocaleString()}
                         </span>
                       </div>
-                      <div className="grid grid-cols-4 gap-1 bg-stone-900 p-1 rounded-xl border border-stone-800 text-[10px] font-mono font-bold">
+                      <div className="grid grid-cols-4 gap-1 bg-slate-100 p-1 rounded-xl text-[11px] font-bold">
                         {([
                           ['OUTRIGHT', 'Outright'],
-                          ['3M', '3 Mos (0%)'],
+                          ['3M', '3 Mos'],
                           ['12M', '12 Mos'],
                           ['24M', '24 Mos'],
                         ] as const).map(([key, label]) => (
@@ -6080,7 +6161,7 @@ export const PhoneModal: React.FC<PhoneModalProps> = ({
                             key={key}
                             onClick={() => setSolarPlanTerm(key)}
                             className={`py-1.5 rounded-lg cursor-pointer transition-colors ${
-                              solarPlanTerm === key ? 'bg-amber-400 text-stone-950' : 'text-stone-400 hover:text-white'
+                              solarPlanTerm === key ? 'bg-orange-500 text-white' : 'text-slate-600 hover:text-slate-900'
                             }`}
                           >
                             {label}
@@ -6089,7 +6170,6 @@ export const PhoneModal: React.FC<PhoneModalProps> = ({
                       </div>
                     </div>
 
-                    {/* Solar Packages */}
                     <div className="space-y-2">
                       {SOLAR_PACKAGE_SPECS.map((pkg) => {
                         const dueNow = getPlanCost(pkg.priceNaira);
@@ -6097,27 +6177,27 @@ export const PhoneModal: React.FC<PhoneModalProps> = ({
                         return (
                           <div
                             key={pkg.id}
-                            className={`p-3 rounded-2xl border space-y-2 shadow ${
-                              isInstalled ? 'bg-emerald-950/40 border-emerald-500/50' : 'bg-stone-900 border-stone-800'
+                            className={`p-3.5 rounded-2xl border space-y-2 shadow-xs ${
+                              isInstalled ? 'bg-emerald-50 border-emerald-200' : 'bg-white border-slate-200'
                             }`}
                           >
                             <div className="flex items-start justify-between gap-2">
                               <div>
                                 <div className="flex items-center gap-1.5 flex-wrap">
-                                  <span className="text-xs font-black text-white">{pkg.name}</span>
-                                  <span className="px-1.5 py-0.5 rounded bg-amber-400/15 text-amber-300 border border-amber-400/30 text-[8px] font-mono font-bold">
+                                  <span className="text-xs font-bold text-slate-900">{pkg.name}</span>
+                                  <span className="px-2 py-0.5 rounded-full bg-orange-50 text-orange-700 border border-orange-200 text-[9px] font-bold">
                                     {pkg.badge}
                                   </span>
                                 </div>
-                                <div className="text-[10px] text-stone-400 mt-0.5">
+                                <div className="text-[11px] text-slate-500 mt-0.5">
                                   {pkg.capacityLabel} · -{pkg.billReductionPercent}% NEPA · {pkg.evChargeRateLabel}
                                 </div>
                               </div>
-                              <div className="text-right shrink-0 font-mono">
-                                <div className="text-xs font-black text-emerald-400">
+                              <div className="text-right shrink-0">
+                                <div className="text-xs font-bold text-emerald-600 tabular-nums">
                                   ₦{dueNow.toLocaleString()}
                                 </div>
-                                <div className="text-[9px] text-stone-500">
+                                <div className="text-[10px] text-slate-400">
                                   {solarPlanTerm === 'OUTRIGHT' ? 'One-time' : '1st Deposit'}
                                 </div>
                               </div>
@@ -6125,31 +6205,30 @@ export const PhoneModal: React.FC<PhoneModalProps> = ({
                             <button
                               onClick={() => handleBuySolarPackage(pkg)}
                               disabled={isInstalled}
-                              className={`w-full py-2 rounded-xl text-[11px] font-mono font-black transition-colors cursor-pointer ${
+                              className={`w-full py-2 rounded-xl text-xs font-bold transition-colors cursor-pointer ${
                                 isInstalled
-                                  ? 'bg-emerald-500/20 border border-emerald-500/40 text-emerald-300'
-                                  : 'bg-emerald-500 hover:bg-emerald-400 text-stone-950'
+                                  ? 'bg-emerald-100 border border-emerald-200 text-emerald-700'
+                                  : 'bg-emerald-500 hover:bg-emerald-600 text-white'
                               }`}
                             >
                               {isInstalled
-                                ? '✓ INSTALLED AT YOUR LAGOS HOME'
-                                : `INSTALL FOR HOME (₦${dueNow.toLocaleString()})`}
+                                ? 'Installed at Home'
+                                : `Install Package (₦${dueNow.toLocaleString()})`}
                             </button>
                           </div>
                         );
                       })}
                     </div>
 
-                    {/* Wall MPPT Charge Controller & 1–6 Battery Bank */}
-                    <div className="p-3.5 rounded-2xl bg-stone-900 border border-emerald-400/40 space-y-2.5 shadow">
+                    <div className="p-3.5 rounded-2xl bg-white border border-slate-200 space-y-2.5 shadow-xs">
                       <div className="flex items-start justify-between gap-2">
                         <div>
-                          <div className="text-xs font-black text-emerald-300">🔋 Wall MPPT &amp; Battery Bank (1–6 Units)</div>
-                          <div className="text-[10px] text-stone-400 mt-0.5">
-                            Mounted physically inside your home with the Wall MPPT controller. Add up to {MAX_SOLAR_BATTERIES} batteries for deeper overnight storage &amp; EV boost.
+                          <div className="text-xs font-bold text-slate-900">Wall MPPT &amp; Battery Bank</div>
+                          <div className="text-[11px] text-slate-500 mt-0.5">
+                            Add up to {MAX_SOLAR_BATTERIES} batteries for deeper overnight storage.
                           </div>
                         </div>
-                        <span className="px-2 py-0.5 rounded-lg bg-emerald-500/15 border border-emerald-400/40 text-emerald-300 font-mono font-black text-[10px] shrink-0">
+                        <span className="px-2 py-0.5 rounded-full bg-emerald-50 border border-emerald-200 text-emerald-700 font-bold text-[11px] shrink-0">
                           {solarBatteryCount}/{MAX_SOLAR_BATTERIES}
                         </span>
                       </div>
@@ -6164,15 +6243,15 @@ export const PhoneModal: React.FC<PhoneModalProps> = ({
                             <div
                               key={chem}
                               className={`p-2.5 rounded-xl border space-y-1.5 ${
-                                isSelectedChem ? 'bg-emerald-950/40 border-emerald-400/50' : 'bg-stone-950 border-stone-800'
+                                isSelectedChem ? 'bg-emerald-50 border-emerald-200' : 'bg-slate-50 border-slate-200'
                               }`}
                             >
-                              <div className="text-[11px] font-black text-white leading-tight">{spec.shortName}</div>
-                              <div className="text-[9px] font-mono text-stone-400">
-                                {spec.kwhPerBattery} kWh/unit · +{formatBackupDuration(spec.kwhPerBattery / Math.max(0.08, computedPowerSummary.activeLoadKw ?? 0.35))} @ {(computedPowerSummary.activeLoadKw ?? 0.35).toFixed(2)}kW
+                              <div className="text-xs font-bold text-slate-900 leading-tight">{spec.shortName}</div>
+                              <div className="text-[10px] text-slate-500">
+                                {spec.kwhPerBattery} kWh · +{formatBackupDuration(spec.kwhPerBattery / Math.max(0.08, computedPowerSummary.activeLoadKw ?? 0.35))}
                               </div>
-                              <div className="text-xs font-mono font-black text-emerald-300">
-                                ₦{spec.pricePerUnitNaira.toLocaleString()}/unit
+                              <div className="text-xs font-bold text-emerald-600 tabular-nums">
+                                ₦{spec.pricePerUnitNaira.toLocaleString()}
                               </div>
                               <button
                                 type="button"
@@ -6181,9 +6260,9 @@ export const PhoneModal: React.FC<PhoneModalProps> = ({
                                   const ok = onUpgradeSolarBattery?.(chem, nextCount, 'BANK');
                                   if (ok) soundEngine.playUpgradeChime();
                                 }}
-                                className="w-full py-1.5 rounded-lg bg-emerald-400 hover:bg-emerald-300 disabled:bg-stone-800 disabled:text-stone-500 text-stone-950 font-black text-[10px] font-mono cursor-pointer"
+                                className="w-full py-1.5 rounded-lg bg-emerald-500 hover:bg-emerald-600 disabled:bg-slate-200 disabled:text-slate-400 text-white font-bold text-[11px] cursor-pointer"
                               >
-                                {atMax ? 'MAX 6/6 FULL' : `ADD UNIT (${solarBatteryCount + 1}/6)`}
+                                {atMax ? 'Max 6/6 Full' : `Add (${solarBatteryCount + 1}/6)`}
                               </button>
                             </div>
                           );
@@ -6192,34 +6271,34 @@ export const PhoneModal: React.FC<PhoneModalProps> = ({
                     </div>
                   </div>
                 ) : (
-                  <div className="flex-1 overflow-y-auto bg-gradient-to-b from-slate-950 via-stone-950 to-indigo-950/30 p-3.5 space-y-3.5">
-                    <div className="p-4 rounded-2xl bg-gradient-to-br from-blue-600/20 via-stone-900 to-indigo-950/60 border border-blue-400/35 shadow-lg space-y-2">
+                  <div className="flex-1 overflow-y-auto bg-slate-50 p-3.5 space-y-3">
+                    <div className="p-4 rounded-2xl bg-gradient-to-br from-sky-50 to-white border border-sky-200 shadow-xs space-y-2">
                       <div className="flex items-center justify-between">
                         <div className="flex items-center gap-2">
-                          <div className="w-8 h-8 rounded-xl bg-gradient-to-br from-blue-500 to-indigo-600 flex items-center justify-center shadow">
-                            <GraduationCap className="w-4.5 h-4.5 text-white" />
+                          <div className="w-8 h-8 rounded-xl bg-sky-500 flex items-center justify-center shadow-xs">
+                            <GraduationCap className="w-4 h-4 text-white" />
                           </div>
                           <div>
-                            <div className="text-xs font-black text-white">All Good Schools (AGS)</div>
-                            <div className="text-[10px] font-mono text-sky-400">Student &amp; Parent Portal</div>
+                            <div className="text-xs font-bold text-slate-900">All Good Schools (AGS)</div>
+                            <div className="text-[10px] text-sky-600 font-semibold">Student &amp; Parent Portal</div>
                           </div>
                         </div>
                         <a
                           href={targetUrl}
                           target="_blank"
                           rel="noopener noreferrer"
-                          className="px-2.5 py-1 rounded-lg bg-blue-500 hover:bg-blue-400 text-white text-[10px] font-black font-mono flex items-center gap-1"
+                          className="px-2.5 py-1 rounded-lg bg-sky-500 hover:bg-sky-600 text-white text-[10px] font-bold flex items-center gap-1"
                         >
-                          <span>Visit Site</span>
+                          <span>Site</span>
                           <ExternalLink className="w-2.5 h-2.5" />
                         </a>
                       </div>
-                      <p className="text-[11px] text-stone-300 leading-relaxed">
-                        Manage term fees, report cards, attendance, and Lagos school announcements in one place.
+                      <p className="text-[11px] text-slate-600 leading-relaxed">
+                        Check term fees, report cards, attendance, and school announcements.
                       </p>
                     </div>
 
-                    <div className="grid grid-cols-3 gap-1 bg-stone-900 p-1 rounded-xl border border-stone-800 text-[10px] font-mono font-bold">
+                    <div className="grid grid-cols-3 gap-1 bg-slate-100 p-1 rounded-xl text-[11px] font-bold">
                       {([
                         ['OVERVIEW', 'Overview'],
                         ['PORTAL', 'Results'],
@@ -6229,7 +6308,7 @@ export const PhoneModal: React.FC<PhoneModalProps> = ({
                           key={key}
                           onClick={() => setAgsTab(key)}
                           className={`py-1.5 rounded-lg cursor-pointer ${
-                            agsTab === key ? 'bg-blue-600 text-white' : 'text-stone-400 hover:text-white'
+                            agsTab === key ? 'bg-sky-500 text-white' : 'text-slate-500 hover:text-slate-900'
                           }`}
                         >
                           {label}
@@ -6238,19 +6317,19 @@ export const PhoneModal: React.FC<PhoneModalProps> = ({
                     </div>
 
                     {agsTab === 'OVERVIEW' && (
-                      <div className="space-y-2 text-xs text-stone-300">
-                        <div className="p-3 rounded-xl bg-stone-900 border border-stone-800 space-y-1">
-                          <div className="font-bold text-white flex items-center gap-1.5">
-                            <CheckCircle2 className="w-3.5 h-3.5 text-emerald-400" />
+                      <div className="space-y-2 text-xs text-slate-600">
+                        <div className="p-3.5 rounded-2xl bg-white border border-slate-200 space-y-1 shadow-xs">
+                          <div className="font-bold text-slate-900 flex items-center gap-1.5">
+                            <CheckCircle2 className="w-4 h-4 text-emerald-500" />
                             <span>Second Term Active · Ikeja Campus</span>
                           </div>
-                          <p className="text-[11px] text-stone-400">
-                            Morning bus drop-off closes 7:45 AM. PTA Digital Fee Receipts enabled.
+                          <p className="text-[11px] text-slate-500">
+                            Morning drop-off closes 7:45 AM. Digital fee receipts enabled.
                           </p>
                         </div>
-                        <div className="p-3 rounded-xl bg-stone-900 border border-stone-800 space-y-1">
-                          <div className="font-bold text-amber-300">Attendance Summary</div>
-                          <div className="text-[11px] font-mono text-stone-300">Present: 42 / 44 Days (95.4%)</div>
+                        <div className="p-3.5 rounded-2xl bg-white border border-slate-200 space-y-1 shadow-xs">
+                          <div className="font-bold text-orange-600">Attendance Summary</div>
+                          <div className="text-xs text-slate-700 font-medium">Present: 42 / 44 Days (95.4%)</div>
                         </div>
                       </div>
                     )}
@@ -6265,10 +6344,10 @@ export const PhoneModal: React.FC<PhoneModalProps> = ({
                         ].map((row) => (
                           <div
                             key={row.subject}
-                            className="p-2.5 rounded-xl bg-stone-900 border border-stone-800 flex items-center justify-between text-xs font-mono"
+                            className="p-3 rounded-2xl bg-white border border-slate-200 flex items-center justify-between text-xs shadow-xs"
                           >
-                            <span className="text-stone-200">{row.subject}</span>
-                            <span className="text-emerald-400 font-bold">
+                            <span className="text-slate-800 font-medium">{row.subject}</span>
+                            <span className="text-emerald-600 font-bold tabular-nums">
                               {row.score} ({row.grade})
                             </span>
                           </div>
@@ -6277,13 +6356,13 @@ export const PhoneModal: React.FC<PhoneModalProps> = ({
                     )}
 
                     {agsTab === 'FEES' && (
-                      <div className="p-3 rounded-2xl bg-stone-900 border border-stone-800 space-y-2.5">
+                      <div className="p-3.5 rounded-2xl bg-white border border-slate-200 space-y-3 shadow-xs">
                         <div className="flex items-center justify-between">
                           <div>
-                            <div className="text-xs font-bold text-white">Term Tuition &amp; Bus Levy</div>
-                            <div className="text-[10px] text-stone-400 font-mono">Official AGS Receipt</div>
+                            <div className="text-xs font-bold text-slate-900">Term Tuition &amp; Bus Levy</div>
+                            <div className="text-[11px] text-slate-500">Official AGS Receipt</div>
                           </div>
-                          <div className="text-sm font-black font-mono text-emerald-400">₦15,000</div>
+                          <div className="text-sm font-bold text-emerald-600 tabular-nums">₦15,000</div>
                         </div>
                         <button
                           onClick={() => {
@@ -6311,31 +6390,30 @@ export const PhoneModal: React.FC<PhoneModalProps> = ({
                               addFeedMessage('🎓 AGS PORTAL: Paid ₦15,000 school fees successfully!');
                             }
                           }}
-                          className="w-full py-2 rounded-xl bg-blue-600 hover:bg-blue-500 text-white text-xs font-mono font-black cursor-pointer"
+                          className="w-full py-2.5 rounded-xl bg-sky-500 hover:bg-sky-600 text-white text-xs font-bold cursor-pointer"
                         >
-                          PAY ₦15,000 TERM FEE
+                          Pay ₦15,000 Term Fee
                         </button>
                       </div>
                     )}
                   </div>
                 )}
 
-                {/* In-Phone View Status Ribbon */}
-                <div className="h-7 bg-stone-950 border-t border-stone-800 px-3 flex items-center justify-between text-[10px] text-stone-400 shrink-0 select-none">
+                <div className="h-8 bg-white border-t border-slate-200 px-3 flex items-center justify-between text-[11px] text-slate-500 shrink-0 select-none">
                   <div className="flex items-center gap-1.5 truncate">
-                    <span className="w-1.5 h-1.5 rounded-full bg-emerald-400 shrink-0" />
-                    <span className="truncate">
-                      {isAgs ? '🎓 All Good Schools (AGS) Portal' : '☀️ SolarFirst Clean Energy & Inverters'}
+                    <span className="w-2 h-2 rounded-full bg-emerald-500 shrink-0" />
+                    <span className="truncate font-medium">
+                      {isAgs ? 'All Good Schools Portal' : 'SolarFirst Clean Energy'}
                     </span>
                   </div>
                   <a
                     href={targetUrl}
                     target="_blank"
                     rel="noopener noreferrer"
-                    className="text-amber-400 hover:text-amber-300 flex items-center gap-1 shrink-0 font-medium font-mono"
+                    className="text-sky-600 hover:text-sky-700 flex items-center gap-1 shrink-0 font-semibold"
                   >
-                    <span>Direct Web</span>
-                    <ExternalLink className="w-2.5 h-2.5" />
+                    <span>Open Web</span>
+                    <ExternalLink className="w-3 h-3" />
                   </a>
                 </div>
               </div>
@@ -6346,57 +6424,54 @@ export const PhoneModal: React.FC<PhoneModalProps> = ({
           {/* TUNDEHEADBUTT (LAGOS STREET GIST & LIVE PLAYER NEWS)    */}
           {/* ======================================================== */}
           {activeApp === 'TUNDAHEADBUTT' && (
-            <div className="flex-1 flex flex-col bg-[#0A0A0F] text-white overflow-hidden">
-              {/* Clean Phone App Header (Zero Right-Edge Clipping) */}
-              <div className="bg-[#14141C] border-b border-white/10 px-3.5 py-2.5 flex items-center justify-between gap-2 shrink-0">
+            <div className="flex-1 flex flex-col bg-slate-50 text-slate-900 overflow-hidden">
+              <div className="bg-white border-b border-slate-200 px-3.5 py-2.5 flex items-center justify-between gap-2 shrink-0">
                 <div className="flex items-center gap-2.5 min-w-0">
                   <button
                     onClick={() => setActiveApp('HOME')}
                     aria-label="Back to Phone Home"
-                    className="w-8 h-8 rounded-full bg-white/5 hover:bg-white/10 border border-white/10 flex items-center justify-center text-stone-300 hover:text-white transition-colors shrink-0 active:scale-95"
+                    className="w-8 h-8 rounded-xl bg-slate-100 hover:bg-slate-200 flex items-center justify-center text-slate-700 transition-colors shrink-0 cursor-pointer"
                   >
                     <ChevronLeft className="w-4 h-4" />
                   </button>
-                  <div className="w-9 h-9 rounded-full bg-gradient-to-tr from-amber-500 via-rose-500 to-red-600 flex items-center justify-center text-xs font-black tracking-tight border border-amber-300/70 shrink-0 shadow-md">
+                  <div className="w-9 h-9 rounded-full bg-gradient-to-tr from-orange-500 to-rose-500 text-white flex items-center justify-center text-xs font-black tracking-tight shrink-0 shadow-xs">
                     TH
                   </div>
                   <div className="min-w-0">
                     <div className="flex items-center gap-1.5">
-                      <span className="font-['Bungee'] text-[11px] text-amber-300 tracking-wide truncate">
-                        TUNDAHEADBUTT
+                      <span className="font-bold text-xs text-slate-900 truncate">
+                        TundeHeadbutt
                       </span>
                       <span className="w-3.5 h-3.5 rounded-full bg-sky-500 text-white flex items-center justify-center text-[8px] font-bold shrink-0">
                         ✓
                       </span>
                     </div>
-                    <p className="text-[10px] text-stone-400 font-mono truncate">
-                      @tundaheadbut • 5.4M Followers
+                    <p className="text-[10px] text-slate-500 truncate">
+                      @tundaheadbut · 5.4M Followers
                     </p>
                   </div>
                 </div>
 
                 <button
                   onClick={onClose}
-                  className="px-2.5 py-1.5 rounded-full bg-white/5 hover:bg-white/10 border border-white/10 text-stone-300 hover:text-white text-[11px] font-bold flex items-center gap-1 shrink-0 transition-colors active:scale-95"
+                  className="px-2.5 py-1.5 rounded-xl bg-slate-100 hover:bg-slate-200 text-slate-700 text-xs font-semibold flex items-center gap-1 shrink-0 transition-colors cursor-pointer"
                 >
                   <X className="w-3.5 h-3.5" />
                   <span>Close</span>
                 </button>
               </div>
 
-              {/* Slim Tagline Sub-Bar */}
-              <div className="bg-[#101018] border-b border-white/10 px-4 py-2 flex items-center justify-between gap-2 shrink-0">
-                <span className="text-[10.5px] text-stone-300 font-medium truncate">
-                  King of Lagos Street Gist • <span className="text-amber-300 font-semibold">#1 Blog in 9JA</span>
+              <div className="bg-orange-50 border-b border-orange-100 px-3.5 py-2 flex items-center justify-between gap-2 shrink-0">
+                <span className="text-[11px] text-slate-700 font-medium truncate">
+                  Lagos Street Gist · <span className="text-orange-600 font-bold">#1 Blog in 9ja</span>
                 </span>
-                <span className="inline-flex items-center gap-1.5 px-2 py-0.5 rounded-full bg-emerald-500/10 border border-emerald-500/30 text-[9px] font-mono font-bold text-emerald-300 shrink-0">
-                  <span className="w-1.5 h-1.5 rounded-full bg-emerald-400" />
-                  LIVE FEED
+                <span className="inline-flex items-center gap-1.5 px-2 py-0.5 rounded-full bg-emerald-100 text-[10px] font-bold text-emerald-700 shrink-0">
+                  <span className="w-1.5 h-1.5 rounded-full bg-emerald-500" />
+                  Live
                 </span>
               </div>
 
-              {/* Dual Feed List: Live Player-Reactive Headlines + Curated Lagos Street Gist */}
-              <div className="flex-1 overflow-y-auto px-3.5 py-3.5 space-y-3.5">
+              <div className="flex-1 overflow-y-auto px-3.5 py-3 space-y-3">
                 {combinedTundaFeed.map((post) => {
                   const isLiked = !!tundaLiked[post.id];
                   const likes = tundaLikesCount[post.id] ?? post.baseLikes;
@@ -6405,67 +6480,62 @@ export const PhoneModal: React.FC<PhoneModalProps> = ({
                   return (
                     <article
                       key={post.id}
-                      className={`bg-[#14141C] rounded-2xl p-3.5 border flex flex-col gap-2.5 shadow-lg ${
+                      className={`bg-white rounded-2xl p-3.5 border flex flex-col gap-2.5 shadow-xs ${
                         post.isDynamic
-                          ? 'border-amber-400/35 ring-1 ring-amber-400/10'
-                          : 'border-white/10'
+                          ? 'border-orange-300 ring-1 ring-orange-100'
+                          : 'border-slate-200'
                       }`}
                     >
-                      {/* 1. Meta Row */}
-                      <div className="flex items-center justify-between gap-2 text-[9.5px] font-mono">
+                      <div className="flex items-center justify-between gap-2 text-[10px]">
                         <div className="flex items-center gap-1.5 min-w-0">
                           <span
-                            className={`px-2 py-0.5 rounded-full border text-[8.5px] font-bold uppercase tracking-wide shrink-0 ${catStyle.pillClass}`}
+                            className={`px-2 py-0.5 rounded-full border text-[9px] font-bold uppercase tracking-wide shrink-0 ${catStyle.pillClass}`}
                           >
                             {post.category}
                           </span>
                           {post.statusBadge && (
                             <span
-                              className={`px-1.5 py-0.5 rounded-md text-[8px] font-bold uppercase tracking-wider shrink-0 ${
+                              className={`px-2 py-0.5 rounded-full text-[9px] font-bold uppercase shrink-0 ${
                                 post.statusBadge === 'BREAKING • LIVE'
-                                  ? 'bg-rose-500/20 text-rose-300 border border-rose-500/35'
+                                  ? 'bg-rose-50 text-rose-700 border border-rose-200'
                                   : post.statusBadge === 'SPOTTED'
-                                  ? 'bg-amber-400/15 text-amber-300 border border-amber-400/30'
-                                  : 'bg-white/5 text-stone-300 border border-white/10'
+                                  ? 'bg-orange-50 text-orange-700 border border-orange-200'
+                                  : 'bg-slate-100 text-slate-600 border border-slate-200'
                               }`}
                             >
                               {post.statusBadge}
                             </span>
                           )}
                         </div>
-                        <span className="text-stone-400 truncate text-right">
-                          {post.timeLabel} • {post.location}
+                        <span className="text-slate-400 truncate text-right">
+                          {post.timeLabel} · {post.location}
                         </span>
                       </div>
 
-                      {/* 2. Headline (Max 2 Lines, Bold High-Contrast) */}
-                      <h3 className="text-[13px] font-bold text-stone-50 leading-snug line-clamp-2">
+                      <h3 className="text-[13px] font-bold text-slate-900 leading-snug line-clamp-2">
                         {post.title}
                       </h3>
 
-                      {/* 3. Concise 2-Sentence Street Gist */}
-                      <p className="text-[11px] text-stone-300 leading-relaxed">
+                      <p className="text-xs text-slate-600 leading-relaxed">
                         {post.content}
                       </p>
 
-                      {/* 4. Compact Inset Street Comments Box */}
                       {post.comments.length > 0 && (
-                        <div className="bg-[#0A0A0F] rounded-xl px-3 py-2 border border-white/5 space-y-1.5">
-                          <div className="text-[8.5px] font-mono text-stone-400 font-bold uppercase tracking-wider flex items-center gap-1">
-                            <MessageCircle className="w-2.5 h-2.5 text-amber-400/80" />
-                            <span>Street Replies</span>
+                        <div className="bg-slate-50 rounded-xl px-3 py-2 border border-slate-200 space-y-1">
+                          <div className="text-[10px] text-slate-500 font-bold flex items-center gap-1">
+                            <MessageCircle className="w-3 h-3 text-orange-500" />
+                            <span>Replies</span>
                           </div>
                           {post.comments.slice(0, 2).map((c, ci) => (
-                            <div key={ci} className="text-[10px] text-stone-300 leading-snug">
-                              <span className="font-semibold text-amber-300">{c.user} </span>
-                              <span className="text-stone-300">{c.text}</span>
+                            <div key={ci} className="text-[11px] text-slate-700 leading-snug">
+                              <span className="font-bold text-slate-900">{c.user} </span>
+                              <span>{c.text}</span>
                             </div>
                           ))}
                         </div>
                       )}
 
-                      {/* 5. Footer Action Bar */}
-                      <div className="flex items-center justify-between pt-2 border-t border-white/10 text-[10px] font-mono">
+                      <div className="flex items-center justify-between pt-2 border-t border-slate-100 text-xs">
                         <button
                           onClick={() => {
                             soundEngine.playCoin();
@@ -6474,13 +6544,13 @@ export const PhoneModal: React.FC<PhoneModalProps> = ({
                               boostSocialFun(6, '📱 TUNDEHEADBUTT: Street gist reaction boosted +6 Fun!');
                             }
                           }}
-                          className={`flex items-center gap-1.5 px-2.5 py-1 rounded-lg border transition-all active:scale-95 ${
+                          className={`flex items-center gap-1.5 px-2.5 py-1 rounded-xl border transition-all cursor-pointer ${
                             isLiked
-                              ? 'bg-rose-500/20 border-rose-500/50 text-rose-300'
-                              : 'bg-white/5 border-white/10 text-stone-300 hover:text-white hover:bg-white/10'
+                              ? 'bg-rose-50 border-rose-200 text-rose-600'
+                              : 'bg-slate-50 border-slate-200 text-slate-600 hover:bg-slate-100'
                           }`}
                         >
-                          <Heart className={`w-3 h-3 ${isLiked ? 'fill-rose-400 text-rose-400' : ''}`} />
+                          <Heart className={`w-3.5 h-3.5 ${isLiked ? 'fill-rose-500 text-rose-500' : ''}`} />
                           <span className="tabular-nums font-bold">{formatCompactCount(likes)}</span>
                         </button>
 
@@ -6489,10 +6559,10 @@ export const PhoneModal: React.FC<PhoneModalProps> = ({
                             soundEngine.playHorn(false);
                             boostSocialFun(8, `📢 TUNDEHEADBUTT SHARED: "${post.title}" (+8 Fun!)`);
                           }}
-                          className="flex items-center gap-1.5 px-3 py-1 rounded-lg bg-amber-400/15 hover:bg-amber-400/25 border border-amber-400/35 text-amber-300 active:scale-95 text-[10px] font-bold transition-colors"
+                          className="flex items-center gap-1.5 px-3 py-1 rounded-xl bg-orange-50 hover:bg-orange-100 border border-orange-200 text-orange-700 text-xs font-bold transition-colors cursor-pointer"
                         >
-                          <Share2 className="w-3 h-3" />
-                          <span>Share Gossip</span>
+                          <Share2 className="w-3.5 h-3.5" />
+                          <span>Share</span>
                         </button>
                       </div>
                     </article>
@@ -6535,21 +6605,21 @@ export const PhoneModal: React.FC<PhoneModalProps> = ({
             );
 
             return (
-              <div className="flex-1 bg-stone-950 flex flex-col overflow-hidden">
-                <div className="h-12 border-b border-stone-800 px-4 flex items-center justify-between gap-2 shrink-0 bg-gradient-to-r from-teal-950/60 to-stone-950">
+              <div className="flex-1 bg-slate-50 text-slate-900 flex flex-col overflow-hidden">
+                <div className="h-12 bg-white border-b border-slate-200 px-3.5 flex items-center justify-between gap-2 shrink-0">
                   <div className="flex items-center gap-2.5">
                     <button
                       onClick={() => {
                         if (selectedContact || isSupplierSelected) setSelectedContactId(null);
                         else setActiveApp('HOME');
                       }}
-                      className="cursor-pointer"
+                      className="w-8 h-8 rounded-xl bg-slate-100 hover:bg-slate-200 flex items-center justify-center text-slate-700 cursor-pointer"
                     >
-                      <ArrowLeft className="w-5 h-5 text-stone-300" />
+                      <ArrowLeft className="w-4 h-4" />
                     </button>
                     <div>
-                      <h2 className="font-black text-sm text-teal-300">Contacts &amp; Friends</h2>
-                      <div className="text-[9px] font-mono text-stone-400">
+                      <h2 className="font-bold text-sm text-slate-900">Contacts</h2>
+                      <div className="text-[11px] text-slate-500">
                         {encounteredList.length + (supplierUnlocked ? 1 : 0)}/{NAMED_MAP_NPCS.length + (supplierUnlocked ? 1 : 0)} Saved · {friendsList.length} Friends
                       </div>
                     </div>
@@ -6558,40 +6628,40 @@ export const PhoneModal: React.FC<PhoneModalProps> = ({
 
                 {isSupplierSelected ? (
                   <div className="flex-1 p-3.5 overflow-y-auto space-y-3">
-                    <div className="p-3.5 bg-gradient-to-br from-rose-950/70 to-stone-900 border border-rose-500/50 rounded-2xl flex items-center gap-3">
-                      <div className="w-12 h-12 rounded-2xl bg-rose-500/20 border border-rose-400/50 flex items-center justify-center text-3xl shrink-0">
+                    <div className="p-3.5 bg-white border border-rose-200 rounded-2xl shadow-xs flex items-center gap-3">
+                      <div className="w-12 h-12 rounded-2xl bg-rose-50 border border-rose-200 flex items-center justify-center text-2xl shrink-0">
                         🕶️
                       </div>
                       <div className="min-w-0 flex-1">
                         <div className="flex items-center gap-1.5 flex-wrap">
-                          <span className="font-black text-white text-sm">Alhaji Musa (Supplier)</span>
-                          <span className="px-1.5 py-0.5 rounded bg-rose-500/25 border border-rose-400/50 text-rose-200 text-[9px] font-mono font-black">
-                            MUILOX CONNECT
+                          <span className="font-bold text-slate-900 text-sm">Alhaji Musa</span>
+                          <span className="px-2 py-0.5 rounded-full bg-rose-50 border border-rose-200 text-rose-700 text-[10px] font-bold">
+                            Supplier
                           </span>
                         </div>
-                        <div className="text-[10px] font-mono text-stone-400">+234-809-GHOST · Encrypted SMS</div>
+                        <div className="text-[11px] text-slate-500">+234-809-GHOST · Encrypted SMS</div>
                       </div>
                     </div>
 
-                    <div className="p-3 bg-stone-900 border border-stone-800 rounded-2xl space-y-1.5">
-                      <div className="flex justify-between text-xs font-mono">
-                        <span className="text-stone-400">Supplier Trust</span>
-                        <span className="font-black text-amber-300">{supplierTrust}/100</span>
+                    <div className="p-3.5 bg-white border border-slate-200 rounded-2xl shadow-xs space-y-2">
+                      <div className="flex justify-between text-xs">
+                        <span className="text-slate-500 font-medium">Supplier Trust</span>
+                        <span className="font-bold text-orange-600 tabular-nums">{supplierTrust}/100</span>
                       </div>
-                      <div className="h-2 rounded-full bg-stone-950 overflow-hidden border border-stone-800">
+                      <div className="h-2 rounded-full bg-slate-100 overflow-hidden">
                         <div
-                          className={`h-full transition-all ${supplierTrust >= 50 ? 'bg-emerald-400' : 'bg-amber-400'}`}
+                          className={`h-full transition-all ${supplierTrust >= 50 ? 'bg-emerald-500' : 'bg-orange-500'}`}
                           style={{ width: `${Math.min(100, supplierTrust)}%` }}
                         />
                       </div>
                       {supplierTrust < 50 ? (
-                        <p className="text-[11px] text-amber-200 leading-snug pt-1">
-                          &ldquo;Rico told me you&apos;re coming. Run the test errand to{' '}
-                          <strong>{supplierErrand?.stopName || 'the assigned bus stop'}</strong> first before I text you drop pins.&rdquo;
+                        <p className="text-xs text-slate-600 leading-snug pt-0.5">
+                          &ldquo;Run the test errand to{' '}
+                          <strong className="text-slate-900">{supplierErrand?.stopName || 'the assigned stop'}</strong> first before I text drop pins.&rdquo;
                         </p>
                       ) : (
-                        <p className="text-[11px] text-emerald-300 leading-snug pt-1">
-                          &ldquo;You move clean! Text me your cart of items below and I&apos;ll send a hidden Drop Pin location.&rdquo;
+                        <p className="text-xs text-emerald-700 leading-snug pt-0.5">
+                          &ldquo;You move clean! Text your order below and I&apos;ll send a hidden Drop Pin.&rdquo;
                         </p>
                       )}
                     </div>
@@ -6602,16 +6672,16 @@ export const PhoneModal: React.FC<PhoneModalProps> = ({
                       const pinZ = isPickup ? (supplierErrand.pickupZ ?? 1940) : supplierErrand.z;
                       const pinLabel = isPickup ? 'Oshodi Market Alley Pickup' : supplierErrand.stopName;
                       return (
-                        <div className="p-3 bg-amber-950/40 border border-amber-400/50 rounded-2xl space-y-2">
-                          <div className="text-xs font-black text-amber-300">
+                        <div className="p-3.5 bg-orange-50 border border-orange-200 rounded-2xl space-y-2">
+                          <div className="text-xs font-bold text-orange-800">
                             {isPickup
-                              ? '📦 Step 1: Oshodi Test Package Pickup (1940m)'
-                              : `📦 Step 2: Deliver Package to ${supplierErrand.stopName}`}
+                              ? 'Step 1: Oshodi Test Pickup (1940m)'
+                              : `Step 2: Deliver to ${supplierErrand.stopName}`}
                           </div>
-                          <p className="text-[11px] text-stone-300">
+                          <p className="text-xs text-slate-700 leading-snug">
                             {isPickup
-                              ? 'Drive or take OutDrive to Oshodi Market Alley (x: -15.5m, z: 1940m) and walk up to collect the sealed test parcel.'
-                              : `Head to ${supplierErrand.stopName} (${supplierErrand.z}m) and drop off the parcel to earn Alhaji Musa's trust + ₦${supplierErrand.rewardNaira.toLocaleString()}.`}
+                              ? 'Go to Oshodi Market Alley (1940m) and walk up to collect the sealed test parcel.'
+                              : `Drop off the parcel at ${supplierErrand.stopName} (${supplierErrand.z}m) to earn trust + ₦${supplierErrand.rewardNaira.toLocaleString()}.`}
                           </p>
                           {onPinWorldCoords && (
                             <button
@@ -6626,10 +6696,10 @@ export const PhoneModal: React.FC<PhoneModalProps> = ({
                                 });
                                 onClose();
                               }}
-                              className="w-full py-2 rounded-xl bg-amber-400 hover:bg-amber-300 text-stone-950 font-black text-xs flex items-center justify-center gap-1.5 cursor-pointer"
+                              className="w-full py-2.5 rounded-xl bg-orange-500 hover:bg-orange-600 text-white font-bold text-xs flex items-center justify-center gap-1.5 cursor-pointer"
                             >
                               <Navigation className="w-3.5 h-3.5" />
-                              <span>PIN {isPickup ? 'OSHODI PICKUP' : 'ERRAND DROP'} ON GPS</span>
+                              <span>Pin {isPickup ? 'Oshodi Pickup' : 'Errand Drop'} on GPS</span>
                             </button>
                           )}
                         </div>
@@ -6643,28 +6713,27 @@ export const PhoneModal: React.FC<PhoneModalProps> = ({
                       const isOshodiReady = oshodiCooldownRemaining === 0 && !oshodiCourierRun?.active;
                       return (
                         <div className="space-y-2.5">
-                          {/* Mode 1: High-Risk Monthly Oshodi Courier Run */}
-                          <div className="p-3 bg-gradient-to-br from-rose-950/60 to-stone-900 border border-rose-500/45 rounded-2xl space-y-2">
+                          <div className="p-3.5 bg-white border border-rose-200 rounded-2xl shadow-xs space-y-2">
                             <div className="flex items-center justify-between gap-2">
-                              <span className="text-xs font-black text-rose-200">
-                                🚛 Monthly High-Risk Oshodi Courier
+                              <span className="text-xs font-bold text-slate-900">
+                                Monthly Oshodi Courier
                               </span>
-                              <span className="text-[10px] font-mono font-black text-emerald-300">
+                              <span className="text-[11px] font-bold text-emerald-700 tabular-nums">
                                 ₦{(OSHODI_COURIER_PAYOUT_MIN_NGN / 1000).toFixed(0)}k–₦{(OSHODI_COURIER_PAYOUT_MAX_NGN / 1_000_000).toFixed(1)}M
                               </span>
                             </div>
-                            <p className="text-[10.5px] text-stone-300 leading-snug">
-                              Drive to Oshodi Market to pick up a heavy sealed package and run Lagos corridors across NDLAE checkpoints. Once every {OSHODI_COURIER_COOLDOWN_DAYS} days · Must drive yourself!
+                            <p className="text-xs text-slate-600 leading-snug">
+                              Pick up a heavy sealed package at Oshodi and drive past checkpoints. Once every {OSHODI_COURIER_COOLDOWN_DAYS} days.
                             </p>
                             {oshodiCourierRun && oshodiCourierRun.active && !oshodiCourierRun.completed ? (
-                              <div className="p-2.5 rounded-xl bg-stone-950 border border-amber-400/55 space-y-2">
-                                <div className="text-[11px] font-black text-amber-300">
+                              <div className="p-2.5 rounded-xl bg-orange-50 border border-orange-200 space-y-2">
+                                <div className="text-xs font-bold text-orange-800">
                                   {oshodiCourierRun.phase === 'PICKUP_OSHODI'
-                                    ? `📍 Step 1: Collect Heavy Crate at ${oshodiCourierRun.pickupName}`
-                                    : `🚨 Step 2: Run Package to ${oshodiCourierRun.destName}`}
+                                    ? `Step 1: Collect Crate at ${oshodiCourierRun.pickupName}`
+                                    : `Step 2: Deliver to ${oshodiCourierRun.destName}`}
                                 </div>
-                                <div className="text-[10px] font-mono text-emerald-300">
-                                  Payout on Drop: ₦{oshodiCourierRun.payoutNaira.toLocaleString()}
+                                <div className="text-[11px] font-semibold text-emerald-700 tabular-nums">
+                                  Payout: ₦{oshodiCourierRun.payoutNaira.toLocaleString()}
                                 </div>
                                 {onPinWorldCoords && (
                                   <button
@@ -6680,10 +6749,10 @@ export const PhoneModal: React.FC<PhoneModalProps> = ({
                                       });
                                       onClose();
                                     }}
-                                    className="w-full py-2 rounded-xl bg-amber-400 hover:bg-amber-300 text-stone-950 font-black text-xs flex items-center justify-center gap-1.5 cursor-pointer"
+                                    className="w-full py-2 rounded-xl bg-orange-500 hover:bg-orange-600 text-white font-bold text-xs flex items-center justify-center gap-1.5 cursor-pointer"
                                   >
                                     <Navigation className="w-3.5 h-3.5" />
-                                    <span>PIN COURIER ROUTE ON GPS</span>
+                                    <span>Pin Route on GPS</span>
                                   </button>
                                 )}
                               </div>
@@ -6697,27 +6766,26 @@ export const PhoneModal: React.FC<PhoneModalProps> = ({
                                     onClose();
                                   }
                                 }}
-                                className="w-full py-2 rounded-xl bg-rose-600 hover:bg-rose-500 disabled:bg-stone-800 disabled:text-stone-500 text-white font-black text-[11px] font-['Bungee'] cursor-pointer"
+                                className="w-full py-2.5 rounded-xl bg-rose-500 hover:bg-rose-600 disabled:bg-slate-200 disabled:text-slate-400 text-white font-bold text-xs cursor-pointer"
                               >
                                 {oshodiCooldownRemaining > 0
-                                  ? `⏳ COOLDOWN: ${oshodiCooldownRemaining} DAY(S) LEFT`
-                                  : '🚛 ACCEPT MONTHLY OSHODI RUN'}
+                                  ? `Cooldown: ${oshodiCooldownRemaining} Day(s) Left`
+                                  : 'Accept Monthly Oshodi Run'}
                               </button>
                             )}
                           </div>
 
-                          {/* Mode 2: Bulk Kush Buy for Side-Street Corner Flipping */}
-                          <div className="p-3 bg-stone-900 border border-emerald-500/45 rounded-2xl space-y-2">
+                          <div className="p-3.5 bg-white border border-emerald-200 rounded-2xl shadow-xs space-y-2">
                             <div className="flex items-center justify-between gap-2">
-                              <span className="text-xs font-black text-emerald-300">
-                                🌿 Bulk Kush (Corner Flipping)
+                              <span className="text-xs font-bold text-slate-900">
+                                Bulk Kush (Side-Street Flip)
                               </span>
-                              <span className="text-[10px] font-mono font-bold text-amber-300">
+                              <span className="text-[11px] font-bold text-emerald-700 tabular-nums">
                                 Stash: {kushGrams}g
                               </span>
                             </div>
-                            <p className="text-[10.5px] text-stone-300 leading-snug">
-                              Buy bulk Kush at ₦{KUSH_BULK_BUY_PRICE_NGN}/g (10g = ₦{(KUSH_MIN_BULK_GRAMS * KUSH_BULK_BUY_PRICE_NGN).toLocaleString()}). Drive onto any quiet side-street corner (not the main expressway!) to flip for ₦1,200–₦2,000/g &amp; build Area Rep.
+                            <p className="text-xs text-slate-600 leading-snug">
+                              Buy at ₦{KUSH_BULK_BUY_PRICE_NGN}/g (10g = ₦{(KUSH_MIN_BULK_GRAMS * KUSH_BULK_BUY_PRICE_NGN).toLocaleString()}). Park on quiet side-street corners to flip for ₦1,200–₦2,000/g.
                             </p>
                             <div className="grid grid-cols-3 gap-1.5">
                               {[10, 25, 50].map((grams) => {
@@ -6731,7 +6799,7 @@ export const PhoneModal: React.FC<PhoneModalProps> = ({
                                     onClick={() => {
                                       if (onBuyBulkKush?.(grams)) soundEngine.playCoin();
                                     }}
-                                    className="py-2 rounded-xl bg-emerald-500/20 hover:bg-emerald-500/35 disabled:bg-stone-950 disabled:text-stone-600 border border-emerald-400/50 text-emerald-200 font-mono font-black text-[10.5px] cursor-pointer"
+                                    className="py-2 rounded-xl bg-emerald-50 hover:bg-emerald-100 disabled:bg-slate-100 disabled:text-slate-400 border border-emerald-200 text-emerald-700 font-bold text-[11px] tabular-nums cursor-pointer"
                                   >
                                     +{grams}g · ₦{cost.toLocaleString()}
                                   </button>
@@ -6744,14 +6812,14 @@ export const PhoneModal: React.FC<PhoneModalProps> = ({
                     })()}
 
                     {activeSupplierDrop && !activeSupplierDrop.retrieved && (
-                      <div className="p-3 bg-emerald-950/45 border border-emerald-400/55 rounded-2xl space-y-2">
-                        <div className="flex items-center justify-between text-xs font-black text-emerald-300">
-                          <span>📍 DROP PIN RECEIVED</span>
-                          <span className="font-mono text-[10px]">{activeSupplierDrop.z}m</span>
+                      <div className="p-3.5 bg-emerald-50 border border-emerald-200 rounded-2xl space-y-2">
+                        <div className="flex items-center justify-between text-xs font-bold text-emerald-800">
+                          <span>Drop Pin Received</span>
+                          <span className="tabular-nums">{activeSupplierDrop.z}m</span>
                         </div>
-                        <div className="text-xs font-bold text-white">{activeSupplierDrop.locationName}</div>
-                        <p className="text-[11px] text-emerald-100/90">
-                          Go to the hidden crate at {activeSupplierDrop.locationName} and press [E] / Retrieve to stash the goods inside your vehicle&apos;s Hidden Storage!
+                        <div className="text-xs font-bold text-slate-900">{activeSupplierDrop.locationName}</div>
+                        <p className="text-xs text-slate-600">
+                          Go to the hidden crate at {activeSupplierDrop.locationName} and retrieve it into your vehicle&apos;s Hidden Storage.
                         </p>
                         {onPinWorldCoords && (
                           <button
@@ -6766,20 +6834,20 @@ export const PhoneModal: React.FC<PhoneModalProps> = ({
                               });
                               onClose();
                             }}
-                            className="w-full py-2 rounded-xl bg-emerald-400 hover:bg-emerald-300 text-stone-950 font-black text-xs flex items-center justify-center gap-1.5 cursor-pointer"
+                            className="w-full py-2.5 rounded-xl bg-emerald-500 hover:bg-emerald-600 text-white font-bold text-xs flex items-center justify-center gap-1.5 cursor-pointer"
                           >
                             <MapPin className="w-3.5 h-3.5" />
-                            <span>ROUTE TO HIDDEN DROP PIN</span>
+                            <span>Route to Drop Pin</span>
                           </button>
                         )}
                       </div>
                     )}
 
                     {supplierTrust >= 50 && (
-                      <div className="p-3 bg-stone-900 border border-stone-800 rounded-2xl space-y-2.5">
+                      <div className="p-3.5 bg-white border border-slate-200 rounded-2xl shadow-xs space-y-2.5">
                         <div className="flex items-center justify-between">
-                          <span className="text-xs font-black text-white">💬 Text Cart Order</span>
-                          <span className="text-[10px] font-mono text-emerald-400 font-bold">
+                          <span className="text-xs font-bold text-slate-900">Text Cart Order</span>
+                          <span className="text-[11px] text-emerald-700 font-bold tabular-nums">
                             Cash: ₦{gameState.walletNaira.toLocaleString()}
                           </span>
                         </div>
@@ -6790,13 +6858,13 @@ export const PhoneModal: React.FC<PhoneModalProps> = ({
                             return (
                               <div
                                 key={drug.id}
-                                className="flex items-center justify-between gap-2 px-2.5 py-2 rounded-xl bg-stone-950 border border-stone-800"
+                                className="flex items-center justify-between gap-2 px-3 py-2 rounded-xl bg-slate-50 border border-slate-200"
                               >
                                 <div className="min-w-0">
-                                  <div className="text-[11px] font-bold text-white truncate">
+                                  <div className="text-xs font-bold text-slate-900 truncate">
                                     {drug.icon} {drug.streetAlias}
                                   </div>
-                                  <div className="text-[9.5px] font-mono text-stone-400">
+                                  <div className="text-[11px] text-slate-500 tabular-nums">
                                     ₦{drug.buyPriceNaira.toLocaleString()} / unit
                                   </div>
                                 </div>
@@ -6809,11 +6877,11 @@ export const PhoneModal: React.FC<PhoneModalProps> = ({
                                         [drug.id]: Math.max(0, (prev[drug.id] || 0) - 1),
                                       }))
                                     }
-                                    className="w-6 h-6 rounded bg-stone-800 hover:bg-stone-700 text-white font-bold text-xs cursor-pointer"
+                                    className="w-7 h-7 rounded-lg bg-white border border-slate-200 hover:bg-slate-100 text-slate-700 font-bold text-xs cursor-pointer"
                                   >
                                     -
                                   </button>
-                                  <span className="w-5 text-center font-mono text-xs font-black text-amber-300 tabular-nums">
+                                  <span className="w-5 text-center text-xs font-bold text-slate-900 tabular-nums">
                                     {count}
                                   </span>
                                   <button
@@ -6824,7 +6892,7 @@ export const PhoneModal: React.FC<PhoneModalProps> = ({
                                         [drug.id]: Math.min(20, (prev[drug.id] || 0) + 1),
                                       }))
                                     }
-                                    className="w-6 h-6 rounded bg-stone-800 hover:bg-stone-700 text-white font-bold text-xs cursor-pointer"
+                                    className="w-7 h-7 rounded-lg bg-white border border-slate-200 hover:bg-slate-100 text-slate-700 font-bold text-xs cursor-pointer"
                                   >
                                     +
                                   </button>
@@ -6850,13 +6918,13 @@ export const PhoneModal: React.FC<PhoneModalProps> = ({
                               setSupplierCart({});
                             }
                           }}
-                          className="w-full py-2.5 rounded-xl bg-rose-500 hover:bg-rose-400 disabled:bg-stone-800 disabled:text-stone-500 text-white font-black text-[11px] font-['Bungee'] flex items-center justify-center gap-1.5 cursor-pointer"
+                          className="w-full py-2.5 rounded-xl bg-rose-500 hover:bg-rose-600 disabled:bg-slate-200 disabled:text-slate-400 text-white font-bold text-xs flex items-center justify-center gap-1.5 cursor-pointer tabular-nums"
                         >
                           <Send className="w-3.5 h-3.5" />
                           <span>
                             {activeSupplierDrop && !activeSupplierDrop.retrieved
-                              ? 'COLLECT ACTIVE DROP PIN FIRST'
-                              : `TEXT ORDER (${cartTotalUnits}) · ₦${cartTotalCost.toLocaleString()}`}
+                              ? 'Collect Active Drop Pin First'
+                              : `Send Order (${cartTotalUnits}) · ₦${cartTotalCost.toLocaleString()}`}
                           </span>
                         </button>
                       </div>
@@ -6874,66 +6942,66 @@ export const PhoneModal: React.FC<PhoneModalProps> = ({
                     activeNamedNpcTask.mode !== 'INTRO' &&
                     activeNamedNpcTask.taskId === selectedContact.task.id;
                   return (
-                    <div className="flex-1 p-4 overflow-y-auto space-y-3">
-                      <div className="p-4 bg-stone-900 border border-stone-800 rounded-2xl flex items-center gap-3">
-                        <div className="w-12 h-12 rounded-2xl bg-teal-500/20 border border-teal-400/40 flex items-center justify-center text-3xl shrink-0">
+                    <div className="flex-1 p-3.5 overflow-y-auto space-y-3">
+                      <div className="p-3.5 bg-white border border-slate-200 rounded-2xl shadow-xs flex items-center gap-3">
+                        <div className="w-12 h-12 rounded-2xl bg-sky-50 border border-sky-200 flex items-center justify-center text-2xl shrink-0">
                           {selectedContact.avatar}
                         </div>
                         <div className="min-w-0 flex-1">
                           <div className="flex items-center gap-2 flex-wrap">
-                            <span className="font-black text-white text-sm">{selectedContact.name}</span>
+                            <span className="font-bold text-slate-900 text-sm">{selectedContact.name}</span>
                             {isFriend ? (
-                              <span className="px-1.5 py-0.5 rounded bg-emerald-500/20 border border-emerald-400/40 text-emerald-300 text-[9px] font-black">
-                                🤝 FRIEND
+                              <span className="px-2 py-0.5 rounded-full bg-emerald-50 border border-emerald-200 text-emerald-700 text-[10px] font-bold">
+                                Friend
                               </span>
                             ) : !isMet ? (
-                              <span className="px-1.5 py-0.5 rounded bg-cyan-500/20 border border-cyan-400/40 text-cyan-300 text-[9px] font-black">
-                                NEW HANGOUT
+                              <span className="px-2 py-0.5 rounded-full bg-sky-50 border border-sky-200 text-sky-700 text-[10px] font-bold">
+                                New Hangout
                               </span>
                             ) : null}
                           </div>
-                          <div className="text-[11px] text-teal-300 font-semibold">{selectedContact.role}</div>
-                          <div className="text-[10px] font-mono text-stone-400">
+                          <div className="text-xs text-sky-700 font-semibold">{selectedContact.role}</div>
+                          <div className="text-[11px] text-slate-500">
                             {isMet ? selectedContact.phone : 'Number locked until intro'} · {selectedContact.district}
                           </div>
                         </div>
                       </div>
 
-                      <div className="p-3 bg-stone-900 border border-stone-800 rounded-2xl space-y-1.5">
-                        <div className="flex justify-between text-xs font-mono">
-                          <span className="text-stone-400">Street Rapport (Earned via Real Tasks)</span>
-                          <span className="font-black text-amber-300">{rapport}/100</span>
+                      <div className="p-3.5 bg-white border border-slate-200 rounded-2xl shadow-xs space-y-2">
+                        <div className="flex justify-between text-xs">
+                          <span className="text-slate-500 font-medium">Rapport</span>
+                          <span className="font-bold text-orange-600 tabular-nums">{rapport}/100</span>
                         </div>
-                        <div className="h-2 rounded-full bg-stone-950 overflow-hidden border border-stone-800">
+                        <div className="h-2 rounded-full bg-slate-100 overflow-hidden">
                           <div
-                            className={`h-full transition-all ${isFriend ? 'bg-emerald-400' : 'bg-amber-400'}`}
+                            className={`h-full transition-all ${isFriend ? 'bg-emerald-500' : 'bg-orange-500'}`}
                             style={{ width: `${Math.min(100, rapport)}%` }}
                           />
                         </div>
-                        <p className="text-[11px] text-stone-300 italic pt-1">&ldquo;{selectedContact.greeting}&rdquo;</p>
+                        <p className="text-xs text-slate-600 italic pt-0.5">&ldquo;{selectedContact.greeting}&rdquo;</p>
                       </div>
 
                       {!isMet ? (
-                        <div className="p-3 bg-cyan-950/35 border border-cyan-500/45 rounded-2xl space-y-2.5">
+                        <div className="p-3.5 bg-sky-50 border border-sky-200 rounded-2xl space-y-2.5">
                           <div className="flex items-center justify-between gap-2">
-                            <span className="text-xs font-black text-cyan-300">
-                              🤝 Intro Mission: Meet {selectedContact.name}
+                            <span className="text-xs font-bold text-sky-900">
+                              Meet {selectedContact.name}
                             </span>
-                            <span className="text-[10px] font-mono text-emerald-300 font-bold">
+                            <span className="text-[11px] text-emerald-700 font-bold">
                               +20 Rapport · +25 XP
                             </span>
                           </div>
-                          <p className="text-[11px] text-stone-200 leading-snug">
-                            Visit <strong className="text-white">{selectedContact.district}</strong> off the road and introduce yourself in person to unlock their phone line and repeatable street tasks.
+                          <p className="text-xs text-slate-700 leading-snug">
+                            Visit <strong className="text-slate-900">{selectedContact.district}</strong> off the road and introduce yourself in person to unlock their line and street tasks.
                           </p>
                           {isIntroActive ? (
                             <div className="space-y-1.5">
-                              <div className="p-2 rounded-xl bg-emerald-950/60 border border-emerald-400/50 text-[11px] text-emerald-200 font-bold">
-                                🧭 INTRO ACTIVE: Drive to {selectedContact.district} and walk up to {selectedContact.name}!
+                              <div className="p-2.5 rounded-xl bg-emerald-50 border border-emerald-200 text-xs text-emerald-800 font-semibold">
+                                Active: Drive to {selectedContact.district} and walk up to {selectedContact.name}.
                               </div>
                               <button
                                 onClick={() => onCancelNamedNpcTask?.()}
-                                className="w-full py-1.5 rounded-xl bg-stone-800 hover:bg-stone-700 text-stone-300 font-bold text-[10px] cursor-pointer"
+                                className="w-full py-2 rounded-xl bg-white border border-slate-200 hover:bg-slate-100 text-slate-700 font-bold text-xs cursor-pointer"
                               >
                                 Cancel Active Intro
                               </button>
@@ -6947,40 +7015,40 @@ export const PhoneModal: React.FC<PhoneModalProps> = ({
                                   onClose();
                                 }
                               }}
-                              className="w-full py-2.5 rounded-xl bg-cyan-400 hover:bg-cyan-300 text-stone-950 font-black text-xs cursor-pointer"
+                              className="w-full py-2.5 rounded-xl bg-sky-500 hover:bg-sky-600 text-white font-bold text-xs cursor-pointer"
                             >
-                              🎯 ACCEPT INTRO MISSION ({selectedContact.district.toUpperCase()})
+                              Start Intro ({selectedContact.district})
                             </button>
                           )}
                         </div>
                       ) : (
-                        <div className="p-3 bg-stone-900 border border-stone-800 rounded-2xl space-y-2">
+                        <div className="p-3.5 bg-white border border-slate-200 rounded-2xl shadow-xs space-y-2">
                           <div className="flex items-center justify-between gap-2">
-                            <span className="text-xs font-black text-amber-300">{selectedContact.task.title}</span>
-                            <span className="text-[10px] font-mono text-emerald-400 font-bold">
+                            <span className="text-xs font-bold text-slate-900">{selectedContact.task.title}</span>
+                            <span className="text-[11px] text-emerald-700 font-bold tabular-nums">
                               +₦{selectedContact.task.rewardNaira.toLocaleString()} · +{taskDone ? 20 : selectedContact.task.rapportGain} Rapport
                             </span>
                           </div>
-                          <p className="text-[11px] text-stone-300">{selectedContact.task.description}</p>
-                          <div className="text-[10px] font-mono text-cyan-300">
-                            📍 Route: {selectedContact.district} ➔ {selectedContact.task.destName}
+                          <p className="text-xs text-slate-600">{selectedContact.task.description}</p>
+                          <div className="text-[11px] text-sky-700 font-medium">
+                            Route: {selectedContact.district} ➔ {selectedContact.task.destName}
                           </div>
                           {taskDone && !isHustleActive && (
-                            <div className="text-[10.5px] font-bold text-emerald-400 flex items-center gap-1">
+                            <div className="text-xs font-semibold text-emerald-700 flex items-center gap-1">
                               <CheckCircle2 className="w-3.5 h-3.5 shrink-0" />
-                              <span>Completed before · Repeatable for +20 real Rapport!</span>
+                              <span>Completed before · Repeatable for +20 Rapport</span>
                             </div>
                           )}
                           {isHustleActive ? (
                             <div className="space-y-1.5">
-                              <div className="p-2 rounded-xl bg-emerald-950/60 border border-emerald-400/50 text-[11px] text-emerald-200 font-bold">
+                              <div className="p-2.5 rounded-xl bg-emerald-50 border border-emerald-200 text-xs text-emerald-800 font-semibold">
                                 {activeNamedNpcTask.phase === 'GO_TO_NPC'
-                                  ? `🧭 IN PROGRESS: Head to ${selectedContact.name} at ${selectedContact.district} to pick up this task!`
-                                  : `🚗 IN PROGRESS: Drive to ${selectedContact.task.destName} to complete delivery!`}
+                                  ? `Head to ${selectedContact.name} at ${selectedContact.district} to pick up this task.`
+                                  : `Drive to ${selectedContact.task.destName} to complete delivery.`}
                               </div>
                               <button
                                 onClick={() => onCancelNamedNpcTask?.()}
-                                className="w-full py-1.5 rounded-xl bg-stone-800 hover:bg-stone-700 text-stone-300 font-bold text-[10px] cursor-pointer"
+                                className="w-full py-2 rounded-xl bg-slate-100 hover:bg-slate-200 text-slate-700 font-bold text-xs cursor-pointer"
                               >
                                 Cancel Active Task
                               </button>
@@ -6994,11 +7062,11 @@ export const PhoneModal: React.FC<PhoneModalProps> = ({
                                   onClose();
                                 }
                               }}
-                              className="w-full py-2 rounded-xl bg-amber-400 hover:bg-amber-300 text-stone-950 font-black text-xs cursor-pointer"
+                              className="w-full py-2.5 rounded-xl bg-orange-500 hover:bg-orange-600 text-white font-bold text-xs cursor-pointer tabular-nums"
                             >
                               {selectedContact.task.costNaira
-                                ? `🚗 DRIVE FOR TASK (Cost ₦${selectedContact.task.costNaira.toLocaleString()} → Win ₦${selectedContact.task.rewardNaira.toLocaleString()})`
-                                : `🚗 ${taskDone ? 'REPEAT' : 'ACCEPT'} & DRIVE TO ${selectedContact.district.toUpperCase()} (+₦${selectedContact.task.rewardNaira.toLocaleString()})`}
+                                ? `Start Task (Cost ₦${selectedContact.task.costNaira.toLocaleString()} → ₦${selectedContact.task.rewardNaira.toLocaleString()})`
+                                : `${taskDone ? 'Repeat' : 'Accept'} Task (+₦${selectedContact.task.rewardNaira.toLocaleString()})`}
                             </button>
                           )}
                         </div>
@@ -7009,100 +7077,100 @@ export const PhoneModal: React.FC<PhoneModalProps> = ({
                           onPinNamedNpc?.(selectedContact);
                           onClose();
                         }}
-                        className="w-full py-2.5 rounded-xl bg-stone-800 hover:bg-stone-700 border border-stone-700 text-white font-bold text-xs flex items-center justify-center gap-1.5 cursor-pointer"
+                        className="w-full py-2.5 rounded-xl bg-white hover:bg-slate-100 border border-slate-200 text-slate-700 font-bold text-xs flex items-center justify-center gap-1.5 cursor-pointer"
                       >
-                        <Navigation className="w-3.5 h-3.5 text-emerald-400" />
-                        <span>Pin Hangout Location on GPS</span>
+                        <Navigation className="w-3.5 h-3.5 text-emerald-600" />
+                        <span>Pin Location on GPS</span>
                       </button>
                     </div>
                   );
                 })() : (
                   <>
-                    <div className="p-2.5 bg-stone-900 border-b border-stone-800 space-y-2 shrink-0">
-                      <div className="grid grid-cols-3 gap-1 bg-stone-950 p-1 rounded-xl border border-stone-800">
+                    <div className="p-3 bg-white border-b border-slate-200 space-y-2 shrink-0">
+                      <div className="grid grid-cols-3 gap-1 bg-slate-100 p-1 rounded-xl">
                         <button
                           onClick={() => setContactsTab('ALL')}
-                          className={`py-1.5 rounded-lg text-[10px] font-black cursor-pointer ${
-                            contactsTab === 'ALL' ? 'bg-teal-400 text-stone-950' : 'text-stone-400'
+                          className={`py-1.5 rounded-lg text-[11px] font-bold cursor-pointer ${
+                            contactsTab === 'ALL' ? 'bg-white text-slate-900 shadow-xs' : 'text-slate-500'
                           }`}
                         >
                           Saved ({encounteredList.length + (supplierUnlocked ? 1 : 0)})
                         </button>
                         <button
                           onClick={() => setContactsTab('FRIENDS')}
-                          className={`py-1.5 rounded-lg text-[10px] font-black cursor-pointer ${
-                            contactsTab === 'FRIENDS' ? 'bg-emerald-400 text-stone-950' : 'text-stone-400'
+                          className={`py-1.5 rounded-lg text-[11px] font-bold cursor-pointer ${
+                            contactsTab === 'FRIENDS' ? 'bg-emerald-500 text-white shadow-xs' : 'text-slate-500'
                           }`}
                         >
                           Friends ({friendsList.length})
                         </button>
                         <button
                           onClick={() => setContactsTab('DISCOVER')}
-                          className={`py-1.5 rounded-lg text-[10px] font-black cursor-pointer ${
-                            contactsTab === 'DISCOVER' ? 'bg-cyan-400 text-stone-950' : 'text-stone-400'
+                          className={`py-1.5 rounded-lg text-[11px] font-bold cursor-pointer ${
+                            contactsTab === 'DISCOVER' ? 'bg-sky-500 text-white shadow-xs' : 'text-slate-500'
                           }`}
                         >
-                          Introduce ({unmetList.length})
+                          Meet ({unmetList.length})
                         </button>
                       </div>
                       <div className="relative">
-                        <Search className="w-3.5 h-3.5 text-stone-400 absolute left-3 top-1/2 -translate-y-1/2" />
+                        <Search className="w-3.5 h-3.5 text-slate-400 absolute left-3 top-1/2 -translate-y-1/2" />
                         <input
                           type="text"
                           value={contactSearch}
                           onChange={(e) => setContactSearch(e.target.value)}
-                          placeholder={contactsTab === 'DISCOVER' ? 'Search unmet Lagos contacts...' : 'Search saved Lagos contacts...'}
-                          className="w-full bg-stone-950 border border-stone-800 rounded-xl pl-8 pr-3 py-1.5 text-xs text-white outline-none focus:border-teal-400"
+                          placeholder={contactsTab === 'DISCOVER' ? 'Search people to meet...' : 'Search saved contacts...'}
+                          className="w-full bg-slate-50 border border-slate-200 rounded-xl pl-8 pr-3 py-2 text-xs text-slate-900 placeholder:text-slate-400 outline-none focus:border-sky-400 focus:bg-white"
                         />
                       </div>
                     </div>
 
-                    <div className="flex-1 overflow-y-auto divide-y divide-stone-900">
+                    <div className="flex-1 overflow-y-auto divide-y divide-slate-100 bg-white">
                       {supplierUnlocked && contactsTab === 'ALL' && (!q || 'alhaji musa supplier drug plug'.includes(q)) && (
                         <button
                           onClick={() => setSelectedContactId('npc-drug-supplier')}
-                          className="w-full p-3 text-left flex items-center gap-3 bg-rose-950/25 hover:bg-rose-950/45 transition-colors cursor-pointer"
+                          className="w-full p-3 text-left flex items-center gap-3 bg-rose-50/70 hover:bg-rose-50 transition-colors cursor-pointer"
                         >
-                          <span className="w-10 h-10 rounded-full bg-rose-950 border border-rose-500/60 flex items-center justify-center text-xl shrink-0">
+                          <span className="w-10 h-10 rounded-full bg-rose-100 border border-rose-200 flex items-center justify-center text-xl shrink-0">
                             🕶️
                           </span>
                           <div className="min-w-0 flex-1">
                             <div className="flex items-center gap-1.5">
-                              <span className="text-xs font-black text-white truncate">Alhaji Musa</span>
-                              <span className="px-1.5 py-0.5 rounded bg-rose-500/25 text-rose-200 text-[9px] font-black shrink-0">
-                                SUPPLIER
+                              <span className="text-xs font-bold text-slate-900 truncate">Alhaji Musa</span>
+                              <span className="px-2 py-0.5 rounded-full bg-rose-100 text-rose-700 text-[9px] font-bold shrink-0">
+                                Supplier
                               </span>
                             </div>
-                            <div className="text-[10px] text-stone-400 truncate">
+                            <div className="text-[11px] text-slate-500 truncate">
                               {supplierTrust >= 50
-                                ? 'Text Cart & Dead Drop Pins · Muilox Connect'
-                                : `Errand Pending: ${supplierErrand?.stopName || 'Deliver parcel'}`}
+                                ? 'Text Cart & Drop Pins'
+                                : `Errand: ${supplierErrand?.stopName || 'Deliver parcel'}`}
                             </div>
                           </div>
-                          <div className="text-right shrink-0 font-mono">
-                            <div className="text-[11px] font-black text-amber-300">{supplierTrust}%</div>
-                            <div className="text-[9px] text-stone-500">Trust</div>
+                          <div className="text-right shrink-0">
+                            <div className="text-xs font-bold text-orange-600 tabular-nums">{supplierTrust}%</div>
+                            <div className="text-[10px] text-slate-400">Trust</div>
                           </div>
                         </button>
                       )}
 
                       {activeList.length === 0 && (contactsTab !== 'ALL' || !supplierUnlocked) ? (
-                        <div className="p-6 text-center text-xs text-stone-400 space-y-2">
+                        <div className="p-6 text-center text-xs text-slate-500 space-y-2.5">
                           <div className="text-2xl">{contactsTab === 'DISCOVER' ? '🎉' : '🤝'}</div>
                           <div>
                             {contactsTab === 'FRIENDS'
-                              ? 'No Friends yet — finish Intro & driving tasks in person to reach 40+ Rapport!'
+                              ? 'No Friends yet — complete tasks in person to reach 40+ Rapport.'
                               : contactsTab === 'DISCOVER'
                                 ? 'You have already met every featured contact across Lagos!'
-                                : 'Open the Introduce tab to launch an Intro Mission and meet contacts at their hangouts.'}
+                                : 'Open the Meet tab to start an Intro Mission and meet contacts.'}
                           </div>
                           {contactsTab === 'ALL' && unmetList.length > 0 && (
                             <button
                               type="button"
                               onClick={() => setContactsTab('DISCOVER')}
-                              className="px-3 py-1.5 rounded-xl bg-cyan-400 text-stone-950 font-black text-[11px] cursor-pointer"
+                              className="px-3.5 py-2 rounded-xl bg-sky-500 hover:bg-sky-600 text-white font-bold text-xs cursor-pointer"
                             >
-                              Browse {unmetList.length} Intro Missions
+                              Browse {unmetList.length} Intros
                             </button>
                           )}
                         </div>
@@ -7115,39 +7183,39 @@ export const PhoneModal: React.FC<PhoneModalProps> = ({
                             <button
                               key={npc.id}
                               onClick={() => setSelectedContactId(npc.id)}
-                              className="w-full p-3 text-left flex items-center gap-3 hover:bg-stone-900/70 transition-colors cursor-pointer"
+                              className="w-full p-3 text-left flex items-center gap-3 hover:bg-slate-50 transition-colors cursor-pointer"
                             >
-                              <span className="w-10 h-10 rounded-full bg-stone-900 border border-stone-700 flex items-center justify-center text-xl shrink-0">
+                              <span className="w-10 h-10 rounded-full bg-slate-100 border border-slate-200 flex items-center justify-center text-xl shrink-0">
                                 {npc.avatar}
                               </span>
                               <div className="min-w-0 flex-1">
                                 <div className="flex items-center gap-1.5">
-                                  <span className="text-xs font-black text-white truncate">{npc.name}</span>
+                                  <span className="text-xs font-bold text-slate-900 truncate">{npc.name}</span>
                                   {isFriend && (
-                                    <span className="px-1.5 py-0.5 rounded bg-emerald-500/20 text-emerald-300 text-[9px] font-black shrink-0">
-                                      FRIEND
+                                    <span className="px-2 py-0.5 rounded-full bg-emerald-50 border border-emerald-200 text-emerald-700 text-[9px] font-bold shrink-0">
+                                      Friend
                                     </span>
                                   )}
                                   {!isMet && (
-                                    <span className="px-1.5 py-0.5 rounded bg-cyan-500/20 text-cyan-300 text-[9px] font-black shrink-0">
-                                      INTRO
+                                    <span className="px-2 py-0.5 rounded-full bg-sky-50 border border-sky-200 text-sky-700 text-[9px] font-bold shrink-0">
+                                      Intro
                                     </span>
                                   )}
                                 </div>
-                                <div className="text-[10px] text-stone-400 truncate">
+                                <div className="text-[11px] text-slate-500 truncate">
                                   {npc.role} · {npc.district}
                                 </div>
                               </div>
-                              <div className="text-right shrink-0 font-mono">
+                              <div className="text-right shrink-0">
                                 {isMet ? (
                                   <>
-                                    <div className="text-[11px] font-black text-amber-300">{rapport}%</div>
-                                    <div className="text-[9px] text-stone-500">Rapport</div>
+                                    <div className="text-xs font-bold text-orange-600 tabular-nums">{rapport}%</div>
+                                    <div className="text-[10px] text-slate-400">Rapport</div>
                                   </>
                                 ) : (
                                   <>
-                                    <div className="text-[11px] font-black text-cyan-300">MEET</div>
-                                    <div className="text-[9px] text-stone-500">Hangout</div>
+                                    <div className="text-xs font-bold text-sky-600">Meet</div>
+                                    <div className="text-[10px] text-slate-400">Hangout</div>
                                   </>
                                 )}
                               </div>
@@ -7183,30 +7251,33 @@ export const PhoneModal: React.FC<PhoneModalProps> = ({
             );
 
             return (
-              <div className="flex-1 bg-stone-950 flex flex-col overflow-hidden">
-                <div className="h-12 border-b border-stone-800 px-3.5 flex items-center justify-between gap-2 shrink-0 bg-gradient-to-r from-cyan-950/70 to-stone-950">
+              <div className="flex-1 bg-slate-50 text-slate-900 flex flex-col overflow-hidden">
+                <div className="h-12 bg-white border-b border-slate-200 px-3.5 flex items-center justify-between gap-2 shrink-0">
                   <div className="flex items-center gap-2.5 min-w-0">
-                    <button onClick={() => setActiveApp('HOME')} className="cursor-pointer">
-                      <ArrowLeft className="w-5 h-5 text-stone-300" />
+                    <button
+                      onClick={() => setActiveApp('HOME')}
+                      className="w-8 h-8 rounded-xl bg-slate-100 hover:bg-slate-200 flex items-center justify-center text-slate-700 cursor-pointer"
+                    >
+                      <ArrowLeft className="w-4 h-4" />
                     </button>
                     <div className="min-w-0">
-                      <h2 className="font-black text-sm text-cyan-300 truncate">Apapa Car Import</h2>
-                      <div className="text-[9px] font-mono text-stone-400">Ship Clean, Accidented, Goods &amp; Engines</div>
+                      <h2 className="font-bold text-sm text-slate-900 truncate">Apapa Import</h2>
+                      <div className="text-[11px] text-slate-500">Cars, Parts, Goods &amp; Engines</div>
                     </div>
                   </div>
-                  <div className="flex gap-1 text-[9px] font-mono">
+                  <div className="flex gap-1 bg-slate-100 p-1 rounded-xl text-[10px]">
                     <button
                       onClick={() => setImportPayFrom('BANK')}
-                      className={`px-2 py-1 rounded cursor-pointer ${
-                        importPayFrom === 'BANK' ? 'bg-sky-400 text-stone-950 font-black' : 'bg-stone-800 text-stone-300'
+                      className={`px-2.5 py-1 rounded-lg font-bold cursor-pointer ${
+                        importPayFrom === 'BANK' ? 'bg-sky-500 text-white' : 'text-slate-600'
                       }`}
                     >
                       Bank
                     </button>
                     <button
                       onClick={() => setImportPayFrom('WALLET')}
-                      className={`px-2 py-1 rounded cursor-pointer ${
-                        importPayFrom === 'WALLET' ? 'bg-emerald-400 text-stone-950 font-black' : 'bg-stone-800 text-stone-300'
+                      className={`px-2.5 py-1 rounded-lg font-bold cursor-pointer ${
+                        importPayFrom === 'WALLET' ? 'bg-emerald-500 text-white' : 'text-slate-600'
                       }`}
                     >
                       Cash
@@ -7214,19 +7285,19 @@ export const PhoneModal: React.FC<PhoneModalProps> = ({
                   </div>
                 </div>
 
-                <div className="grid grid-cols-5 gap-1 p-1.5 bg-stone-900 border-b border-stone-800 text-[9px] font-black shrink-0">
+                <div className="grid grid-cols-5 gap-1 p-2 bg-white border-b border-slate-200 text-[10px] font-bold shrink-0">
                   {([
-                    ['CARS', '🚗 Cars'],
-                    ['PARTS', '🔩 Parts'],
-                    ['GOODS', '📦 Goods'],
-                    ['ENGINES', '⚙️ Eng'],
-                    ['MANIFEST', `⚓ (${importOrders.filter((o) => !o.cleared).length})`],
+                    ['CARS', 'Cars'],
+                    ['PARTS', 'Parts'],
+                    ['GOODS', 'Goods'],
+                    ['ENGINES', 'Engines'],
+                    ['MANIFEST', `Port (${importOrders.filter((o) => !o.cleared).length})`],
                   ] as const).map(([key, label]) => (
                     <button
                       key={key}
                       onClick={() => setImportTab(key)}
                       className={`py-1.5 rounded-lg cursor-pointer truncate ${
-                        importTab === key ? 'bg-cyan-400 text-stone-950' : 'bg-stone-800 text-stone-300'
+                        importTab === key ? 'bg-sky-500 text-white' : 'bg-slate-100 text-slate-600'
                       }`}
                     >
                       {label}
@@ -7235,27 +7306,27 @@ export const PhoneModal: React.FC<PhoneModalProps> = ({
                 </div>
 
                 <div className="flex-1 overflow-y-auto p-3 space-y-2.5">
-                  <div className="px-2.5 py-1.5 rounded-xl bg-stone-900 border border-stone-800 flex justify-between text-[10px] font-mono">
-                    <span className="text-stone-400">{importPayFrom === 'BANK' ? 'Bank Funds' : 'Pocket Cash'}</span>
-                    <span className="text-emerald-400 font-black">₦{availBalance.toLocaleString()}</span>
+                  <div className="px-3 py-2 rounded-xl bg-white border border-slate-200 flex justify-between text-xs">
+                    <span className="text-slate-500 font-medium">{importPayFrom === 'BANK' ? 'Bank Balance' : 'Pocket Cash'}</span>
+                    <span className="text-emerald-700 font-bold tabular-nums">₦{availBalance.toLocaleString()}</span>
                   </div>
 
                   {/* ₦200M Federal Import Agent License Card */}
                   <div
-                    className={`p-2.5 rounded-xl border space-y-1.5 text-[10px] ${
+                    className={`p-3 rounded-2xl border space-y-1.5 text-xs ${
                       hasImportLicense
-                        ? 'bg-emerald-950/35 border-emerald-500/45 text-emerald-200'
-                        : 'bg-indigo-950/40 border-indigo-400/45 text-indigo-100'
+                        ? 'bg-emerald-50 border-emerald-200 text-emerald-900'
+                        : 'bg-sky-50 border-sky-200 text-slate-800'
                     }`}
                   >
                     <div className="flex items-center justify-between gap-2">
-                      <span className="font-black">
+                      <span className="font-bold">
                         {hasImportLicense
-                          ? 'Federal Import Agent License Active'
-                          : 'Federal Import Agent License · ₦200,000,000'}
+                          ? 'Import Agent License Active'
+                          : 'Import Agent License · ₦200M'}
                       </span>
                       {hasImportLicense ? (
-                        <span className="font-mono font-bold text-emerald-300">AGENT PRICE ON</span>
+                        <span className="text-[11px] font-bold text-emerald-700">-12% Active</span>
                       ) : (
                         onBuyImportLicense && (
                           <button
@@ -7266,39 +7337,39 @@ export const PhoneModal: React.FC<PhoneModalProps> = ({
                               setImportLicenseNotice(res);
                               if (res.ok) soundEngine.playUpgradeChime();
                             }}
-                            className="px-2.5 py-1 rounded-lg bg-amber-400 hover:bg-amber-300 disabled:bg-stone-800 disabled:text-stone-500 text-stone-950 font-black text-[9.5px] cursor-pointer shrink-0 tabular-nums"
+                            className="px-2.5 py-1 rounded-lg bg-orange-500 hover:bg-orange-600 disabled:bg-slate-200 disabled:text-slate-400 text-white font-bold text-[11px] cursor-pointer shrink-0 tabular-nums"
                           >
-                            Buy License · ₦200M
+                            Buy License
                           </button>
                         )
                       )}
                     </div>
-                    <div className="text-[9.5px] text-stone-300">
+                    <div className="text-[11px] text-slate-600">
                       {hasImportLicense
-                        ? '-12% Agent Price ACTIVE on Cars, Goods Containers, Ramazon USD & Apapa Clearing + Freight Ships unlocked at Apapa Port!'
-                        : 'Buy the ₦200M Import License for -12% Agent Price on Cars, Goods, Ramazon & Port Duty + unlock owning Freight Ships!'}
+                        ? '-12% Agent discount active on Cars, Goods, Ramazon & Port Duty + Freight Ships unlocked at Apapa Port.'
+                        : 'Get -12% Agent pricing on imports & port duty, plus unlock Freight Ships at Apapa Port.'}
                     </div>
                     {importLicenseNotice && (
-                      <div className={importLicenseNotice.ok ? 'text-emerald-300 font-bold' : 'text-rose-300 font-bold'}>
+                      <div className={importLicenseNotice.ok ? 'text-emerald-700 font-bold text-[11px]' : 'text-rose-600 font-bold text-[11px]'}>
                         {importLicenseNotice.msg}
                       </div>
                     )}
                   </div>
 
                   {ownedFreightShips.length > 0 && (
-                    <div className="p-2.5 rounded-xl bg-indigo-950/45 border border-indigo-400/50 space-y-1.5 text-[10px]">
-                      <div className="font-black text-indigo-200 flex items-center justify-between gap-2">
-                        <span>🚢 Use Own Apapa Freight Ship (₦0 Clearing Fee)</span>
-                        <span className="font-mono text-emerald-300">
-                          {chosenImportShip ? '₦0 PORT FEE' : 'Public Carrier'}
+                    <div className="p-3 rounded-2xl bg-sky-50 border border-sky-200 space-y-1.5 text-xs">
+                      <div className="font-bold text-slate-900 flex items-center justify-between gap-2">
+                        <span>Own Freight Ship</span>
+                        <span className="text-[11px] text-emerald-700 font-bold">
+                          {chosenImportShip ? '₦0 Port Fee' : 'Public Carrier'}
                         </span>
                       </div>
                       <select
                         value={chosenImportShip ? chosenImportShip.id : ''}
                         onChange={(e) => setSelectedImportShipId(e.target.value)}
-                        className="w-full px-2.5 py-1.5 rounded-lg bg-stone-950 border border-stone-700 text-white font-bold text-[10px]"
+                        className="w-full px-2.5 py-2 rounded-xl bg-white border border-slate-200 text-slate-900 font-semibold text-xs"
                       >
-                        <option value="">Public Cargo Vessel (Standard Apapa Clearing Fee)</option>
+                        <option value="">Public Cargo Vessel (Standard Clearing Fee)</option>
                         {ownedFreightShips.map((ship) => {
                           const busy = freightVoyages.some((v) => !v.claimed && v.shipId === ship.id);
                           return (
@@ -7312,18 +7383,18 @@ export const PhoneModal: React.FC<PhoneModalProps> = ({
                   )}
 
                   {(portStoredVehicles.length > 0 || accidentRepairTasks.some((t) => t.status !== 'COMPLETED')) && (
-                    <div className="p-2.5 rounded-xl bg-amber-950/40 border border-amber-400/45 text-[10px] text-amber-200 space-y-1">
+                    <div className="p-3 rounded-2xl bg-orange-50 border border-orange-200 text-xs text-slate-800 space-y-1">
                       {portStoredVehicles.length > 0 && (
                         <div>
-                          ⚓ <strong>{portStoredVehicles.length} cleared car(s)</strong> waiting in Apapa Port Storage Yard until you drive or tow them away.
+                          <strong>{portStoredVehicles.length} cleared car(s)</strong> waiting in Apapa Port Storage Yard.
                         </div>
                       )}
                       {accidentRepairTasks
                         .filter((t) => t.status !== 'COMPLETED')
                         .slice(0, 2)
                         .map((t) => (
-                          <div key={t.id} className="text-rose-200">
-                            🛠️ <strong>{t.vehicleName}</strong> needs:{' '}
+                          <div key={t.id} className="text-rose-700">
+                            <strong>{t.vehicleName}</strong> needs:{' '}
                             {t.missingParts.map((pid) => AUTO_PART_IMPORT_MAP[pid]?.name || REPAIR_PART_MAP[pid]?.name || pid).join(', ')}
                           </div>
                         ))}
@@ -7335,31 +7406,31 @@ export const PhoneModal: React.FC<PhoneModalProps> = ({
                       <div className="flex gap-1.5">
                         <button
                           onClick={() => setImportConditionFilter('CLEAN')}
-                          className={`flex-1 py-1.5 rounded-lg text-[10px] font-black cursor-pointer ${
+                          className={`flex-1 py-2 rounded-xl text-xs font-bold cursor-pointer ${
                             importConditionFilter === 'CLEAN'
-                              ? 'bg-emerald-400 text-stone-950'
-                              : 'bg-stone-900 text-stone-300 border border-stone-800'
+                              ? 'bg-emerald-500 text-white'
+                              : 'bg-white text-slate-600 border border-slate-200'
                           }`}
                         >
-                          ✨ Clean Tokunbo
+                          Clean Tokunbo
                         </button>
                         <button
                           onClick={() => setImportConditionFilter('ACCIDENTED')}
-                          className={`flex-1 py-1.5 rounded-lg text-[10px] font-black cursor-pointer ${
+                          className={`flex-1 py-2 rounded-xl text-xs font-bold cursor-pointer ${
                             importConditionFilter === 'ACCIDENTED'
-                              ? 'bg-rose-400 text-stone-950'
-                              : 'bg-stone-900 text-stone-300 border border-stone-800'
+                              ? 'bg-orange-500 text-white'
+                              : 'bg-white text-slate-600 border border-slate-200'
                           }`}
                         >
-                          🚧 Accidented Salvage (Save 50%)
+                          Salvage (-50%)
                         </button>
                       </div>
                       <input
                         type="text"
                         value={importSearch}
                         onChange={(e) => setImportSearch(e.target.value)}
-                        placeholder="Search 100 importable cars..."
-                        className="w-full bg-stone-900 border border-stone-800 rounded-xl px-3 py-1.5 text-xs text-white outline-none focus:border-cyan-400"
+                        placeholder="Search importable cars..."
+                        className="w-full bg-white border border-slate-200 rounded-xl px-3 py-2 text-xs text-slate-900 placeholder:text-slate-400 outline-none focus:border-sky-400"
                       />
                       {importVehicles.slice(0, 35).map((v) => {
                         const isAcc = importConditionFilter === 'ACCIDENTED';
@@ -7374,32 +7445,32 @@ export const PhoneModal: React.FC<PhoneModalProps> = ({
                         const owned = ownedVehicles.includes(v.id);
                         const canAfford = availBalance >= price;
                         return (
-                          <div key={v.id} className="p-3 bg-stone-900 border border-stone-800 rounded-xl space-y-1.5">
+                          <div key={v.id} className="p-3 bg-white border border-slate-200 rounded-2xl shadow-xs space-y-2">
                             <div className="flex items-start justify-between gap-2">
                               <div className="min-w-0">
                                 <div className="flex items-center gap-1.5 flex-wrap">
-                                  <span className="text-xs font-black text-white truncate">{v.name}</span>
-                                  <span className="text-[9px] font-mono px-1 rounded bg-stone-800 text-stone-300">{v.year ?? 2014}</span>
+                                  <span className="text-xs font-bold text-slate-900 truncate">{v.name}</span>
+                                  <span className="text-[10px] px-1.5 py-0.5 rounded bg-slate-100 text-slate-600">{v.year ?? 2014}</span>
                                   {v.importOnly && (
-                                    <span className="text-[8.5px] font-mono font-black px-1.5 py-0.5 rounded bg-cyan-500/20 text-cyan-300">
-                                      IMPORT ONLY
+                                    <span className="text-[9px] font-bold px-1.5 py-0.5 rounded-full bg-sky-50 border border-sky-200 text-sky-700">
+                                      Import Only
                                     </span>
                                   )}
                                 </div>
-                                <div className="text-[10px] font-mono text-stone-400">
-                                  Clear at Apapa: ₦{clearing.toLocaleString()}{chosenImportShip ? ' (Own Ship ✓)' : ''} · {v.outDriveTier === 'OUTDRIVE_X' ? 'OutDrive X' : v.category}
+                                <div className="text-[11px] text-slate-500 tabular-nums mt-0.5">
+                                  Clearing: ₦{clearing.toLocaleString()}{chosenImportShip ? ' (Own Ship ✓)' : ''} · {v.outDriveTier === 'OUTDRIVE_X' ? 'OutDrive X' : v.category}
                                 </div>
                               </div>
-                              <div className="text-right font-mono shrink-0">
-                                <div className="text-xs font-black text-amber-300">₦{price.toLocaleString()}</div>
+                              <div className="text-right shrink-0 tabular-nums">
+                                <div className="text-xs font-bold text-slate-900">₦{price.toLocaleString()}</div>
                                 {pricing.isAgentPrice && (
-                                  <div className="text-[9px] text-emerald-300 line-through">₦{basePrice.toLocaleString()}</div>
+                                  <div className="text-[10px] text-emerald-600 line-through">₦{basePrice.toLocaleString()}</div>
                                 )}
                               </div>
                             </div>
                             {isAcc && (
-                              <div className="text-[9.5px] text-rose-300">
-                                Salvage parts to fix at Mechanic: {parts.map((p) => REPAIR_PART_MAP[p]?.name || p).join(', ')}
+                              <div className="text-[11px] text-rose-600">
+                                Parts needed: {parts.map((p) => REPAIR_PART_MAP[p]?.name || p).join(', ')}
                               </div>
                             )}
                             <button
@@ -7427,17 +7498,17 @@ export const PhoneModal: React.FC<PhoneModalProps> = ({
                                   setImportTab('MANIFEST');
                                 }
                               }}
-                              className={`w-full py-2 rounded-lg text-[10px] font-black font-['Bungee'] cursor-pointer ${
+                              className={`w-full py-2 rounded-xl text-xs font-bold cursor-pointer tabular-nums ${
                                 canAfford
                                   ? owned
-                                    ? 'bg-amber-400 hover:bg-amber-300 text-stone-950'
-                                    : 'bg-cyan-400 hover:bg-cyan-300 text-stone-950'
-                                  : 'bg-stone-800 text-stone-500 cursor-not-allowed'
+                                    ? 'bg-orange-500 hover:bg-orange-600 text-white'
+                                    : 'bg-sky-500 hover:bg-sky-600 text-white'
+                                  : 'bg-slate-200 text-slate-400 cursor-not-allowed'
                               }`}
                             >
                               {owned
-                                ? `📦 IMPORT TO RESELL · ₦${price.toLocaleString()}`
-                                : `SHIP TO APAPA PORT · ₦${price.toLocaleString()}`}
+                                ? `Import to Resell · ₦${price.toLocaleString()}`
+                                : `Ship to Apapa · ₦${price.toLocaleString()}`}
                             </button>
                           </div>
                         );
@@ -7447,8 +7518,8 @@ export const PhoneModal: React.FC<PhoneModalProps> = ({
 
                   {importTab === 'PARTS' && (
                     <div className="space-y-2">
-                      <div className="p-2.5 rounded-xl bg-cyan-950/35 border border-cyan-500/35 text-[10.5px] text-cyan-200">
-                        Import missing parts for accidented cars cheaper than local shops! Clear at Apapa Port (5270m), then deliver car + parts to a Mechanic (1-week fix).
+                      <div className="p-3 rounded-2xl bg-sky-50 border border-sky-200 text-xs text-slate-700">
+                        Import missing parts cheaper than local shops. Clear at Apapa Port (5270m), then deliver car + parts to a Mechanic.
                       </div>
                       {AUTO_PART_IMPORT_CATALOG.map((part) => {
                         const ownedQty = ownedAutoParts[part.id] || 0;
@@ -7462,40 +7533,40 @@ export const PhoneModal: React.FC<PhoneModalProps> = ({
                         return (
                           <div
                             key={part.id}
-                            className={`p-3 rounded-xl border space-y-1.5 ${
+                            className={`p-3 rounded-2xl border shadow-xs space-y-2 ${
                               neededByTasks > 0
-                                ? 'bg-rose-950/25 border-rose-500/50'
-                                : 'bg-stone-900 border-stone-800'
+                                ? 'bg-orange-50 border-orange-200'
+                                : 'bg-white border-slate-200'
                             }`}
                           >
                             <div className="flex items-start justify-between gap-2">
                               <div className="min-w-0">
                                 <div className="flex items-center gap-1.5 flex-wrap">
-                                  <span className="text-xs font-black text-white">
+                                  <span className="text-xs font-bold text-slate-900">
                                     {part.icon} {part.name}
                                   </span>
                                   {neededByTasks > 0 && (
-                                    <span className="px-1.5 py-0.5 rounded bg-rose-500/20 text-rose-300 text-[9px] font-mono font-black">
-                                      NEEDED ({neededByTasks})
+                                    <span className="px-1.5 py-0.5 rounded-full bg-rose-100 text-rose-700 text-[10px] font-bold">
+                                      Needed ({neededByTasks})
                                     </span>
                                   )}
                                   {ownedQty > 0 && (
-                                    <span className="px-1.5 py-0.5 rounded bg-emerald-500/20 text-emerald-300 text-[9px] font-mono font-black">
-                                      OWNED ×{ownedQty}
+                                    <span className="px-1.5 py-0.5 rounded-full bg-emerald-100 text-emerald-700 text-[10px] font-bold">
+                                      Owned ×{ownedQty}
                                     </span>
                                   )}
                                 </div>
-                                <div className="text-[10px] text-stone-400 mt-0.5">{part.desc}</div>
-                                <div className="text-[9.5px] font-mono text-stone-400 mt-0.5">
-                                  Port Clearing: ₦{partClear.toLocaleString()} · Local Shop Price: ₦{part.localPriceNaira.toLocaleString()}
+                                <div className="text-[11px] text-slate-500 mt-0.5">{part.desc}</div>
+                                <div className="text-[11px] text-slate-500 mt-0.5 tabular-nums">
+                                  Clearing: ₦{partClear.toLocaleString()} · Local: ₦{part.localPriceNaira.toLocaleString()}
                                 </div>
                               </div>
-                              <div className="text-right font-mono shrink-0">
-                                <div className="text-xs font-black text-cyan-300">
+                              <div className="text-right shrink-0 tabular-nums">
+                                <div className="text-xs font-bold text-sky-700">
                                   ₦{partCost.toLocaleString()}
                                 </div>
                                 {pricing.isAgentPrice && (
-                                  <div className="text-[9px] text-emerald-300 line-through">₦{part.importCostNaira.toLocaleString()}</div>
+                                  <div className="text-[10px] text-emerald-600 line-through">₦{part.importCostNaira.toLocaleString()}</div>
                                 )}
                               </div>
                             </div>
@@ -7522,13 +7593,13 @@ export const PhoneModal: React.FC<PhoneModalProps> = ({
                                   setImportTab('MANIFEST');
                                 }
                               }}
-                              className={`w-full py-2 rounded-lg text-[10px] font-black font-['Bungee'] cursor-pointer ${
+                              className={`w-full py-2 rounded-xl text-xs font-bold cursor-pointer tabular-nums ${
                                 canAfford
-                                  ? 'bg-cyan-400 hover:bg-cyan-300 text-stone-950'
-                                  : 'bg-stone-800 text-stone-500 cursor-not-allowed'
+                                  ? 'bg-sky-500 hover:bg-sky-600 text-white'
+                                  : 'bg-slate-200 text-slate-400 cursor-not-allowed'
                               }`}
                             >
-                              IMPORT TO APAPA PORT · ₦{partCost.toLocaleString()}
+                              Import to Apapa · ₦{partCost.toLocaleString()}
                             </button>
                           </div>
                         );
@@ -7543,21 +7614,21 @@ export const PhoneModal: React.FC<PhoneModalProps> = ({
                       const goodsClear = chosenImportShip ? 0 : pricing.finalClearingNaira;
                       const canAfford = availBalance >= goodsCost;
                       return (
-                        <div key={pkg.id} className="p-3 bg-stone-900 border border-stone-800 rounded-xl space-y-2">
+                        <div key={pkg.id} className="p-3 bg-white border border-slate-200 rounded-2xl shadow-xs space-y-2">
                           <div className="flex items-start justify-between gap-2">
                             <div>
-                              <div className="text-xs font-black text-white">{pkg.name}</div>
-                              <div className="text-[10px] text-stone-400 mt-0.5">{pkg.desc}</div>
+                              <div className="text-xs font-bold text-slate-900">{pkg.name}</div>
+                              <div className="text-[11px] text-slate-500 mt-0.5">{pkg.desc}</div>
                             </div>
-                            <Package className="w-5 h-5 text-emerald-400 shrink-0" />
+                            <Package className="w-5 h-5 text-emerald-600 shrink-0" />
                           </div>
-                          <div className="flex justify-between text-[10px] font-mono">
-                            <span className="text-stone-400">
-                              Container: ₦{goodsCost.toLocaleString()}{' '}
-                              {pricing.isAgentPrice && <span className="line-through text-stone-600">₦{pkg.costNaira.toLocaleString()}</span>}
+                          <div className="flex justify-between text-[11px] tabular-nums">
+                            <span className="text-slate-500">
+                              Cost: ₦{goodsCost.toLocaleString()}{' '}
+                              {pricing.isAgentPrice && <span className="line-through text-slate-400">₦{pkg.costNaira.toLocaleString()}</span>}
                             </span>
-                            <span className="text-emerald-400 font-bold">
-                              Clear Payout: +₦{pkg.expectedProfitNaira.toLocaleString()}
+                            <span className="text-emerald-700 font-bold">
+                              Payout: +₦{pkg.expectedProfitNaira.toLocaleString()}
                             </span>
                           </div>
                           <button
@@ -7582,11 +7653,11 @@ export const PhoneModal: React.FC<PhoneModalProps> = ({
                                 setImportTab('MANIFEST');
                               }
                             }}
-                            className={`w-full py-2 rounded-lg text-[10px] font-black font-['Bungee'] cursor-pointer ${
-                              canAfford ? 'bg-emerald-400 text-stone-950' : 'bg-stone-800 text-stone-500 cursor-not-allowed'
+                            className={`w-full py-2 rounded-xl text-xs font-bold cursor-pointer tabular-nums ${
+                              canAfford ? 'bg-emerald-500 hover:bg-emerald-600 text-white' : 'bg-slate-200 text-slate-400 cursor-not-allowed'
                             }`}
                           >
-                            ORDER CONTAINER · ₦{goodsCost.toLocaleString()}
+                            Order Container · ₦{goodsCost.toLocaleString()}
                           </button>
                         </div>
                       );
@@ -7601,18 +7672,18 @@ export const PhoneModal: React.FC<PhoneModalProps> = ({
                       const clearFee = chosenImportShip ? 0 : pricing.finalClearingNaira;
                       const canAfford = availBalance >= engPrice;
                       return (
-                        <div key={v.id} className="p-3 bg-stone-900 border border-stone-800 rounded-xl space-y-2">
+                        <div key={v.id} className="p-3 bg-white border border-slate-200 rounded-2xl shadow-xs space-y-2">
                           <div className="flex justify-between gap-2">
                             <div>
-                              <div className="text-xs font-black text-white">{v.name} Replacement Engine</div>
-                              <div className="text-[10px] font-mono text-amber-300">
-                                {vehicleMaintenance[v.id]?.engineKnocked ? '⚠️ YOUR ENGINE KNOCKED OUT' : 'Rare Import Block'}
+                              <div className="text-xs font-bold text-slate-900">{v.name} Engine</div>
+                              <div className="text-[11px] text-orange-600 font-medium">
+                                {vehicleMaintenance[v.id]?.engineKnocked ? 'Engine Knocked Out' : 'Replacement Block'}
                               </div>
                             </div>
-                            <div className="text-right font-mono">
-                              <span className="text-xs font-black text-sky-300">₦{engPrice.toLocaleString()}</span>
+                            <div className="text-right tabular-nums">
+                              <span className="text-xs font-bold text-sky-700">₦{engPrice.toLocaleString()}</span>
                               {pricing.isAgentPrice && (
-                                <div className="text-[9px] text-emerald-300 line-through">₦{baseEngPrice.toLocaleString()}</div>
+                                <div className="text-[10px] text-emerald-600 line-through">₦{baseEngPrice.toLocaleString()}</div>
                               )}
                             </div>
                           </div>
@@ -7638,11 +7709,11 @@ export const PhoneModal: React.FC<PhoneModalProps> = ({
                                 setImportTab('MANIFEST');
                               }
                             }}
-                            className={`w-full py-2 rounded-lg text-[10px] font-black font-['Bungee'] cursor-pointer ${
-                              canAfford ? 'bg-sky-400 text-stone-950' : 'bg-stone-800 text-stone-500 cursor-not-allowed'
+                            className={`w-full py-2 rounded-xl text-xs font-bold cursor-pointer tabular-nums ${
+                              canAfford ? 'bg-sky-500 hover:bg-sky-600 text-white' : 'bg-slate-200 text-slate-400 cursor-not-allowed'
                             }`}
                           >
-                            IMPORT ENGINE TO APAPA · ₦{engPrice.toLocaleString()}
+                            Import Engine · ₦{engPrice.toLocaleString()}
                           </button>
                         </div>
                       );
@@ -7651,27 +7722,27 @@ export const PhoneModal: React.FC<PhoneModalProps> = ({
                   {importTab === 'MANIFEST' && (
                     <div className="space-y-2.5">
                       {importedResaleUnits.length > 0 && (
-                        <div className="space-y-1.5 pb-2 border-b border-stone-800">
-                          <div className="text-[10px] font-mono font-black text-emerald-300 uppercase">
-                            📦 Imported Resale Stock ({importedResaleUnits.length}) · Profit Flips
+                        <div className="space-y-1.5 pb-2 border-b border-slate-200">
+                          <div className="text-xs font-bold text-emerald-700">
+                            Resale Stock ({importedResaleUnits.length})
                           </div>
                           {importedResaleUnits.map((unit) => {
                             const invested = (unit.costPaidNaira || 0) + (unit.clearingFeeNaira || 0);
                             const netProfit = unit.resaleValueNaira - invested;
                             return (
-                              <div key={unit.id} className="p-2.5 rounded-xl bg-emerald-950/30 border border-emerald-500/40 space-y-1.5">
+                              <div key={unit.id} className="p-3 rounded-2xl bg-emerald-50 border border-emerald-200 space-y-2">
                                 <div className="flex items-start justify-between gap-2 text-xs">
                                   <div className="min-w-0">
-                                    <div className="font-black text-white truncate">{unit.title}</div>
-                                    <div className="text-[10px] font-mono text-stone-400">
-                                      Landed Cost: ₦{invested.toLocaleString()} · Net{' '}
-                                      <span className={netProfit >= 0 ? 'text-emerald-300' : 'text-rose-300'}>
+                                    <div className="font-bold text-slate-900 truncate">{unit.title}</div>
+                                    <div className="text-[11px] text-slate-600 tabular-nums">
+                                      Cost: ₦{invested.toLocaleString()} · Net{' '}
+                                      <span className={netProfit >= 0 ? 'text-emerald-700 font-bold' : 'text-rose-600 font-bold'}>
                                         {netProfit >= 0 ? '+' : '-'}₦{Math.abs(netProfit).toLocaleString()}
                                       </span>
                                     </div>
                                   </div>
-                                  <div className="text-right font-mono shrink-0">
-                                    <div className="text-xs font-black text-emerald-300">
+                                  <div className="text-right tabular-nums shrink-0">
+                                    <div className="text-xs font-bold text-emerald-700">
                                       ₦{unit.resaleValueNaira.toLocaleString()}
                                     </div>
                                   </div>
@@ -7681,16 +7752,16 @@ export const PhoneModal: React.FC<PhoneModalProps> = ({
                                     <button
                                       type="button"
                                       onClick={() => onSellImportedVehicle(unit.id, 'BANK')}
-                                      className="py-1.5 rounded-lg bg-emerald-400 hover:bg-emerald-300 text-stone-950 font-black text-[10px] font-mono cursor-pointer"
+                                      className="py-1.5 rounded-xl bg-emerald-500 hover:bg-emerald-600 text-white font-bold text-xs cursor-pointer"
                                     >
-                                      FLIP TO BANK
+                                      Sell to Bank
                                     </button>
                                     <button
                                       type="button"
                                       onClick={() => onSellImportedVehicle(unit.id, 'WALLET')}
-                                      className="py-1.5 rounded-lg bg-amber-400 hover:bg-amber-300 text-stone-950 font-black text-[10px] font-mono cursor-pointer"
+                                      className="py-1.5 rounded-xl bg-orange-500 hover:bg-orange-600 text-white font-bold text-xs cursor-pointer"
                                     >
-                                      FLIP FOR CASH
+                                      Sell for Cash
                                     </button>
                                   </div>
                                 )}
@@ -7700,32 +7771,32 @@ export const PhoneModal: React.FC<PhoneModalProps> = ({
                         </div>
                       )}
                       {importOrders.length === 0 ? (
-                        <div className="p-5 text-center text-xs text-stone-400 bg-stone-900 rounded-xl border border-stone-800">
-                          No shipments yet. Order a car, container, or replacement engine, then drive to Apapa Wharf (5270m) to clear customs!
+                        <div className="p-5 text-center text-xs text-slate-500 bg-white rounded-2xl border border-slate-200">
+                          No shipments yet. Order a car, container, or engine, then drive to Apapa Wharf (5270m) to clear customs.
                         </div>
                       ) : (
                         importOrders.map((ord) => (
-                          <div key={ord.id} className="p-3 bg-stone-900 border border-stone-800 rounded-xl space-y-1 text-xs">
+                          <div key={ord.id} className="p-3 bg-white border border-slate-200 rounded-2xl space-y-1 text-xs">
                             <div className="flex justify-between gap-2">
-                              <span className="font-black text-white truncate">{ord.title}</span>
+                              <span className="font-bold text-slate-900 truncate">{ord.title}</span>
                               <span
-                                className={`text-[9px] font-mono font-black px-1.5 py-0.5 rounded shrink-0 ${
+                                className={`text-[10px] font-bold px-2 py-0.5 rounded-full shrink-0 ${
                                   ord.cleared
-                                    ? 'bg-emerald-500/20 text-emerald-300'
+                                    ? 'bg-emerald-100 text-emerald-700'
                                     : (gameState.dayNumber || 1) >= ord.arrivalDay
-                                      ? 'bg-amber-400 text-stone-950'
-                                      : 'bg-sky-500/20 text-sky-300'
+                                      ? 'bg-orange-100 text-orange-700'
+                                      : 'bg-sky-100 text-sky-700'
                                 }`}
                               >
                                 {ord.cleared
-                                  ? 'CLEARED ✓'
+                                  ? 'Cleared'
                                   : (gameState.dayNumber || 1) >= ord.arrivalDay
-                                    ? 'AT APAPA PORT'
-                                    : `ARRIVES DAY ${ord.arrivalDay}`}
+                                    ? 'At Apapa Port'
+                                    : `Arrives Day ${ord.arrivalDay}`}
                               </span>
                             </div>
-                            <div className="text-[10px] font-mono text-stone-400">
-                              Drive to Apapa Wharf (5270m) to clear customs (₦{ord.clearingFeeNaira.toLocaleString()}).
+                            <div className="text-[11px] text-slate-500 tabular-nums">
+                              Clear customs at Apapa Wharf (5270m) · Fee ₦{ord.clearingFeeNaira.toLocaleString()}
                             </div>
                           </div>
                         ))
@@ -7743,30 +7814,33 @@ export const PhoneModal: React.FC<PhoneModalProps> = ({
           {activeApp === 'SHORT_LET' && (() => {
             const availBal = shortLetPayFrom === 'BANK' ? gameState.bankBalanceNaira : gameState.walletNaira;
             return (
-              <div className="flex-1 bg-stone-950 flex flex-col overflow-hidden">
-                <div className="h-12 border-b border-stone-800 px-3.5 flex items-center justify-between gap-2 shrink-0 bg-gradient-to-r from-fuchsia-950/70 to-stone-950">
+              <div className="flex-1 bg-slate-50 text-slate-900 flex flex-col overflow-hidden">
+                <div className="h-12 bg-white border-b border-slate-200 px-3.5 flex items-center justify-between gap-2 shrink-0">
                   <div className="flex items-center gap-2.5">
-                    <button onClick={() => setActiveApp('HOME')} className="cursor-pointer">
-                      <ArrowLeft className="w-5 h-5 text-stone-300" />
+                    <button
+                      onClick={() => setActiveApp('HOME')}
+                      className="w-8 h-8 rounded-xl bg-slate-100 hover:bg-slate-200 flex items-center justify-center text-slate-700 cursor-pointer"
+                    >
+                      <ArrowLeft className="w-4 h-4" />
                     </button>
                     <div>
-                      <h2 className="font-black text-sm text-fuchsia-300">Lagos Short-Let</h2>
-                      <div className="text-[9px] font-mono text-stone-400">Hotels &amp; Rooftop Pool Suites</div>
+                      <h2 className="font-bold text-sm text-slate-900">Short-Let</h2>
+                      <div className="text-[11px] text-slate-500">Hotels &amp; Rooftop Suites</div>
                     </div>
                   </div>
-                  <div className="flex gap-1 text-[9px] font-mono">
+                  <div className="flex gap-1 bg-slate-100 p-1 rounded-xl text-[10px]">
                     <button
                       onClick={() => setShortLetPayFrom('BANK')}
-                      className={`px-2 py-1 rounded cursor-pointer ${
-                        shortLetPayFrom === 'BANK' ? 'bg-sky-400 text-stone-950 font-black' : 'bg-stone-800 text-stone-300'
+                      className={`px-2.5 py-1 rounded-lg font-bold cursor-pointer ${
+                        shortLetPayFrom === 'BANK' ? 'bg-sky-500 text-white' : 'text-slate-600'
                       }`}
                     >
                       Bank
                     </button>
                     <button
                       onClick={() => setShortLetPayFrom('WALLET')}
-                      className={`px-2 py-1 rounded cursor-pointer ${
-                        shortLetPayFrom === 'WALLET' ? 'bg-emerald-400 text-stone-950 font-black' : 'bg-stone-800 text-stone-300'
+                      className={`px-2.5 py-1 rounded-lg font-bold cursor-pointer ${
+                        shortLetPayFrom === 'WALLET' ? 'bg-emerald-500 text-white' : 'text-slate-600'
                       }`}
                     >
                       Cash
@@ -7775,15 +7849,15 @@ export const PhoneModal: React.FC<PhoneModalProps> = ({
                 </div>
 
                 <div className="flex-1 overflow-y-auto p-3 space-y-2.5">
-                  <div className="p-2.5 bg-stone-900 border border-stone-800 rounded-xl flex items-center justify-between text-xs font-mono">
-                    <span className="text-stone-400">Stay Length:</span>
+                  <div className="p-2.5 bg-white border border-slate-200 rounded-2xl flex items-center justify-between text-xs">
+                    <span className="text-slate-600 font-medium">Stay Length</span>
                     <div className="flex gap-1">
                       {[1, 2, 3, 5].map((n) => (
                         <button
                           key={n}
                           onClick={() => setShortLetNights(n)}
-                          className={`px-2 py-0.5 rounded cursor-pointer ${
-                            shortLetNights === n ? 'bg-fuchsia-400 text-stone-950 font-black' : 'bg-stone-800 text-stone-300'
+                          className={`px-2.5 py-1 rounded-lg text-xs font-bold cursor-pointer ${
+                            shortLetNights === n ? 'bg-orange-500 text-white' : 'bg-slate-100 text-slate-600'
                           }`}
                         >
                           {n}N
@@ -7798,33 +7872,33 @@ export const PhoneModal: React.FC<PhoneModalProps> = ({
                     const canAfford = availBal >= total;
                     const hotelPower = getHotelPowerSpec(h.id);
                     return (
-                      <div key={h.id} className="p-3 bg-stone-900 border border-stone-800 rounded-2xl space-y-2">
+                      <div key={h.id} className="p-3.5 bg-white border border-slate-200 rounded-2xl shadow-xs space-y-2.5">
                         <div className="flex items-start justify-between gap-2">
                           <div className="min-w-0">
                             <div className="flex items-center gap-1.5 flex-wrap">
-                              <span className="text-xs font-black text-white truncate">{h.name}</span>
-                              <span className="px-1.5 py-0.5 rounded bg-stone-800 text-amber-300 text-[9px] font-mono">
+                              <span className="text-xs font-bold text-slate-900 truncate">{h.name}</span>
+                              <span className="px-1.5 py-0.5 rounded bg-slate-100 text-slate-700 text-[10px] font-semibold">
                                 {h.floors}F
                               </span>
-                              <span className="px-1.5 py-0.5 rounded bg-emerald-500/15 text-emerald-300 text-[9px] font-mono">
+                              <span className="px-1.5 py-0.5 rounded bg-emerald-50 border border-emerald-200 text-emerald-700 text-[10px] font-semibold">
                                 {hotelPower.badgeText}
                               </span>
                               {h.hasRooftopPool && (
-                                <span className="px-1.5 py-0.5 rounded bg-cyan-500/20 text-cyan-300 text-[9px] font-mono flex items-center gap-0.5">
-                                  <Waves className="w-2.5 h-2.5" /> ROOF POOL
+                                <span className="px-1.5 py-0.5 rounded bg-sky-50 border border-sky-200 text-sky-700 text-[10px] font-semibold flex items-center gap-0.5">
+                                  <Waves className="w-2.5 h-2.5" /> Pool
                                 </span>
                               )}
                             </div>
-                            <div className="text-[10px] font-mono text-stone-400">
-                              📍 {h.district} · {h.z}m
+                            <div className="text-[11px] text-slate-500 mt-0.5">
+                              {h.district} · {h.z}m
                             </div>
-                            <div className="text-[11px] text-stone-300 mt-1">{h.tagline}</div>
+                            <div className="text-xs text-slate-600 mt-1">{h.tagline}</div>
                           </div>
-                          <div className="text-right font-mono shrink-0">
-                            <div className="text-xs font-black text-fuchsia-300">
+                          <div className="text-right shrink-0 tabular-nums">
+                            <div className="text-xs font-bold text-orange-600">
                               ₦{h.nightlyRateNaira.toLocaleString()}
                             </div>
-                            <div className="text-[9px] text-stone-400">/ night</div>
+                            <div className="text-[10px] text-slate-400">/ night</div>
                           </div>
                         </div>
 
@@ -7835,9 +7909,9 @@ export const PhoneModal: React.FC<PhoneModalProps> = ({
                               onClose();
                               onEnterBookedHotel?.(h.id);
                             }}
-                            className="w-full py-2 rounded-xl bg-emerald-400 hover:bg-emerald-300 text-stone-950 font-black text-[10px] font-['Bungee'] cursor-pointer"
+                            className="w-full py-2.5 rounded-xl bg-emerald-500 hover:bg-emerald-600 text-white font-bold text-xs cursor-pointer"
                           >
-                            🛎️ CHECK INTO MY SUITE (2D VIEW)
+                            Check Into My Suite
                           </button>
                         ) : (
                           <button
@@ -7848,13 +7922,13 @@ export const PhoneModal: React.FC<PhoneModalProps> = ({
                               const ok = onBookHotel(h, shortLetNights, shortLetPayFrom);
                               if (ok) soundEngine.playUpgradeChime();
                             }}
-                            className={`w-full py-2 rounded-xl font-black text-[10px] font-['Bungee'] cursor-pointer ${
+                            className={`w-full py-2.5 rounded-xl font-bold text-xs cursor-pointer tabular-nums ${
                               canAfford
-                                ? 'bg-fuchsia-400 hover:bg-fuchsia-300 text-stone-950'
-                                : 'bg-stone-800 text-stone-500 cursor-not-allowed'
+                                ? 'bg-orange-500 hover:bg-orange-600 text-white'
+                                : 'bg-slate-200 text-slate-400 cursor-not-allowed'
                             }`}
                           >
-                            BOOK {shortLetNights} NIGHT{shortLetNights > 1 ? 'S' : ''} · ₦{total.toLocaleString()}
+                            Book {shortLetNights} Night{shortLetNights > 1 ? 's' : ''} · ₦{total.toLocaleString()}
                           </button>
                         )}
                       </div>
@@ -7896,39 +7970,42 @@ export const PhoneModal: React.FC<PhoneModalProps> = ({
             });
 
             return (
-              <div className="flex-1 bg-stone-950 flex flex-col overflow-hidden">
-                <div className="h-12 border-b border-stone-800 px-3.5 flex items-center justify-between gap-2 shrink-0 bg-gradient-to-r from-fuchsia-950/80 via-rose-950/60 to-stone-950">
+              <div className="flex-1 bg-slate-50 text-slate-900 flex flex-col overflow-hidden">
+                <div className="h-12 bg-white border-b border-slate-200 px-3.5 flex items-center justify-between gap-2 shrink-0">
                   <div className="flex items-center gap-2.5">
-                    <button onClick={() => setActiveApp('HOME')} className="cursor-pointer">
-                      <ArrowLeft className="w-5 h-5 text-stone-300" />
+                    <button
+                      onClick={() => setActiveApp('HOME')}
+                      className="w-8 h-8 rounded-xl bg-slate-100 hover:bg-slate-200 flex items-center justify-center text-slate-700 cursor-pointer"
+                    >
+                      <ArrowLeft className="w-4 h-4" />
                     </button>
                     <div>
-                      <h2 className="font-black text-sm text-fuchsia-300">EkoDarkNet Market</h2>
-                      <div className="text-[9px] font-mono text-stone-400">
+                      <h2 className="font-bold text-sm text-slate-900">EkoDarkNet</h2>
+                      <div className="text-[11px] text-slate-500">
                         {darkwebDownloaded
-                          ? 'Rooted SuperUser · Deals, Hotspots & 70% Insider'
+                          ? 'Deals, Hotspots & Insider Tips'
                           : phoneRooted
-                          ? 'Phone Rooted · Ready to Install'
-                          : 'Bootloader Locked · Root Required'}
+                          ? 'Rooted · Ready to Install'
+                          : 'Bootloader Locked'}
                       </div>
                     </div>
                   </div>
-                  <span className="px-2 py-0.5 rounded bg-rose-500/20 border border-rose-400/50 text-[10px] font-mono font-black text-rose-300">
-                    HEAT {streetHeat}/100
+                  <span className="px-2.5 py-0.5 rounded-full bg-rose-50 border border-rose-200 text-[11px] font-bold text-rose-700 tabular-nums">
+                    Heat {streetHeat}/100
                   </span>
                 </div>
 
                 {!darkwebDownloaded ? (
                   <div className="flex-1 p-5 flex flex-col items-center justify-center text-center space-y-4 overflow-y-auto">
-                    <div className="w-16 h-16 rounded-3xl bg-gradient-to-br from-fuchsia-600 to-rose-700 border-2 border-fuchsia-300/60 flex items-center justify-center shadow-2xl">
-                      {phoneRooted ? <Download className="w-8 h-8 text-white" /> : <Lock className="w-8 h-8 text-amber-300" />}
+                    <div className="w-16 h-16 rounded-3xl bg-rose-50 border border-rose-200 flex items-center justify-center">
+                      {phoneRooted ? <Download className="w-8 h-8 text-rose-600" /> : <Lock className="w-8 h-8 text-orange-500" />}
                     </div>
                     {!phoneRooted ? (
                       <>
                         <div className="space-y-1.5 max-w-xs">
-                          <h3 className="text-base font-black text-amber-300 font-['Bungee']">Root Phone Required</h3>
-                          <p className="text-xs text-stone-300 leading-relaxed">
-                            Your Lagos smartphone blocks encrypted sideloads. Flash <strong>EkoRoot SuperUser (₦{PHONE_ROOT_COST_NAIRA.toLocaleString()})</strong> here or walk inside <strong>Computer Village Plaza (Ikeja)</strong> before installing EkoDarkNet.apk.
+                          <h3 className="text-base font-bold text-slate-900">Root Phone Required</h3>
+                          <p className="text-xs text-slate-600 leading-relaxed">
+                            Your smartphone blocks encrypted sideloads. Flash <strong className="text-slate-900">EkoRoot (₦{PHONE_ROOT_COST_NAIRA.toLocaleString()})</strong> here or visit Computer Village Plaza (Ikeja).
                           </p>
                         </div>
                         <div className="w-full max-w-xs grid grid-cols-2 gap-2">
@@ -7936,26 +8013,26 @@ export const PhoneModal: React.FC<PhoneModalProps> = ({
                             type="button"
                             disabled={!onRootPhone || gameState.walletNaira < PHONE_ROOT_COST_NAIRA}
                             onClick={() => onRootPhone?.('WALLET')}
-                            className="py-2.5 rounded-xl bg-amber-400 hover:bg-amber-300 disabled:bg-stone-800 disabled:text-stone-500 text-stone-950 font-black text-[10px] font-mono cursor-pointer"
+                            className="py-2.5 rounded-xl bg-orange-500 hover:bg-orange-600 disabled:bg-slate-200 disabled:text-slate-400 text-white font-bold text-xs cursor-pointer tabular-nums"
                           >
-                            ROOT CASH · ₦{(PHONE_ROOT_COST_NAIRA / 1000).toFixed(0)}K
+                            Root Cash · ₦{(PHONE_ROOT_COST_NAIRA / 1000).toFixed(0)}K
                           </button>
                           <button
                             type="button"
                             disabled={!onRootPhone || (gameState.bankBalanceNaira ?? 0) < PHONE_ROOT_COST_NAIRA}
                             onClick={() => onRootPhone?.('BANK')}
-                            className="py-2.5 rounded-xl bg-sky-400 hover:bg-sky-300 disabled:bg-stone-800 disabled:text-stone-500 text-stone-950 font-black text-[10px] font-mono cursor-pointer"
+                            className="py-2.5 rounded-xl bg-sky-500 hover:bg-sky-600 disabled:bg-slate-200 disabled:text-slate-400 text-white font-bold text-xs cursor-pointer tabular-nums"
                           >
-                            ROOT BANK · ₦{(PHONE_ROOT_COST_NAIRA / 1000).toFixed(0)}K
+                            Root Bank · ₦{(PHONE_ROOT_COST_NAIRA / 1000).toFixed(0)}K
                           </button>
                         </div>
                       </>
                     ) : (
                       <>
                         <div className="space-y-1.5 max-w-xs">
-                          <h3 className="text-base font-black text-white font-['Bungee']">Install EkoDarkNet.apk</h3>
-                          <p className="text-xs text-stone-300 leading-relaxed">
-                            SuperUser root active! Download EkoDarkNet to unlock illegal darkweb deals, buyer hotspots, Ahmeda wholesale kingpin, street dealers, and 70% stock insider tips.
+                          <h3 className="text-base font-bold text-slate-900">Install EkoDarkNet</h3>
+                          <p className="text-xs text-slate-600 leading-relaxed">
+                            Root access ready! Install EkoDarkNet to access buyers, hotspot routes, Ahmeda wholesale, dealers, and stock tips.
                           </p>
                         </div>
                         <button
@@ -7964,79 +8041,79 @@ export const PhoneModal: React.FC<PhoneModalProps> = ({
                             soundEngine.playUpgradeChime();
                             onDownloadDarkweb?.();
                           }}
-                          className="w-full max-w-xs py-3 rounded-2xl bg-gradient-to-r from-fuchsia-500 to-rose-500 hover:from-fuchsia-400 hover:to-rose-400 text-white font-black text-xs font-['Bungee'] flex items-center justify-center gap-2 shadow-xl cursor-pointer"
+                          className="w-full max-w-xs py-3 rounded-2xl bg-rose-500 hover:bg-rose-600 text-white font-bold text-xs flex items-center justify-center gap-2 cursor-pointer"
                         >
                           <Download className="w-4 h-4" />
-                          <span>DOWNLOAD &amp; INSTALL NOW</span>
+                          <span>Install App Now</span>
                         </button>
                       </>
                     )}
                   </div>
                 ) : (
                   <>
-                    <div className="grid grid-cols-3 gap-1 p-1.5 bg-stone-900 border-b border-stone-800 text-[9.5px] font-black shrink-0">
+                    <div className="grid grid-cols-3 gap-1 p-2 bg-white border-b border-slate-200 text-[11px] font-bold shrink-0">
                       <button
                         type="button"
                         onClick={() => setDarkwebTab('CUSTOMERS')}
                         className={`py-1.5 rounded-lg cursor-pointer ${
-                          darkwebTab === 'CUSTOMERS' ? 'bg-fuchsia-500 text-white' : 'text-stone-400 bg-stone-950/60'
+                          darkwebTab === 'CUSTOMERS' ? 'bg-rose-500 text-white' : 'text-slate-600 bg-slate-100'
                         }`}
                       >
-                        📲 Buyers ({activeOrders.length})
+                        Buyers ({activeOrders.length})
                       </button>
                       <button
                         type="button"
                         onClick={() => setDarkwebTab('DEALS')}
                         className={`py-1.5 rounded-lg cursor-pointer ${
-                          darkwebTab === 'DEALS' ? 'bg-rose-500 text-white' : 'text-stone-400 bg-stone-950/60'
+                          darkwebTab === 'DEALS' ? 'bg-rose-500 text-white' : 'text-slate-600 bg-slate-100'
                         }`}
                       >
-                        🕶️ Deals ({DARKWEB_ILLEGAL_DEALS.length})
+                        Deals ({DARKWEB_ILLEGAL_DEALS.length})
                       </button>
                       <button
                         type="button"
                         onClick={() => setDarkwebTab('HOTSPOTS')}
                         className={`py-1.5 rounded-lg cursor-pointer ${
-                          darkwebTab === 'HOTSPOTS' ? 'bg-cyan-400 text-stone-950' : 'text-stone-400 bg-stone-950/60'
+                          darkwebTab === 'HOTSPOTS' ? 'bg-sky-500 text-white' : 'text-slate-600 bg-slate-100'
                         }`}
                       >
-                        📍 Hotspots
+                        Hotspots
                       </button>
                       <button
                         type="button"
                         onClick={() => setDarkwebTab('AHMEDA')}
                         className={`py-1.5 rounded-lg cursor-pointer ${
-                          darkwebTab === 'AHMEDA' ? 'bg-emerald-400 text-stone-950' : 'text-stone-400 bg-stone-950/60'
+                          darkwebTab === 'AHMEDA' ? 'bg-emerald-500 text-white' : 'text-slate-600 bg-slate-100'
                         }`}
                       >
-                        👑 Ahmeda
+                        Ahmeda
                       </button>
                       <button
                         type="button"
                         onClick={() => setDarkwebTab('DEALERS')}
                         className={`py-1.5 rounded-lg cursor-pointer ${
-                          darkwebTab === 'DEALERS' ? 'bg-amber-400 text-stone-950' : 'text-stone-400 bg-stone-950/60'
+                          darkwebTab === 'DEALERS' ? 'bg-orange-500 text-white' : 'text-slate-600 bg-slate-100'
                         }`}
                       >
-                        🧑‍🤝‍🧑 Dealers ({hiredDealers.length})
+                        Dealers ({hiredDealers.length})
                       </button>
                       <button
                         type="button"
                         onClick={() => setDarkwebTab('INSIDER')}
                         className={`py-1.5 rounded-lg cursor-pointer ${
-                          darkwebTab === 'INSIDER' ? 'bg-sky-400 text-stone-950' : 'text-stone-400 bg-stone-950/60'
+                          darkwebTab === 'INSIDER' ? 'bg-sky-500 text-white' : 'text-slate-600 bg-slate-100'
                         }`}
                       >
-                        📈 Insider ({unresolvedTips.length})
+                        Insider ({unresolvedTips.length})
                       </button>
                     </div>
 
                     <div className="flex-1 overflow-y-auto p-3 space-y-2.5">
                       {/* Active Vehicle Hidden Storage */}
-                      <div className="p-2.5 bg-stone-900 border border-rose-500/40 rounded-xl space-y-1.5">
-                        <div className="flex items-center justify-between text-[11px] font-mono">
-                          <span className="text-rose-200 font-bold">
-                            🕶️ Hidden Stash ({totalVehicleUnits} pkg · {kushGrams || 0}g Kush)
+                      <div className="p-3 bg-white border border-rose-200 rounded-2xl shadow-xs space-y-1.5">
+                        <div className="flex items-center justify-between text-xs">
+                          <span className="text-slate-900 font-bold tabular-nums">
+                            Hidden Stash ({totalVehicleUnits} pkg · {kushGrams || 0}g Kush)
                           </span>
                           <button
                             type="button"
@@ -8044,14 +8121,14 @@ export const PhoneModal: React.FC<PhoneModalProps> = ({
                               setSelectedContactId('npc-drug-supplier');
                               setActiveApp('CONTACTS');
                             }}
-                            className="text-[10px] text-amber-300 hover:underline font-bold cursor-pointer"
+                            className="text-[11px] text-orange-600 hover:underline font-bold cursor-pointer"
                           >
                             Text Supplier ➔
                           </button>
                         </div>
                         {totalVehicleUnits === 0 && (kushGrams || 0) === 0 ? (
-                          <div className="text-[10px] text-stone-400">
-                            No stock in this vehicle&apos;s secret compartment yet. Buy Illegal Deals below or order from Alhaji Musa.
+                          <div className="text-[11px] text-slate-500">
+                            No stock in this vehicle&apos;s secret compartment yet. Buy Deals below or order from Alhaji Musa.
                           </div>
                         ) : (
                           <div className="flex flex-wrap gap-1">
@@ -8061,7 +8138,7 @@ export const PhoneModal: React.FC<PhoneModalProps> = ({
                               return (
                                 <span
                                   key={dId}
-                                  className="px-2 py-0.5 rounded bg-stone-950 border border-stone-700 text-[9.5px] font-mono text-stone-200"
+                                  className="px-2 py-0.5 rounded-full bg-slate-100 border border-slate-200 text-[10px] font-semibold text-slate-700"
                                 >
                                   {spec?.icon} {spec?.streetAlias || dId} ×{qty}
                                 </span>
@@ -8074,30 +8151,30 @@ export const PhoneModal: React.FC<PhoneModalProps> = ({
                       {darkwebTab === 'CUSTOMERS' && (
                         <>
                           <div className="flex items-center justify-between">
-                            <span className="text-[10px] font-mono text-stone-400">
-                              Direct Deliveries Done: {darkwebDeliveriesCompleted}
+                            <span className="text-xs text-slate-500 font-medium">
+                              Direct Deliveries: {darkwebDeliveriesCompleted}
                             </span>
                             {onRefreshDarkwebOrders && (
                               <button
                                 type="button"
                                 onClick={onRefreshDarkwebOrders}
-                                className="px-2 py-1 rounded bg-stone-800 hover:bg-stone-700 text-[10px] font-mono text-fuchsia-300 cursor-pointer"
+                                className="px-2.5 py-1 rounded-lg bg-white border border-slate-200 hover:bg-slate-100 text-xs font-bold text-rose-600 cursor-pointer"
                               >
-                                ↻ Refresh Buyers
+                                Refresh Buyers
                               </button>
                             )}
                           </div>
 
                           {activeOrders.length === 0 ? (
-                            <div className="p-6 text-center text-xs text-stone-400 space-y-2">
+                            <div className="p-6 text-center text-xs text-slate-500 bg-white rounded-2xl border border-slate-200 space-y-2.5">
                               <div>No active darkweb buyers right now.</div>
                               {onRefreshDarkwebOrders && (
                                 <button
                                   type="button"
                                   onClick={onRefreshDarkwebOrders}
-                                  className="px-3 py-1.5 rounded-xl bg-fuchsia-500 text-white font-black text-[11px] cursor-pointer"
+                                  className="px-3.5 py-2 rounded-xl bg-rose-500 hover:bg-rose-600 text-white font-bold text-xs cursor-pointer"
                                 >
-                                  Scan Darkweb Feed
+                                  Scan Feed
                                 </button>
                               )}
                             </div>
@@ -8109,26 +8186,26 @@ export const PhoneModal: React.FC<PhoneModalProps> = ({
                               return (
                                 <div
                                   key={ord.id}
-                                  className={`p-3 rounded-xl border space-y-2 ${
+                                  className={`p-3 rounded-2xl border shadow-xs space-y-2 ${
                                     ord.accepted
-                                      ? 'bg-fuchsia-950/35 border-fuchsia-400'
-                                      : 'bg-stone-900 border-stone-800'
+                                      ? 'bg-emerald-50 border-emerald-200'
+                                      : 'bg-white border-slate-200'
                                   }`}
                                 >
                                   <div className="flex items-start justify-between gap-2">
                                     <div className="min-w-0">
-                                      <div className="text-xs font-black text-white truncate">
-                                        {spec?.icon || '📦'} {ord.customerAlias} · Wants {ord.qty}× {spec?.streetAlias || ord.drugId}
+                                      <div className="text-xs font-bold text-slate-900 truncate">
+                                        {spec?.icon || '📦'} {ord.customerAlias} · {ord.qty}× {spec?.streetAlias || ord.drugId}
                                       </div>
-                                      <div className="text-[10px] font-mono text-stone-400 truncate">
-                                        📍 {ord.stopName} ({ord.z}m)
+                                      <div className="text-[11px] text-slate-500 truncate">
+                                        {ord.stopName} ({ord.z}m)
                                       </div>
                                     </div>
-                                    <div className="text-right shrink-0">
-                                      <div className="text-xs font-black font-mono text-emerald-400">
+                                    <div className="text-right shrink-0 tabular-nums">
+                                      <div className="text-xs font-bold text-emerald-700">
                                         +₦{ord.payoutNaira.toLocaleString()}
                                       </div>
-                                      <div className={`text-[9px] font-mono ${hasStock ? 'text-emerald-300' : 'text-rose-400'}`}>
+                                      <div className={`text-[10px] font-semibold ${hasStock ? 'text-emerald-600' : 'text-rose-600'}`}>
                                         Stored: {storedQty}/{ord.qty}
                                       </div>
                                     </div>
@@ -8140,14 +8217,14 @@ export const PhoneModal: React.FC<PhoneModalProps> = ({
                                       onAcceptDarkwebOrder?.(ord.id);
                                       onClose();
                                     }}
-                                    className={`w-full py-2 rounded-xl font-black text-[10px] font-['Bungee'] flex items-center justify-center gap-1.5 cursor-pointer ${
+                                    className={`w-full py-2 rounded-xl font-bold text-xs flex items-center justify-center gap-1.5 cursor-pointer ${
                                       ord.accepted
-                                        ? 'bg-emerald-400 text-stone-950'
-                                        : 'bg-fuchsia-500 hover:bg-fuchsia-400 text-white'
+                                        ? 'bg-emerald-500 hover:bg-emerald-600 text-white'
+                                        : 'bg-rose-500 hover:bg-rose-600 text-white'
                                     }`}
                                   >
                                     <Navigation className="w-3.5 h-3.5" />
-                                    <span>{ord.accepted ? 'GPS LOCKED · DRIVE TO BUYER' : 'ACCEPT & PIN BUYER LOCATION'}</span>
+                                    <span>{ord.accepted ? 'GPS Locked · Drive to Buyer' : 'Accept & Pin Buyer'}</span>
                                   </button>
                                 </div>
                               );
@@ -8158,42 +8235,42 @@ export const PhoneModal: React.FC<PhoneModalProps> = ({
 
                       {darkwebTab === 'DEALS' && (
                         <div className="space-y-2">
-                          <div className="text-[10px] text-stone-300 leading-snug">
-                            Encrypted wholesale drops &amp; heat-clearing burner packs. Buy wholesale here, then sell bulk to Ahmeda (0% risk) or flip hotspots for max Naira!
+                          <div className="text-xs text-slate-600 leading-snug">
+                            Wholesale drops and heat-clearing packs. Sell bulk to Ahmeda (0% risk) or run hotspots for max payout.
                           </div>
                           {DARKWEB_ILLEGAL_DEALS.map((deal) => {
                             const canCash = gameState.walletNaira >= deal.costNaira;
                             const canBank = (gameState.bankBalanceNaira ?? 0) >= deal.costNaira;
                             return (
-                              <div key={deal.id} className="p-3 bg-stone-900 border border-stone-800 rounded-xl space-y-2">
+                              <div key={deal.id} className="p-3 bg-white border border-slate-200 rounded-2xl shadow-xs space-y-2">
                                 <div className="flex items-start justify-between gap-2">
                                   <div className="min-w-0">
-                                    <div className="text-xs font-black text-white">{deal.title}</div>
-                                    <span className="inline-block mt-0.5 px-1.5 py-0.5 rounded bg-rose-500/20 text-rose-300 text-[9px] font-mono font-black">
+                                    <div className="text-xs font-bold text-slate-900">{deal.title}</div>
+                                    <span className="inline-block mt-0.5 px-2 py-0.5 rounded-full bg-rose-50 border border-rose-200 text-rose-700 text-[10px] font-bold">
                                       {deal.badge}
                                     </span>
                                   </div>
-                                  <span className="text-xs font-mono font-black text-amber-300 shrink-0">
+                                  <span className="text-xs font-bold text-orange-600 shrink-0 tabular-nums">
                                     ₦{deal.costNaira.toLocaleString()}
                                   </span>
                                 </div>
-                                <p className="text-[10px] text-stone-400 leading-snug">{deal.description}</p>
+                                <p className="text-[11px] text-slate-600 leading-snug">{deal.description}</p>
                                 <div className="grid grid-cols-2 gap-1.5">
                                   <button
                                     type="button"
                                     disabled={!canCash || !onBuyDarkwebDeal}
                                     onClick={() => onBuyDarkwebDeal?.(deal.id, 'WALLET')}
-                                    className="py-1.5 rounded-lg bg-emerald-400 hover:bg-emerald-300 disabled:bg-stone-800 disabled:text-stone-500 text-stone-950 font-black text-[10px] font-mono cursor-pointer"
+                                    className="py-2 rounded-xl bg-emerald-500 hover:bg-emerald-600 disabled:bg-slate-200 disabled:text-slate-400 text-white font-bold text-xs cursor-pointer"
                                   >
-                                    BUY CASH
+                                    Buy Cash
                                   </button>
                                   <button
                                     type="button"
                                     disabled={!canBank || !onBuyDarkwebDeal}
                                     onClick={() => onBuyDarkwebDeal?.(deal.id, 'BANK')}
-                                    className="py-1.5 rounded-lg bg-sky-400 hover:bg-sky-300 disabled:bg-stone-800 disabled:text-stone-500 text-stone-950 font-black text-[10px] font-mono cursor-pointer"
+                                    className="py-2 rounded-xl bg-sky-500 hover:bg-sky-600 disabled:bg-slate-200 disabled:text-slate-400 text-white font-bold text-xs cursor-pointer"
                                   >
-                                    BUY BANK
+                                    Buy Bank
                                   </button>
                                 </div>
                               </div>
@@ -8204,33 +8281,33 @@ export const PhoneModal: React.FC<PhoneModalProps> = ({
 
                       {darkwebTab === 'HOTSPOTS' && (
                         <div className="space-y-2">
-                          <div className="text-[10px] text-stone-300 leading-snug">
-                            Live demand spikes across Lagos corners. Pin a hotspot on GPS to run corners yourself for maximum markup (higher heat risk!).
+                          <div className="text-xs text-slate-600 leading-snug">
+                            Live demand spikes across Lagos corners. Pin a hotspot on GPS for higher markup and higher heat risk.
                           </div>
                           {DRUG_BUYER_HOTSPOTS.map((hs) => (
-                            <div key={hs.id} className="p-3 bg-stone-900 border border-cyan-500/35 rounded-xl space-y-1.5">
+                            <div key={hs.id} className="p-3 bg-white border border-sky-200 rounded-2xl shadow-xs space-y-2">
                               <div className="flex items-start justify-between gap-2">
                                 <div>
-                                  <div className="text-xs font-black text-cyan-300">{hs.name}</div>
-                                  <div className="text-[10px] text-stone-400 font-mono">
+                                  <div className="text-xs font-bold text-slate-900">{hs.name}</div>
+                                  <div className="text-[11px] text-slate-500">
                                     {hs.district} ({hs.z}m)
                                   </div>
                                 </div>
-                                <span className="px-1.5 py-0.5 rounded bg-emerald-500/20 text-emerald-300 text-[9px] font-mono font-black shrink-0">
+                                <span className="px-2 py-0.5 rounded-full bg-emerald-50 border border-emerald-200 text-emerald-700 text-[10px] font-bold shrink-0">
                                   {hs.crowdTag}
                                 </span>
                               </div>
                               <div className="flex flex-wrap gap-1">
                                 {hs.hotDrugs.map((dId) => (
-                                  <span key={dId} className="px-1.5 py-0.5 rounded bg-stone-950 border border-stone-700 text-[9px] font-mono text-amber-200">
+                                  <span key={dId} className="px-2 py-0.5 rounded-full bg-slate-100 border border-slate-200 text-[10px] font-semibold text-slate-700">
                                     {DRUG_MAP[dId]?.icon} {DRUG_MAP[dId]?.streetAlias || dId}
                                   </span>
                                 ))}
-                                <span className="px-1.5 py-0.5 rounded bg-rose-950/60 text-rose-300 text-[9px] font-mono">
+                                <span className="px-2 py-0.5 rounded-full bg-rose-50 border border-rose-200 text-rose-700 text-[10px] font-semibold">
                                   +{hs.heatGain} Heat/run
                                 </span>
                               </div>
-                              <p className="text-[10px] text-stone-400 leading-snug">{hs.description}</p>
+                              <p className="text-[11px] text-slate-600 leading-snug">{hs.description}</p>
                               {onPinWorldCoords && (
                                 <button
                                   type="button"
@@ -8244,10 +8321,10 @@ export const PhoneModal: React.FC<PhoneModalProps> = ({
                                     });
                                     onClose();
                                   }}
-                                  className="w-full py-1.5 rounded-lg bg-cyan-400 hover:bg-cyan-300 text-stone-950 font-black text-[10px] font-mono flex items-center justify-center gap-1 cursor-pointer"
+                                  className="w-full py-2 rounded-xl bg-sky-500 hover:bg-sky-600 text-white font-bold text-xs flex items-center justify-center gap-1 cursor-pointer"
                                 >
-                                  <Navigation className="w-3 h-3" />
-                                  <span>PIN HOTSPOT ON GPS ({hs.z}m)</span>
+                                  <Navigation className="w-3.5 h-3.5" />
+                                  <span>Pin Hotspot ({hs.z}m)</span>
                                 </button>
                               )}
                             </div>
@@ -8257,33 +8334,33 @@ export const PhoneModal: React.FC<PhoneModalProps> = ({
 
                       {darkwebTab === 'AHMEDA' && (
                         <div className="space-y-2.5">
-                          <div className="p-3.5 rounded-2xl bg-gradient-to-br from-emerald-950/70 to-stone-900 border border-emerald-400/50 space-y-2">
+                          <div className="p-3.5 rounded-2xl bg-white border border-emerald-200 shadow-xs space-y-2.5">
                             <div className="flex items-start justify-between gap-2">
                               <div>
-                                <div className="text-xs font-black text-emerald-300">👑 {AHMEDA_KINGPIN_INFO.name}</div>
-                                <div className="text-[10px] font-mono text-stone-300">
+                                <div className="text-xs font-bold text-slate-900">👑 {AHMEDA_KINGPIN_INFO.name}</div>
+                                <div className="text-[11px] text-slate-500">
                                   {AHMEDA_KINGPIN_INFO.district} ({AHMEDA_KINGPIN_INFO.z}m)
                                 </div>
                               </div>
-                              <span className="px-2 py-0.5 rounded bg-emerald-400/20 text-emerald-300 text-[9px] font-mono font-black">
-                                0% HEAT RISK
+                              <span className="px-2 py-0.5 rounded-full bg-emerald-50 border border-emerald-200 text-emerald-700 text-[10px] font-bold">
+                                0% Heat Risk
                               </span>
                             </div>
-                            <p className="text-[11px] text-stone-300 leading-snug">
-                              Ahmeda buys your entire Kush &amp; drug stash in bulk at wholesale (62% street value &amp; ₦{AHMEDA_KINGPIN_INFO.kushBulkRatePerGramNaira}/g Kush) with ZERO Street Heat. Run corners yourself if you want higher risk &amp; profits!
+                            <p className="text-xs text-slate-600 leading-snug">
+                              Ahmeda buys your Kush and stash in bulk at wholesale (62% street value &amp; ₦{AHMEDA_KINGPIN_INFO.kushBulkRatePerGramNaira}/g Kush) with zero Street Heat.
                             </p>
-                            <div className="p-2.5 rounded-xl bg-stone-950 border border-stone-800 space-y-1 text-[10px] font-mono">
+                            <div className="p-3 rounded-xl bg-slate-50 border border-slate-200 space-y-1 text-xs">
                               <div className="flex justify-between">
-                                <span className="text-stone-400">Total Inventory Ready</span>
-                                <span className="text-white font-bold">{totalDrugUnitsAll} pkg · {kushGrams || 0}g Kush</span>
+                                <span className="text-slate-500">Inventory Ready</span>
+                                <span className="text-slate-900 font-bold tabular-nums">{totalDrugUnitsAll} pkg · {kushGrams || 0}g Kush</span>
                               </div>
                               <div className="flex justify-between">
-                                <span className="text-stone-400">Ahmeda Bulk Quote</span>
-                                <span className="text-emerald-400 font-black">₦{ahmedaBulkQuote.toLocaleString()}</span>
+                                <span className="text-slate-500">Bulk Quote</span>
+                                <span className="text-emerald-700 font-bold tabular-nums">₦{ahmedaBulkQuote.toLocaleString()}</span>
                               </div>
                               <div className="flex justify-between">
-                                <span className="text-stone-400">Lifetime Sold to Ahmeda</span>
-                                <span className="text-amber-300 font-bold">₦{ahmedaTotalBulkSoldNaira.toLocaleString()}</span>
+                                <span className="text-slate-500">Lifetime Sold</span>
+                                <span className="text-orange-600 font-bold tabular-nums">₦{ahmedaTotalBulkSoldNaira.toLocaleString()}</span>
                               </div>
                             </div>
                             <div className="grid grid-cols-2 gap-1.5">
@@ -8291,17 +8368,17 @@ export const PhoneModal: React.FC<PhoneModalProps> = ({
                                 type="button"
                                 disabled={ahmedaBulkQuote <= 0 || !onSellBulkToAhmeda}
                                 onClick={() => onSellBulkToAhmeda?.('WALLET')}
-                                className="py-2 rounded-xl bg-emerald-400 hover:bg-emerald-300 disabled:bg-stone-800 disabled:text-stone-500 text-stone-950 font-black text-[10px] font-mono cursor-pointer"
+                                className="py-2 rounded-xl bg-emerald-500 hover:bg-emerald-600 disabled:bg-slate-200 disabled:text-slate-400 text-white font-bold text-xs cursor-pointer"
                               >
-                                SELL BULK · CASH
+                                Sell Cash
                               </button>
                               <button
                                 type="button"
                                 disabled={ahmedaBulkQuote <= 0 || !onSellBulkToAhmeda}
                                 onClick={() => onSellBulkToAhmeda?.('BANK')}
-                                className="py-2 rounded-xl bg-sky-400 hover:bg-sky-300 disabled:bg-stone-800 disabled:text-stone-500 text-stone-950 font-black text-[10px] font-mono cursor-pointer"
+                                className="py-2 rounded-xl bg-sky-500 hover:bg-sky-600 disabled:bg-slate-200 disabled:text-slate-400 text-white font-bold text-xs cursor-pointer"
                               >
-                                SELL BULK · BANK
+                                Sell Bank
                               </button>
                             </div>
                             {onPinWorldCoords && (
@@ -8317,10 +8394,10 @@ export const PhoneModal: React.FC<PhoneModalProps> = ({
                                   });
                                   onClose();
                                 }}
-                                className="w-full py-2 rounded-xl bg-stone-800 hover:bg-stone-700 text-amber-300 font-black text-[10px] font-mono flex items-center justify-center gap-1.5 cursor-pointer"
+                                className="w-full py-2 rounded-xl bg-slate-100 hover:bg-slate-200 text-slate-800 font-bold text-xs flex items-center justify-center gap-1.5 cursor-pointer"
                               >
-                                <Navigation className="w-3.5 h-3.5" />
-                                <span>PIN AHMEDA KINGPIN ON ISLAND GPS ({AHMEDA_KINGPIN_INFO.z}m)</span>
+                                <Navigation className="w-3.5 h-3.5 text-orange-600" />
+                                <span>Pin Ahmeda on GPS ({AHMEDA_KINGPIN_INFO.z}m)</span>
                               </button>
                             )}
                           </div>
@@ -8328,58 +8405,58 @@ export const PhoneModal: React.FC<PhoneModalProps> = ({
                       )}
 
                       {darkwebTab === 'DEALERS' && (!dealersUnlocked ? (
-                        <div className="p-5 bg-stone-900 border border-stone-800 rounded-2xl text-center space-y-2">
-                          <Lock className="w-7 h-7 text-amber-400 mx-auto" />
-                          <div className="text-xs font-black text-white">Street Dealers Locked</div>
-                          <p className="text-[11px] text-stone-300 leading-snug">
-                            Deliver at least <strong>2 Darkweb Buyer orders yourself</strong> first so street runners trust your supply chain ({darkwebDeliveriesCompleted}/2 completed).
+                        <div className="p-5 bg-white border border-slate-200 rounded-2xl text-center space-y-2">
+                          <Lock className="w-7 h-7 text-orange-500 mx-auto" />
+                          <div className="text-xs font-bold text-slate-900">Street Dealers Locked</div>
+                          <p className="text-xs text-slate-600 leading-snug">
+                            Complete at least <strong className="text-slate-900">2 Darkweb Buyer deliveries</strong> first ({darkwebDeliveriesCompleted}/2 completed).
                           </p>
                         </div>
                       ) : (
                         <div className="space-y-2">
-                          <p className="text-[10px] text-stone-300">
-                            Hired dealers automatically move units from your vehicle Hidden Storage every Lagos day and wire cash minus their cut!
+                          <p className="text-xs text-slate-600">
+                            Hired dealers move units from your vehicle Hidden Storage every day and send cash minus their cut.
                           </p>
                           {STREET_DEALER_CANDIDATES.map((cand) => {
                             const hiredRec = (hiredDealers || []).find((d) => d.id === cand.id);
                             const isHired = hiredIds.has(cand.id) && Boolean(hiredRec);
                             const canAfford = gameState.walletNaira >= cand.hireFeeNaira;
                             return (
-                              <div key={cand.id} className="p-3 bg-stone-900 border border-stone-800 rounded-xl space-y-2">
+                              <div key={cand.id} className="p-3 bg-white border border-slate-200 rounded-2xl shadow-xs space-y-2">
                                 <div className="flex items-start justify-between gap-2">
                                   <div>
-                                    <div className="text-xs font-black text-white">{cand.name}</div>
-                                    <div className="text-[10px] text-amber-300 font-mono">
-                                      {cand.district} · Moves {hiredRec?.dailyCapacity ?? cand.dailyCapacity} units/day · {cand.cutPercent}% cut
+                                    <div className="text-xs font-bold text-slate-900">{cand.name}</div>
+                                    <div className="text-[11px] text-orange-600 font-semibold">
+                                      {cand.district} · {hiredRec?.dailyCapacity ?? cand.dailyCapacity} units/day · {cand.cutPercent}% cut
                                     </div>
-                                    <div className="text-[10px] text-stone-400 mt-0.5">{cand.bio}</div>
+                                    <div className="text-[11px] text-slate-500 mt-0.5">{cand.bio}</div>
                                   </div>
                                 </div>
                                 {isHired && hiredRec ? (
                                   <div className="space-y-1.5">
-                                    <div className="px-2.5 py-1.5 rounded-lg bg-stone-950 border border-stone-800 flex items-center justify-between text-[10px] font-mono">
-                                      <span className="text-stone-300">Moved: <strong className="text-white">{hiredRec.unitsSold || 0}</strong> units</span>
-                                      <span className="text-emerald-400 font-bold">Earned: ₦{(hiredRec.totalEarnedNaira || 0).toLocaleString()}</span>
+                                    <div className="px-3 py-1.5 rounded-xl bg-slate-50 border border-slate-200 flex items-center justify-between text-[11px] tabular-nums">
+                                      <span className="text-slate-600">Moved: <strong className="text-slate-900">{hiredRec.unitsSold || 0}</strong> units</span>
+                                      <span className="text-emerald-700 font-bold">Earned: ₦{(hiredRec.totalEarnedNaira || 0).toLocaleString()}</span>
                                     </div>
                                     <div className="grid grid-cols-2 gap-1.5">
                                       <button
                                         type="button"
                                         onClick={() => onToggleStreetDealer?.(cand.id)}
-                                        className={`py-1.5 rounded-lg text-[10px] font-black font-mono cursor-pointer ${
+                                        className={`py-1.5 rounded-xl text-xs font-bold cursor-pointer ${
                                           hiredRec.active
-                                            ? 'bg-emerald-500/20 border border-emerald-400/50 text-emerald-300'
-                                            : 'bg-stone-800 text-stone-300'
+                                            ? 'bg-emerald-50 border border-emerald-200 text-emerald-700'
+                                            : 'bg-slate-100 text-slate-600'
                                         }`}
                                       >
-                                        {hiredRec.active ? '● ACTIVE (PAUSE)' : '○ PAUSED (RESUME)'}
+                                        {hiredRec.active ? 'Active (Pause)' : 'Paused (Resume)'}
                                       </button>
                                       <button
                                         type="button"
                                         disabled={gameState.walletNaira < 75_000 || !onUpgradeStreetDealer}
                                         onClick={() => onUpgradeStreetDealer?.(cand.id)}
-                                        className="py-1.5 rounded-lg bg-amber-400 hover:bg-amber-300 disabled:bg-stone-800 disabled:text-stone-500 text-stone-950 text-[10px] font-black font-mono cursor-pointer"
+                                        className="py-1.5 rounded-xl bg-orange-500 hover:bg-orange-600 disabled:bg-slate-200 disabled:text-slate-400 text-white text-xs font-bold cursor-pointer"
                                       >
-                                        +4 CAP · ₦75K
+                                        +4 Cap · ₦75K
                                       </button>
                                     </div>
                                   </div>
@@ -8390,9 +8467,9 @@ export const PhoneModal: React.FC<PhoneModalProps> = ({
                                     onClick={() => {
                                       if (onHireStreetDealer?.(cand)) soundEngine.playUpgradeChime();
                                     }}
-                                    className="w-full py-2 rounded-xl bg-amber-400 hover:bg-amber-300 disabled:bg-stone-800 disabled:text-stone-500 text-stone-950 font-black text-[10px] font-['Bungee'] cursor-pointer"
+                                    className="w-full py-2 rounded-xl bg-orange-500 hover:bg-orange-600 disabled:bg-slate-200 disabled:text-slate-400 text-white font-bold text-xs cursor-pointer tabular-nums"
                                   >
-                                    HIRE DEALER · ₦{cand.hireFeeNaira.toLocaleString()}
+                                    Hire Dealer · ₦{cand.hireFeeNaira.toLocaleString()}
                                   </button>
                                 )}
                               </div>
@@ -8403,61 +8480,61 @@ export const PhoneModal: React.FC<PhoneModalProps> = ({
 
                       {darkwebTab === 'INSIDER' && (
                         <div className="space-y-2.5">
-                          <div className="p-3 bg-sky-950/35 border border-sky-400/40 rounded-xl space-y-2">
+                          <div className="p-3.5 bg-sky-50 border border-sky-200 rounded-2xl space-y-2">
                             <div className="flex items-center justify-between">
-                              <span className="text-xs font-black text-sky-300">📈 NGX Stock Insider Desk</span>
-                              <span className="px-1.5 py-0.5 rounded bg-sky-400/20 text-sky-200 text-[9px] font-mono font-black">
-                                70% HIT RATE
+                              <span className="text-xs font-bold text-sky-900">NGX Insider Desk</span>
+                              <span className="px-2 py-0.5 rounded-full bg-white border border-sky-200 text-sky-700 text-[10px] font-bold">
+                                70% Hit Rate
                               </span>
                             </div>
-                            <p className="text-[10px] text-stone-300 leading-snug">
-                              Buy next-day NGX stock movement leaks from Broad Street insiders. Tips have a true <strong>70% accuracy</strong> rate — check 9ja Stocks after getting the call!
+                            <p className="text-xs text-slate-700 leading-snug">
+                              Buy next-day NGX stock movement leaks with 70% accuracy. Check 9ja Stocks after getting the tip.
                             </p>
                             <div className="grid grid-cols-2 gap-1.5">
                               <button
                                 type="button"
                                 disabled={!onBuyInsiderStockTip || gameState.walletNaira < INSIDER_STOCK_TIP_COST_NAIRA}
                                 onClick={() => onBuyInsiderStockTip?.('WALLET')}
-                                className="py-2 rounded-xl bg-amber-400 hover:bg-amber-300 disabled:bg-stone-800 disabled:text-stone-500 text-stone-950 font-black text-[10px] font-mono cursor-pointer"
+                                className="py-2 rounded-xl bg-orange-500 hover:bg-orange-600 disabled:bg-slate-200 disabled:text-slate-400 text-white font-bold text-xs cursor-pointer tabular-nums"
                               >
-                                TIP CASH · ₦{(INSIDER_STOCK_TIP_COST_NAIRA / 1000).toFixed(0)}K
+                                Tip Cash · ₦{(INSIDER_STOCK_TIP_COST_NAIRA / 1000).toFixed(0)}K
                               </button>
                               <button
                                 type="button"
                                 disabled={!onBuyInsiderStockTip || (gameState.bankBalanceNaira ?? 0) < INSIDER_STOCK_TIP_COST_NAIRA}
                                 onClick={() => onBuyInsiderStockTip?.('BANK')}
-                                className="py-2 rounded-xl bg-sky-400 hover:bg-sky-300 disabled:bg-stone-800 disabled:text-stone-500 text-stone-950 font-black text-[10px] font-mono cursor-pointer"
+                                className="py-2 rounded-xl bg-sky-500 hover:bg-sky-600 disabled:bg-slate-200 disabled:text-slate-400 text-white font-bold text-xs cursor-pointer tabular-nums"
                               >
-                                TIP BANK · ₦{(INSIDER_STOCK_TIP_COST_NAIRA / 1000).toFixed(0)}K
+                                Tip Bank · ₦{(INSIDER_STOCK_TIP_COST_NAIRA / 1000).toFixed(0)}K
                               </button>
                             </div>
                           </div>
 
                           {(insiderStockTips || []).length === 0 ? (
-                            <div className="p-4 text-center text-[11px] text-stone-400 bg-stone-900 rounded-xl border border-stone-800">
-                              No insider stock leaks yet. Purchase a leak above before the next Lagos market day!
+                            <div className="p-4 text-center text-xs text-slate-500 bg-white rounded-2xl border border-slate-200">
+                              No insider stock leaks yet. Purchase a leak above before the next market day.
                             </div>
                           ) : (
                             (insiderStockTips || []).map((tip) => (
                               <div
                                 key={tip.id}
-                                className={`p-3 rounded-xl border space-y-1 text-xs ${
+                                className={`p-3 rounded-2xl border space-y-1 text-xs ${
                                   tip.resolved
-                                    ? 'bg-stone-900/70 border-stone-800 text-stone-400'
+                                    ? 'bg-slate-100 border-slate-200 text-slate-500'
                                     : tip.predictedDirection === 'UP'
-                                    ? 'bg-emerald-950/35 border-emerald-400/50'
-                                    : 'bg-rose-950/35 border-rose-400/50'
+                                    ? 'bg-emerald-50 border-emerald-200 text-slate-800'
+                                    : 'bg-rose-50 border-rose-200 text-slate-800'
                                 }`}
                               >
                                 <div className="flex items-center justify-between gap-2">
-                                  <span className="font-black text-white">
+                                  <span className="font-bold text-slate-900">
                                     {tip.predictedDirection === 'UP' ? '📈' : '📉'} {tip.ticker} · {tip.predictedDirection}
                                   </span>
-                                  <span className="text-[9px] font-mono px-1.5 py-0.5 rounded bg-stone-950 text-sky-300">
-                                    {tip.resolved || curDayNow >= tip.targetDay ? 'SETTLED' : `DAY ${tip.targetDay} · ${tip.accuracyPercent}% CONF`}
+                                  <span className="text-[10px] font-bold px-2 py-0.5 rounded-full bg-white border border-slate-200 text-sky-700">
+                                    {tip.resolved || curDayNow >= tip.targetDay ? 'Settled' : `Day ${tip.targetDay} · ${tip.accuracyPercent}%`}
                                   </span>
                                 </div>
-                                <p className="text-[10px] text-stone-300 leading-snug">{tip.summary}</p>
+                                <p className="text-[11px] text-slate-600 leading-snug">{tip.summary}</p>
                               </div>
                             ))
                           )}
@@ -8518,20 +8595,23 @@ export const PhoneModal: React.FC<PhoneModalProps> = ({
               .reduce((sum, p) => sum + Math.round(p.rareBnbNightlyRateNaira * 30 * 0.65), 0);
 
             return (
-              <div className="flex-1 bg-stone-950 flex flex-col overflow-hidden">
-                <div className="h-12 border-b border-stone-800 px-3.5 flex items-center justify-between gap-2 shrink-0 bg-gradient-to-r from-rose-950/60 to-stone-900">
+              <div className="flex-1 bg-slate-50 text-slate-900 flex flex-col overflow-hidden">
+                <div className="h-12 bg-white border-b border-slate-200 px-3.5 flex items-center justify-between gap-2 shrink-0">
                   <div className="flex items-center gap-2.5">
-                    <button onClick={() => setActiveApp('HOME')} className="cursor-pointer">
-                      <ArrowLeft className="w-5 h-5 text-stone-300" />
+                    <button
+                      onClick={() => setActiveApp('HOME')}
+                      className="w-8 h-8 rounded-xl bg-slate-100 hover:bg-slate-200 flex items-center justify-center text-slate-700 cursor-pointer"
+                    >
+                      <ArrowLeft className="w-4 h-4" />
                     </button>
                     <div>
-                      <h2 className="font-black text-sm text-rose-400 tracking-tight">rareBnB</h2>
-                      <div className="text-[9px] font-mono text-stone-400">Nightly &amp; Monthly Stays + Property Sale</div>
+                      <h2 className="font-bold text-sm text-rose-600 tracking-tight">rareBnB</h2>
+                      <div className="text-[11px] text-slate-500">Homes, Hosting &amp; Leases</div>
                     </div>
                   </div>
-                  <div className="text-right font-mono">
-                    <div className="text-[9px] text-stone-400">HOSTING YIELD</div>
-                    <div className="text-[10px] font-black text-emerald-400">
+                  <div className="text-right tabular-nums">
+                    <div className="text-[10px] text-slate-400">Hosting Yield</div>
+                    <div className="text-[11px] font-bold text-emerald-700">
                       +₦{estNightlyPassive.toLocaleString()}/nt · +₦{estMonthlyPassive.toLocaleString()}/mo
                     </div>
                   </div>
@@ -8539,24 +8619,24 @@ export const PhoneModal: React.FC<PhoneModalProps> = ({
 
                 {/* Sub-tabs */}
                 <div className="p-2.5 pb-0 shrink-0">
-                  <div className="grid grid-cols-2 gap-1.5 bg-stone-900 p-1 rounded-xl border border-stone-800 text-[10px] font-mono font-bold">
+                  <div className="grid grid-cols-2 gap-1.5 bg-slate-100 p-1 rounded-xl text-xs font-bold">
                     <button
                       type="button"
                       onClick={() => setRareBnbTab('MY_UNITS')}
                       className={`py-1.5 rounded-lg cursor-pointer ${
-                        rareBnbTab === 'MY_UNITS' ? 'bg-rose-500 text-white' : 'text-stone-400 hover:text-white'
+                        rareBnbTab === 'MY_UNITS' ? 'bg-white text-slate-900 shadow-xs' : 'text-slate-500 hover:text-slate-900'
                       }`}
                     >
-                      MY HOMES ({propsList.length})
+                      My Homes ({propsList.length})
                     </button>
                     <button
                       type="button"
                       onClick={() => setRareBnbTab('MARKET')}
                       className={`py-1.5 rounded-lg cursor-pointer ${
-                        rareBnbTab === 'MARKET' ? 'bg-amber-400 text-stone-950' : 'text-stone-400 hover:text-white'
+                        rareBnbTab === 'MARKET' ? 'bg-orange-500 text-white shadow-xs' : 'text-slate-500 hover:text-slate-900'
                       }`}
                     >
-                      2004 &amp; ISLAND RENT/BUY
+                      Rent / Buy Homes
                     </button>
                   </div>
                 </div>
@@ -8564,9 +8644,9 @@ export const PhoneModal: React.FC<PhoneModalProps> = ({
                 <div className="flex-1 p-3 overflow-y-auto space-y-2.5">
                   {rareBnbTab === 'MY_UNITS' ? (
                     <>
-                      <div className="p-2.5 rounded-xl bg-rose-950/35 border border-rose-400/35 text-[10px] font-mono text-rose-200 flex items-center justify-between">
-                        <span>Active rareBnB Listings: {activeRareBnbCount}</span>
-                        <span>Mixed Nightly &amp; 30-Day Leases</span>
+                      <div className="p-2.5 rounded-xl bg-rose-50 border border-rose-200 text-xs text-rose-800 flex items-center justify-between font-medium">
+                        <span>Active Listings: {activeRareBnbCount}</span>
+                        <span>Nightly &amp; 30-Day Leases</span>
                       </div>
 
                       {propsList.map((prop) => {
@@ -8581,56 +8661,56 @@ export const PhoneModal: React.FC<PhoneModalProps> = ({
                         return (
                           <div
                             key={prop.id}
-                            className={`p-3 rounded-2xl border space-y-2 ${
+                            className={`p-3.5 rounded-2xl border shadow-xs space-y-2.5 ${
                               isLive
-                                ? 'bg-emerald-950/30 border-emerald-400/50'
+                                ? 'bg-emerald-50 border-emerald-200'
                                 : prop.isListedOnRareBnb
-                                ? 'bg-rose-950/30 border-rose-400/50'
-                                : 'bg-stone-900 border-stone-800'
+                                ? 'bg-rose-50 border-rose-200'
+                                : 'bg-white border-slate-200'
                             }`}
                           >
                             <div className="flex items-start justify-between gap-2">
                               <div className="min-w-0">
                                 <div className="flex items-center gap-1.5 flex-wrap">
-                                  <span className="text-xs font-black text-white truncate">{prop.title}</span>
+                                  <span className="text-xs font-bold text-slate-900 truncate">{prop.title}</span>
                                   {prop.unitType && (
-                                    <span className="px-1.5 py-0.5 rounded bg-amber-400/15 border border-amber-400/40 text-amber-300 text-[8px] font-mono font-bold">
+                                    <span className="px-1.5 py-0.5 rounded-full bg-orange-100 text-orange-700 text-[10px] font-bold">
                                       {prop.unitType}
                                     </span>
                                   )}
-                                  <span className="px-1.5 py-0.5 rounded bg-stone-800 text-stone-300 text-[8px] font-mono">
+                                  <span className="px-1.5 py-0.5 rounded-full bg-slate-100 text-slate-600 text-[10px] font-semibold">
                                     {prop.tenure}
                                   </span>
                                   <span
-                                    className={`px-1.5 py-0.5 rounded text-[8px] font-mono font-black ${
+                                    className={`px-1.5 py-0.5 rounded-full text-[10px] font-bold ${
                                       billingMode === 'MONTHLY'
-                                        ? 'bg-sky-500/20 text-sky-300'
-                                        : 'bg-rose-500/20 text-rose-300'
+                                        ? 'bg-sky-100 text-sky-700'
+                                        : 'bg-rose-100 text-rose-700'
                                     }`}
                                   >
-                                    {billingMode === 'MONTHLY' ? 'MONTHLY' : 'PER NIGHT'}
+                                    {billingMode === 'MONTHLY' ? 'Monthly' : 'Per Night'}
                                   </span>
                                 </div>
-                                <div className="text-[10px] text-stone-400 mt-0.5">
-                                  {prop.location} · {prop.parkingSlots > 0 ? `🅿️ ${prop.parkingSlots} Free Parking` : 'Street Parking'}
+                                <div className="text-[11px] text-slate-500 mt-0.5">
+                                  {prop.location} · {prop.parkingSlots > 0 ? `${prop.parkingSlots} Free Parking` : 'Street Parking'}
                                 </div>
                               </div>
-                              <div className="text-right shrink-0 font-mono">
-                                <div className="text-[9px] text-stone-400">{billingMode === 'MONTHLY' ? 'MONTHLY PAY' : 'NIGHTLY PAY'}</div>
-                                <div className="text-xs font-black text-rose-300">
+                              <div className="text-right shrink-0 tabular-nums">
+                                <div className="text-[10px] text-slate-400">{billingMode === 'MONTHLY' ? 'Monthly' : 'Nightly'}</div>
+                                <div className="text-xs font-bold text-rose-600">
                                   ₦{payoutPerCycle.toLocaleString()}/{billingMode === 'MONTHLY' ? 'mo' : 'nt'}
                                 </div>
                               </div>
                             </div>
 
-                            <div className="flex items-center justify-between text-[10px] font-mono text-stone-400 border-t border-stone-800/80 pt-1.5">
-                              <span>Total Earned: ₦{(prop.rareBnbTotalEarnedNaira || 0).toLocaleString()}</span>
-                              <span>
+                            <div className="flex items-center justify-between text-[11px] text-slate-600 border-t border-slate-200/70 pt-2 tabular-nums">
+                              <span>Earned: ₦{(prop.rareBnbTotalEarnedNaira || 0).toLocaleString()}</span>
+                              <span className="font-semibold">
                                 {isLive
-                                  ? '🏠 LIVING INSIDE'
+                                  ? 'Living Inside'
                                   : prop.isListedOnRareBnb
-                                  ? '✅ HOSTING GUESTS'
-                                  : '⏸️ VACANT'}
+                                  ? 'Hosting Guests'
+                                  : 'Vacant'}
                               </span>
                             </div>
 
@@ -8642,13 +8722,13 @@ export const PhoneModal: React.FC<PhoneModalProps> = ({
                                   onMoveIntoProperty?.(prop.id);
                                   soundEngine.playCoin();
                                 }}
-                                className={`py-2 rounded-xl text-[10px] font-black font-mono cursor-pointer ${
+                                className={`py-2 rounded-xl text-xs font-bold cursor-pointer ${
                                   isLive
-                                    ? 'bg-emerald-500/20 border border-emerald-400/40 text-emerald-300 cursor-default'
-                                    : 'bg-emerald-400 hover:bg-emerald-300 text-stone-950'
+                                    ? 'bg-emerald-100 border border-emerald-200 text-emerald-800 cursor-default'
+                                    : 'bg-emerald-500 hover:bg-emerald-600 text-white'
                                 }`}
                               >
-                                {isLive ? '✓ LIVING INSIDE' : '🏠 LIVE INSIDE'}
+                                {isLive ? 'Living Inside' : 'Live Inside'}
                               </button>
                               <button
                                 type="button"
@@ -8657,28 +8737,28 @@ export const PhoneModal: React.FC<PhoneModalProps> = ({
                                   onToggleRareBnbListing?.(prop.id);
                                   soundEngine.playCoin();
                                 }}
-                                className={`py-2 rounded-xl text-[10px] font-black font-mono cursor-pointer ${
+                                className={`py-2 rounded-xl text-xs font-bold cursor-pointer ${
                                   isLive
-                                    ? 'bg-stone-800 text-stone-500 cursor-not-allowed'
+                                    ? 'bg-slate-200 text-slate-400 cursor-not-allowed'
                                     : prop.isListedOnRareBnb
-                                    ? 'bg-amber-400 hover:bg-amber-300 text-stone-950'
-                                    : 'bg-rose-500 hover:bg-rose-400 text-white'
+                                    ? 'bg-orange-500 hover:bg-orange-600 text-white'
+                                    : 'bg-rose-500 hover:bg-rose-600 text-white'
                                 }`}
                               >
                                 {isLive
-                                  ? 'MOVE OUT TO HOST'
+                                  ? 'Move Out to Host'
                                   : prop.isListedOnRareBnb
-                                  ? 'PAUSE RAREBNB'
-                                  : 'LIST ON RAREBNB'}
+                                  ? 'Pause Listing'
+                                  : 'List on rareBnB'}
                               </button>
                             </div>
                             {canSellHouse && (
                               <button
                                 type="button"
                                 onClick={() => onSellProperty?.(prop.id, 'BANK')}
-                                className="w-full py-1.5 rounded-xl bg-rose-950/70 hover:bg-rose-900 border border-rose-500/40 text-rose-200 text-[10px] font-black font-mono cursor-pointer"
+                                className="w-full py-2 rounded-xl bg-rose-50 hover:bg-rose-100 border border-rose-200 text-rose-700 text-xs font-bold cursor-pointer tabular-nums"
                               >
-                                SELL HOUSE (-30% LOSS) · ₦{houseSellPrice.toLocaleString()} TO BANK
+                                Sell House (-30% Loss) · ₦{houseSellPrice.toLocaleString()}
                               </button>
                             )}
                           </div>
@@ -8687,12 +8767,12 @@ export const PhoneModal: React.FC<PhoneModalProps> = ({
                     </>
                   ) : (
                     <>
-                      <div className="grid grid-cols-2 gap-1.5 bg-stone-900 p-1 rounded-xl border border-stone-800 text-[10px] font-mono">
+                      <div className="grid grid-cols-2 gap-1.5 bg-slate-100 p-1 rounded-xl text-xs">
                         <button
                           type="button"
                           onClick={() => setRareBnbPayFrom('BANK')}
-                          className={`py-1.5 rounded-lg font-bold cursor-pointer ${
-                            rareBnbPayFrom === 'BANK' ? 'bg-sky-400 text-stone-950' : 'text-stone-400'
+                          className={`py-1.5 rounded-lg font-bold cursor-pointer tabular-nums ${
+                            rareBnbPayFrom === 'BANK' ? 'bg-sky-500 text-white' : 'text-slate-600'
                           }`}
                         >
                           Bank: ₦{(gameState.bankBalanceNaira ?? 0).toLocaleString()}
@@ -8700,8 +8780,8 @@ export const PhoneModal: React.FC<PhoneModalProps> = ({
                         <button
                           type="button"
                           onClick={() => setRareBnbPayFrom('WALLET')}
-                          className={`py-1.5 rounded-lg font-bold cursor-pointer ${
-                            rareBnbPayFrom === 'WALLET' ? 'bg-emerald-400 text-stone-950' : 'text-stone-400'
+                          className={`py-1.5 rounded-lg font-bold cursor-pointer tabular-nums ${
+                            rareBnbPayFrom === 'WALLET' ? 'bg-emerald-500 text-white' : 'text-slate-600'
                           }`}
                         >
                           Cash: ₦{gameState.walletNaira.toLocaleString()}
@@ -8709,12 +8789,10 @@ export const PhoneModal: React.FC<PhoneModalProps> = ({
                       </div>
 
                       {/* 2004 Apartments Unit Picker */}
-                      <div className="p-3 rounded-2xl bg-stone-900 border border-amber-400/40 space-y-2">
-                        <div className="flex items-center justify-between">
-                          <div>
-                            <div className="text-xs font-black text-amber-300">🏢 2004 Apartments (14 Floors · VI)</div>
-                            <div className="text-[10px] text-stone-400">Outside Lekki Toll Gate · Monthly Rent or Outright Buy</div>
-                          </div>
+                      <div className="p-3.5 rounded-2xl bg-white border border-orange-200 shadow-xs space-y-2.5">
+                        <div>
+                          <div className="text-xs font-bold text-slate-900">2004 Apartments (14 Floors · VI)</div>
+                          <div className="text-[11px] text-slate-500">Monthly rent or outright buy</div>
                         </div>
                         <div className="grid grid-cols-4 gap-1">
                           {APARTMENTS_2004_UNITS.map((u) => (
@@ -8722,10 +8800,10 @@ export const PhoneModal: React.FC<PhoneModalProps> = ({
                               key={u.unitType}
                               type="button"
                               onClick={() => setRareBnb2004Unit(u.unitType)}
-                              className={`py-1.5 rounded-lg text-[10px] font-mono font-black cursor-pointer ${
+                              className={`py-1.5 rounded-lg text-[11px] font-bold cursor-pointer ${
                                 rareBnb2004Unit === u.unitType
-                                  ? 'bg-amber-400 text-stone-950'
-                                  : 'bg-stone-950 text-stone-300 border border-stone-800'
+                                  ? 'bg-orange-500 text-white'
+                                  : 'bg-slate-100 text-slate-700'
                               }`}
                             >
                               {u.unitType}
@@ -8735,14 +8813,14 @@ export const PhoneModal: React.FC<PhoneModalProps> = ({
                         {(() => {
                           const unit = APARTMENTS_2004_UNITS.find((u) => u.unitType === rareBnb2004Unit) || APARTMENTS_2004_UNITS[0];
                           return (
-                            <div className="space-y-2 pt-1">
-                              <div className="text-[10px] font-mono text-stone-300 flex items-center justify-between">
+                            <div className="space-y-2 pt-0.5">
+                              <div className="text-xs text-slate-600 flex items-center justify-between">
                                 <span>{unit.label} · {unit.yearlyRangeLabel}</span>
-                                <span className="text-sky-300">
-                                  {unit.parkingSlots > 0 ? `🅿️ ${unit.parkingSlots} Free Parking` : '0 Parking'}
+                                <span className="text-sky-700 font-semibold">
+                                  {unit.parkingSlots > 0 ? `${unit.parkingSlots} Free Parking` : '0 Parking'}
                                 </span>
                               </div>
-                              <div className="text-[10px] font-mono text-rose-300">
+                              <div className="text-xs text-rose-600 font-semibold tabular-nums">
                                 rareBnB Rate: ₦{unit.rareBnbNightlyRateNaira.toLocaleString()}/night
                               </div>
                               <div className="grid grid-cols-2 gap-1.5">
@@ -8758,9 +8836,9 @@ export const PhoneModal: React.FC<PhoneModalProps> = ({
                                     });
                                     if (ok) soundEngine.playUpgradeChime();
                                   }}
-                                  className="py-2 rounded-xl bg-amber-400 hover:bg-amber-300 text-stone-950 font-black text-[10px] font-mono cursor-pointer"
+                                  className="py-2 rounded-xl bg-orange-500 hover:bg-orange-600 text-white font-bold text-xs cursor-pointer tabular-nums"
                                 >
-                                  RENT ₦{(unit.monthlyRentNaira / 1000).toFixed(0)}k/mo
+                                  Rent ₦{(unit.monthlyRentNaira / 1000).toFixed(0)}k/mo
                                 </button>
                                 <button
                                   type="button"
@@ -8774,9 +8852,9 @@ export const PhoneModal: React.FC<PhoneModalProps> = ({
                                     });
                                     if (ok) soundEngine.playUpgradeChime();
                                   }}
-                                  className="py-2 rounded-xl bg-emerald-400 hover:bg-emerald-300 text-stone-950 font-black text-[10px] font-mono cursor-pointer"
+                                  className="py-2 rounded-xl bg-emerald-500 hover:bg-emerald-600 text-white font-bold text-xs cursor-pointer tabular-nums"
                                 >
-                                  BUY ₦{(unit.salePriceNaira / 1_000_000).toFixed(0)}M
+                                  Buy ₦{(unit.salePriceNaira / 1_000_000).toFixed(0)}M
                                 </button>
                               </div>
                             </div>
@@ -8797,15 +8875,15 @@ export const PhoneModal: React.FC<PhoneModalProps> = ({
                             ? 65_000
                             : 35_000;
                         return (
-                          <div key={tier.id} className="p-3 rounded-2xl bg-stone-900 border border-stone-800 space-y-2">
+                          <div key={tier.id} className="p-3.5 rounded-2xl bg-white border border-slate-200 shadow-xs space-y-2.5">
                             <div className="flex items-start justify-between gap-2">
                               <div>
-                                <div className="text-xs font-black text-white">{tier.title}</div>
-                                <div className="text-[10px] text-stone-400">
-                                  {loc?.locationName || tier.location} · {parking > 0 ? `🅿️ ${parking} Free Parking` : 'Street Parking'}
+                                <div className="text-xs font-bold text-slate-900">{tier.title}</div>
+                                <div className="text-[11px] text-slate-500">
+                                  {loc?.locationName || tier.location} · {parking > 0 ? `${parking} Free Parking` : 'Street Parking'}
                                 </div>
                               </div>
-                              <span className="text-[10px] font-mono text-rose-300 font-bold shrink-0">
+                              <span className="text-xs text-rose-600 font-bold shrink-0 tabular-nums">
                                 ₦{nightly.toLocaleString()}/nt
                               </span>
                             </div>
@@ -8821,9 +8899,9 @@ export const PhoneModal: React.FC<PhoneModalProps> = ({
                                   });
                                   if (ok) soundEngine.playUpgradeChime();
                                 }}
-                                className="py-2 rounded-xl bg-amber-400 hover:bg-amber-300 text-stone-950 font-black text-[10px] font-mono cursor-pointer"
+                                className="py-2 rounded-xl bg-orange-500 hover:bg-orange-600 text-white font-bold text-xs cursor-pointer tabular-nums"
                               >
-                                RENT ₦{tier.rentCost.toLocaleString()}/mo
+                                Rent ₦{tier.rentCost.toLocaleString()}/mo
                               </button>
                               <button
                                 type="button"
@@ -8836,9 +8914,9 @@ export const PhoneModal: React.FC<PhoneModalProps> = ({
                                   });
                                   if (ok) soundEngine.playUpgradeChime();
                                 }}
-                                className="py-2 rounded-xl bg-emerald-400 hover:bg-emerald-300 text-stone-950 font-black text-[10px] font-mono cursor-pointer"
+                                className="py-2 rounded-xl bg-emerald-500 hover:bg-emerald-600 text-white font-bold text-xs cursor-pointer tabular-nums"
                               >
-                                BUY {tier.purchaseCost >= 1_000_000 ? `₦${(tier.purchaseCost / 1_000_000).toFixed(0)}M` : `₦${tier.purchaseCost.toLocaleString()}`}
+                                Buy {tier.purchaseCost >= 1_000_000 ? `₦${(tier.purchaseCost / 1_000_000).toFixed(0)}M` : `₦${tier.purchaseCost.toLocaleString()}`}
                               </button>
                             </div>
                           </div>
@@ -8867,18 +8945,21 @@ export const PhoneModal: React.FC<PhoneModalProps> = ({
             });
 
             return (
-              <div className="flex-1 bg-stone-950 flex flex-col overflow-hidden">
-                <div className="h-12 border-b border-stone-800 px-3.5 flex items-center justify-between gap-2 shrink-0 bg-gradient-to-r from-emerald-950/90 via-stone-900 to-stone-950">
+              <div className="flex-1 bg-slate-50 text-slate-900 flex flex-col overflow-hidden">
+                <div className="h-12 bg-white border-b border-slate-200 px-3.5 flex items-center justify-between gap-2 shrink-0">
                   <div className="flex items-center gap-2.5 min-w-0">
-                    <button onClick={() => setActiveApp('HOME')} className="cursor-pointer shrink-0">
-                      <ArrowLeft className="w-5 h-5 text-stone-300" />
+                    <button
+                      onClick={() => setActiveApp('HOME')}
+                      className="w-8 h-8 rounded-xl bg-slate-100 hover:bg-slate-200 flex items-center justify-center text-slate-700 cursor-pointer shrink-0"
+                    >
+                      <ArrowLeft className="w-4 h-4" />
                     </button>
                     <div className="min-w-0">
-                      <h2 className="font-black text-sm text-emerald-300 tracking-tight truncate">
-                        9ja Stocks (NGX)
+                      <h2 className="font-bold text-sm text-slate-900 tracking-tight truncate">
+                        9ja Stocks
                       </h2>
-                      <div className="text-[9px] font-mono text-stone-400 truncate">
-                        Nigerian Exchange Equities · Instant Bank Settlement
+                      <div className="text-[11px] text-slate-500 truncate">
+                        NGX Equities · Bank Settlement
                       </div>
                     </div>
                   </div>
@@ -8889,44 +8970,44 @@ export const PhoneModal: React.FC<PhoneModalProps> = ({
                         soundEngine.playCoin();
                         onRefreshNaijaVestMarket();
                       }}
-                      className="px-2 py-1 rounded-lg bg-stone-800 hover:bg-stone-700 text-amber-300 text-[10px] font-mono font-bold flex items-center gap-1 cursor-pointer shrink-0"
+                      className="px-2.5 py-1.5 rounded-xl bg-emerald-50 hover:bg-emerald-100 border border-emerald-200 text-emerald-700 text-xs font-bold flex items-center gap-1 cursor-pointer shrink-0"
                       title="Sync share prices with live TundeHeadbutt market news"
                     >
-                      <RotateCw className="w-3 h-3" />
+                      <RotateCw className="w-3.5 h-3.5" />
                       <span>Tick</span>
                     </button>
                   )}
                 </div>
 
-                <div className="p-3 bg-stone-900 border-b border-stone-800 space-y-2 shrink-0">
+                <div className="p-3 bg-white border-b border-slate-200 space-y-2 shrink-0">
                   <div className="grid grid-cols-2 gap-2 text-xs">
-                    <div className="p-2.5 rounded-xl bg-stone-950 border border-stone-800">
-                      <div className="text-[9px] font-mono text-stone-400 uppercase">Equities Value</div>
-                      <div className="text-sm font-black font-mono text-emerald-400 tabular-nums">
+                    <div className="p-2.5 rounded-xl bg-emerald-50 border border-emerald-200">
+                      <div className="text-[10px] font-semibold text-emerald-700">Equities Value</div>
+                      <div className="text-sm font-bold text-slate-900 tabular-nums">
                         ₦{Math.round(stockValue).toLocaleString()}
                       </div>
                     </div>
-                    <div className="p-2.5 rounded-xl bg-stone-950 border border-stone-800">
-                      <div className="text-[9px] font-mono text-stone-400 uppercase">Bank Buying Power</div>
-                      <div className="text-sm font-black font-mono text-sky-400 tabular-nums">
+                    <div className="p-2.5 rounded-xl bg-sky-50 border border-sky-200">
+                      <div className="text-[10px] font-semibold text-sky-700">Bank Power</div>
+                      <div className="text-sm font-bold text-slate-900 tabular-nums">
                         ₦{bankCash.toLocaleString()}
                       </div>
                     </div>
                   </div>
-                  <div className="px-2.5 py-1.5 rounded-xl bg-amber-950/35 border border-amber-500/30 text-[10px] text-amber-200 leading-snug">
-                    <span className="font-black text-amber-300">NGX WIRE: </span>
+                  <div className="px-3 py-2 rounded-xl bg-orange-50 border border-orange-200 text-[11px] text-slate-700 leading-snug">
+                    <span className="font-bold text-orange-700">Market Wire: </span>
                     {nv.lastMarketHeadlineDriver || 'TundeHeadbutt market headlines shift NGX stock prices daily.'}
                   </div>
-                  <div className="px-2.5 py-1.5 rounded-xl bg-stone-950 border border-stone-800 space-y-1">
-                    <div className="flex items-center justify-between text-[9px] font-mono">
-                      <span className="text-emerald-300 font-bold">
-                        {hasInternetGlobal ? '● NT5 LIVE CHART FEED' : '○ NT5 CHART PAUSED'}
+                  <div className="px-3 py-2 rounded-xl bg-slate-50 border border-slate-200 space-y-1">
+                    <div className="flex items-center justify-between text-[10px]">
+                      <span className="text-emerald-700 font-bold">
+                        {hasInternetGlobal ? '● Live Chart Feed' : '○ Chart Paused'}
                       </span>
-                      <span className="text-stone-400">
-                        {DATA_BURN_RATES_MB.NT5_CHART_AND_TRADES_PER_MIN} MB/min + {DATA_BURN_RATES_MB.ADS_BANK_QCASH_ACTION} MB/trade
+                      <span className="text-slate-500">
+                        {DATA_BURN_RATES_MB.NT5_CHART_AND_TRADES_PER_MIN} MB/min
                       </span>
                     </div>
-                    <div className="flex items-end gap-1 h-6">
+                    <div className="flex items-end gap-1 h-5">
                       {[38, 52, 46, 65, 58, 72, 61, 79, 68, 84].map((baseH, idx) => {
                         const wave = hasInternetGlobal ? ((nt5PulseTick + idx) % 4) * 5 - 6 : 0;
                         const hPct = Math.max(18, Math.min(100, baseH + wave));
@@ -8934,7 +9015,7 @@ export const PhoneModal: React.FC<PhoneModalProps> = ({
                           <div
                             key={idx}
                             className={`flex-1 rounded-t transition-all duration-500 ${
-                              hasInternetGlobal ? 'bg-emerald-400/75' : 'bg-stone-700'
+                              hasInternetGlobal ? 'bg-emerald-500' : 'bg-slate-300'
                             }`}
                             style={{ height: `${hPct}%` }}
                           />
@@ -8943,8 +9024,8 @@ export const PhoneModal: React.FC<PhoneModalProps> = ({
                     </div>
                   </div>
                   {efccFrozenNaira > 0 && (
-                    <div className="px-2.5 py-1 rounded-lg bg-rose-950/70 border border-rose-500/50 text-[10px] font-mono text-rose-200">
-                      LFCC Lien Active: ₦{efccFrozenNaira.toLocaleString()} frozen under audit review.
+                    <div className="px-3 py-1.5 rounded-xl bg-rose-50 border border-rose-200 text-xs font-medium text-rose-700 tabular-nums">
+                      LFCC Lien Active: ₦{efccFrozenNaira.toLocaleString()} under audit review.
                     </div>
                   )}
                 </div>
@@ -8953,24 +9034,24 @@ export const PhoneModal: React.FC<PhoneModalProps> = ({
                   {(insiderStockTips || []).filter((t) => !t.resolved).map((tip) => (
                     <div
                       key={tip.id}
-                      className={`p-2.5 rounded-xl border text-[10px] space-y-1 ${
+                      className={`p-3 rounded-2xl border text-xs space-y-1 ${
                         tip.predictedDirection === 'UP'
-                          ? 'bg-emerald-950/40 border-emerald-400/50 text-emerald-200'
-                          : 'bg-rose-950/40 border-rose-400/50 text-rose-200'
+                          ? 'bg-emerald-50 border-emerald-200 text-emerald-900'
+                          : 'bg-rose-50 border-rose-200 text-rose-900'
                       }`}
                     >
-                      <div className="flex items-center justify-between font-mono font-black">
+                      <div className="flex items-center justify-between font-bold">
                         <span>
-                          🕵️ 70% INSIDER LEAK: {tip.ticker} ({tip.predictedDirection})
+                          Insider Tip: {tip.ticker} ({tip.predictedDirection})
                         </span>
-                        <span className="text-sky-300">DAY {tip.targetDay}</span>
+                        <span className="text-sky-700">Day {tip.targetDay}</span>
                       </div>
-                      <div className="text-stone-300 leading-snug">{tip.summary}</div>
+                      <div className="text-[11px] text-slate-700 leading-snug">{tip.summary}</div>
                     </div>
                   ))}
                   {!hasInternetGlobal && (
                     <NoDataPromptBanner
-                      title={`No Data — 9ja Stocks / NT5 Chart Offline (${DATA_BURN_RATES_MB.NT5_CHART_AND_TRADES_PER_MIN} MB/min)`}
+                      title={`No Data — 9ja Stocks Offline (${DATA_BURN_RATES_MB.NT5_CHART_AND_TRADES_PER_MIN} MB/min)`}
                       onTopUp={() => setActiveApp('DATA_SETTINGS')}
                     />
                   )}
@@ -8983,32 +9064,32 @@ export const PhoneModal: React.FC<PhoneModalProps> = ({
                     const unrealized = sharesHeld > 0 ? Math.round((price - avgCost) * sharesHeld) : 0;
 
                     return (
-                      <div key={stock.id} className="p-3 rounded-2xl bg-stone-900 border border-stone-800 space-y-2">
+                      <div key={stock.id} className="p-3.5 rounded-2xl bg-white border border-slate-200 shadow-xs space-y-2.5">
                         <div className="flex items-start justify-between gap-2">
                           <div className="min-w-0">
                             <div className="flex items-center gap-1.5">
                               <span>{stock.icon}</span>
-                              <span className="text-xs font-black text-white truncate">{stock.name}</span>
-                              <span className="text-[9px] font-mono text-stone-400">{stock.ticker}</span>
+                              <span className="text-xs font-bold text-slate-900 truncate">{stock.name}</span>
+                              <span className="text-[10px] font-semibold text-slate-400">{stock.ticker}</span>
                             </div>
-                            <div className="text-[10px] text-stone-400 mt-0.5">{stock.description}</div>
+                            <div className="text-[11px] text-slate-500 mt-0.5">{stock.description}</div>
                           </div>
-                          <div className="text-right shrink-0 font-mono">
-                            <div className="text-xs font-black text-white tabular-nums">
+                          <div className="text-right shrink-0 tabular-nums">
+                            <div className="text-xs font-bold text-slate-900">
                               ₦{price.toLocaleString()}
                             </div>
-                            <div className={`text-[10px] font-bold flex items-center justify-end gap-0.5 tabular-nums ${pct >= 0 ? 'text-emerald-400' : 'text-rose-400'}`}>
+                            <div className={`text-[11px] font-bold flex items-center justify-end gap-0.5 ${pct >= 0 ? 'text-emerald-600' : 'text-rose-600'}`}>
                               {pct >= 0 ? <TrendingUp className="w-3 h-3" /> : <TrendingDown className="w-3 h-3" />}
                               <span>{pct >= 0 ? '+' : ''}{pct.toFixed(1)}%</span>
                             </div>
                           </div>
                         </div>
 
-                        <div className="flex items-center justify-between text-[10px] font-mono bg-stone-950 px-2.5 py-1.5 rounded-xl border border-stone-800/80">
-                          <span className="text-stone-300 tabular-nums">
-                            Owned: <strong className="text-white">{sharesHeld.toLocaleString()} sh</strong>
+                        <div className="flex items-center justify-between text-[11px] bg-slate-50 px-3 py-1.5 rounded-xl border border-slate-200 tabular-nums">
+                          <span className="text-slate-600">
+                            Owned: <strong className="text-slate-900">{sharesHeld.toLocaleString()} sh</strong>
                           </span>
-                          <span className={`tabular-nums font-bold ${unrealized >= 0 ? 'text-emerald-400' : 'text-rose-400'}`}>
+                          <span className={`font-bold ${unrealized >= 0 ? 'text-emerald-700' : 'text-rose-600'}`}>
                             {sharesHeld > 0 ? `${unrealized >= 0 ? '+' : '-'}₦${Math.abs(unrealized).toLocaleString()} P&L` : stock.sector}
                           </span>
                         </div>
@@ -9025,7 +9106,7 @@ export const PhoneModal: React.FC<PhoneModalProps> = ({
                                     soundEngine.playCoin();
                                   }
                                 }}
-                                className="min-h-[36px] py-1.5 rounded-lg bg-emerald-500/20 hover:bg-emerald-500/35 disabled:opacity-40 border border-emerald-400/40 text-emerald-200 font-mono font-bold text-[10px] cursor-pointer tabular-nums"
+                                className="min-h-[36px] py-1.5 rounded-xl bg-emerald-50 hover:bg-emerald-100 disabled:opacity-40 border border-emerald-200 text-emerald-700 font-bold text-xs cursor-pointer tabular-nums"
                               >
                                 +₦{(amt / 1000).toFixed(0)}k
                               </button>
@@ -9040,7 +9121,7 @@ export const PhoneModal: React.FC<PhoneModalProps> = ({
                                   soundEngine.playCoin();
                                 }
                               }}
-                              className="min-h-[34px] py-1.5 rounded-lg bg-rose-500/15 hover:bg-rose-500/30 disabled:opacity-35 border border-rose-400/40 text-rose-200 font-mono font-bold text-[10px] cursor-pointer"
+                              className="min-h-[34px] py-1.5 rounded-xl bg-rose-50 hover:bg-rose-100 disabled:opacity-35 border border-rose-200 text-rose-700 font-bold text-xs cursor-pointer"
                             >
                               Sell 50%
                             </button>
@@ -9052,7 +9133,7 @@ export const PhoneModal: React.FC<PhoneModalProps> = ({
                                   soundEngine.playCoin();
                                 }
                               }}
-                              className="min-h-[34px] py-1.5 rounded-lg bg-rose-500/25 hover:bg-rose-500/40 disabled:opacity-35 border border-rose-400/50 text-white font-mono font-bold text-[10px] cursor-pointer"
+                              className="min-h-[34px] py-1.5 rounded-xl bg-rose-500 hover:bg-rose-600 disabled:opacity-35 text-white font-bold text-xs cursor-pointer"
                             >
                               Sell All
                             </button>
@@ -9086,18 +9167,21 @@ export const PhoneModal: React.FC<PhoneModalProps> = ({
             const altcoins = NAIJAVEST_CRYPTO.filter((c) => !c.hackOnly);
 
             return (
-              <div className="flex-1 bg-stone-950 flex flex-col overflow-hidden">
-                <div className="h-12 border-b border-stone-800 px-3.5 flex items-center justify-between gap-2 shrink-0 bg-gradient-to-r from-amber-950/90 via-stone-900 to-stone-950">
+              <div className="flex-1 bg-slate-50 text-slate-900 flex flex-col overflow-hidden">
+                <div className="h-12 bg-white border-b border-slate-200 px-3.5 flex items-center justify-between gap-2 shrink-0">
                   <div className="flex items-center gap-2.5 min-w-0">
-                    <button onClick={() => setActiveApp('HOME')} className="cursor-pointer shrink-0">
-                      <ArrowLeft className="w-5 h-5 text-stone-300" />
+                    <button
+                      onClick={() => setActiveApp('HOME')}
+                      className="w-8 h-8 rounded-xl bg-slate-100 hover:bg-slate-200 flex items-center justify-center text-slate-700 cursor-pointer shrink-0"
+                    >
+                      <ArrowLeft className="w-4 h-4" />
                     </button>
                     <div className="min-w-0">
-                      <h2 className="font-black text-sm text-amber-300 tracking-tight truncate">
-                        9jaVest Crypto
+                      <h2 className="font-bold text-sm text-slate-900 tracking-tight truncate">
+                        9jaVest
                       </h2>
-                      <div className="text-[9px] font-mono text-stone-400 truncate">
-                        9 Coins · BTC Buy/Swap &amp; Laptop Bridge · Naira Settlement
+                      <div className="text-[11px] text-slate-500 truncate">
+                        Crypto Markets &amp; BTC Bridge
                       </div>
                     </div>
                   </div>
@@ -9108,45 +9192,45 @@ export const PhoneModal: React.FC<PhoneModalProps> = ({
                         soundEngine.playCoin();
                         onRefreshNaijaVestMarket();
                       }}
-                      className="px-2 py-1 rounded-lg bg-stone-800 hover:bg-stone-700 text-amber-300 text-[10px] font-mono font-bold flex items-center gap-1 cursor-pointer shrink-0"
+                      className="px-2.5 py-1.5 rounded-xl bg-orange-50 hover:bg-orange-100 border border-orange-200 text-orange-700 text-xs font-bold flex items-center gap-1 cursor-pointer shrink-0"
                       title="Sync crypto prices with live TundeHeadbutt market news"
                     >
-                      <RotateCw className="w-3 h-3" />
+                      <RotateCw className="w-3.5 h-3.5" />
                       <span>Tick</span>
                     </button>
                   )}
                 </div>
 
                 {/* Live Summary Header */}
-                <div className="p-3 bg-stone-900 border-b border-stone-800 space-y-2 shrink-0">
+                <div className="p-3 bg-white border-b border-slate-200 space-y-2 shrink-0">
                   <div className="grid grid-cols-2 gap-2 text-xs">
-                    <div className="p-2.5 rounded-xl bg-stone-950 border border-stone-800">
-                      <div className="text-[9px] font-mono text-stone-400 uppercase">Crypto Holdings</div>
-                      <div className="text-sm font-black font-mono text-amber-300 tabular-nums">
+                    <div className="p-2.5 rounded-xl bg-orange-50 border border-orange-200">
+                      <div className="text-[10px] font-semibold text-orange-700">Holdings</div>
+                      <div className="text-sm font-bold text-slate-900 tabular-nums">
                         ₦{totalCryptoValue.toLocaleString()}
                       </div>
                     </div>
-                    <div className="p-2.5 rounded-xl bg-stone-950 border border-stone-800">
-                      <div className="text-[9px] font-mono text-stone-400 uppercase">Bank Buying Power</div>
-                      <div className="text-sm font-black font-mono text-sky-400 tabular-nums">
+                    <div className="p-2.5 rounded-xl bg-sky-50 border border-sky-200">
+                      <div className="text-[10px] font-semibold text-sky-700">Bank Power</div>
+                      <div className="text-sm font-bold text-slate-900 tabular-nums">
                         ₦{bankCash.toLocaleString()}
                       </div>
                     </div>
                   </div>
-                  <div className="px-2.5 py-1.5 rounded-xl bg-amber-950/35 border border-amber-500/30 text-[10px] text-amber-200 leading-snug">
-                    <span className="font-black text-amber-300">CRYPTO WIRE: </span>
-                    {nv.lastMarketHeadlineDriver || 'Buy clean BTC or altcoins with Naira and send BTC to your Laptop. Stolen Laptop BTC must be washed first via Wire Cole, Ramazon, or a CBC Store.'}
+                  <div className="px-3 py-2 rounded-xl bg-orange-50 border border-orange-200 text-[11px] text-slate-700 leading-snug">
+                    <span className="font-bold text-orange-700">Crypto Wire: </span>
+                    {nv.lastMarketHeadlineDriver || 'Buy clean BTC or altcoins with Naira and send BTC to your Laptop. Stolen Laptop BTC must be washed via Wire Cole, Ramazon, or a CBC Store.'}
                   </div>
-                  <div className="px-2.5 py-1.5 rounded-xl bg-stone-950 border border-stone-800 space-y-1">
-                    <div className="flex items-center justify-between text-[9px] font-mono">
-                      <span className="text-amber-300 font-bold">
-                        {hasInternetGlobal ? '● NT5 LIVE CRYPTO CHART' : '○ NT5 CHART PAUSED'}
+                  <div className="px-3 py-2 rounded-xl bg-slate-50 border border-slate-200 space-y-1">
+                    <div className="flex items-center justify-between text-[10px]">
+                      <span className="text-orange-600 font-bold">
+                        {hasInternetGlobal ? '● Live Crypto Chart' : '○ Chart Paused'}
                       </span>
-                      <span className="text-stone-400">
-                        {DATA_BURN_RATES_MB.NT5_CHART_AND_TRADES_PER_MIN} MB/min + {DATA_BURN_RATES_MB.ADS_BANK_QCASH_ACTION} MB/trade
+                      <span className="text-slate-500">
+                        {DATA_BURN_RATES_MB.NT5_CHART_AND_TRADES_PER_MIN} MB/min
                       </span>
                     </div>
-                    <div className="flex items-end gap-1 h-6">
+                    <div className="flex items-end gap-1 h-5">
                       {[44, 60, 52, 74, 66, 82, 59, 77, 86, 71].map((baseH, idx) => {
                         const wave = hasInternetGlobal ? ((nt5PulseTick + idx) % 4) * 5 - 6 : 0;
                         const hPct = Math.max(18, Math.min(100, baseH + wave));
@@ -9154,7 +9238,7 @@ export const PhoneModal: React.FC<PhoneModalProps> = ({
                           <div
                             key={idx}
                             className={`flex-1 rounded-t transition-all duration-500 ${
-                              hasInternetGlobal ? 'bg-amber-400/80' : 'bg-stone-700'
+                              hasInternetGlobal ? 'bg-orange-500' : 'bg-slate-300'
                             }`}
                             style={{ height: `${hPct}%` }}
                           />
@@ -9163,31 +9247,31 @@ export const PhoneModal: React.FC<PhoneModalProps> = ({
                     </div>
                   </div>
                   {efccFrozenNaira > 0 && (
-                    <div className="px-2.5 py-1 rounded-lg bg-rose-950/70 border border-rose-500/50 text-[10px] font-mono text-rose-200">
+                    <div className="px-3 py-1.5 rounded-xl bg-rose-50 border border-rose-200 text-xs font-medium text-rose-700 tabular-nums">
                       LFCC Lien Active: ₦{efccFrozenNaira.toLocaleString()} flagged/frozen in audit review.
                     </div>
                   )}
                 </div>
 
                 {/* Tabs */}
-                <div className="grid grid-cols-2 gap-1.5 p-1.5 bg-stone-900 border-b border-stone-800 text-[10px] font-black shrink-0">
+                <div className="grid grid-cols-2 gap-1.5 p-2 bg-white border-b border-slate-200 text-xs font-bold shrink-0">
                   <button
                     type="button"
                     onClick={() => setNaijaVestTab('CRYPTO')}
                     className={`py-1.5 rounded-lg cursor-pointer ${
-                      naijaVestTab === 'CRYPTO' ? 'bg-amber-400 text-stone-950' : 'text-stone-400'
+                      naijaVestTab === 'CRYPTO' ? 'bg-orange-500 text-white' : 'bg-slate-100 text-slate-600'
                     }`}
                   >
-                    Crypto Markets ({NAIJAVEST_CRYPTO.length})
+                    Markets ({NAIJAVEST_CRYPTO.length})
                   </button>
                   <button
                     type="button"
                     onClick={() => setNaijaVestTab('PORTFOLIO')}
                     className={`py-1.5 rounded-lg cursor-pointer ${
-                      naijaVestTab === 'PORTFOLIO' ? 'bg-purple-400 text-stone-950' : 'text-stone-400'
+                      naijaVestTab === 'PORTFOLIO' ? 'bg-sky-500 text-white' : 'bg-slate-100 text-slate-600'
                     }`}
                   >
-                    Holdings &amp; BTC Bridge
+                    Wallet &amp; Bridge
                   </button>
                 </div>
 
@@ -9195,7 +9279,7 @@ export const PhoneModal: React.FC<PhoneModalProps> = ({
                 <div className="flex-1 overflow-y-auto p-3 space-y-2.5">
                   {!hasInternetGlobal && (
                     <NoDataPromptBanner
-                      title={`No Data — 9jaVest / NT5 Desk Offline (${DATA_BURN_RATES_MB.NT5_CHART_AND_TRADES_PER_MIN} MB/min)`}
+                      title={`No Data — 9jaVest Offline (${DATA_BURN_RATES_MB.NT5_CHART_AND_TRADES_PER_MIN} MB/min)`}
                       onTopUp={() => setActiveApp('DATA_SETTINGS')}
                     />
                   )}
@@ -9209,44 +9293,44 @@ export const PhoneModal: React.FC<PhoneModalProps> = ({
                         const nairaEq = Math.round(held * price);
 
                         return (
-                          <div key={coin.id} className="p-3 rounded-2xl bg-stone-900 border border-stone-800 space-y-2">
+                          <div key={coin.id} className="p-3.5 rounded-2xl bg-white border border-slate-200 shadow-xs space-y-2.5">
                             <div className="flex items-start justify-between gap-2">
                               <div className="min-w-0">
                                 <div className="flex items-center gap-1.5 flex-wrap">
-                                  <span className="font-mono font-black text-amber-300">{coin.icon}</span>
-                                  <span className="text-xs font-black text-white truncate">{coin.name}</span>
-                                  <span className="text-[9px] font-mono text-stone-400">{coin.ticker}</span>
+                                  <span className="font-bold text-orange-600">{coin.icon}</span>
+                                  <span className="text-xs font-bold text-slate-900 truncate">{coin.name}</span>
+                                  <span className="text-[10px] font-semibold text-slate-400">{coin.ticker}</span>
                                   {coin.hackOnly && (
-                                    <span className="px-1.5 py-0.5 rounded bg-rose-500/20 border border-rose-400/40 text-[9px] font-mono font-black text-rose-200">
-                                      HACK-ONLY
+                                    <span className="px-1.5 py-0.5 rounded-full bg-rose-50 border border-rose-200 text-[9px] font-bold text-rose-700">
+                                      Hack-Only
                                     </span>
                                   )}
                                 </div>
-                                <div className="text-[10px] text-stone-400 mt-0.5">{coin.description}</div>
+                                <div className="text-[11px] text-slate-500 mt-0.5">{coin.description}</div>
                               </div>
-                              <div className="text-right shrink-0 font-mono">
-                                <div className="text-xs font-black text-white tabular-nums">
+                              <div className="text-right shrink-0 tabular-nums">
+                                <div className="text-xs font-bold text-slate-900">
                                   ₦{price.toLocaleString()}
                                 </div>
-                                <div className={`text-[10px] font-bold tabular-nums ${pct >= 0 ? 'text-emerald-400' : 'text-rose-400'}`}>
+                                <div className={`text-[11px] font-bold ${pct >= 0 ? 'text-emerald-600' : 'text-rose-600'}`}>
                                   {pct >= 0 ? '+' : ''}{pct.toFixed(1)}%
                                 </div>
                               </div>
                             </div>
 
-                            <div className="flex items-center justify-between text-[10px] font-mono bg-stone-950 px-2.5 py-1.5 rounded-xl border border-stone-800">
-                              <span className="text-amber-300 tabular-nums">
-                                Spot: <strong>{held.toFixed(coin.id === 'USDT' || coin.id === 'DOGE' ? 2 : 5)} {coin.ticker}</strong>
+                            <div className="flex items-center justify-between text-[11px] bg-slate-50 px-3 py-1.5 rounded-xl border border-slate-200 tabular-nums">
+                              <span className="text-orange-700">
+                                Spot: <strong className="text-slate-900">{held.toFixed(coin.id === 'USDT' || coin.id === 'DOGE' ? 2 : 5)} {coin.ticker}</strong>
                               </span>
-                              <span className="text-stone-300 tabular-nums">
+                              <span className="text-slate-600 font-medium">
                                 ≈ ₦{nairaEq.toLocaleString()}
                               </span>
                             </div>
 
                             {coin.hackOnly ? (
                               <div className="space-y-2">
-                                <div className="px-2.5 py-1.5 rounded-xl bg-rose-950/35 border border-rose-500/35 text-[10px] text-rose-200 leading-snug">
-                                  Naira BTC purchases are disabled. Earn BTC from Laptop fraud hacks, import it on the Bridge tab, then swap into altcoins or cash out safely.
+                                <div className="px-3 py-2 rounded-xl bg-rose-50 border border-rose-200 text-[11px] text-rose-800 leading-snug">
+                                  Naira BTC buys are disabled. Earn BTC on Laptop, import on the Bridge tab, then swap into altcoins.
                                 </div>
                                 <div className="grid grid-cols-2 gap-1.5">
                                   <button
@@ -9257,16 +9341,16 @@ export const PhoneModal: React.FC<PhoneModalProps> = ({
                                         soundEngine.playCoin();
                                       }
                                     }}
-                                    className="min-h-[38px] py-1.5 rounded-lg bg-rose-500/15 hover:bg-rose-500/30 disabled:opacity-35 border border-rose-400/40 text-rose-200 font-mono font-bold text-[10px] cursor-pointer"
+                                    className="min-h-[38px] py-1.5 rounded-xl bg-rose-50 hover:bg-rose-100 disabled:opacity-35 border border-rose-200 text-rose-700 font-bold text-xs cursor-pointer"
                                   >
-                                    Cash Out 50% (Audit Risk)
+                                    Cash Out 50%
                                   </button>
                                   <button
                                     type="button"
                                     onClick={() => setNaijaVestTab('PORTFOLIO')}
-                                    className="min-h-[38px] py-1.5 rounded-lg bg-purple-500/20 hover:bg-purple-500/35 border border-purple-400/45 text-purple-200 font-mono font-bold text-[10px] cursor-pointer"
+                                    className="min-h-[38px] py-1.5 rounded-xl bg-sky-50 hover:bg-sky-100 border border-sky-200 text-sky-700 font-bold text-xs cursor-pointer"
                                   >
-                                    Swap / BTC Bridge ➔
+                                    Swap / Bridge ➔
                                   </button>
                                 </div>
                               </div>
@@ -9283,7 +9367,7 @@ export const PhoneModal: React.FC<PhoneModalProps> = ({
                                           soundEngine.playCoin();
                                         }
                                       }}
-                                      className="min-h-[36px] py-1.5 rounded-lg bg-amber-400/20 hover:bg-amber-400/35 disabled:opacity-40 border border-amber-400/40 text-amber-200 font-mono font-bold text-[10px] cursor-pointer tabular-nums"
+                                      className="min-h-[36px] py-1.5 rounded-xl bg-orange-50 hover:bg-orange-100 disabled:opacity-40 border border-orange-200 text-orange-700 font-bold text-xs cursor-pointer tabular-nums"
                                     >
                                       +₦{(amt / 1000).toFixed(0)}k
                                     </button>
@@ -9298,7 +9382,7 @@ export const PhoneModal: React.FC<PhoneModalProps> = ({
                                         soundEngine.playCoin();
                                       }
                                     }}
-                                    className="min-h-[34px] py-1.5 rounded-lg bg-rose-500/15 hover:bg-rose-500/30 disabled:opacity-35 border border-rose-400/40 text-rose-200 font-mono font-bold text-[10px] cursor-pointer"
+                                    className="min-h-[34px] py-1.5 rounded-xl bg-rose-50 hover:bg-rose-100 disabled:opacity-35 border border-rose-200 text-rose-700 font-bold text-xs cursor-pointer"
                                   >
                                     Sell 50%
                                   </button>
@@ -9310,7 +9394,7 @@ export const PhoneModal: React.FC<PhoneModalProps> = ({
                                         soundEngine.playCoin();
                                       }
                                     }}
-                                    className="min-h-[34px] py-1.5 rounded-lg bg-rose-500/25 hover:bg-rose-500/40 disabled:opacity-35 border border-rose-400/50 text-white font-mono font-bold text-[10px] cursor-pointer"
+                                    className="min-h-[34px] py-1.5 rounded-xl bg-rose-500 hover:bg-rose-600 disabled:opacity-35 text-white font-bold text-xs cursor-pointer"
                                   >
                                     Sell All
                                   </button>
@@ -9325,28 +9409,28 @@ export const PhoneModal: React.FC<PhoneModalProps> = ({
 
                   {naijaVestTab === 'PORTFOLIO' && (
                     <div className="space-y-3">
-                      <div className="p-3 rounded-2xl bg-stone-900 border border-stone-800 space-y-2">
-                        <div className="text-xs font-black text-white">Your Crypto Positions</div>
+                      <div className="p-3.5 rounded-2xl bg-white border border-slate-200 shadow-xs space-y-2">
+                        <div className="text-xs font-bold text-slate-900">Your Crypto Positions</div>
                         {NAIJAVEST_CRYPTO.every((a) => (nv.cryptoHoldings[a.id as CryptoSymbol] || 0) <= 0) ? (
-                          <div className="text-[11px] text-stone-400">
-                            No coins held yet. Buy any of the 8 altcoins with Naira or import hacked BTC from your Laptop!
+                          <div className="text-xs text-slate-500">
+                            No coins held yet. Buy any of the 8 altcoins with Naira or import hacked BTC from your Laptop.
                           </div>
                         ) : (
-                          <div className="divide-y divide-stone-800">
+                          <div className="divide-y divide-slate-100">
                             {NAIJAVEST_CRYPTO.map((a) => {
                               const qty = nv.cryptoHoldings[a.id as CryptoSymbol] || 0;
                               if (qty <= 0) return null;
                               const price = prices[a.id] || a.basePriceNaira;
                               const val = Math.round(qty * price);
                               return (
-                                <div key={a.id} className="py-2 flex items-center justify-between text-xs font-mono">
+                                <div key={a.id} className="py-2 flex items-center justify-between text-xs">
                                   <div>
-                                    <div className="text-white font-bold">{a.icon} {a.name}</div>
-                                    <div className="text-[10px] text-stone-400 tabular-nums">
+                                    <div className="text-slate-900 font-bold">{a.icon} {a.name}</div>
+                                    <div className="text-[11px] text-slate-500 tabular-nums">
                                       {qty.toFixed(a.id === 'USDT' || a.id === 'DOGE' ? 2 : 5)} {a.ticker}
                                     </div>
                                   </div>
-                                  <div className="text-right font-bold text-amber-300 tabular-nums">
+                                  <div className="text-right font-bold text-orange-600 tabular-nums">
                                     ₦{val.toLocaleString()}
                                   </div>
                                 </div>
@@ -9357,17 +9441,17 @@ export const PhoneModal: React.FC<PhoneModalProps> = ({
                       </div>
 
                       {/* Swap Spot BTC into Altcoins */}
-                      <div className="p-3 rounded-2xl bg-stone-900 border border-amber-500/40 space-y-2.5">
+                      <div className="p-3.5 rounded-2xl bg-white border border-orange-200 shadow-xs space-y-2.5">
                         <div className="flex items-center justify-between gap-2">
-                          <div className="text-xs font-black text-amber-300">
-                            Swap BTC ➔ Altcoins (Clean Exit)
+                          <div className="text-xs font-bold text-slate-900">
+                            Swap BTC ➔ Altcoins
                           </div>
-                          <span className="text-[10px] font-mono text-stone-300 tabular-nums">
+                          <span className="text-[11px] font-semibold text-slate-600 tabular-nums">
                             Spot BTC: {btcHold.toFixed(5)}
                           </span>
                         </div>
-                        <p className="text-[10.5px] text-stone-300 leading-snug">
-                          Convert Spot BTC into USDT, ETH, SOL or any of the 8 altcoins (1.5% DEX fee) before cashing out cleanly to your bank.
+                        <p className="text-xs text-slate-600 leading-snug">
+                          Convert Spot BTC into USDT, ETH, SOL or any altcoin (1.5% DEX fee) before cashing out to your bank.
                         </p>
                         <div className="grid grid-cols-4 gap-1">
                           {altcoins.map((alt) => (
@@ -9375,10 +9459,10 @@ export const PhoneModal: React.FC<PhoneModalProps> = ({
                               key={alt.id}
                               type="button"
                               onClick={() => setBtcSwapTarget(alt.id as Exclude<CryptoSymbol, 'BTC'>)}
-                              className={`py-1.5 rounded-lg text-[10px] font-mono font-bold cursor-pointer border ${
+                              className={`py-1.5 rounded-lg text-[11px] font-bold cursor-pointer border ${
                                 btcSwapTarget === alt.id
-                                  ? 'bg-amber-400 text-stone-950 border-amber-300'
-                                  : 'bg-stone-950 text-stone-300 border-stone-800 hover:border-stone-600'
+                                  ? 'bg-orange-500 text-white border-orange-500'
+                                  : 'bg-slate-50 text-slate-700 border-slate-200 hover:bg-slate-100'
                               }`}
                             >
                               {alt.ticker}
@@ -9392,7 +9476,7 @@ export const PhoneModal: React.FC<PhoneModalProps> = ({
                             min="0.0001"
                             value={btcSwapAmount}
                             onChange={(e) => setBtcSwapAmount(e.target.value)}
-                            className="flex-1 bg-stone-950 border border-stone-700 rounded-xl px-2.5 py-2 text-xs font-mono text-white tabular-nums outline-none focus:border-amber-400"
+                            className="flex-1 bg-slate-50 border border-slate-200 rounded-xl px-3 py-2 text-xs text-slate-900 tabular-nums outline-none focus:border-orange-400 focus:bg-white"
                           />
                           <button
                             type="button"
@@ -9403,7 +9487,7 @@ export const PhoneModal: React.FC<PhoneModalProps> = ({
                                 soundEngine.playUpgradeChime();
                               }
                             }}
-                            className="px-3 py-2 rounded-xl bg-amber-400 hover:bg-amber-300 disabled:bg-stone-800 disabled:text-stone-500 text-stone-950 font-black text-[11px] cursor-pointer shrink-0"
+                            className="px-3.5 py-2 rounded-xl bg-orange-500 hover:bg-orange-600 disabled:bg-slate-200 disabled:text-slate-400 text-white font-bold text-xs cursor-pointer shrink-0"
                           >
                             Swap ➔ {btcSwapTarget}
                           </button>
@@ -9411,49 +9495,45 @@ export const PhoneModal: React.FC<PhoneModalProps> = ({
                       </div>
 
                       {/* Two-Way BTC Bridge with Indoor Laptop Darkweb Wallet */}
-                      <div className="p-3 rounded-2xl bg-stone-900 border border-purple-500/45 space-y-2.5">
+                      <div className="p-3.5 rounded-2xl bg-white border border-sky-200 shadow-xs space-y-2.5">
                         <div className="flex items-center justify-between gap-2">
-                          <div className="flex items-center gap-1.5 text-xs font-black text-purple-300">
-                            <Bitcoin className="w-4 h-4 text-amber-300" />
-                            <span>Laptop &harr; 9jaVest BTC Bridge</span>
+                          <div className="flex items-center gap-1.5 text-xs font-bold text-slate-900">
+                            <Bitcoin className="w-4 h-4 text-orange-500" />
+                            <span>Laptop &harr; 9jaVest Bridge</span>
                           </div>
-                          <span className="text-[10px] font-mono text-amber-300 tabular-nums">
+                          <span className="text-[11px] font-bold text-orange-600 tabular-nums">
                             Laptop: {laptopBtcBalance.toFixed(5)} BTC
                           </span>
                         </div>
                         {wireStatus === 'ACCEPTED' || laptopOwned ? (
                           <>
-                            <p className="text-[10.5px] text-stone-300 leading-snug">
-                              Buy clean BTC on 9jaVest and send Spot BTC to your Laptop for Ramazon orders (Spot BTC: <strong className="text-white">{btcHold.toFixed(5)}</strong> ≈ ₦{Math.round(btcHold * btcPrice).toLocaleString()}). Direct deposits of stolen Laptop BTC into 9jaVest are blocked.
+                            <p className="text-xs text-slate-600 leading-snug">
+                              Buy clean BTC on 9jaVest and send Spot BTC to your Laptop for Ramazon orders (Spot BTC: <strong className="text-slate-900">{btcHold.toFixed(5)}</strong> ≈ ₦{Math.round(btcHold * btcPrice).toLocaleString()}). Direct deposits of stolen Laptop BTC into 9jaVest are blocked.
                             </p>
 
-                            <div className="p-2.5 rounded-xl bg-rose-950/40 border border-rose-500/35 space-y-1.5">
-                              <div className="text-[10px] font-mono text-rose-300 font-bold">
-                                1. Stolen Laptop BTC ➔ 9jaVest (BLOCKED BY COMPLIANCE)
+                            <div className="p-3 rounded-xl bg-rose-50 border border-rose-200 space-y-1.5">
+                              <div className="text-[11px] text-rose-700 font-bold">
+                                1. Stolen Laptop BTC ➔ 9jaVest (Blocked)
                               </div>
-                              <p className="text-[10px] text-stone-300 leading-snug">
-                                You cannot send hacked BTC directly from Laptop to 9jaVest. Launder it through <strong>Wire Cole</strong>, <strong>Ramazon imports</strong>, or open a <strong>CBC Store in MyBiz</strong> with a Company Account.
+                              <p className="text-[11px] text-slate-600 leading-snug">
+                                You cannot send hacked BTC directly from Laptop to 9jaVest. Launder it through <strong>Wire Cole</strong>, <strong>Ramazon imports on your Laptop</strong>, or open a <strong>CBC Store in MyBiz</strong> with a Company Account.
                               </p>
                               <div className="flex flex-wrap gap-1.5 pt-0.5">
                                 <button
                                   type="button"
                                   onClick={() => setActiveApp('MY_BIZ')}
-                                  className="px-2.5 py-1 rounded-lg bg-emerald-500 hover:bg-emerald-400 text-stone-950 font-black text-[10px] cursor-pointer"
+                                  className="px-2.5 py-1 rounded-lg bg-emerald-500 hover:bg-emerald-600 text-white font-bold text-[11px] cursor-pointer"
                                 >
                                   Open MyBiz CBC Store
                                 </button>
-                                <button
-                                  type="button"
-                                  onClick={() => setActiveApp('RAMAZON')}
-                                  className="px-2.5 py-1 rounded-lg bg-cyan-500/20 hover:bg-cyan-500/30 border border-cyan-400/40 text-cyan-200 font-bold text-[10px] cursor-pointer"
-                                >
-                                  Open Ramazon
-                                </button>
+                                <span className="px-2.5 py-1 rounded-lg bg-sky-50 border border-sky-200 text-sky-700 font-semibold text-[11px]">
+                                  Ramazon is on Laptop PC
+                                </span>
                               </div>
                             </div>
 
-                            <div className="space-y-1.5 pt-1 border-t border-stone-800">
-                              <div className="text-[10px] font-mono text-purple-300 font-bold">
+                            <div className="space-y-1.5 pt-1.5 border-t border-slate-200">
+                              <div className="text-[11px] text-sky-700 font-bold">
                                 2. Send BTC to Laptop Wallet
                               </div>
                               <div className="flex items-center gap-1.5">
@@ -9463,7 +9543,7 @@ export const PhoneModal: React.FC<PhoneModalProps> = ({
                                   min="0.0001"
                                   value={btcTransferAmount}
                                   onChange={(e) => setBtcTransferAmount(e.target.value)}
-                                  className="flex-1 bg-stone-950 border border-stone-700 rounded-xl px-2.5 py-2 text-xs font-mono text-white tabular-nums outline-none focus:border-purple-400"
+                                  className="flex-1 bg-slate-50 border border-slate-200 rounded-xl px-3 py-2 text-xs text-slate-900 tabular-nums outline-none focus:border-sky-400 focus:bg-white"
                                 />
                                 <button
                                   type="button"
@@ -9474,7 +9554,7 @@ export const PhoneModal: React.FC<PhoneModalProps> = ({
                                       soundEngine.playUpgradeChime();
                                     }
                                   }}
-                                  className="px-3 py-2 rounded-xl bg-purple-500 hover:bg-purple-400 disabled:bg-stone-800 disabled:text-stone-500 text-white font-black text-[11px] cursor-pointer shrink-0"
+                                  className="px-3.5 py-2 rounded-xl bg-sky-500 hover:bg-sky-600 disabled:bg-slate-200 disabled:text-slate-400 text-white font-bold text-xs cursor-pointer shrink-0"
                                 >
                                   Send BTC
                                 </button>
@@ -9488,7 +9568,7 @@ export const PhoneModal: React.FC<PhoneModalProps> = ({
                                     onClick={() => {
                                       if (onTransferBtcToLaptop?.(preset)) soundEngine.playUpgradeChime();
                                     }}
-                                    className="py-1.5 rounded-lg bg-stone-950 hover:bg-stone-800 disabled:opacity-35 border border-purple-400/30 text-[10px] font-mono text-purple-200 cursor-pointer tabular-nums"
+                                    className="py-1.5 rounded-lg bg-sky-50 hover:bg-sky-100 disabled:opacity-35 border border-sky-200 text-xs font-semibold text-sky-700 cursor-pointer tabular-nums"
                                   >
                                     Send {preset}
                                   </button>
@@ -9496,13 +9576,13 @@ export const PhoneModal: React.FC<PhoneModalProps> = ({
                               </div>
                             </div>
 
-                            <div className="text-[10px] font-mono text-stone-400 flex justify-between">
+                            <div className="text-[11px] text-slate-500 flex justify-between">
                               <span>Privacy: {laptopPrivacyTier}</span>
                               <span>LFCC Trace: {efccTraceMeter}%</span>
                             </div>
                           </>
                         ) : (
-                          <p className="text-[10.5px] text-stone-400 leading-snug">
+                          <p className="text-xs text-slate-500 leading-snug">
                             Clean path active. Dark-web BTC bridging unlocks only if you accept &ldquo;Wire&rdquo; Cole&apos;s optional underground tech pitch at Oniru Beach Cabanas or a Lounge.
                           </p>
                         )}
@@ -9515,14 +9595,13 @@ export const PhoneModal: React.FC<PhoneModalProps> = ({
           })()}
 
           {/* ======================================================== */}
-          {/* APP: APP MARKET, 7-DIGIT DIALER, NETWORK, QCASH, RAMAZON */}
+          {/* APP: APP MARKET, 7-DIGIT DIALER, NETWORK, HOTSPOT, QCASH */}
           {/* ======================================================== */}
           {(activeApp === 'APP_MARKET' ||
             activeApp === 'DIALER' ||
             activeApp === 'DATA_SETTINGS' ||
             activeApp === 'HOTSPOT' ||
             activeApp === 'QCASH' ||
-            activeApp === 'RAMAZON' ||
             activeApp === 'YTUBE') && (() => {
             const homeWifiActive =
               atHome &&
@@ -9535,24 +9614,37 @@ export const PhoneModal: React.FC<PhoneModalProps> = ({
             const hasInternet = homeWifiActive || mobileDataMb > 0;
             const titleMap: Record<string, string> = {
               APP_MARKET: 'App Market',
-              DIALER: 'Phone & 7-Digit SIM',
-              DATA_SETTINGS: 'SIM, Data & Broadband',
-              HOTSPOT: 'Personal Hotspot (Tether)',
+              DIALER: 'Phone & Contacts',
+              DATA_SETTINGS: 'SIM & Wi-Fi',
+              HOTSPOT: 'Personal Hotspot',
               QCASH: 'Qcash Loans',
-              RAMAZON: 'Ramazon Global (BTC)',
               YTUBE: 'YTUBE Stream',
             };
             const openFromMarket = (id: DownloadableAppId) => {
-              if (id === 'qcash') setActiveApp('QCASH');
-              else if (id === 'indrive') setActiveApp('OUT_DRIVE');
-              else if (id === 'outdrive_pro') setActiveApp('OUTDRIVE_PRO');
-              else if (id === '9ja_stocks') setActiveApp('9JA_STOCKS');
-              else if (id === 'naijavest') setActiveApp('NAIJA_VEST');
-              else if (id === 'mybiz') setActiveApp('MY_BIZ');
-              else if (id === 'ads_app') setShowBillboardAdmin(true);
-              else if (id === 'spaces') setActiveApp('SERVER_CONNECT');
-              else if (id === 'solar_hub') setActiveApp('SOLAR_FIRST');
-              else if (id === 'ytube') setActiveApp('YTUBE');
+              if (id === 'ads_app') {
+                setShowBillboardAdmin(true);
+                return;
+              }
+              if (id === 'rankings') {
+                if (onOpenLeaderboard) {
+                  onClose();
+                  onOpenLeaderboard();
+                }
+                return;
+              }
+              if (id === 'maps') {
+                if (onOpenWorldMap) {
+                  onClose();
+                  onOpenWorldMap();
+                } else {
+                  setActiveApp('GUIDE');
+                }
+                return;
+              }
+              const targetHomeId = MARKET_ID_TO_HOME_APP[id];
+              if (targetHomeId) {
+                setActiveApp(targetHomeId as PhoneApp);
+              }
             };
             const ytubeChannels = [
               { title: 'Burna & Wizkid — Eko Live Set (HD)', tag: 'Music · 6.0 MB/min', desc: 'Afrobeats festival highlights from Tafawa Balewa Square.' },
@@ -9561,20 +9653,20 @@ export const PhoneModal: React.FC<PhoneModalProps> = ({
             ];
             const activeChannel = ytubeChannels[ytubeChannelIdx % ytubeChannels.length];
             return (
-              <div className="flex-1 bg-stone-950 flex flex-col overflow-hidden">
-                <div className="h-12 border-b border-stone-800 px-3.5 flex items-center gap-2.5 shrink-0 bg-stone-900">
+              <div className="flex-1 bg-slate-50 flex flex-col overflow-hidden">
+                <div className="h-12 border-b border-slate-200 px-3.5 flex items-center gap-2.5 shrink-0 bg-white">
                   <button
                     onClick={() => setActiveApp('HOME')}
-                    className="w-8 h-8 rounded-xl bg-stone-800 hover:bg-stone-700 flex items-center justify-center text-stone-200 cursor-pointer shrink-0"
+                    className="w-8 h-8 rounded-xl bg-slate-100 hover:bg-slate-200 flex items-center justify-center text-slate-700 cursor-pointer shrink-0"
                   >
                     <ArrowLeft className="w-4 h-4" />
                   </button>
                   <div className="min-w-0 flex-1">
-                    <h2 className="text-xs font-black text-white truncate">{titleMap[activeApp]}</h2>
+                    <h2 className="text-xs font-black text-slate-900 truncate">{titleMap[activeApp]}</h2>
                     <button
                       type="button"
                       onClick={() => setActiveApp('DATA_SETTINGS')}
-                      className="text-[10px] text-stone-400 hover:text-amber-300 font-mono truncate cursor-pointer text-left"
+                      className="text-[10px] text-slate-500 hover:text-sky-600 truncate cursor-pointer text-left"
                     >
                       {homeWifiActive
                         ? `${effectiveBroadband.provider === 'MOONLINK' ? 'Moonlink' : 'Fiber2'} Wi-Fi`
@@ -9675,60 +9767,60 @@ export const PhoneModal: React.FC<PhoneModalProps> = ({
                     />
                   )}
                   {activeApp === 'HOTSPOT' && (
-                    <div className="space-y-3 text-white pb-4">
-                      <div className="rounded-2xl bg-gradient-to-br from-indigo-950/90 via-slate-900 to-slate-950 border border-indigo-400/40 p-3.5 space-y-2.5">
+                    <div className="space-y-3 text-slate-900 pb-4">
+                      <div className="rounded-2xl bg-sky-50 border border-sky-200 p-3.5 space-y-2.5 shadow-xs">
                         <div className="flex items-center justify-between gap-2">
                           <div>
-                            <div className="text-[10px] font-black uppercase tracking-wider text-indigo-300">
+                            <div className="text-[10px] font-bold uppercase tracking-wider text-sky-700">
                               Personal Hotspot (DanfoTether)
                             </div>
-                            <div className="text-sm font-black text-white">
-                              {phoneHotspotEnabled ? 'Hotspot Broadcasting' : 'Hotspot OFF'}
+                            <div className="text-sm font-black text-slate-900">
+                              {phoneHotspotEnabled ? 'Hotspot ON' : 'Hotspot OFF'}
                             </div>
                           </div>
                           <button
                             type="button"
                             onClick={() => onToggleHotspot?.()}
-                            className={`px-3.5 py-2 rounded-xl text-xs font-black cursor-pointer transition ${
+                            className={`px-3.5 py-2 rounded-xl text-xs font-bold cursor-pointer transition shadow-xs ${
                               phoneHotspotEnabled
-                                ? 'bg-emerald-400 hover:bg-emerald-300 text-stone-950'
-                                : 'bg-indigo-600 hover:bg-indigo-500 text-white'
+                                ? 'bg-emerald-500 hover:bg-emerald-600 text-white'
+                                : 'bg-sky-500 hover:bg-sky-600 text-white'
                             }`}
                           >
                             {phoneHotspotEnabled ? 'Turn OFF' : 'Turn ON'}
                           </button>
                         </div>
 
-                        <div className="text-[11px] text-slate-300 leading-snug">
+                        <div className="text-[11px] text-slate-600 leading-snug">
                           {homeWifiActive
-                            ? `At Home: Phone is using ${effectiveBroadband.provider === 'MOONLINK' ? 'Moonlink' : 'Fiber2'} Home Wi-Fi. Laptop & Tablet connect directly to your Home Wi-Fi router.`
+                            ? `At Home: Using ${effectiveBroadband.provider === 'MOONLINK' ? 'Moonlink' : 'Fiber2'} Home Wi-Fi. Laptop & Tablet connect directly.`
                             : mobileDataMb > 0
                               ? `Outside Home: Sharing ${MOBILE_CARRIERS[mobileCarrierId].name} SIM Data (${formatMbCompact(mobileDataMb)} left) with paired devices.`
-                              : '0 MB Mobile Data left! Buy a prepaid data bundle in Network settings before tethering outside.'}
+                              : '0 MB Mobile Data left! Buy a prepaid bundle in Network settings first.'}
                         </div>
 
                         {phoneBattery <= 5 && (
-                          <div className="text-[10.5px] font-bold text-rose-300 bg-rose-500/15 border border-rose-400/35 rounded-xl px-2.5 py-1.5">
-                            🪫 Phone battery too low ({phoneBattery}%). Charge on your house table or Power Bank to run Hotspot.
+                          <div className="text-[10.5px] font-bold text-rose-700 bg-rose-50 border border-rose-200 rounded-xl px-2.5 py-1.5">
+                            🪫 Phone battery too low ({phoneBattery}%). Charge on your house table or Power Bank.
                           </div>
                         )}
                       </div>
 
                       {/* Paired Device 1: EkoBook Pro Laptop */}
-                      <div className="rounded-2xl bg-slate-900 border border-white/10 p-3 space-y-2">
+                      <div className="rounded-2xl bg-white border border-slate-200 p-3 space-y-2 shadow-xs">
                         <div className="flex items-center justify-between gap-2">
                           <div className="flex items-center gap-2 min-w-0">
-                            <div className="w-9 h-9 rounded-xl bg-purple-500/20 border border-purple-400/40 flex items-center justify-center shrink-0">
-                              <Laptop className="w-4 h-4 text-purple-300" />
+                            <div className="w-9 h-9 rounded-xl bg-sky-50 border border-sky-200 flex items-center justify-center shrink-0">
+                              <Laptop className="w-4 h-4 text-sky-600" />
                             </div>
                             <div className="min-w-0">
-                              <div className="text-xs font-black text-white truncate">EkoBook Pro Laptop</div>
-                              <div className="text-[10px] text-slate-400">
+                              <div className="text-xs font-bold text-slate-900 truncate">EkoBook Pro Laptop</div>
+                              <div className="text-[10px] text-slate-500">
                                 {!laptopOwned
                                   ? 'Not owned yet'
                                   : hotspotConnectedLaptop
-                                    ? 'Paired to Phone Hotspot'
-                                    : 'Disconnected from Hotspot'}
+                                    ? 'Connected to Hotspot'
+                                    : 'Disconnected'}
                               </div>
                             </div>
                           </div>
@@ -9736,10 +9828,10 @@ export const PhoneModal: React.FC<PhoneModalProps> = ({
                             type="button"
                             disabled={!laptopOwned}
                             onClick={() => onToggleHotspotDevice?.('LAPTOP')}
-                            className={`px-3 py-1.5 rounded-xl text-[11px] font-black cursor-pointer disabled:opacity-40 ${
+                            className={`px-3 py-1.5 rounded-xl text-[11px] font-bold cursor-pointer disabled:opacity-40 ${
                               hotspotConnectedLaptop
-                                ? 'bg-emerald-500/25 border border-emerald-400/50 text-emerald-200'
-                                : 'bg-white/10 hover:bg-white/20 text-white'
+                                ? 'bg-emerald-50 border border-emerald-200 text-emerald-700'
+                                : 'bg-slate-100 hover:bg-slate-200 text-slate-700'
                             }`}
                           >
                             {hotspotConnectedLaptop ? 'Connected' : 'Connect'}
@@ -9748,19 +9840,19 @@ export const PhoneModal: React.FC<PhoneModalProps> = ({
                       </div>
 
                       {/* Paired Device 2: EyePed Pro Tablet */}
-                      <div className="rounded-2xl bg-slate-900 border border-white/10 p-3 space-y-2">
+                      <div className="rounded-2xl bg-white border border-slate-200 p-3 space-y-2 shadow-xs">
                         <div className="flex items-center justify-between gap-2">
                           <div className="flex items-center gap-2 min-w-0">
-                            <div className="w-9 h-9 rounded-xl bg-sky-500/20 border border-sky-400/40 flex items-center justify-center shrink-0">
-                              <Tablet className="w-4 h-4 text-sky-300" />
+                            <div className="w-9 h-9 rounded-xl bg-orange-50 border border-orange-200 flex items-center justify-center shrink-0">
+                              <Tablet className="w-4 h-4 text-orange-600" />
                             </div>
                             <div className="min-w-0">
-                              <div className="text-xs font-black text-white truncate">EyePed Pro Tablet</div>
-                              <div className="text-[10px] text-slate-400">
+                              <div className="text-xs font-bold text-slate-900 truncate">EyePed Pro Tablet</div>
+                              <div className="text-[10px] text-slate-500">
                                 {!tabletOwned
                                   ? 'Buy at Computer Village (₦165,000)'
                                   : hotspotConnectedTablet
-                                    ? 'Paired to Phone Hotspot'
+                                    ? 'Connected to Hotspot'
                                     : tabletInBag
                                       ? 'In Bag · Tap Connect'
                                       : 'Tap Connect to tether'}
@@ -9771,10 +9863,10 @@ export const PhoneModal: React.FC<PhoneModalProps> = ({
                             type="button"
                             disabled={!tabletOwned}
                             onClick={() => onToggleHotspotDevice?.('TABLET')}
-                            className={`px-3 py-1.5 rounded-xl text-[11px] font-black cursor-pointer disabled:opacity-40 ${
+                            className={`px-3 py-1.5 rounded-xl text-[11px] font-bold cursor-pointer disabled:opacity-40 ${
                               hotspotConnectedTablet
-                                ? 'bg-emerald-500/25 border border-emerald-400/50 text-emerald-200'
-                                : 'bg-white/10 hover:bg-white/20 text-white'
+                                ? 'bg-emerald-50 border border-emerald-200 text-emerald-700'
+                                : 'bg-slate-100 hover:bg-slate-200 text-slate-700'
                             }`}
                           >
                             {hotspotConnectedTablet ? 'Connected' : 'Connect'}
@@ -9787,7 +9879,7 @@ export const PhoneModal: React.FC<PhoneModalProps> = ({
                               onClose();
                               onOpenTablet();
                             }}
-                            className="w-full py-2 rounded-xl bg-sky-500/20 hover:bg-sky-500/30 border border-sky-400/40 text-sky-200 text-[11px] font-black cursor-pointer"
+                            className="w-full py-2 rounded-xl bg-sky-500 hover:bg-sky-600 text-white text-[11px] font-bold cursor-pointer"
                           >
                             Open EyePed Pro Tablet ➔
                           </button>
@@ -9797,7 +9889,7 @@ export const PhoneModal: React.FC<PhoneModalProps> = ({
                       {!hasInternet && (
                         <NoDataPromptBanner
                           title="No Active Internet to Share"
-                          description="Buy SIM data or install/place Home Broadband to share internet."
+                          description="Buy SIM data or install Home Wi-Fi to share internet."
                           onTopUp={() => setActiveApp('DATA_SETTINGS')}
                         />
                       )}
@@ -9825,69 +9917,39 @@ export const PhoneModal: React.FC<PhoneModalProps> = ({
                       onGoToDataSettings={() => setActiveApp('DATA_SETTINGS')}
                     />
                   )}
-                  {activeApp === 'RAMAZON' && (
-                    <RamazonStoreView
-                      hasInternet={hasInternet}
-                      dayNumber={gameState.dayNumber || 1}
-                      selectedBusId={selectedBusId}
-                      laptopBtcBalance={laptopBtcBalance}
-                      usdtNairaPrice={naijaVest?.marketPricesNaira?.USDT}
-                      ramazonShipments={ramazonShipments}
-                      ramazonCargoInventory={ramazonCargoInventory}
-                      ramazonMonthlySales={ramazonMonthlySales}
-                      ramazonMonthlyDealsUsed={ramazonMonthlyDealsUsed}
-                      bagInventory={bagInventory}
-                      homeStorageBoxes={homeStorageBoxes}
-                      onOrderItem={onOrderRamazonItem}
-                      onClaimShipment={onClaimRamazonShipment}
-                      onPinApapaPort={() => {
-                        onPinApapaPort?.();
-                        onClose();
-                      }}
-                      onSendToHomeStorage={onSendRamazonToHomeStorage}
-                      onNavigateToBuyer={(hubId) => {
-                        onNavigateToRamazonBuyer?.(hubId);
-                        onClose();
-                      }}
-                      onOpenDataTopUp={() => setActiveApp('DATA_SETTINGS')}
-                      hasImportLicense={hasImportLicense}
-                      onBuyImportLicense={onBuyImportLicense}
-                      compact
-                    />
-                  )}
                   {activeApp === 'YTUBE' && (
                     <div className="space-y-3">
                       {!hasInternet && (
                         <NoDataPromptBanner
-                          title={`No Data — YTUBE Stream Offline (${DATA_BURN_RATES_MB.YTUBE_STREAM_PER_MIN} MB/min)`}
+                          title={`No Data — YTUBE Offline (${DATA_BURN_RATES_MB.YTUBE_STREAM_PER_MIN} MB/min)`}
                           onTopUp={() => setActiveApp('DATA_SETTINGS')}
                         />
                       )}
-                      <div className="rounded-2xl overflow-hidden border border-stone-800 bg-black shadow-lg">
-                        <div className="aspect-video bg-gradient-to-br from-rose-950 via-stone-950 to-amber-950 relative flex flex-col items-center justify-center p-4 text-center">
-                          <div className="absolute top-2.5 left-2.5 px-2 py-0.5 rounded bg-rose-600 text-white text-[9px] font-black uppercase tracking-wider flex items-center gap-1">
+                      <div className="rounded-2xl overflow-hidden border border-slate-200 bg-white shadow-sm">
+                        <div className="aspect-video bg-gradient-to-br from-orange-50 via-white to-sky-100 relative flex flex-col items-center justify-center p-4 text-center">
+                          <div className="absolute top-2.5 left-2.5 px-2 py-0.5 rounded-full bg-orange-500 text-white text-[9px] font-bold uppercase tracking-wider flex items-center gap-1">
                             <Film className="w-3 h-3" />
                             <span>{ytubePlaying && hasInternet ? 'STREAMING LIVE' : 'PAUSED'}</span>
                           </div>
-                          <div className="absolute top-2.5 right-2.5 px-2 py-0.5 rounded bg-black/70 border border-stone-700 text-[9px] font-mono text-amber-300">
+                          <div className="absolute top-2.5 right-2.5 px-2 py-0.5 rounded-full bg-white border border-slate-200 text-[9px] font-semibold text-slate-700">
                             {DATA_BURN_RATES_MB.YTUBE_STREAM_PER_MIN} MB/min
                           </div>
-                          <div className="text-sm font-black text-white max-w-[240px] leading-snug">
+                          <div className="text-sm font-black text-slate-900 max-w-[240px] leading-snug">
                             {activeChannel.title}
                           </div>
-                          <div className="text-[10px] text-stone-300 mt-1 max-w-[230px]">
+                          <div className="text-[10px] text-slate-600 mt-1 max-w-[230px]">
                             {activeChannel.desc}
                           </div>
                           <button
                             type="button"
                             disabled={!hasInternet}
                             onClick={() => setYtubePlaying((prev) => !prev)}
-                            className={`mt-3 px-4 py-2 rounded-xl text-xs font-black flex items-center gap-1.5 transition cursor-pointer ${
+                            className={`mt-3 px-4 py-2 rounded-xl text-xs font-bold flex items-center gap-1.5 transition cursor-pointer ${
                               !hasInternet
-                                ? 'bg-stone-800 text-stone-500 cursor-not-allowed'
+                                ? 'bg-slate-200 text-slate-400 cursor-not-allowed'
                                 : ytubePlaying
-                                  ? 'bg-amber-400 hover:bg-amber-300 text-stone-950'
-                                  : 'bg-rose-600 hover:bg-rose-500 text-white'
+                                  ? 'bg-orange-500 hover:bg-orange-600 text-white'
+                                  : 'bg-emerald-500 hover:bg-emerald-600 text-white'
                             }`}
                           >
                             {ytubePlaying && hasInternet ? (
@@ -9903,16 +9965,16 @@ export const PhoneModal: React.FC<PhoneModalProps> = ({
                             )}
                           </button>
                         </div>
-                        <div className="p-2.5 bg-stone-900 border-t border-stone-800 flex items-center justify-between text-[10px] text-stone-400">
+                        <div className="p-2.5 bg-white border-t border-slate-200 flex items-center justify-between text-[10px] text-slate-500">
                           <span>{activeChannel.tag}</span>
-                          <span className="text-emerald-400 font-bold">
-                            {ytubePlaying && hasInternet ? 'Draining bundle + boosting Fun' : 'Idle (0 MB/min)'}
+                          <span className="text-emerald-600 font-bold">
+                            {ytubePlaying && hasInternet ? 'Boosting Fun' : 'Idle'}
                           </span>
                         </div>
                       </div>
 
                       <div className="space-y-1.5">
-                        <div className="text-[10px] font-black uppercase tracking-wider text-stone-400">
+                        <div className="text-[10px] font-bold uppercase tracking-wider text-slate-500">
                           Up Next on YTUBE
                         </div>
                         {ytubeChannels.map((ch, idx) => (
@@ -9925,12 +9987,12 @@ export const PhoneModal: React.FC<PhoneModalProps> = ({
                             }}
                             className={`w-full text-left p-2.5 rounded-xl border transition cursor-pointer ${
                               idx === ytubeChannelIdx % ytubeChannels.length
-                                ? 'bg-rose-950/50 border-rose-500/60 text-white'
-                                : 'bg-stone-900 border-stone-800 text-stone-300 hover:border-stone-700'
+                                ? 'bg-orange-50 border-orange-300 text-slate-900'
+                                : 'bg-white border-slate-200 text-slate-700 hover:border-slate-300'
                             }`}
                           >
                             <div className="text-xs font-bold">{ch.title}</div>
-                            <div className="text-[10px] text-stone-400 mt-0.5">{ch.tag}</div>
+                            <div className="text-[10px] text-slate-500 mt-0.5">{ch.tag}</div>
                           </button>
                         ))}
                       </div>
@@ -9942,16 +10004,16 @@ export const PhoneModal: React.FC<PhoneModalProps> = ({
           })()}
 
           {activeApp === 'MY_BIZ' && (
-            <div className="flex-1 bg-slate-950 flex flex-col overflow-hidden">
-              <div className="h-11 border-b border-white/10 px-3 flex items-center gap-2 shrink-0 bg-slate-900">
+            <div className="flex-1 bg-slate-50 flex flex-col overflow-hidden">
+              <div className="h-11 border-b border-slate-200 px-3 flex items-center gap-2 shrink-0 bg-white">
                 <button
                   type="button"
                   onClick={() => setActiveApp('HOME')}
-                  className="w-7 h-7 rounded-lg bg-slate-800 hover:bg-slate-700 flex items-center justify-center text-slate-200 cursor-pointer"
+                  className="w-7 h-7 rounded-lg bg-slate-100 hover:bg-slate-200 flex items-center justify-center text-slate-700 cursor-pointer"
                 >
                   <ArrowLeft className="w-4 h-4" />
                 </button>
-                <span className="text-xs font-black text-emerald-300">MyBiz · CBC &amp; Offices</span>
+                <span className="text-xs font-black text-emerald-700">MyBiz · Business &amp; Offices</span>
               </div>
               <div className="flex-1 overflow-hidden">
                 <MyBizAppView
@@ -10028,16 +10090,16 @@ export const PhoneModal: React.FC<PhoneModalProps> = ({
           )}
 
           {activeApp === 'JOPPERMANN' && (
-            <div className="flex-1 bg-slate-950 flex flex-col overflow-hidden">
-              <div className="h-11 border-b border-white/10 px-3 flex items-center gap-2 shrink-0 bg-slate-900">
+            <div className="flex-1 bg-slate-50 flex flex-col overflow-hidden">
+              <div className="h-11 border-b border-slate-200 px-3 flex items-center gap-2 shrink-0 bg-white">
                 <button
                   type="button"
                   onClick={() => setActiveApp('HOME')}
-                  className="w-7 h-7 rounded-lg bg-slate-800 hover:bg-slate-700 flex items-center justify-center text-slate-200 cursor-pointer"
+                  className="w-7 h-7 rounded-lg bg-slate-100 hover:bg-slate-200 flex items-center justify-center text-slate-700 cursor-pointer"
                 >
                   <ArrowLeft className="w-4 h-4" />
                 </button>
-                <span className="text-xs font-black text-emerald-300">Joppermann · Verified Business Hiring</span>
+                <span className="text-xs font-black text-emerald-700">Joppermann · Verified Staff Hiring</span>
               </div>
               <div className="flex-1 overflow-y-auto p-3.5">
                 <JoppermannAppView
@@ -10064,16 +10126,16 @@ export const PhoneModal: React.FC<PhoneModalProps> = ({
           )}
 
           {activeApp === 'PUMP' && (
-            <div className="flex-1 bg-stone-950 flex flex-col overflow-hidden">
-              <div className="h-11 border-b border-stone-800 px-3 flex items-center gap-2 shrink-0 bg-stone-900">
+            <div className="flex-1 bg-slate-50 flex flex-col overflow-hidden">
+              <div className="h-11 border-b border-slate-200 px-3 flex items-center gap-2 shrink-0 bg-white">
                 <button
                   type="button"
                   onClick={() => setActiveApp('HOME')}
-                  className="w-7 h-7 rounded-lg bg-stone-800 hover:bg-stone-700 flex items-center justify-center text-stone-200 cursor-pointer"
+                  className="w-7 h-7 rounded-lg bg-slate-100 hover:bg-slate-200 flex items-center justify-center text-slate-700 cursor-pointer"
                 >
                   <ArrowLeft className="w-4 h-4" />
                 </button>
-                <span className="text-xs font-black text-amber-300">Pump · Diesel, Fuel &amp; Gas Delivery</span>
+                <span className="text-xs font-black text-orange-600">Pump · Diesel, Fuel &amp; Gas</span>
               </div>
               <div className="flex-1 overflow-y-auto p-3.5">
                 <PumpAppView
@@ -10102,13 +10164,15 @@ export const PhoneModal: React.FC<PhoneModalProps> = ({
 
             </>
           )}
+            </>
+          )}
         </div>
 
-        {/* Bottom iOS Home Indicator Bar */}
-        <div className="h-6 bg-black flex items-center justify-center shrink-0">
+        {/* Bottom Home Indicator Bar */}
+        <div className="h-6 bg-white border-t border-slate-200 flex items-center justify-center shrink-0">
           <button
             onClick={() => setActiveApp('HOME')}
-            className="w-32 h-1 bg-stone-400 rounded-full hover:bg-white transition-colors"
+            className="w-32 h-1 bg-slate-300 rounded-full hover:bg-slate-500 transition-colors cursor-pointer"
           />
         </div>
       </div>

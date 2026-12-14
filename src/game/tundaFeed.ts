@@ -41,29 +41,29 @@ export const getTundaCategoryStyles = (category: TundaPostCategory): TundaCatego
   switch (category) {
     case 'CRIME & TRAFFIC':
       return {
-        pillClass: 'bg-rose-500/15 text-rose-300 border-rose-500/35',
-        accentTextClass: 'text-rose-300',
+        pillClass: 'bg-rose-50 text-rose-700 border-rose-200',
+        accentTextClass: 'text-rose-700',
       };
     case 'TASK FORCE RAID':
       return {
-        pillClass: 'bg-sky-500/15 text-sky-300 border-sky-500/35',
-        accentTextClass: 'text-sky-300',
+        pillClass: 'bg-sky-50 text-sky-700 border-sky-200',
+        accentTextClass: 'text-sky-700',
       };
     case 'FUEL WATCH':
       return {
-        pillClass: 'bg-emerald-500/15 text-emerald-300 border-emerald-500/35',
-        accentTextClass: 'text-emerald-300',
+        pillClass: 'bg-emerald-50 text-emerald-700 border-emerald-200',
+        accentTextClass: 'text-emerald-700',
       };
     case 'PLAYER SPOTLIGHT':
       return {
-        pillClass: 'bg-amber-500/15 text-amber-300 border-amber-500/40',
-        accentTextClass: 'text-amber-300',
+        pillClass: 'bg-orange-50 text-orange-700 border-orange-200',
+        accentTextClass: 'text-orange-700',
       };
     case 'STREET GIST':
     default:
       return {
-        pillClass: 'bg-amber-400/15 text-amber-300 border-amber-400/35',
-        accentTextClass: 'text-amber-300',
+        pillClass: 'bg-orange-50 text-orange-700 border-orange-200',
+        accentTextClass: 'text-orange-700',
       };
   }
 };

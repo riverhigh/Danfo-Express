@@ -307,6 +307,9 @@ import {
   isHomeBroadbandActive,
   isStarterPromoCarrier,
   normalizePhoneDigits,
+  HOME_APP_TO_MARKET_ID,
+  MARKET_ID_TO_HOME_APP,
+  STARTER_PHONE_APP_IDS,
 } from './game/digitalEcosystem';
 
 function lazyNamed<K extends string, M extends Record<K, React.ComponentType<any>>>(
@@ -4753,9 +4756,9 @@ export default function App() {
     (amount: number) => {
       const cur = saveData.phoneBatteryPercent ?? gameStateRef.current.phoneBatteryPercent ?? 88;
       const issues = saveData.phoneIssues || { battery: false, chargingPort: false, screen: false };
-      // Reduced phone battery decay speed by -30% (0.7x multiplier with fractional accumulation)
+      // Reduced phone battery decay speed by -40% (-30% base + extra 10% battery life boost)
       const baseDrain = issues.battery ? amount * 1.5 : amount;
-      const reducedDrain = baseDrain * 0.7;
+      const reducedDrain = baseDrain * 0.6;
       const total = phoneBatteryDrainRemainderRef.current + reducedDrain;
       const effectiveDrain = Math.floor(total);
       phoneBatteryDrainRemainderRef.current = total - effectiveDrain;
@@ -4857,7 +4860,7 @@ export default function App() {
     }
     const cap = issues.battery ? 55 : 100;
     const cur = saveData.phoneBatteryPercent ?? 88;
-    const next = Math.min(cap, Math.max(cur, cur + 15));
+    const next = Math.min(cap, Math.max(cur, cur + 18));
     updateSave({ phoneBatteryPercent: next });
     setGameState((prev) => ({ ...prev, phoneBatteryPercent: next }));
     soundEngine.playCoin();
@@ -12706,7 +12709,7 @@ export default function App() {
       const cap = saveData.phoneIssues?.battery ? 55 : 100;
       const cur = saveData.phoneBatteryPercent ?? gameStateRef.current.phoneBatteryPercent ?? 88;
       if (cur >= cap) return;
-      const next = Math.min(cap, cur + 3);
+      const next = Math.min(cap, cur + 4);
       updateSave({ phoneBatteryPercent: next });
       setGameState((prev) => ({ ...prev, phoneBatteryPercent: next }));
     }, 3000);
@@ -18709,18 +18712,7 @@ export default function App() {
     (app: AppMarketItem): { ok: boolean; error?: string } => {
       const currentApps = saveData.downloadedPhoneApps || [];
       const curUninstalled = saveData.uninstalledPhoneApps || [];
-      const homeIdMap: Partial<Record<DownloadableAppId, string>> = {
-        qcash: 'QCASH',
-        '9ja_stocks': '9JA_STOCKS',
-        naijavest: 'NAIJA_VEST',
-        mybiz: 'MY_BIZ',
-        ads_app: 'MY_ADS',
-        spaces: 'SERVER_CONNECT',
-        solar_hub: 'SOLAR_FIRST',
-        ytube: 'YTUBE',
-        outdrive_pro: 'OUTDRIVE_PRO',
-      };
-      const linkedHome = homeIdMap[app.id];
+      const linkedHome = MARKET_ID_TO_HOME_APP[app.id];
       const alreadyDownloaded = currentApps.includes(app.id);
       if (alreadyDownloaded && (!linkedHome || !curUninstalled.includes(linkedHome))) {
         return { ok: true };
@@ -18749,18 +18741,7 @@ export default function App() {
       const spec = APP_MARKET_CATALOG.find((a) => a.id === appId);
       const currentApps = saveData.downloadedPhoneApps || [];
       const curUninstalled = saveData.uninstalledPhoneApps || [];
-      const homeIdMap: Partial<Record<DownloadableAppId, string>> = {
-        qcash: 'QCASH',
-        '9ja_stocks': '9JA_STOCKS',
-        naijavest: 'NAIJA_VEST',
-        mybiz: 'MY_BIZ',
-        ads_app: 'MY_ADS',
-        spaces: 'SERVER_CONNECT',
-        solar_hub: 'SOLAR_FIRST',
-        ytube: 'YTUBE',
-        outdrive_pro: 'OUTDRIVE_PRO',
-      };
-      const linkedHome = homeIdMap[appId];
+      const linkedHome = MARKET_ID_TO_HOME_APP[appId];
       const nextApps = currentApps.filter((id) => id !== appId);
       const nextUninstalled = linkedHome
         ? Array.from(new Set([...curUninstalled, linkedHome]))
@@ -18779,23 +18760,12 @@ export default function App() {
 
   const handleUninstallHomeApp = useCallback(
     (homeAppId: string): { ok: boolean; msg: string } => {
-      if (homeAppId === 'APP_MARKET') {
-        return { ok: false, msg: 'App Market stays on your phone so you can reinstall apps anytime.' };
+      if ((STARTER_PHONE_APP_IDS as readonly string[]).includes(homeAppId)) {
+        return { ok: false, msg: 'Core phone apps (Call, Network, Hotspot, Contacts, App Market) stay on your phone.' };
       }
       const curUninstalled = saveData.uninstalledPhoneApps || [];
       const currentApps = saveData.downloadedPhoneApps || [];
-      const homeToMarket: Record<string, DownloadableAppId | undefined> = {
-        QCASH: 'qcash',
-        '9JA_STOCKS': '9ja_stocks',
-        NAIJA_VEST: 'naijavest',
-        MY_BIZ: 'mybiz',
-        MY_ADS: 'ads_app',
-        SERVER_CONNECT: 'spaces',
-        SOLAR_FIRST: 'solar_hub',
-        YTUBE: 'ytube',
-        OUTDRIVE_PRO: 'outdrive_pro',
-      };
-      const marketId = homeToMarket[homeAppId];
+      const marketId = HOME_APP_TO_MARKET_ID[homeAppId];
       const nextApps = marketId ? currentApps.filter((id) => id !== marketId) : currentApps;
       const nextUninstalled = Array.from(new Set([...curUninstalled, homeAppId]));
       updateSave({

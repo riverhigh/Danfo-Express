@@ -1,16 +1,108 @@
 export type MobileCarrierId = 'NTM' | 'YTEL' | 'CLO' | '8MOBILE';
 
 export type DownloadableAppId =
-  | 'qcash'
+  | 'messages'
+  | 'maps'
+  | 'bank_app'
+  | 'chowdeck'
+  | 'tow_service'
   | 'indrive'
   | 'outdrive_pro'
-  | 'naijavest'
-  | '9ja_stocks'
-  | 'ads_app'
-  | 'mybiz'
-  | 'spaces'
+  | 'jobs'
+  | 'guide'
+  | 'housing'
+  | 'short_let'
+  | 'rare_bnb'
+  | 'tundaheadbutt'
+  | 'rankings'
+  | 'ags'
   | 'solar_hub'
+  | 'car_import'
+  | 'fleet_hire'
+  | 'vehicle_care'
+  | 'qcash'
+  | '9ja_stocks'
+  | 'naijavest'
+  | 'mybiz'
+  | 'joppermann'
+  | 'pump'
+  | 'ads_app'
+  | 'spaces'
   | 'ytube';
+
+export const STARTER_PHONE_APP_IDS = [
+  'DIALER',
+  'DATA_SETTINGS',
+  'HOTSPOT',
+  'CONTACTS',
+  'APP_MARKET',
+] as const;
+
+export const HOME_APP_TO_MARKET_ID: Record<string, DownloadableAppId | undefined> = {
+  MESSAGES: 'messages',
+  MAPS: 'maps',
+  BANK: 'bank_app',
+  CHOWDECK: 'chowdeck',
+  TOW: 'tow_service',
+  OUT_DRIVE: 'indrive',
+  OUTDRIVE_PRO: 'outdrive_pro',
+  JOBS: 'jobs',
+  GUIDE: 'guide',
+  HOUSING: 'housing',
+  SHORT_LET: 'short_let',
+  RARE_BNB: 'rare_bnb',
+  TUNDAHEADBUTT: 'tundaheadbutt',
+  RANKINGS: 'rankings',
+  AGS: 'ags',
+  SOLAR_FIRST: 'solar_hub',
+  CAR_IMPORT: 'car_import',
+  FLEET_HIRE: 'fleet_hire',
+  VEHICLE_CARE: 'vehicle_care',
+  QCASH: 'qcash',
+  '9JA_STOCKS': '9ja_stocks',
+  NAIJA_VEST: 'naijavest',
+  MY_BIZ: 'mybiz',
+  JOPPERMANN: 'joppermann',
+  PUMP: 'pump',
+  MY_ADS: 'ads_app',
+  SERVER_CONNECT: 'spaces',
+  YTUBE: 'ytube',
+};
+
+export const MARKET_ID_TO_HOME_APP: Record<DownloadableAppId, string> = {
+  messages: 'MESSAGES',
+  maps: 'MAPS',
+  bank_app: 'BANK',
+  chowdeck: 'CHOWDECK',
+  tow_service: 'TOW',
+  indrive: 'OUT_DRIVE',
+  outdrive_pro: 'OUTDRIVE_PRO',
+  jobs: 'JOBS',
+  guide: 'GUIDE',
+  housing: 'HOUSING',
+  short_let: 'SHORT_LET',
+  rare_bnb: 'RARE_BNB',
+  tundaheadbutt: 'TUNDAHEADBUTT',
+  rankings: 'RANKINGS',
+  ags: 'AGS',
+  solar_hub: 'SOLAR_FIRST',
+  car_import: 'CAR_IMPORT',
+  fleet_hire: 'FLEET_HIRE',
+  vehicle_care: 'VEHICLE_CARE',
+  qcash: 'QCASH',
+  '9ja_stocks': '9JA_STOCKS',
+  naijavest: 'NAIJA_VEST',
+  mybiz: 'MY_BIZ',
+  joppermann: 'JOPPERMANN',
+  pump: 'PUMP',
+  ads_app: 'MY_ADS',
+  spaces: 'SERVER_CONNECT',
+  ytube: 'YTUBE',
+};
+
+export function isValidDownloadableAppId(value: unknown): value is DownloadableAppId {
+  return typeof value === 'string' && value in MARKET_ID_TO_HOME_APP;
+}
 
 export type HomeBroadbandProvider = 'FIBER2' | 'MOONLINK';
 
@@ -211,94 +303,256 @@ export function getCarrierBundlePrice(bundle: DataBundleSpec, carrier: MobileCar
 
 export const APP_MARKET_CATALOG: AppMarketItem[] = [
   {
-    id: 'qcash',
-    name: 'Qcash Loans',
-    category: 'Finance',
-    sizeMb: 45,
-    description: 'Instant predatory cash loans from ₦10k up to ₦2,000,000 VIP. 50% weekly interest.',
-    accent: 'from-rose-600 to-orange-600',
-    badge: '50% APR/WK',
+    id: 'messages',
+    name: 'Messages',
+    category: 'Messaging',
+    sizeMb: 10,
+    description: 'SMS inbox for park alerts, rent notices, driver tips & bank updates.',
+    accent: 'from-sky-500 to-blue-600',
+    badge: 'SMS INBOX',
+  },
+  {
+    id: 'maps',
+    name: 'Lagos Maps',
+    category: 'Navigation',
+    sizeMb: 15,
+    description: 'Full Lagos road map, bus stops, markets, fuel stations & GPS pins.',
+    accent: 'from-emerald-500 to-teal-600',
+    badge: 'GPS MAP',
+  },
+  {
+    id: 'bank_app',
+    name: 'Eko Bank',
+    category: 'Banking',
+    sizeMb: 18,
+    description: 'Check account balance, pay bills, transfer Naira & review transaction history.',
+    accent: 'from-sky-600 to-indigo-600',
+    badge: 'MOBILE BANK',
+  },
+  {
+    id: 'chowdeck',
+    name: 'Chowdeck',
+    category: 'Food Delivery',
+    sizeMb: 16,
+    description: 'Order hot Jollof, Suya & cold drinks straight to your location.',
+    accent: 'from-orange-500 to-rose-500',
+    badge: 'FOOD',
+  },
+  {
+    id: 'tow_service',
+    name: 'Tow Service',
+    category: 'Roadside',
+    sizeMb: 12,
+    description: 'Call emergency roadside towing to the nearest filling station or mechanic.',
+    accent: 'from-orange-500 to-amber-600',
+    badge: 'RESCUE',
   },
   {
     id: 'indrive',
     name: 'OutDrive',
     category: 'Rider Transport',
-    sizeMb: 75,
-    description: 'Book private car or SUV rides across Lagos stops & GPS pins (₦14k–₦80k based on route & group size).',
-    accent: 'from-lime-500 to-emerald-600',
+    sizeMb: 35,
+    description: 'Book private car or SUV rides across Lagos stops & GPS pins.',
+    accent: 'from-emerald-500 to-green-600',
     badge: 'RIDER APP',
   },
   {
     id: 'outdrive_pro',
     name: 'OutDrive Pro',
     category: 'Driver Partner',
-    sizeMb: 90,
-    description: 'Driver dispatch for 2007+ AC cars & SUVs. Accept solo or group rides (₦14k–₦80k) matched to your current Lagos lot.',
-    accent: 'from-emerald-500 to-teal-700',
+    sizeMb: 45,
+    description: 'Driver dispatch for 2007+ AC cars & SUVs. Accept solo or group rides.',
+    accent: 'from-teal-500 to-emerald-700',
     badge: 'DRIVER PRO',
   },
   {
-    id: 'naijavest',
-    name: '9jaVest Crypto',
-    category: 'Crypto Exchange',
-    sizeMb: 70,
-    description: 'Buy BTC & 8 altcoins with Naira and send clean BTC to your Laptop. Hacked BTC must be washed separately.',
-    accent: 'from-emerald-600 to-teal-700',
-    badge: '9 COINS',
+    id: 'jobs',
+    name: 'Hustle Jobs',
+    category: 'Career & Shift',
+    sizeMb: 14,
+    description: 'Browse driving shifts, delivery routes & daily Lagos side hustles.',
+    accent: 'from-amber-500 to-orange-600',
+    badge: 'JOBS',
   },
   {
-    id: '9ja_stocks',
-    name: '9ja Stocks',
-    category: 'NGX Equities',
-    sizeMb: 52,
-    description: 'Invest in NGX blue-chip shares (Bangote Cement, Refinery, Lagoona Air, Purple Malls, MTN-Naija).',
-    accent: 'from-sky-600 to-blue-800',
-    badge: 'NGX STOCKS',
+    id: 'guide',
+    name: 'Driver Guide',
+    category: 'Handbook',
+    sizeMb: 10,
+    description: 'Street tips, vehicle rules, LASTMA advice & survival handbook.',
+    accent: 'from-sky-500 to-cyan-600',
+    badge: 'GUIDE',
   },
   {
-    id: 'ads_app',
-    name: 'Ads App',
-    category: 'Business',
-    sizeMb: 60,
-    description: 'Book & manage digital LED billboards on Third Mainland & Lekki highways.',
-    accent: 'from-fuchsia-600 to-purple-700',
-    badge: 'BILLBOARDS',
+    id: 'housing',
+    name: 'Housing & Rent',
+    category: 'Property',
+    sizeMb: 22,
+    description: 'Pay rent, upgrade apartments, buy property & manage home power.',
+    accent: 'from-emerald-500 to-sky-600',
+    badge: 'HOMES',
   },
   {
-    id: 'mybiz',
-    name: 'MyBiz Portal',
-    category: 'CBC & Office HR',
-    sizeMb: 62,
-    description: 'Register up to 5 CBC companies, request company bank accounts, rent 5 Lagos offices, hire NPC staff & resell gadgets/furniture.',
-    accent: 'from-amber-500 to-emerald-700',
-    badge: 'CBC · HR',
+    id: 'short_let',
+    name: 'Short-Let',
+    category: 'Hotels & Stays',
+    sizeMb: 24,
+    description: 'Book daily Lagos hotel suites & short-let apartments across districts.',
+    accent: 'from-orange-400 to-amber-600',
+    badge: 'STAYS',
   },
   {
-    id: 'spaces',
-    name: 'Lagos Spaces',
-    category: 'Multiplayer',
-    sizeMb: 55,
-    description: 'Join online Lagos servers, live voice/chat parks & Driver-Conductor Co-Op runs.',
-    accent: 'from-sky-500 to-indigo-600',
-    badge: 'ONLINE CO-OP',
+    id: 'rare_bnb',
+    name: 'RareBnB',
+    category: 'Hosting',
+    sizeMb: 28,
+    description: 'List your owned Lagos properties for daily rental income.',
+    accent: 'from-rose-500 to-orange-500',
+    badge: 'HOSTING',
+  },
+  {
+    id: 'tundaheadbutt',
+    name: 'Tunda Feed',
+    category: 'Social News',
+    sizeMb: 30,
+    description: 'Lagos street gist, traffic updates, fuel alerts & market rumors.',
+    accent: 'from-orange-500 to-red-500',
+    badge: 'SOCIAL',
+  },
+  {
+    id: 'rankings',
+    name: 'Rankings',
+    category: 'Leaderboard',
+    sizeMb: 15,
+    description: 'Compare your net worth, rides completed & street cred with top drivers.',
+    accent: 'from-amber-500 to-yellow-600',
+    badge: 'TOP DRIVERS',
+  },
+  {
+    id: 'ags',
+    name: 'Eko Power',
+    category: 'Utilities & Gov',
+    sizeMb: 20,
+    description: 'Check NEPA band status, pay electricity bills & review civil documents.',
+    accent: 'from-sky-500 to-blue-700',
+    badge: 'UTILITIES',
   },
   {
     id: 'solar_hub',
     name: 'Solar App',
     category: 'Energy',
-    sizeMb: 40,
-    description: 'Order rooftop solar kits, lithium banks & monitor home NEPA / inverter status.',
+    sizeMb: 25,
+    description: 'Order rooftop solar kits, lithium banks & check home inverter status.',
     accent: 'from-amber-500 to-orange-600',
-    badge: 'POWER TECH',
+    badge: 'SOLAR POWER',
+  },
+  {
+    id: 'car_import',
+    name: 'Car Import',
+    category: 'Auto Trade',
+    sizeMb: 38,
+    description: 'Import clean or accidented vehicles, auto parts & track port arrivals.',
+    accent: 'from-sky-600 to-cyan-700',
+    badge: 'IMPORTS',
+  },
+  {
+    id: 'fleet_hire',
+    name: 'Fleet Hire',
+    category: 'Vehicle Rentals',
+    sizeMb: 26,
+    description: 'Rent out your spare buses and cars for passive daily income.',
+    accent: 'from-emerald-500 to-teal-600',
+    badge: 'FLEET',
+  },
+  {
+    id: 'vehicle_care',
+    name: 'AutoCare',
+    category: 'Garage',
+    sizeMb: 22,
+    description: 'Monitor engine health, AC compressor, body condition & fuel level.',
+    accent: 'from-sky-500 to-blue-600',
+    badge: 'GARAGE',
+  },
+  {
+    id: 'qcash',
+    name: 'Qcash Loans',
+    category: 'Finance',
+    sizeMb: 28,
+    description: 'Instant cash loans from ₦10k up to ₦2,000,000 VIP (50% weekly interest).',
+    accent: 'from-orange-500 to-rose-500',
+    badge: 'LOANS',
+  },
+  {
+    id: '9ja_stocks',
+    name: '9ja Stocks',
+    category: 'NGX Equities',
+    sizeMb: 34,
+    description: 'Invest in Nigerian blue-chip shares like Bangote Cement & MTN-Naija.',
+    accent: 'from-sky-500 to-blue-700',
+    badge: 'STOCKS',
+  },
+  {
+    id: 'naijavest',
+    name: '9jaVest Crypto',
+    category: 'Crypto Exchange',
+    sizeMb: 40,
+    description: 'Buy BTC & altcoins with Naira and send clean BTC to your Laptop.',
+    accent: 'from-emerald-500 to-teal-600',
+    badge: 'CRYPTO',
+  },
+  {
+    id: 'mybiz',
+    name: 'MyBiz Portal',
+    category: 'Business & HR',
+    sizeMb: 42,
+    description: 'Register CBC companies, open corporate accounts, lease offices & manage staff.',
+    accent: 'from-emerald-500 to-sky-600',
+    badge: 'BUSINESS',
+  },
+  {
+    id: 'joppermann',
+    name: 'Joppermann',
+    category: 'Staff Hiring',
+    sizeMb: 24,
+    description: 'Recruit verified Lagos staff for your offices, stores & dealerships.',
+    accent: 'from-emerald-600 to-green-700',
+    badge: 'HIRING',
+  },
+  {
+    id: 'pump',
+    name: 'Pump Delivery',
+    category: 'Fuel & Gas',
+    sizeMb: 26,
+    description: 'Order diesel, petrol & cooking gas delivered directly to home or office.',
+    accent: 'from-orange-500 to-amber-600',
+    badge: 'FUEL',
+  },
+  {
+    id: 'ads_app',
+    name: 'Ads App',
+    category: 'Marketing',
+    sizeMb: 32,
+    description: 'Book & manage digital LED billboards on Third Mainland & Lekki highways.',
+    accent: 'from-orange-500 to-pink-500',
+    badge: 'BILLBOARDS',
+  },
+  {
+    id: 'spaces',
+    name: 'Lagos Spaces',
+    category: 'Multiplayer',
+    sizeMb: 36,
+    description: 'Join online Lagos servers, live park chat & Driver-Conductor Co-Op runs.',
+    accent: 'from-sky-500 to-indigo-600',
+    badge: 'MULTIPLAYER',
   },
   {
     id: 'ytube',
     name: 'YTUBE',
     category: 'Media Stream',
-    sizeMb: 65,
-    description: 'Watch Lagos Afrobeat mixes, street skits & danfo highlights (100 MB/min · +Fun).',
-    accent: 'from-rose-600 to-red-700',
-    badge: '100 MB/MIN',
+    sizeMb: 40,
+    description: 'Watch Lagos Afrobeat mixes, street skits & danfo highlights (+Fun).',
+    accent: 'from-rose-500 to-orange-500',
+    badge: 'VIDEO',
   },
 ];
 
