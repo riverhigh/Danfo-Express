@@ -282,6 +282,8 @@ export interface SaveData {
   wireColeMonthlyDeals?: Record<string, number>;
   weeklyFraudHackWeekKey?: number;
   weeklyFraudHackCount?: number;
+  weeklyDarkwebWeekKey?: number;
+  weeklyDarkwebCount?: number;
   businessMonthlyWashes?: Record<string, { monthKey: number; count: number }>;
   phoneLeftAtHome?: boolean;
   phoneChargingOnTable?: boolean;
@@ -612,6 +614,8 @@ export const DEFAULT_SAVE: SaveData = {
   wireColeMonthlyDeals: {},
   weeklyFraudHackWeekKey: 0,
   weeklyFraudHackCount: 0,
+  weeklyDarkwebWeekKey: 0,
+  weeklyDarkwebCount: 0,
   businessMonthlyWashes: {},
   phoneLeftAtHome: false,
   phoneChargingOnTable: false,
@@ -831,7 +835,7 @@ function normalizeSave(raw: any): SaveData {
               (typeof parsed.dayNumber === 'number' && parsed.dayNumber > 1)
           ),
     jerrycans: Array.isArray(parsed.jerrycans)
-      ? parsed.jerrycans.slice(0, 2).map((j: any, idx: number) => {
+      ? parsed.jerrycans.slice(0, 3).map((j: any, idx: number) => {
           const cap =
             typeof j?.capacityLiters === 'number' && Number.isFinite(j.capacityLiters) && j.capacityLiters > 0
               ? j.capacityLiters
@@ -842,7 +846,7 @@ function normalizeSave(raw: any): SaveData {
               : 0;
           return {
             id: typeof j?.id === 'string' && j.id ? j.id : `jerrycan-${idx + 1}`,
-            label: typeof j?.label === 'string' && j.label ? j.label : `10L Jerrycan #${idx + 1}`,
+            label: typeof j?.label === 'string' && j.label ? j.label : `${cap}L Jerrycan #${idx + 1}`,
             capacityLiters: cap,
             filledLiters: filled,
             source: j?.source === 'BLACK_MARKET' ? 'BLACK_MARKET' : 'STATION',
@@ -1354,7 +1358,10 @@ function normalizeSave(raw: any): SaveData {
       typeof parsed.efccTraceMeter === 'number' && Number.isFinite(parsed.efccTraceMeter)
         ? Math.max(0, Math.min(100, Math.round(parsed.efccTraceMeter)))
         : 0,
-    dirtyFundsNaira: 0,
+    dirtyFundsNaira:
+      typeof parsed.dirtyFundsNaira === 'number' && Number.isFinite(parsed.dirtyFundsNaira)
+        ? Math.max(0, Math.round(parsed.dirtyFundsNaira))
+        : 0,
     efccFrozenNaira:
       typeof parsed.efccFrozenNaira === 'number' && Number.isFinite(parsed.efccFrozenNaira)
         ? Math.max(0, Math.round(parsed.efccFrozenNaira))
@@ -1566,6 +1573,22 @@ function normalizeSave(raw: any): SaveData {
     lastRamazonOfficeSaleDay:
       typeof parsed.lastRamazonOfficeSaleDay === 'number' && Number.isFinite(parsed.lastRamazonOfficeSaleDay)
         ? Math.max(0, Math.round(parsed.lastRamazonOfficeSaleDay))
+        : 0,
+    weeklyFraudHackWeekKey:
+      typeof parsed.weeklyFraudHackWeekKey === 'number' && Number.isFinite(parsed.weeklyFraudHackWeekKey)
+        ? Math.max(0, Math.round(parsed.weeklyFraudHackWeekKey))
+        : 0,
+    weeklyFraudHackCount:
+      typeof parsed.weeklyFraudHackCount === 'number' && Number.isFinite(parsed.weeklyFraudHackCount)
+        ? Math.max(0, Math.round(parsed.weeklyFraudHackCount))
+        : 0,
+    weeklyDarkwebWeekKey:
+      typeof parsed.weeklyDarkwebWeekKey === 'number' && Number.isFinite(parsed.weeklyDarkwebWeekKey)
+        ? Math.max(0, Math.round(parsed.weeklyDarkwebWeekKey))
+        : 0,
+    weeklyDarkwebCount:
+      typeof parsed.weeklyDarkwebCount === 'number' && Number.isFinite(parsed.weeklyDarkwebCount)
+        ? Math.max(0, Math.round(parsed.weeklyDarkwebCount))
         : 0,
     cbcCompanies: Array.isArray(parsed.cbcCompanies)
       ? parsed.cbcCompanies

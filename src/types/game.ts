@@ -969,7 +969,7 @@ export interface NpcCarImportOrder {
   upsells: Array<{ id: string; label: string; priceNaira: number }>;
   maxUpsellsCount: number;
   patience: number;
-  status: 'NEGOTIATING' | 'ACTIVE_CONTRACT' | 'COMPLETED' | 'WALKED_AWAY' | 'FAILED_OVERDUE';
+  status: 'NEGOTIATING' | 'ACTIVE_CONTRACT' | 'COMPLETED' | 'WALKED_AWAY' | 'FAILED_OVERDUE' | 'EXPIRED';
   createdDay: number;
   acceptedDay?: number;
   deadlineDay: number;

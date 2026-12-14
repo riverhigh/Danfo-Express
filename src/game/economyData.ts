@@ -1534,11 +1534,11 @@ export const NPC_IMPORT_BUYER_POOL = [
 export const IMPORT_LICENSE_CONFIG = {
   costNaira: 200_000_000,
   title: 'Federal Import Agent License',
-  badge: 'LICENSED AGENT (-32%)',
-  carDiscountRate: 0.32, // 32% off Cars, Salvage, Parts, and Engines
-  goodsDiscountRate: 0.32, // 32% off Goods Containers
-  clearingFeeDiscountRate: 0.32, // 32% off Apapa Port Customs Clearing Fees
-  ramazonAgentDiscountRate: 0.32, // 32% off Ramazon USD wholesale prices
+  badge: 'LICENSED AGENT (-12%)',
+  carDiscountRate: 0.12, // 12% off Cars, Salvage, Parts, and Engines
+  goodsDiscountRate: 0.12, // 12% off Goods Containers
+  clearingFeeDiscountRate: 0.12, // 12% off Apapa Port Customs Clearing Fees
+  ramazonAgentDiscountRate: 0.12, // 12% off Ramazon USD wholesale prices
 } as const;
 
 export function getImportOrderPricing(

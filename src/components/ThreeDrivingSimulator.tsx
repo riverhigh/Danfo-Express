@@ -455,6 +455,8 @@ interface ThreeDrivingSimulatorProps {
   vehicleMaintenance?: Record<string, VehicleMaintenanceState>;
   acActive?: boolean;
   onToggleAc?: () => void;
+  onSetAcActive?: (active: boolean) => void;
+  onEngineStateChange?: (running: boolean) => void;
   drugInventory?: Partial<Record<DrugItemId, number>>;
   streetHeat?: number;
   importOrders?: ImportOrderRecord[];
@@ -862,8 +864,10 @@ export const ThreeDrivingSimulator: React.FC<ThreeDrivingSimulatorProps> = ({
   completedNpcTaskIds = [],
   onEncounterNpc,
   vehicleMaintenance = {},
-  acActive = true,
+  acActive = false,
   onToggleAc,
+  onSetAcActive,
+  onEngineStateChange,
   drugInventory = {},
   streetHeat = 0,
   importOrders = [],
@@ -1675,6 +1679,8 @@ export const ThreeDrivingSimulator: React.FC<ThreeDrivingSimulatorProps> = ({
   const onRecordUberTripRef = useRef(onRecordUberTrip);
   const vehicleMaintenanceRef = useRef(vehicleMaintenance);
   const acActiveRef = useRef(acActive);
+  const onSetAcActiveRef = useRef(onSetAcActive);
+  const onEngineStateChangeRef = useRef(onEngineStateChange);
   const drugInventoryRef = useRef(drugInventory);
   const streetHeatRef = useRef(streetHeat);
   const activeOutDriveJobRef = useRef(activeOutDriveJob);
@@ -1837,6 +1843,8 @@ export const ThreeDrivingSimulator: React.FC<ThreeDrivingSimulatorProps> = ({
     onRecordUberTripRef.current = onRecordUberTrip;
     vehicleMaintenanceRef.current = vehicleMaintenance;
     acActiveRef.current = acActive;
+    onSetAcActiveRef.current = onSetAcActive;
+    onEngineStateChangeRef.current = onEngineStateChange;
     drugInventoryRef.current = drugInventory;
     streetHeatRef.current = streetHeat;
     activeOutDriveJobRef.current = activeOutDriveJob;
@@ -3157,6 +3165,20 @@ export const ThreeDrivingSimulator: React.FC<ThreeDrivingSimulatorProps> = ({
     useDanfoStore.getState().setDoorLocked(doorLocked);
     simRef.current.isSteppedDown = isSteppedDown;
   }, [gear, isEngineRunning, turnSignal, hazardLights, wipersActive, doorState, doorLocked, isSteppedDown]);
+
+  useEffect(() => {
+    onEngineStateChangeRef.current?.(isEngineRunning);
+    if (!isEngineRunning && acActiveRef.current) {
+      acActiveRef.current = false;
+      onSetAcActiveRef.current?.(false);
+    }
+  }, [isEngineRunning]);
+
+  useEffect(() => {
+    return () => {
+      onEngineStateChangeRef.current?.(false);
+    };
+  }, []);
 
   useEffect(() => {
     const nextLocked = !isThreeWheelerId(gameState.bus.id) && (gameStateRef.current.bus.doorLocked ?? true);
@@ -5146,15 +5168,19 @@ export const ThreeDrivingSimulator: React.FC<ThreeDrivingSimulatorProps> = ({
   const handleBuyEmptyJerrycan = useCallback(() => {
     const snap = gameStateRef.current;
     const existing = snap.jerrycans || [];
-    if (existing.length >= 2) {
-      addFeedMessage('🛢️ Trunk full! You can carry up to 2 Jerrycans.');
+    if (existing.length >= 3) {
+      addFeedMessage('🛢️ Trunk full! You can carry up to 3 Jerrycans / Fuel Kegs.');
       return;
     }
-    if (snap.walletNaira < JERRYCAN_EMPTY_STATION_PRICE) {
-      addFeedMessage(`⚠️ Need ₦${JERRYCAN_EMPTY_STATION_PRICE.toLocaleString()} to buy an empty 10L Jerrycan.`);
+    const walletBal = snap.walletNaira || 0;
+    const bankBal = snap.bankBalanceNaira || 0;
+    if (walletBal + bankBal < JERRYCAN_EMPTY_STATION_PRICE) {
+      addFeedMessage(`⚠️ Need ₦${JERRYCAN_EMPTY_STATION_PRICE.toLocaleString()} (Wallet or Bank POS) to buy an empty 10L Jerrycan.`);
       return;
     }
     soundEngine.playCoin();
+    const walletDebit = Math.min(walletBal, JERRYCAN_EMPTY_STATION_PRICE);
+    const bankDebit = JERRYCAN_EMPTY_STATION_PRICE - walletDebit;
     const newCan = {
       id: `jc-${Date.now()}`,
       label: `10L Jerrycan #${existing.length + 1}`,
@@ -5163,29 +5189,38 @@ export const ThreeDrivingSimulator: React.FC<ThreeDrivingSimulatorProps> = ({
       source: 'STATION' as const,
     };
     const nextJcs = [...existing, newCan];
-    const nextWallet = snap.walletNaira - JERRYCAN_EMPTY_STATION_PRICE;
-    gameStateRef.current = { ...snap, walletNaira: nextWallet, jerrycans: nextJcs };
-    onUpdateSave?.({ walletNaira: nextWallet, jerrycans: nextJcs });
+    const nextWallet = walletBal - walletDebit;
+    const nextBank = bankBal - bankDebit;
+    gameStateRef.current = { ...snap, walletNaira: nextWallet, bankBalanceNaira: nextBank, jerrycans: nextJcs };
+    onUpdateSave?.({ walletNaira: nextWallet, bankBalanceNaira: nextBank, jerrycans: nextJcs });
     setGameState((prev) => ({
       ...prev,
-      walletNaira: prev.walletNaira - JERRYCAN_EMPTY_STATION_PRICE,
+      walletNaira: Math.max(0, (prev.walletNaira || 0) - walletDebit),
+      bankBalanceNaira: Math.max(0, (prev.bankBalanceNaira || 0) - bankDebit),
       jerrycans: nextJcs,
       selectedJerrycanId: newCan.id,
     }));
-    addFeedMessage(`🛢️ Bought Empty 10L Jerrycan (₦${JERRYCAN_EMPTY_STATION_PRICE.toLocaleString()}). Fill it at any fuel pump!`);
+    addFeedMessage(
+      `🛢️ Bought Empty 10L Jerrycan (₦${JERRYCAN_EMPTY_STATION_PRICE.toLocaleString()}${bankDebit > 0 ? ' via Bank POS' : ''}). Fill it at any fuel pump!`
+    );
   }, [addFeedMessage, onUpdateSave, setGameState]);
 
   const handleFillJerrycan = useCallback(
     (jerrycanId: string, litersToAdd: number, costNaira: number) => {
       const snap = gameStateRef.current;
-      if (snap.walletNaira < costNaira) {
-        addFeedMessage(`⚠️ Need ₦${costNaira.toLocaleString()} cash to fill Jerrycan!`);
+      const walletBal = snap.walletNaira || 0;
+      const bankBal = snap.bankBalanceNaira || 0;
+      if (walletBal + bankBal < costNaira) {
+        addFeedMessage(`⚠️ Need ₦${costNaira.toLocaleString()} (Wallet or Bank POS) to fill Jerrycan!`);
         return;
       }
       soundEngine.playSplash();
       soundEngine.playCoin();
       fuelAndRepairsCostRef.current += costNaira;
-      const nextWallet = snap.walletNaira - costNaira;
+      const walletDebit = Math.min(walletBal, costNaira);
+      const bankDebit = costNaira - walletDebit;
+      const nextWallet = walletBal - walletDebit;
+      const nextBank = bankBal - bankDebit;
       const nextJcs = (snap.jerrycans || []).map((jc) =>
         jc.id === jerrycanId
           ? {
@@ -5194,11 +5229,12 @@ export const ThreeDrivingSimulator: React.FC<ThreeDrivingSimulatorProps> = ({
             }
           : jc
       );
-      gameStateRef.current = { ...snap, walletNaira: nextWallet, jerrycans: nextJcs };
-      onUpdateSave?.({ walletNaira: nextWallet, jerrycans: nextJcs });
+      gameStateRef.current = { ...snap, walletNaira: nextWallet, bankBalanceNaira: nextBank, jerrycans: nextJcs };
+      onUpdateSave?.({ walletNaira: nextWallet, bankBalanceNaira: nextBank, jerrycans: nextJcs });
       setGameState((prev) => ({
         ...prev,
-        walletNaira: prev.walletNaira - costNaira,
+        walletNaira: Math.max(0, (prev.walletNaira || 0) - walletDebit),
+        bankBalanceNaira: Math.max(0, (prev.bankBalanceNaira || 0) - bankDebit),
         jerrycans: (prev.jerrycans || []).map((jc) =>
           jc.id === jerrycanId
             ? {
@@ -5209,7 +5245,7 @@ export const ThreeDrivingSimulator: React.FC<ThreeDrivingSimulatorProps> = ({
         ),
         selectedJerrycanId: jerrycanId,
       }));
-      triggerCashToast(-costNaira, `-₦${costNaira.toLocaleString()} Jerrycan Filled`);
+      triggerCashToast(-costNaira, `-₦${costNaira.toLocaleString()} Jerrycan Filled${bankDebit > 0 ? ' (POS)' : ''}`);
       addFeedMessage(`⛽ JERRYCAN FILLED: +${litersToAdd.toFixed(1)}L PMS stored in your trunk!`);
     },
     [addFeedMessage, onUpdateSave, setGameState, triggerCashToast]
@@ -5228,8 +5264,8 @@ export const ThreeDrivingSimulator: React.FC<ThreeDrivingSimulatorProps> = ({
       }
       if (mode === 'BUY_FILLED') {
         const existing = snap.jerrycans || [];
-        if (existing.length >= 2) {
-          addFeedMessage('🛢️ Trunk already has 2 Jerrycans! Refill an empty one instead.');
+        if (existing.length >= 3) {
+          addFeedMessage('🛢️ Trunk already has 3 Jerrycans / Fuel Kegs! Refill an empty one instead.');
           return;
         }
         soundEngine.playCoin();
@@ -6052,6 +6088,19 @@ export const ThreeDrivingSimulator: React.FC<ThreeDrivingSimulatorProps> = ({
             handleChargeEvWithSolarGen('SOLAR_GEN');
             return;
           } else if (target?.type === 'FUEL_CAP') {
+            const nearbyPump = engineRef.current?.getNearbyServiceEntities()?.nearbyFuelPump;
+            const canPourReady = target.data?.fuelStatus === 'READY';
+            if (!canPourReady && nearbyPump) {
+              const emptyCan = (gameStateRef.current.jerrycans || []).find((j) => j.filledLiters < j.capacityLiters - 0.1);
+              if (emptyCan) {
+                const needed = Number((emptyCan.capacityLiters - emptyCan.filledLiters).toFixed(1));
+                const livePrice = getLiveFuelPricePerLiter(nearbyPump.stationId);
+                handleFillJerrycan(emptyCan.id, needed, Math.round(needed * livePrice));
+              } else {
+                setIsGasModalOpen(true);
+              }
+              return;
+            }
             handleStartPourJerrycan();
             return;
           } else if (target?.type === 'FUEL_PUMP') {
@@ -6663,7 +6712,7 @@ export const ThreeDrivingSimulator: React.FC<ThreeDrivingSimulatorProps> = ({
       const engineKnockedNow = Boolean(activeVehMaint?.engineKnocked);
       const lPer100 = isEvVehicleNow ? 4.8 : (activeVehSpec?.fuelLitersPer100km ?? 11);
       const acFuelMult =
-        acActiveRef.current && activeVehSpec?.hasAC !== false && activeVehMaint?.acWorking !== false
+        inp.isEngineRunning && sim.fuel > 0 && acActiveRef.current && activeVehSpec?.hasAC !== false && activeVehMaint?.acWorking !== false
           ? 1.18
           : 1.0;
       const fuelConsumeMult = (lPer100 / 11) * acFuelMult;
@@ -6843,6 +6892,7 @@ export const ThreeDrivingSimulator: React.FC<ThreeDrivingSimulatorProps> = ({
             onUpdateAcCompressorHealthRef.current?.(busIdAc, nextComp, failedNow);
             if (failedNow) {
               acActiveRef.current = false;
+              onSetAcActiveRef.current?.(false);
               triggerCashToast(0, '❄️💥 AC COMPRESSOR BLOWN! Visit Ladipo!');
             }
           }
@@ -7136,6 +7186,17 @@ export const ThreeDrivingSimulator: React.FC<ThreeDrivingSimulatorProps> = ({
             data: { busId: currentGameState.bus.id },
           };
           nextWalkKey = 'EV_SOLAR_CHARGE';
+        } else if (
+          !isEvVehicleNow &&
+          entities.nearbyFuelPump &&
+          (hasRefillableCan || !(entities.nearbyVehicleFuelCap && hasFilledCan && sim.fuel < 99.5))
+        ) {
+          nextWalkTarget = {
+            type: 'FUEL_PUMP' as const,
+            name: entities.nearbyFuelPump.brand,
+            data: entities.nearbyFuelPump,
+          };
+          nextWalkKey = `FUEL_PUMP|${entities.nearbyFuelPump.stationId}|${entities.nearbyFuelPump.brand}`;
         } else if (!isEvVehicleNow && entities.nearbyVehicleFuelCap) {
           const fuelStatus =
             sim.fuel >= 99.5
@@ -7151,13 +7212,6 @@ export const ThreeDrivingSimulator: React.FC<ThreeDrivingSimulatorProps> = ({
             data: { ...entities.nearbyVehicleFuelCap, fuelStatus },
           };
           nextWalkKey = `FUEL_CAP|${fuelStatus}`;
-        } else if (!isEvVehicleNow && entities.nearbyFuelPump && hasRefillableCan) {
-          nextWalkTarget = {
-            type: 'FUEL_PUMP' as const,
-            name: entities.nearbyFuelPump.brand,
-            data: entities.nearbyFuelPump,
-          };
-          nextWalkKey = `FUEL_PUMP|${entities.nearbyFuelPump.stationId}|${entities.nearbyFuelPump.brand}`;
         } else if (!isEvVehicleNow && entities.nearbyBlackMarketFuel) {
           nextWalkTarget = {
             type: 'BLACK_MARKET_FUEL' as const,
@@ -8887,6 +8941,14 @@ export const ThreeDrivingSimulator: React.FC<ThreeDrivingSimulatorProps> = ({
               level: 'ANGSTY' | 'FURIOUS';
             } | null = null;
             const speakerComfortMult = currentGameState.bus.upgrades.roofMegaSpeakers ? 0.65 : 1.0;
+            const isCoolingAcActive = Boolean(
+              inp.isEngineRunning &&
+                sim.fuel > 0 &&
+                acActiveRef.current &&
+                activeVehSpec?.hasAC !== false &&
+                activeVehMaint?.acWorking !== false
+            );
+            const acDrainMult = isCoolingAcActive ? 0.32 : 1.0;
 
             const updatedPax = onboardList.map((p) => {
               const elapsed = paxDelayAccRef.current[p.id] ?? (p.rideElapsedSec || 0);
@@ -8897,10 +8959,28 @@ export const ThreeDrivingSimulator: React.FC<ThreeDrivingSimulatorProps> = ({
                     (p.destination && j.name.toLowerCase().includes(p.destination.toLowerCase()))
               );
               const distToDest = destJ ? Math.max(0, destJ.distanceMarkerMeters - sim.distanceTraveled) : 999;
-              const stallingTooLong = distToDest > 45 && isStalling && elapsed > 45;
-              const rideOvertime = distToDest > 45 && elapsed > 140;
+              const stallingTooLong = distToDest > 45 && isStalling && elapsed > (isCoolingAcActive ? 105 : 45);
+              const rideOvertime = distToDest > 45 && elapsed > (isCoolingAcActive ? 250 : 140);
 
               if (!stallingTooLong && !rideOvertime) {
+                if (
+                  isCoolingAcActive &&
+                  (p.patience < 100 || p.angstLevel !== 'CALM' || p.satisfaction !== 'HAPPY')
+                ) {
+                  anyPatienceOrMoodChanged = true;
+                  const nextPat = Math.min(100, p.patience + 2.0 * stepSec);
+                  const nextLevel: 'CALM' | 'ANGSTY' | 'FURIOUS' =
+                    nextPat < 32 ? 'FURIOUS' : nextPat < 65 ? 'ANGSTY' : 'CALM';
+                  const nextSat: Passenger['satisfaction'] =
+                    nextPat >= 65 ? 'HAPPY' : nextPat >= 32 ? 'NEUTRAL' : 'ANGRY';
+                  return {
+                    ...p,
+                    patience: nextPat,
+                    satisfaction: nextSat,
+                    rideElapsedSec: elapsed,
+                    angstLevel: nextLevel,
+                  };
+                }
                 return p;
               }
 
@@ -8911,7 +8991,7 @@ export const ThreeDrivingSimulator: React.FC<ThreeDrivingSimulatorProps> = ({
                   ? 0.85
                   : 0.45
                 : 0.28;
-              const drainPerSec = baseDrain * speakerComfortMult;
+              const drainPerSec = baseDrain * speakerComfortMult * acDrainMult;
               if (drainPerSec <= 0) return p;
 
               anyPatienceOrMoodChanged = true;
@@ -9856,6 +9936,7 @@ export const ThreeDrivingSimulator: React.FC<ThreeDrivingSimulatorProps> = ({
                 onUpdateAcCompressorHealthRef.current?.(crashBusId, nextComp, failedNow);
                 if (failedNow) {
                   acActiveRef.current = false;
+                  onSetAcActiveRef.current?.(false);
                   triggerCashToast(0, '❄️💥 CRASH DAMAGED AC COMPRESSOR! Buy at Ladipo!');
                 }
               }
@@ -11499,28 +11580,44 @@ export const ThreeDrivingSimulator: React.FC<ThreeDrivingSimulatorProps> = ({
                       const isAcBlown =
                         vehicleMaintenance[gameState.bus.id]?.acWorking === false ||
                         compHealth <= AC_COMPRESSOR_FAIL_THRESHOLD;
+                      const isAcRunning = acActive && isEngineRunning && hudFuel > 0;
                       return (
                         <button
                           type="button"
-                          onClick={onToggleAc}
+                          onClick={() => {
+                            if (!inputsRef.current.isEngineRunning || simRef.current.fuel <= 0) {
+                              triggerCashToast(0, '🔑 Start engine first before turning on AC!');
+                              addFeedMessage(
+                                '❄️ ENGINE REQUIRED: Start your vehicle engine (with fuel) before turning ON the cabin AC.'
+                              );
+                              if (acActiveRef.current) {
+                                acActiveRef.current = false;
+                                onSetAcActive?.(false);
+                              }
+                              return;
+                            }
+                            onToggleAc();
+                          }}
                           className={`h-[22px] px-2 rounded-lg border shadow-sm flex items-center gap-1 text-[10px] font-semibold leading-none whitespace-nowrap active:scale-95 transition-transform cursor-pointer ${
                             isAcBlown
                               ? 'bg-rose-950/90 border-rose-500/50 text-rose-300'
-                              : acActive
+                              : isAcRunning
                                 ? 'bg-sky-500/90 border-sky-300 text-stone-950'
                                 : 'bg-stone-950/90 border-white/15 text-stone-300'
                           }`}
                           title={
                             isAcBlown
                               ? 'AC Compressor Blown — Buy a brand-new AC Compressor at Ladipo (1210m)'
-                              : `Toggle Cabin AC (Compressor Health: ${compHealth}%)`
+                              : !isEngineRunning
+                                ? 'Start vehicle engine first to run Cabin AC'
+                                : `Toggle Cabin AC (Compressor Health: ${compHealth}%)`
                           }
                         >
                           <Snowflake className="w-2.5 h-2.5 shrink-0" />
                           <span className="tabular-nums">
                             {isAcBlown
                               ? 'AC Blown (Ladipo)'
-                              : acActive
+                              : isAcRunning
                                 ? `AC ON ${compHealth}%`
                                 : `AC OFF ${compHealth}%`}
                           </span>
@@ -13370,6 +13467,7 @@ export const ThreeDrivingSimulator: React.FC<ThreeDrivingSimulatorProps> = ({
           {walkInteractTarget.type === 'FUEL_CAP' && (() => {
             const capStatus = walkInteractTarget.data?.fuelStatus || 'READY';
             const canPour = capStatus === 'READY';
+            const nearbyPump = engineRef.current?.getNearbyServiceEntities()?.nearbyFuelPump;
             const label =
               capStatus === 'FULL'
                 ? '⛽ Tank Full (100%)'
@@ -13380,7 +13478,20 @@ export const ThreeDrivingSimulator: React.FC<ThreeDrivingSimulatorProps> = ({
                 : '🛢️ Pour Jerrycan Fuel';
             return (
               <button
-                onClick={() => handleStartPourJerrycan()}
+                onClick={() => {
+                  if (!canPour && nearbyPump) {
+                    const emptyCan = (gameState.jerrycans || []).find((j) => j.filledLiters < j.capacityLiters - 0.1);
+                    if (emptyCan) {
+                      const needed = Number((emptyCan.capacityLiters - emptyCan.filledLiters).toFixed(1));
+                      const livePumpPrice = getLiveFuelPricePerLiter(nearbyPump.stationId);
+                      handleFillJerrycan(emptyCan.id, needed, Math.round(needed * livePumpPrice));
+                    } else {
+                      setIsGasModalOpen(true);
+                    }
+                    return;
+                  }
+                  handleStartPourJerrycan();
+                }}
                 className={`px-3.5 py-1.5 active:scale-95 font-black text-[11px] rounded-xl border shadow-lg flex items-center gap-1.5 cursor-pointer whitespace-nowrap ${
                   canPour
                     ? 'bg-gradient-to-r from-amber-400 to-emerald-400 hover:from-amber-300 hover:to-emerald-300 text-stone-950 border-white/80'
@@ -13824,7 +13935,7 @@ export const ThreeDrivingSimulator: React.FC<ThreeDrivingSimulatorProps> = ({
             </p>
             <div className="space-y-2">
               <button
-                disabled={(gameState.jerrycans || []).length >= 2 || gameState.walletNaira < JERRYCAN_BLACKMARKET_FILLED_PRICE}
+                disabled={(gameState.jerrycans || []).length >= 3 || gameState.walletNaira < JERRYCAN_BLACKMARKET_FILLED_PRICE}
                 onClick={() => handleBuyBlackMarketJerrycan('BUY_FILLED')}
                 className="w-full py-2.5 px-3 rounded-xl bg-amber-400 hover:bg-amber-300 disabled:bg-stone-800 disabled:text-stone-500 text-stone-950 font-black text-xs flex items-center justify-between cursor-pointer"
               >
@@ -13971,12 +14082,18 @@ export const ThreeDrivingSimulator: React.FC<ThreeDrivingSimulatorProps> = ({
                 fuelAndRepairsCostRef.current += cost;
                 simRef.current.fuel = nextFuel;
                 setHudFuel(Math.round(nextFuel));
-                const nextWallet = Math.max(0, gameStateRef.current.walletNaira - cost);
-                gameStateRef.current = { ...gameStateRef.current, walletNaira: nextWallet };
-                onUpdateSave?.({ walletNaira: nextWallet });
+                const walletBal = gameStateRef.current.walletNaira || 0;
+                const bankBal = gameStateRef.current.bankBalanceNaira || 0;
+                const walletDebit = Math.min(walletBal, cost);
+                const bankDebit = Math.max(0, cost - walletDebit);
+                const nextWallet = Math.max(0, walletBal - walletDebit);
+                const nextBank = Math.max(0, bankBal - bankDebit);
+                gameStateRef.current = { ...gameStateRef.current, walletNaira: nextWallet, bankBalanceNaira: nextBank };
+                onUpdateSave?.({ walletNaira: nextWallet, bankBalanceNaira: nextBank });
                 setGameState((prev) => ({
                   ...prev,
-                  walletNaira: Math.max(0, prev.walletNaira - cost),
+                  walletNaira: Math.max(0, (prev.walletNaira || 0) - walletDebit),
+                  bankBalanceNaira: Math.max(0, (prev.bankBalanceNaira || 0) - bankDebit),
                   bus: {
                     ...prev.bus,
                     fuelPercent: Math.round(nextFuel),
@@ -16773,7 +16890,7 @@ export const ThreeDrivingSimulator: React.FC<ThreeDrivingSimulatorProps> = ({
                                   <strong className="text-amber-300">
                                     ~${starterUsdCost.toLocaleString()} / ₦{WIRE_NPC_INFO.laptopPriceNaira.toLocaleString()}
                                   </strong>
-                                  · Fraud max $1,200)
+                                  · Fraud $50–$220)
                                 </div>
                                 {!hasDeskAndChair && (
                                   <div className="px-2.5 py-1.5 rounded-lg bg-amber-950/60 border border-amber-400/50 text-[11px] text-amber-200 font-semibold">
@@ -16812,7 +16929,7 @@ export const ThreeDrivingSimulator: React.FC<ThreeDrivingSimulatorProps> = ({
                                 )}
                               </div>
                               <div className="text-[10px] text-stone-300">
-                                $1,400–$3,000 fraud · 20–40mo lifespan · Heavy internet data &amp; electricity load.
+                                $180–$750 fraud · 20–40mo lifespan · Heavy internet data &amp; electricity load.
                               </div>
                               {!rigUnlocked ? (
                                 <div className="text-[10px] font-mono text-amber-300">

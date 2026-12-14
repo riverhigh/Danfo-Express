@@ -63,6 +63,7 @@ interface MyBizAppViewProps {
   walletNaira: number;
   bankBalanceNaira: number;
   laptopBtcBalance: number;
+  dirtyFundsNaira?: number;
   cbcCompanies: CbcCompanyRecord[];
   leasedOffices: LeasedOfficeRecord[];
   officeEmployees: OfficeNpcEmployeeRecord[];
@@ -146,12 +147,14 @@ export const MyBizAppView: React.FC<MyBizAppViewProps> = ({
   walletNaira,
   bankBalanceNaira,
   laptopBtcBalance,
+  dirtyFundsNaira = 0,
   cbcCompanies,
   leasedOffices,
   officeEmployees,
   onRegisterCbcCompany,
   onRequestCompanyBankAccount,
   onBuyWholesaleStoreStock,
+  onResellStoreStock,
   onDepositCompanyBank,
   onWithdrawCompanyBank,
   businessTaxRecords = {},
@@ -559,12 +562,15 @@ export const MyBizAppView: React.FC<MyBizAppViewProps> = ({
                               ₦{(activeCompany.companyBankBalanceNaira ?? 0).toLocaleString()}
                             </div>
                           </div>
-                          <div className="text-right">
+                          <div className="text-right space-y-0.5">
                             <div className="text-[10px] text-amber-300 flex items-center justify-end gap-1 font-bold">
-                              <Bitcoin className="w-3 h-3" /> Stolen Laptop BTC
+                              <Bitcoin className="w-3 h-3" /> Stolen BTC &amp; Dirty Vault
                             </div>
                             <div className="text-xs font-black text-white">
                               ${laptopBtcUsd.toFixed(0)} ({laptopBtcBalance.toFixed(4)} BTC)
+                            </div>
+                            <div className="text-[10px] font-mono font-bold text-amber-200">
+                              Dirty Vault: ₦{dirtyFundsNaira.toLocaleString()}
                             </div>
                           </div>
                         </div>
@@ -683,7 +689,7 @@ export const MyBizAppView: React.FC<MyBizAppViewProps> = ({
                                 />
                               </div>
                               <div className="text-[10px] opacity-90 leading-relaxed">
-                                NPCs automatically sell up to <strong>{NPC_MONTHLY_CLEAN_SALES_PER_EMPLOYEE} clean</strong> &amp; wash up to <strong>{NPC_MONTHLY_DIRTY_WASH_PER_EMPLOYEE} dirty BTC</strong> items per employee each month ({monthlyCleanCap} clean + {monthlyWashCap} dirty/mo with {staffCount} staff · Washed so far: {washesUsed}). You&apos;ll get an automatic SMS report every month.
+                                Clean-capital stock is the ONLY way to wash your Dirty Vault &amp; Stolen BTC. NPCs settle up to <strong>{NPC_MONTHLY_CLEAN_SALES_PER_EMPLOYEE} clean</strong> &amp; wash up to <strong>{NPC_MONTHLY_DIRTY_WASH_PER_EMPLOYEE} dirty</strong> items/mo per staff ({monthlyCleanCap} clean + {monthlyWashCap} dirty/mo with {staffCount} staff · Washed so far: {washesUsed}).
                               </div>
                               {!canOperateSales && (
                                 <div className="flex gap-1.5 pt-1">
@@ -823,6 +829,33 @@ export const MyBizAppView: React.FC<MyBizAppViewProps> = ({
                                               : `Order ${orderQty} (₦${orderCost.toLocaleString()})`}
                                       </button>
                                     </div>
+                                    {stockQty > 0 && onResellStoreStock && (
+                                      <div className="flex items-center gap-1.5 pt-1 border-t border-white/10">
+                                        <button
+                                          type="button"
+                                          disabled={!canOperateSales}
+                                          onClick={() =>
+                                            showResult(onResellStoreStock(activeCompany.id, item.id, 1, false))
+                                          }
+                                          className="flex-1 py-1 px-2 rounded bg-sky-500/20 hover:bg-sky-500/30 disabled:opacity-40 border border-sky-400/40 text-sky-200 text-[10px] font-bold cursor-pointer"
+                                        >
+                                          Sell Clean 1× (+₦{item.retailNaira.toLocaleString()})
+                                        </button>
+                                        <button
+                                          type="button"
+                                          disabled={
+                                            !canOperateSales ||
+                                            (dirtyFundsNaira <= 0 && laptopBtcBalance <= 0)
+                                          }
+                                          onClick={() =>
+                                            showResult(onResellStoreStock(activeCompany.id, item.id, 1, true))
+                                          }
+                                          className="flex-1 py-1 px-2 rounded bg-amber-500/20 hover:bg-amber-500/30 disabled:opacity-40 border border-amber-400/40 text-amber-200 text-[10px] font-bold cursor-pointer"
+                                        >
+                                          Wash &amp; Sell 1× (${item.washCapacityUsd})
+                                        </button>
+                                      </div>
+                                    )}
                                   </div>
                                 );
                               })}

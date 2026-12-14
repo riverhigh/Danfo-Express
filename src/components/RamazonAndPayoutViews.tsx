@@ -87,7 +87,7 @@ export const WireColePayoutTrackerCard: React.FC<WireColePayoutTrackerCardProps>
 
       {activeTickets.length === 0 && completedTickets.length === 0 ? (
         <div className="text-[10.5px] text-slate-400 leading-snug">
-          Transfers above ₦{WIRE_COLE_TRANCHE_CAP_NGN.toLocaleString()} send up to ₦2,000,000 immediately and drip the balance in ₦2M tranches every {WIRE_COLE_TRANCHE_INTERVAL_DAYS} in-game days to keep LFCC flags down.
+          Transfers above ₦{WIRE_COLE_TRANCHE_CAP_NGN.toLocaleString()} drip into your Dirty Vault in ₦2M tranches every {WIRE_COLE_TRANCHE_INTERVAL_DAYS} in-game days (wash via clean MyBiz businesses to clean Naira).
         </div>
       ) : (
         <div className="space-y-1.5">
@@ -256,12 +256,12 @@ export const RamazonStoreView: React.FC<RamazonStoreViewProps> = ({
           {hasImportLicense ? (
             <span className="text-emerald-300 font-bold flex items-center gap-1">
               <ShieldCheck className="w-3.5 h-3.5 shrink-0" />
-              Agent Import License Active (-32% Ramazon USD · -32% Port Duty)
+              Agent Import License Active (-12% Ramazon USD · -12% Port Duty)
             </span>
           ) : (
             <>
               <span className="text-stone-300">
-                Standard Retail Rate · Buy <strong className="text-amber-300">₦200M Import License</strong> for -32% Agent Price
+                Standard Retail Rate · Buy <strong className="text-amber-300">₦200M Import License</strong> for -12% Agent Price
               </span>
               {onBuyImportLicense && (
                 <button

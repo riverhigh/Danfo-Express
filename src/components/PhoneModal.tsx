@@ -439,6 +439,7 @@ interface PhoneModalProps {
   laptopOwned?: boolean;
   laptopPrivacyTier?: LaptopPrivacyTier;
   laptopBtcBalance?: number;
+  dirtyFundsNaira?: number;
   efccTraceMeter?: number;
   efccFrozenNaira?: number;
   onTradeNaijaVestAsset?: (assetId: MarketAssetId, side: 'BUY' | 'SELL', nairaOrFraction: number) => boolean;
@@ -872,6 +873,7 @@ export const PhoneModal: React.FC<PhoneModalProps> = ({
   laptopOwned = false,
   laptopPrivacyTier = 'NONE',
   laptopBtcBalance = 0,
+  dirtyFundsNaira = 0,
   efccTraceMeter = 0,
   efccFrozenNaira = 0,
   onTradeNaijaVestAsset,
@@ -7086,8 +7088,8 @@ export const PhoneModal: React.FC<PhoneModalProps> = ({
                     </div>
                     <div className="text-[9.5px] text-stone-300">
                       {hasImportLicense
-                        ? '-32% Agent Price ACTIVE on Cars, Goods Containers, Ramazon USD & Apapa Clearing + Freight Ships unlocked at Apapa Port!'
-                        : 'Buy the ₦200M Import License for -32% Agent Price on Cars, Goods, Ramazon & Port Duty + unlock owning Freight Ships!'}
+                        ? '-12% Agent Price ACTIVE on Cars, Goods Containers, Ramazon USD & Apapa Clearing + Freight Ships unlocked at Apapa Port!'
+                        : 'Buy the ₦200M Import License for -12% Agent Price on Cars, Goods, Ramazon & Port Duty + unlock owning Freight Ships!'}
                     </div>
                     {importLicenseNotice && (
                       <div className={importLicenseNotice.ok ? 'text-emerald-300 font-bold' : 'text-rose-300 font-bold'}>
@@ -9167,7 +9169,7 @@ export const PhoneModal: React.FC<PhoneModalProps> = ({
                         )}
                       </div>
 
-                      {/* Swap Hacked BTC into Clean Altcoins */}
+                      {/* Swap Spot BTC into Altcoins */}
                       <div className="p-3 rounded-2xl bg-stone-900 border border-amber-500/40 space-y-2.5">
                         <div className="flex items-center justify-between gap-2">
                           <div className="text-xs font-black text-amber-300">
@@ -9444,6 +9446,7 @@ export const PhoneModal: React.FC<PhoneModalProps> = ({
                         }
                       }}
                       laptopBtcBalance={laptopBtcBalance}
+                      dirtyFundsNaira={dirtyFundsNaira}
                       wireColeTotalUsdTraded={wireColeTotalUsdTraded}
                       muilox10kInviteUnlocked={muilox10kInviteUnlocked}
                       usdtNairaPrice={naijaVest?.marketPricesNaira?.USDT}
@@ -9768,6 +9771,7 @@ export const PhoneModal: React.FC<PhoneModalProps> = ({
                   walletNaira={gameState.walletNaira}
                   bankBalanceNaira={gameState.bankBalanceNaira}
                   laptopBtcBalance={laptopBtcBalance}
+                  dirtyFundsNaira={dirtyFundsNaira}
                   cbcCompanies={cbcCompanies}
                   leasedOffices={leasedOffices}
                   officeEmployees={officeEmployees}

@@ -335,13 +335,13 @@ export const ApapaPortModal: React.FC<ApapaPortModalProps> = ({
                 <div>
                   <div className="font-black text-cyan-300">
                     {hasImportLicense
-                      ? 'Federal Import Agent License (-32% Agent) Active'
-                      : `Federal Import Agent License (-32% Agent) · ₦${IMPORT_LICENSE_CONFIG.costNaira.toLocaleString()}`}
+                      ? 'Federal Import Agent License (-12% Agent) Active'
+                      : `Federal Import Agent License (-12% Agent) · ₦${IMPORT_LICENSE_CONFIG.costNaira.toLocaleString()}`}
                   </div>
                   <div className="text-[11px] text-stone-400">
                     {hasImportLicense
-                      ? '-32% Agent Price active on Cars, Goods, Ramazon USD & Port Clearing + Freight Ship Shipyard unlocked!'
-                      : 'Unlock -32% Agent Price on Cars, Goods, Ramazon & Port Clearing + unlock buying your own Freight Ships!'}
+                      ? '-12% Agent Price active on Cars, Goods, Ramazon USD & Port Clearing + Freight Ship Shipyard unlocked!'
+                      : 'Unlock -12% Agent Price on Cars, Goods, Ramazon & Port Clearing + unlock buying your own Freight Ships!'}
                   </div>
                 </div>
                 {!hasImportLicense && onBuyImportLicense && (
@@ -870,10 +870,10 @@ export const ApapaPortModal: React.FC<ApapaPortModalProps> = ({
               {!hasImportLicense ? (
                 <div className="p-4 rounded-2xl bg-amber-950/35 border-2 border-amber-400/50 space-y-2.5">
                   <div className="text-xs font-black font-['Bungee'] text-amber-300">
-                    🔒 FEDERAL IMPORT AGENT LICENSE (-32%) REQUIRED
+                    🔒 FEDERAL IMPORT AGENT LICENSE (-12%) REQUIRED
                   </div>
                   <p className="text-xs text-stone-300 leading-relaxed">
-                    Obtain the <strong>₦200,000,000 Federal Import Agent License (-32% Agent)</strong> first to unlock private Freight Ship commissioning at Apapa Port.
+                    Obtain the <strong>₦200,000,000 Federal Import Agent License (-12% Agent)</strong> first to unlock private Freight Ship commissioning at Apapa Port.
                   </p>
                   {onBuyImportLicense && (
                     <button
@@ -886,7 +886,7 @@ export const ApapaPortModal: React.FC<ApapaPortModalProps> = ({
                       }}
                       className="px-4 py-2 rounded-xl bg-amber-400 hover:bg-amber-300 disabled:bg-stone-800 disabled:text-stone-500 text-stone-950 font-black text-xs font-['Bungee'] cursor-pointer"
                     >
-                      BUY -32% IMPORT LICENSE · ₦200M
+                      BUY -12% IMPORT LICENSE · ₦200M
                     </button>
                   )}
                 </div>

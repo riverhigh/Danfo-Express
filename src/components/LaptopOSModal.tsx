@@ -47,7 +47,10 @@ import {
 } from './RamazonAndPayoutViews';
 import {
   DARKWEB_LAPTOP_KITS,
+  DARKWEB_WEEKLY_LIMIT,
   DarkwebMarketKit,
+  HACKED_RIG_FRAUD_MAX_USD,
+  HACKED_RIG_FRAUD_MIN_USD,
   LAPTOP_FRAUD_SCENARIOS,
   LAPTOP_PRIVACY_TIERS,
   LaptopFraudScenario,
@@ -55,6 +58,8 @@ import {
   PROXY_SOCKS_MONTHLY_PRICE_NAIRA,
   PROXY_TUNNEL_NODES,
   ProxyTunnelNodeId,
+  STANDARD_PC_FRAUD_MAX_USD,
+  STANDARD_PC_FRAUD_MIN_USD,
   TRACE_SCRUB_COOLDOWN_DAYS,
   TRACE_SCRUB_COST_NAIRA,
   TRACE_SCRUB_REDUCTION,
@@ -158,6 +163,8 @@ interface LaptopOSModalProps {
   ramazonMonthlyDealsUsed?: number;
   wireColeMonthlyDealsUsed?: number;
   weeklyFraudHacksUsed?: number;
+  weeklyDarkwebUses?: number;
+  dirtyFundsNaira?: number;
   onStartFraudTry?: () => { ok: boolean; msg: string };
   onOrderRamazonItem?: (itemId: RamazonItemId, qty: number) => { ok: boolean; msg: string };
   onClaimRamazonShipment?: (
@@ -271,6 +278,8 @@ export const LaptopOSModal: React.FC<LaptopOSModalProps> = ({
   ramazonMonthlyDealsUsed = 0,
   wireColeMonthlyDealsUsed = 0,
   weeklyFraudHacksUsed = 0,
+  weeklyDarkwebUses = 0,
+  dirtyFundsNaira = 0,
   onStartFraudTry,
   onOrderRamazonItem,
   onClaimRamazonShipment,
@@ -690,7 +699,9 @@ export const LaptopOSModal: React.FC<LaptopOSModalProps> = ({
                     : 'bg-slate-800 text-slate-300'
                 }`}
               >
-                {isHackedRig ? '$1.4k–$3k' : 'Cap $1.2k'}
+                {isHackedRig
+                  ? `$${HACKED_RIG_FRAUD_MIN_USD}–$${HACKED_RIG_FRAUD_MAX_USD}`
+                  : `$${STANDARD_PC_FRAUD_MIN_USD}–$${STANDARD_PC_FRAUD_MAX_USD}`}
               </span>
             </span>
 
@@ -891,7 +902,7 @@ export const LaptopOSModal: React.FC<LaptopOSModalProps> = ({
             <div className="max-w-md space-y-1.5">
               <h3 className="text-lg font-bold text-white">Workstation Not Connected</h3>
               <p className="text-xs text-slate-400 leading-relaxed">
-                Meet <strong className="text-slate-200">&ldquo;Wire&rdquo; Cole</strong> at Oniru Beach Cabanas or a Lounge to buy a workstation with Crypto (Starter PC caps fraud at $1,200).
+                Meet <strong className="text-slate-200">&ldquo;Wire&rdquo; Cole</strong> at Oniru Beach Cabanas or a Lounge to buy a workstation with Crypto (Starter PC runs ${STANDARD_PC_FRAUD_MIN_USD}–${STANDARD_PC_FRAUD_MAX_USD} ops).
               </p>
             </div>
           </div>
@@ -1562,7 +1573,7 @@ export const LaptopOSModal: React.FC<LaptopOSModalProps> = ({
                                 {lockedStarterRig ? (
                                   <div className="w-full min-h-[46px] py-2.5 px-4 rounded-xl bg-fuchsia-950/50 border border-fuchsia-500/40 text-fuchsia-200 font-semibold text-xs flex items-center justify-center gap-2 text-center">
                                     <Lock className="w-4 h-4 text-fuchsia-300 shrink-0" />
-                                    <span>{lockLabel} ($1,400–$3,000 ops · $8k Crypto)</span>
+                                    <span>{lockLabel} (${HACKED_RIG_FRAUD_MIN_USD}–${HACKED_RIG_FRAUD_MAX_USD} ops · $8k Crypto)</span>
                                   </div>
                                 ) : isLocked ? (
                                   <button
@@ -1884,8 +1895,16 @@ export const LaptopOSModal: React.FC<LaptopOSModalProps> = ({
                     ) : (
                       <>
                         <div className="p-3.5 rounded-xl bg-slate-900/70 border border-white/10 flex flex-wrap items-center justify-between gap-3">
-                          <div className="text-xs text-slate-300 tabular-nums">
-                            Cold BTC: <strong className="text-amber-300 font-mono">{laptopBtcBalance.toFixed(5)} BTC</strong> · Wash via Wire Cole, Ramazon, or MyBiz
+                          <div className="space-y-0.5 text-xs text-slate-300 tabular-nums">
+                            <div>
+                              Cold BTC: <strong className="text-amber-300 font-mono">{laptopBtcBalance.toFixed(5)} BTC</strong> · Wash via Clean MyBiz / Ramazon
+                            </div>
+                            <div className="text-[11px] font-mono text-slate-400">
+                              Weekly .onion Ops:{' '}
+                              <strong className={weeklyDarkwebUses >= DARKWEB_WEEKLY_LIMIT ? 'text-rose-300' : 'text-emerald-300'}>
+                                {weeklyDarkwebUses}/{DARKWEB_WEEKLY_LIMIT}/wk
+                              </strong>
+                            </div>
                           </div>
                           <div className="flex items-center gap-2">
                             <button
@@ -1910,6 +1929,7 @@ export const LaptopOSModal: React.FC<LaptopOSModalProps> = ({
                         <div className="grid grid-cols-1 md:grid-cols-2 gap-3.5">
                           {DARKWEB_LAPTOP_KITS.map((kit) => {
                             const canPayBtc = laptopBtcBalance >= kit.btcCost;
+                            const weeklyCapHit = weeklyDarkwebUses >= DARKWEB_WEEKLY_LIMIT;
                             const effectiveTraceAdd = Math.max(
                               4,
                               Math.round(kit.traceRiskBase * activePrivacy.traceMultiplier)
@@ -1937,7 +1957,7 @@ export const LaptopOSModal: React.FC<LaptopOSModalProps> = ({
                                   </div>
                                   <button
                                     type="button"
-                                    disabled={!hasInternet || !canPayBtc}
+                                    disabled={!hasInternet || !canPayBtc || weeklyCapHit}
                                     onClick={() => {
                                       const ok = onExecuteDarkwebKit(kit);
                                       if (ok) {
@@ -1951,7 +1971,9 @@ export const LaptopOSModal: React.FC<LaptopOSModalProps> = ({
                                         });
                                       } else {
                                         setFeedback({
-                                          text: `Need ${kit.btcCost.toFixed(4)} BTC in Laptop Wallet first.`,
+                                          text: weeklyCapHit
+                                            ? `Weekly .onion cap hit (${DARKWEB_WEEKLY_LIMIT}/${DARKWEB_WEEKLY_LIMIT}/wk). Wait for next week!`
+                                            : `Need ${kit.btcCost.toFixed(4)} BTC in Laptop Wallet first.`,
                                           kind: 'err',
                                         });
                                       }
@@ -1960,9 +1982,11 @@ export const LaptopOSModal: React.FC<LaptopOSModalProps> = ({
                                   >
                                     {!hasInternet
                                       ? 'Offline — Top Up Data'
-                                      : canPayBtc
-                                        ? `Pay ${kit.btcCost.toFixed(4)} BTC & Run`
-                                        : 'Insufficient BTC'}
+                                      : weeklyCapHit
+                                        ? `Weekly Cap Hit (${DARKWEB_WEEKLY_LIMIT}/${DARKWEB_WEEKLY_LIMIT})`
+                                        : canPayBtc
+                                          ? `Pay ${kit.btcCost.toFixed(4)} BTC & Run`
+                                          : 'Insufficient BTC'}
                                   </button>
                                 </div>
                               </div>
@@ -2085,6 +2109,12 @@ export const LaptopOSModal: React.FC<LaptopOSModalProps> = ({
                         <div className="text-xs font-mono text-emerald-400 tabular-nums">
                           ≈ ${laptopUsdValue.toLocaleString()} · ₦{Math.round(laptopUsdValue * liveUsdNgnRate).toLocaleString()}
                         </div>
+                        <div className="pt-1 border-t border-white/10 flex items-center justify-between text-[11px] font-mono">
+                          <span className="text-amber-200">Dirty Vault (Unwashed)</span>
+                          <span className="text-amber-300 font-bold tabular-nums">
+                            ₦{dirtyFundsNaira.toLocaleString()}
+                          </span>
+                        </div>
                       </div>
 
                       <div className="p-4 rounded-2xl bg-slate-900/75 border border-white/10 space-y-2">
@@ -2116,9 +2146,9 @@ export const LaptopOSModal: React.FC<LaptopOSModalProps> = ({
                         <div className="flex items-center gap-2">
                           <ArrowRightLeft className="w-4 h-4 text-purple-300 shrink-0" />
                           <div>
-                            <div className="text-xs font-bold text-white">Wire Cole OTC Exchange</div>
+                            <div className="text-xs font-bold text-white">Wire Cole OTC Exchange (Drops to Dirty Vault)</div>
                             <div className="text-[11px] text-slate-400 tabular-nums">
-                              10% fee · ₦{liveUsdNgnRate.toLocaleString()}/$ · Deals {wireColeMonthlyDealsUsed}/20/mo
+                              10% fee · ₦{liveUsdNgnRate.toLocaleString()}/$ · Deals {wireColeMonthlyDealsUsed}/20/mo · Wash Dirty Vault via Clean MyBiz Stock
                             </div>
                           </div>
                         </div>

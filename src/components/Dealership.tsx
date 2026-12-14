@@ -31,6 +31,7 @@ import {
   computeVehicleResaleValuation,
   computeImportedUnitResaleValuation,
   computeNpcDealershipOffers,
+  getIslandLotAskingPriceBounds,
 } from '../game/dealershipData';
 import {
   DEALERSHIP_UPSELL_OPTIONS,
@@ -44,6 +45,7 @@ import {
   HiredBusContract,
   ImportedResaleVehicleUnit,
   IslandDealershipState,
+  OfficeNpcEmployeeRecord,
   PortStoredVehicle,
   VehicleMaintenanceState,
 } from '../types/game';
@@ -78,6 +80,7 @@ interface DealershipProps {
   portStoredVehicles?: PortStoredVehicle[];
   islandDealership?: IslandDealershipState;
   businessWeeklyAds?: BusinessWeeklyAdCampaign[];
+  officeEmployees?: OfficeNpcEmployeeRecord[];
   onPurchase: (vehicle: {
     id: string;
     name: string;
@@ -108,7 +111,6 @@ interface DealershipProps {
     payoutTarget: 'COMPANY_BANK' | 'BANK' | 'WALLET'
   ) => { ok: boolean; msg: string };
   onWithdrawDealershipBank?: (amountNaira: number) => { ok: boolean; msg: string };
-  onSpawnNpcImportInquiry?: () => { ok: boolean; msg: string };
   onNegotiateNpcOrder?: (
     orderId: string,
     action: 'COUNTER_5' | 'COUNTER_10' | 'TOGGLE_UPSELL' | 'ACCEPT' | 'REJECT' | 'DELIVER',
@@ -166,6 +168,7 @@ export const Dealership: React.FC<DealershipProps> = ({
   portStoredVehicles = [],
   islandDealership,
   businessWeeklyAds = [],
+  officeEmployees = [],
   onPurchase,
   onSellVehicle,
   onSellImportedVehicle,
@@ -177,13 +180,13 @@ export const Dealership: React.FC<DealershipProps> = ({
   onUpdateLotAskingPrice,
   onSellLotVehicle,
   onWithdrawDealershipBank,
-  onSpawnNpcImportInquiry,
   onNegotiateNpcOrder,
   hasImportLicense = false,
   onBuyImportLicense,
   onLaunchBusinessWeeklyAd,
   onOfferToNpcDealer,
 }) => {
+  const hasNpcStaff = officeEmployees.length > 0;
   const [activeDealershipId, setActiveDealershipId] = useState<DealershipId>(initialDealershipId);
   const [showNpcFeed, setShowNpcFeed] = useState(false);
   const [showResellTab, setShowResellTab] = useState(false);
@@ -620,8 +623,8 @@ export const Dealership: React.FC<DealershipProps> = ({
                         </div>
                         <div className="text-[11px] text-stone-300 mt-0.5">
                           {hasImportLicense
-                            ? '-32% Agent Price ACTIVE on Cars, Goods Containers, Ramazon USD & Apapa Clearing.'
-                            : 'Unlock -32% Agent Price on Cars, Goods, Parts, Ramazon & Apapa Port Customs Clearing.'}
+                            ? '-12% Agent Price ACTIVE on Cars, Goods Containers, Ramazon USD & Apapa Clearing.'
+                            : 'Unlock -12% Agent Price on Cars, Goods, Parts, Ramazon & Apapa Port Customs Clearing.'}
                         </div>
                       </div>
                       {!hasImportLicense && onBuyImportLicense && (
@@ -722,6 +725,11 @@ export const Dealership: React.FC<DealershipProps> = ({
                       <div className="text-xs font-black font-['Bungee'] text-amber-300">
                         🏷️ SHOWROOM FLOOR INVENTORY ({dealer.lotStock.length})
                       </div>
+                      {!hasNpcStaff && (
+                        <div className="p-3 rounded-xl bg-amber-950/50 border border-amber-400/50 text-xs font-bold text-amber-200">
+                          🔒 Only your hired NPC staff can sell cars! Hire at least 1 NPC in Phone → MyBiz → HR first.
+                        </div>
+                      )}
                       {dealer.lotStock.length === 0 ? (
                         <div className="p-4 rounded-xl bg-stone-900/60 border border-stone-800 text-xs text-stone-400 text-center">
                           Your Island showroom floor is empty. Stock bought or imported cars above!
@@ -730,7 +738,16 @@ export const Dealership: React.FC<DealershipProps> = ({
                         <div className="grid grid-cols-1 md:grid-cols-2 gap-3">
                           {dealer.lotStock.map((car) => {
                             const spec = DEALERSHIP_VEHICLE_MAP[car.vehicleId];
-                            const estProfit = car.askingPriceNaira - car.costBasisNaira;
+                            const priceBounds = getIslandLotAskingPriceBounds(
+                              car.vehicleId,
+                              car.conditionLabel,
+                              car.costBasisNaira
+                            );
+                            const clampedAsking = Math.min(
+                              priceBounds.maxNaira,
+                              Math.max(priceBounds.minNaira, car.askingPriceNaira)
+                            );
+                            const estProfit = clampedAsking - car.costBasisNaira;
                             return (
                               <div
                                 key={car.id}
@@ -772,7 +789,7 @@ export const Dealership: React.FC<DealershipProps> = ({
                                   <div className="text-right font-mono shrink-0">
                                     <div className="text-[9px] text-stone-400">Asking Price</div>
                                     <div className="text-sm font-black text-emerald-400 tabular-nums">
-                                      ₦{car.askingPriceNaira.toLocaleString()}
+                                      ₦{clampedAsking.toLocaleString()}
                                     </div>
                                   </div>
                                 </div>
@@ -786,7 +803,13 @@ export const Dealership: React.FC<DealershipProps> = ({
                                           key={pct}
                                           type="button"
                                           onClick={() => {
-                                            const nextP = Math.max(100000, Math.round(car.askingPriceNaira * (1 + pct)));
+                                            const nextP = Math.min(
+                                              priceBounds.maxNaira,
+                                              Math.max(
+                                                priceBounds.minNaira,
+                                                Math.round(clampedAsking * (1 + pct))
+                                              )
+                                            );
                                             onUpdateLotAskingPrice(car.id, nextP);
                                             setCustomPriceInputs((prev) => ({ ...prev, [car.id]: String(nextP) }));
                                           }}
@@ -796,13 +819,14 @@ export const Dealership: React.FC<DealershipProps> = ({
                                         </button>
                                       ))}
                                     </div>
-                                    <div className="flex items-center gap-1.5 text-[10px] font-mono">
+                                    <div className="flex items-center gap-1.5 text-[10px] font-mono flex-wrap">
                                       <span className="text-stone-400 shrink-0">Custom ₦:</span>
                                       <input
                                         type="number"
-                                        min={100000}
+                                        min={priceBounds.minNaira}
+                                        max={priceBounds.maxNaira}
                                         step={50000}
-                                        value={customPriceInputs[car.id] ?? String(car.askingPriceNaira)}
+                                        value={customPriceInputs[car.id] ?? String(clampedAsking)}
                                         onChange={(e) =>
                                           setCustomPriceInputs((prev) => ({ ...prev, [car.id]: e.target.value }))
                                         }
@@ -811,17 +835,26 @@ export const Dealership: React.FC<DealershipProps> = ({
                                       <button
                                         type="button"
                                         onClick={() => {
-                                          const raw = Number(customPriceInputs[car.id] ?? car.askingPriceNaira);
-                                          if (!Number.isFinite(raw) || raw < 100000) return;
-                                          const clean = Math.round(raw);
+                                          const raw = Number(customPriceInputs[car.id] ?? clampedAsking);
+                                          if (!Number.isFinite(raw)) return;
+                                          const clean = Math.min(
+                                            priceBounds.maxNaira,
+                                            Math.max(priceBounds.minNaira, Math.round(raw))
+                                          );
                                           onUpdateLotAskingPrice(car.id, clean);
                                           setCustomPriceInputs((prev) => ({ ...prev, [car.id]: String(clean) }));
-                                          setDealerNotice({ ok: true, msg: `Updated ${car.title} asking price to ₦${clean.toLocaleString()}.` });
+                                          setDealerNotice({
+                                            ok: true,
+                                            msg: `Updated ${car.title} asking price to ₦${clean.toLocaleString()} (Fair market cap: ₦${priceBounds.maxNaira.toLocaleString()}).`,
+                                          });
                                         }}
                                         className="px-2.5 py-1 rounded bg-indigo-500 hover:bg-indigo-400 text-white font-bold cursor-pointer"
                                       >
                                         Set Price
                                       </button>
+                                      <span className="text-[9.5px] text-stone-400">
+                                        Max ₦{priceBounds.maxNaira.toLocaleString()}
+                                      </span>
                                     </div>
                                   </div>
                                 )}
@@ -830,25 +863,27 @@ export const Dealership: React.FC<DealershipProps> = ({
                                   <div className="grid grid-cols-2 gap-2">
                                     <button
                                       type="button"
+                                      disabled={!hasNpcStaff}
                                       onClick={() => {
                                         const res = onSellLotVehicle(car.id, 'COMPANY_BANK');
                                         setDealerNotice(res);
                                         if (res.ok) soundEngine.playCoin();
                                       }}
-                                      className="py-2 rounded-xl bg-emerald-400 hover:bg-emerald-300 text-stone-950 font-black text-[10px] font-['Bungee'] cursor-pointer"
+                                      className="py-2 rounded-xl bg-emerald-400 hover:bg-emerald-300 disabled:bg-stone-800 disabled:text-stone-500 text-stone-950 font-black text-[10px] font-['Bungee'] cursor-pointer"
                                     >
-                                      SELL IN STORE (CORP ACCT)
+                                      {hasNpcStaff ? 'NPC SELL (CORP ACCT)' : 'HIRE NPC TO SELL'}
                                     </button>
                                     <button
                                       type="button"
+                                      disabled={!hasNpcStaff}
                                       onClick={() => {
                                         const res = onSellLotVehicle(car.id, 'BANK');
                                         setDealerNotice(res);
                                         if (res.ok) soundEngine.playCoin();
                                       }}
-                                      className="py-2 rounded-xl bg-sky-400 hover:bg-sky-300 text-stone-950 font-black text-[10px] font-['Bungee'] cursor-pointer"
+                                      className="py-2 rounded-xl bg-sky-400 hover:bg-sky-300 disabled:bg-stone-800 disabled:text-stone-500 text-stone-950 font-black text-[10px] font-['Bungee'] cursor-pointer"
                                     >
-                                      SELL TO PERSONAL BANK
+                                      {hasNpcStaff ? 'NPC SELL TO BANK' : 'HIRE NPC TO SELL'}
                                     </button>
                                   </div>
                                 )}
@@ -887,14 +922,15 @@ export const Dealership: React.FC<DealershipProps> = ({
                                 </div>
                                 <button
                                   type="button"
+                                  disabled={!hasNpcStaff}
                                   onClick={() => {
                                     const res = onSellPortVehicle(pv.id, islandPayFrom);
                                     setDealerNotice(res);
                                     if (res.ok) soundEngine.playCoin();
                                   }}
-                                  className="px-2.5 py-1.5 rounded-lg bg-purple-400 hover:bg-purple-300 text-stone-950 font-black text-[10px] shrink-0 cursor-pointer"
+                                  className="px-2.5 py-1.5 rounded-lg bg-purple-400 hover:bg-purple-300 disabled:bg-stone-800 disabled:text-stone-500 text-stone-950 font-black text-[10px] shrink-0 cursor-pointer"
                                 >
-                                  Sell @ Port · ₦{(portVal.resalePriceNaira / 1_000_000).toFixed(1)}M
+                                  {hasNpcStaff ? `NPC Sell @ Port · ₦${(portVal.resalePriceNaira / 1_000_000).toFixed(1)}M` : 'Hire NPC to Sell'}
                                 </button>
                               </div>
                             );
@@ -903,31 +939,18 @@ export const Dealership: React.FC<DealershipProps> = ({
                       </div>
                     )}
 
-                    {/* Walk-In NPC Import Orders (Not in Store -> Negotiate & Upsell -> 1-Month Delivery) */}
+                    {/* Walk-In NPC Import Orders (Ads & Luck Only · Monthly Expiry) */}
                     <div className="space-y-2.5">
                       <div className="flex flex-wrap items-center justify-between gap-2">
                         <div className="text-xs font-black font-['Bungee'] text-emerald-300 flex items-center gap-1.5">
                           <Handshake className="w-4 h-4" />
-                          <span>VIP NPC IMPORT ORDERS (NOT IN STORE · 1-MONTH DELIVERY)</span>
+                          <span>VIP NPC IMPORT ORDERS (ADS &amp; LUCK · MONTHLY EXPIRY)</span>
                         </div>
-                        {onSpawnNpcImportInquiry && (
-                          <button
-                            type="button"
-                            onClick={() => {
-                              const res = onSpawnNpcImportInquiry();
-                              setDealerNotice(res);
-                              if (res.ok) soundEngine.playCoin();
-                            }}
-                            className="px-3 py-1.5 rounded-xl bg-indigo-500 hover:bg-indigo-400 text-white font-black text-[10px] font-['Bungee'] cursor-pointer"
-                          >
-                            + INVITE HIGH-SPENDER WALK-IN
-                          </button>
-                        )}
                       </div>
 
                       {dealer.npcImportOrders.length === 0 ? (
                         <div className="p-4 rounded-xl bg-stone-900/60 border border-stone-800 text-xs text-stone-400 text-center">
-                          No walk-in import inquiries yet. Click &ldquo;Invite High-Spender Walk-In&rdquo; or run Radio/Influencer weekly ads to attract buyers!
+                          No walk-in import inquiries yet. Run Radio/Influencer weekly ads below — VIP buyers arrive purely from ads &amp; luck!
                         </div>
                       ) : (
                         dealer.npcImportOrders.map((ord) => {
@@ -948,7 +971,7 @@ export const Dealership: React.FC<DealershipProps> = ({
                                   ? 'bg-emerald-950/35 border-emerald-400/60'
                                   : ord.status === 'COMPLETED'
                                     ? 'bg-stone-900/60 border-emerald-500/30 opacity-75'
-                                    : ord.status === 'WALKED_AWAY' || ord.status === 'FAILED_OVERDUE'
+                                    : ord.status === 'WALKED_AWAY' || ord.status === 'FAILED_OVERDUE' || ord.status === 'EXPIRED'
                                       ? 'bg-rose-950/25 border-rose-500/30 opacity-70'
                                       : 'bg-stone-900 border-amber-400/50'
                               }`}
@@ -1114,13 +1137,16 @@ export const Dealership: React.FC<DealershipProps> = ({
 
                               {(ord.status === 'COMPLETED' ||
                                 ord.status === 'WALKED_AWAY' ||
-                                ord.status === 'FAILED_OVERDUE') && (
+                                ord.status === 'FAILED_OVERDUE' ||
+                                ord.status === 'EXPIRED') && (
                                 <div className="text-[10.5px] font-mono text-stone-300">
                                   {ord.status === 'COMPLETED'
                                     ? '✅ Delivered & Settled cleanly.'
                                     : ord.status === 'WALKED_AWAY'
                                       ? '🚶 Pushed past tolerance — buyer walked away.'
-                                      : '⚠️ Missed 1-month delivery deadline — penalty debited.'}
+                                      : ord.status === 'EXPIRED'
+                                        ? '⌛ Old monthly order expired.'
+                                        : '⚠️ Missed 1-month delivery deadline — penalty debited.'}
                                 </div>
                               )}
                             </div>
@@ -1284,25 +1310,27 @@ export const Dealership: React.FC<DealershipProps> = ({
                             <div className="grid grid-cols-2 gap-2">
                               <button
                                 type="button"
+                                disabled={!hasNpcStaff}
                                 onClick={() => {
                                   if (onSellImportedVehicle(unit.id, 'BANK')) {
                                     soundEngine.playCoin();
                                   }
                                 }}
-                                className="py-2 rounded-xl bg-emerald-400 hover:bg-emerald-300 text-stone-950 font-black text-[10px] font-['Bungee'] cursor-pointer"
+                                className="py-2 rounded-xl bg-emerald-400 hover:bg-emerald-300 disabled:bg-stone-800 disabled:text-stone-500 text-stone-950 font-black text-[10px] font-['Bungee'] cursor-pointer"
                               >
-                                FLIP TO BANK
+                                {hasNpcStaff ? 'NPC FLIP TO BANK' : 'HIRE NPC TO SELL'}
                               </button>
                               <button
                                 type="button"
+                                disabled={!hasNpcStaff}
                                 onClick={() => {
                                   if (onSellImportedVehicle(unit.id, 'WALLET')) {
                                     soundEngine.playCoin();
                                   }
                                 }}
-                                className="py-2 rounded-xl bg-amber-400 hover:bg-amber-300 text-stone-950 font-black text-[10px] font-['Bungee'] cursor-pointer"
+                                className="py-2 rounded-xl bg-amber-400 hover:bg-amber-300 disabled:bg-stone-800 disabled:text-stone-500 text-stone-950 font-black text-[10px] font-['Bungee'] cursor-pointer"
                               >
-                                FLIP FOR CASH
+                                {hasNpcStaff ? 'NPC FLIP FOR CASH' : 'HIRE NPC TO SELL'}
                               </button>
                             </div>
                           )}
@@ -1464,6 +1492,7 @@ export const Dealership: React.FC<DealershipProps> = ({
                                 </button>
                                 <button
                                   type="button"
+                                  disabled={!hasNpcStaff}
                                   onClick={() => {
                                     const res = onOfferToNpcDealer(
                                       offerVehicleId,
@@ -1474,9 +1503,9 @@ export const Dealership: React.FC<DealershipProps> = ({
                                     setDealerNotice(res);
                                     if (res.ok) soundEngine.playUpgradeChime();
                                   }}
-                                  className="py-1.5 rounded-lg bg-emerald-400 hover:bg-emerald-300 text-stone-950 font-black text-[10px] font-['Bungee'] cursor-pointer"
+                                  className="py-1.5 rounded-lg bg-emerald-400 hover:bg-emerald-300 disabled:bg-stone-800 disabled:text-stone-500 text-stone-950 font-black text-[10px] font-['Bungee'] cursor-pointer"
                                 >
-                                  SELL TO {q.shortName.toUpperCase()}
+                                  {hasNpcStaff ? `NPC SELL TO ${q.shortName.toUpperCase()}` : 'HIRE NPC TO SELL'}
                                 </button>
                               </div>
                             </div>
@@ -1490,6 +1519,11 @@ export const Dealership: React.FC<DealershipProps> = ({
 
               {onSellVehicle && (
                 <>
+                  {!hasNpcStaff && (
+                    <div className="p-3 rounded-xl bg-amber-950/50 border border-amber-400/50 text-xs font-bold text-amber-200">
+                      🔒 Only your hired NPC staff can sell cars! Hire an NPC in Phone → MyBiz → HR first.
+                    </div>
+                  )}
                   <div className="p-3.5 rounded-2xl bg-cyan-950/35 border border-cyan-500/40 flex items-center gap-3">
                     <Coins className="w-5 h-5 text-cyan-300 shrink-0" />
                     <div className="text-xs text-stone-200 leading-relaxed">
@@ -1555,6 +1589,10 @@ export const Dealership: React.FC<DealershipProps> = ({
                         <div className="text-[10px] font-mono text-stone-400 bg-stone-950 rounded-lg px-2.5 py-1.5 text-center">
                           🔒 {val.blockedReason}
                         </div>
+                      ) : !hasNpcStaff ? (
+                        <div className="text-[10px] font-mono text-amber-300 bg-amber-950/40 border border-amber-500/30 rounded-lg px-2.5 py-1.5 text-center">
+                          🔒 Hire NPC Staff in MyBiz → HR to sell cars
+                        </div>
                       ) : (
                         <div className="grid grid-cols-2 gap-2">
                           <button
@@ -1566,7 +1604,7 @@ export const Dealership: React.FC<DealershipProps> = ({
                             }}
                             className="py-2 rounded-xl bg-emerald-400 hover:bg-emerald-300 text-stone-950 font-black text-[10px] font-['Bungee'] cursor-pointer"
                           >
-                            SELL TO BANK
+                            NPC SELL TO BANK
                           </button>
                           <button
                             type="button"
@@ -1577,7 +1615,7 @@ export const Dealership: React.FC<DealershipProps> = ({
                             }}
                             className="py-2 rounded-xl bg-amber-400 hover:bg-amber-300 text-stone-950 font-black text-[10px] font-['Bungee'] cursor-pointer"
                           >
-                            SELL FOR CASH
+                            NPC SELL FOR CASH
                           </button>
                         </div>
                       )}
@@ -1703,14 +1741,15 @@ export const Dealership: React.FC<DealershipProps> = ({
                       </button>
                       <button
                         type="button"
+                        disabled={!hasNpcStaff}
                         onClick={() => {
                           const res = onOfferToNpcDealer(activeVid, activeDealershipId, bidPrice, 'BANK');
                           setDealerNotice(res);
                           if (res.ok) soundEngine.playUpgradeChime();
                         }}
-                        className="px-3.5 py-2 rounded-xl bg-emerald-400 hover:bg-emerald-300 text-stone-950 font-black text-[10px] font-['Bungee'] cursor-pointer"
+                        className="px-3.5 py-2 rounded-xl bg-emerald-400 hover:bg-emerald-300 disabled:bg-stone-800 disabled:text-stone-500 text-stone-950 font-black text-[10px] font-['Bungee'] cursor-pointer"
                       >
-                        SELL TO DEALER · ₦{(bidPrice / 1_000_000).toFixed(2)}M
+                        {hasNpcStaff ? `NPC SELL · ₦${(bidPrice / 1_000_000).toFixed(2)}M` : 'HIRE NPC TO SELL'}
                       </button>
                     </div>
                   </div>

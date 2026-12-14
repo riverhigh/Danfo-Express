@@ -338,6 +338,7 @@ export interface DialerKeypadViewProps {
   ) => Promise<{ ok: boolean; error?: string }>;
   onOpenLagosSpaces: () => void;
   laptopBtcBalance?: number;
+  dirtyFundsNaira?: number;
   wireColeTotalUsdTraded?: number;
   muilox10kInviteUnlocked?: boolean;
   usdtNairaPrice?: number;
@@ -365,6 +366,7 @@ export const DialerKeypadView: React.FC<DialerKeypadViewProps> = ({
   onSendNairaToOnlinePlayer,
   onOpenLagosSpaces,
   laptopBtcBalance = 0,
+  dirtyFundsNaira = 0,
   wireColeTotalUsdTraded = 0,
   muilox10kInviteUnlocked = false,
   usdtNairaPrice,
@@ -630,9 +632,12 @@ export const DialerKeypadView: React.FC<DialerKeypadViewProps> = ({
               <div className="rounded-2xl bg-purple-950/45 border border-purple-400/50 p-3 space-y-2">
                 <div className="flex items-center justify-between gap-2">
                   <div>
-                    <div className="text-xs font-black text-purple-200">₿ Wire Cole OTC Desk (10% Fee)</div>
+                    <div className="text-xs font-black text-purple-200">₿ Wire Cole OTC Desk (10% Fee · Dirty Vault)</div>
                     <div className="text-[10px] font-mono text-slate-300">
-                      Wallet: ${heldUsd.toLocaleString()} BTC · Total Traded: ${Math.round(wireColeTotalUsdTraded).toLocaleString()} / ${WIRE_COLE_MILESTONE_USD.toLocaleString()}
+                      PC BTC: ${heldUsd.toLocaleString()} · Dirty Vault: ₦{dirtyFundsNaira.toLocaleString()} · Traded: ${Math.round(wireColeTotalUsdTraded).toLocaleString()} / ${WIRE_COLE_MILESTONE_USD.toLocaleString()}
+                    </div>
+                    <div className="text-[9.5px] text-amber-300/90">
+                      OTC proceeds land in Dirty Vault — wash via clean-capital MyBiz stock.
                     </div>
                   </div>
                   <div className="flex flex-col items-end gap-1">

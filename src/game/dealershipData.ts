@@ -1627,3 +1627,30 @@ export function computeImportedUnitResaleValuation(params: {
   };
 }
 
+export function getIslandLotAskingPriceBounds(
+  vehicleId: string,
+  conditionLabel?: string,
+  costBasisNaira?: number
+): { minNaira: number; maxNaira: number; fairRetailNaira: number } {
+  const spec = DEALERSHIP_VEHICLE_MAP[vehicleId];
+  const retail = spec?.price && spec.price > 0 ? spec.price : 3_000_000;
+  const safeCost =
+    typeof costBasisNaira === 'number' && Number.isFinite(costBasisNaira) && costBasisNaira > 0
+      ? Math.round(costBasisNaira)
+      : retail;
+  const label = (conditionLabel || '').toUpperCase();
+  const isSalvage = label.includes('SALVAGE') || label.includes('ACCIDENT');
+  const isFlip = label.includes('RESTORED') || label.includes('IMPORT');
+  const anchor = isSalvage
+    ? Math.max(retail * 0.72, safeCost)
+    : isFlip
+      ? Math.max(retail * 1.22, safeCost * 1.2)
+      : Math.max(retail, safeCost);
+  const minNaira = Math.max(100_000, Math.round((anchor * 0.5) / 5_000) * 5_000);
+  const maxNaira = Math.max(minNaira + 250_000, Math.round((anchor * 1.45) / 5_000) * 5_000);
+  return {
+    minNaira,
+    maxNaira,
+    fairRetailNaira: Math.round(anchor / 5_000) * 5_000,
+  };
+}

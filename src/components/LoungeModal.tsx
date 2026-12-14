@@ -497,7 +497,7 @@ export const LoungeModal: React.FC<LoungeModalProps> = ({
                 ) : (
                   <>
                     <p className="text-[11px] text-purple-100 leading-snug">
-                      Wire slides a matte black case across the table: &ldquo;No Naira cash or bank transfer — strictly crypto (~${starterUsdCost.toLocaleString()}). Starter EkoBook caps fraud at $1,200 max.&rdquo;
+                      Wire slides a matte black case across the table: &ldquo;No Naira cash or bank transfer — strictly crypto (~${starterUsdCost.toLocaleString()}). Starter EkoBook pays $50–$220 per op.&rdquo;
                     </p>
                     {!hasDeskAndChair && (
                       <div className="px-2.5 py-1.5 rounded-xl bg-amber-950/60 border border-amber-400/50 text-[11px] text-amber-200 font-semibold">
@@ -541,7 +541,7 @@ export const LoungeModal: React.FC<LoungeModalProps> = ({
                     )}
                   </div>
                   <div className="text-[10px] text-stone-300 leading-snug">
-                    Unlocked at $100k Wire Cole OTC · Does $1,400–$3,000 ops · Lasts 20–40 months · Heavy internet data &amp; electricity load.
+                    Unlocked at $100k Wire Cole OTC · Does $180–$750 ops · Lasts 20–40 months · Heavy internet data &amp; electricity load.
                   </div>
                   {!rigUnlocked ? (
                     <div className="space-y-1">

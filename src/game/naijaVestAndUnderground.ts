@@ -514,7 +514,7 @@ export const PC_SOFTWARE_CATALOG: PCSoftwareSpec[] = [
     priceNaira: 320_000,
     badge: 'TIERS 3–6',
     summary: 'Bootable dark-ops workstation unlocking High, Extreme & Syndicate bank/wire exploits.',
-    effectText: 'Unlocks 6+ high-payout Risk Tiers (up to $6.8k BTC)',
+    effectText: 'Unlocks 6+ high-payout Risk Tiers (up to $750 BTC on $8k Rig)',
     prerequisite: 'VPN',
   },
   {
@@ -533,14 +533,14 @@ export const PC_SOFTWARE_CATALOG: PCSoftwareSpec[] = [
     category: 'STEALTH_TOOL',
     priceNaira: 450_000,
     badge: 'TRACE SCRUB',
-    summary: 'Utility suite that purges -25% LFCC trace every 3 game days for an ₦85,000 burn fee.',
-    effectText: 'Purge -25% LFCC trace on demand (3-day cooldown)',
+    summary: 'Utility suite that purges -12% LFCC trace every 3 game days for an ₦85,000 burn fee.',
+    effectText: 'Purge -12% LFCC trace on demand (3-day cooldown)',
   },
 ];
 
 export const TRACE_SCRUB_COST_NAIRA = 85_000;
 export const TRACE_SCRUB_COOLDOWN_DAYS = 3;
-export const TRACE_SCRUB_REDUCTION = 25;
+export const TRACE_SCRUB_REDUCTION = 12;
 
 export interface DarkwebMarketKit {
   id: string;
@@ -554,6 +554,8 @@ export interface DarkwebMarketKit {
   badge: string;
   description: string;
 }
+
+export const DARKWEB_WEEKLY_LIMIT = 3;
 
 export const DARKWEB_LAPTOP_KITS: DarkwebMarketKit[] = [
   {
@@ -589,17 +591,6 @@ export const DARKWEB_LAPTOP_KITS: DarkwebMarketKit[] = [
     contrabandBundle: { LOUD_PACK: 2, COLOS_VIAL: 2 },
     badge: 'VEHICLE STASH',
     description: 'Drops 2× Cali Loud + 2× Colos Vials into your vehicle hidden compartment (NDLAE risk!).',
-  },
-  {
-    id: 'dw-escrow-cashout',
-    title: 'Whale Dark-Escrow Hack Node',
-    category: 'CASHOUT_ROUTE',
-    btcCost: 0.0038,
-    btcPayout: 0.0086,
-    traceRiskBase: 44,
-    streetHeatGain: 8,
-    badge: 'HEAVY RISK',
-    description: 'Massive underground BTC siphon (+0.0086 BTC). Without SOCKS5 Proxy & legit business cover, LFCC heat spikes fast.',
   },
 ];
 
@@ -752,11 +743,12 @@ export const LAPTOP_MAX_SPOIL_DAYS = 730; // 2 years maximum before random hardw
 export const HACKED_RIG_MIN_SPOIL_DAYS = 600; // 20 months minimum lifespan
 export const HACKED_RIG_MAX_SPOIL_DAYS = 1_200; // 40 months maximum lifespan
 
-export const STANDARD_PC_FRAUD_MAX_USD = 1_200;
+export const STANDARD_PC_FRAUD_MIN_USD = 50;
+export const STANDARD_PC_FRAUD_MAX_USD = 220;
 export const WIRE_COLE_HACKED_RIG_MILESTONE_USD = 100_000;
 export const HACKED_RIG_PRICE_USD = 8_000;
-export const HACKED_RIG_FRAUD_MIN_USD = 1_400;
-export const HACKED_RIG_FRAUD_MAX_USD = 3_000;
+export const HACKED_RIG_FRAUD_MIN_USD = 180;
+export const HACKED_RIG_FRAUD_MAX_USD = 750;
 export const HACKED_RIG_MONTHLY_LIMIT = 7;
 export const HACKED_RIG_DAILY_LIMIT = 3;
 export const HACKED_RIG_OP_SOLAR_DRAIN_PCT = 18;
@@ -778,7 +770,7 @@ export function rollHackedRigNextSpoilDay(fromDay: number): number {
 }
 
 export function isScenarioLockedOnStarterPc(scenario: LaptopFraudScenario): boolean {
-  return Boolean(scenario.requiresFraudOS) || scenario.rewardUsdMax > 1_500;
+  return Boolean(scenario.requiresFraudOS) || scenario.rewardUsdMax > STANDARD_PC_FRAUD_MAX_USD;
 }
 
 export function getScenarioEffectivePayoutRange(
@@ -794,17 +786,21 @@ export function getScenarioEffectivePayoutRange(
     return { minUsd, maxUsd, lockedOnStarter };
   }
   if (!isScenarioLockedOnStarterPc(scenario)) {
-    const minUsd = scenario.rewardUsdMin;
-    const rawMax = Math.round(scenario.rewardUsdMax * (hasSpoofRelay ? 1.15 : 1));
-    return { minUsd, maxUsd: Math.min(HACKED_RIG_FRAUD_MAX_USD, rawMax), lockedOnStarter: false };
+    const minUsd = Math.max(HACKED_RIG_FRAUD_MIN_USD, Math.round(scenario.rewardUsdMin * 1.4));
+    const rawMax = Math.round(Math.max(scenario.rewardUsdMax * 1.5, minUsd + 70) * (hasSpoofRelay ? 1.1 : 1));
+    return {
+      minUsd: Math.min(HACKED_RIG_FRAUD_MAX_USD, minUsd),
+      maxUsd: Math.min(HACKED_RIG_FRAUD_MAX_USD, rawMax),
+      lockedOnStarter: false,
+    };
   }
-  // High-tier scenarios unlocked by the Hacked PC Rig settle in the $1,400 - $3,000 band
+  // High-tier scenarios unlocked by the $8k Hacked PC Rig settle in the $180 - $750 band
   const ratio = Math.max(0, Math.min(1, (scenario.rewardUsdMin - 1_100) / (4_200 - 1_100)));
-  const minUsd = Math.round((1_400 + ratio * 1_100) / 50) * 50;
-  const baseMax = Math.round((2_100 + ratio * 850) / 50) * 50;
+  const minUsd = Math.round((HACKED_RIG_FRAUD_MIN_USD + ratio * 240) / 10) * 10;
+  const baseMax = Math.round((340 + ratio * (HACKED_RIG_FRAUD_MAX_USD - 340)) / 10) * 10;
   const maxUsd = Math.min(
     HACKED_RIG_FRAUD_MAX_USD,
-    Math.max(minUsd + 200, Math.round(baseMax * (hasSpoofRelay ? 1.08 : 1)))
+    Math.max(minUsd + 60, Math.round(baseMax * (hasSpoofRelay ? 1.06 : 1)))
   );
   return { minUsd, maxUsd, lockedOnStarter: false };
 }
@@ -816,8 +812,8 @@ export const LAPTOP_FRAUD_SCENARIOS: LaptopFraudScenario[] = [
     riskLevel: 1,
     riskLabel: 'LOW',
     tierRequired: 'VPN',
-    rewardUsdMin: 180,
-    rewardUsdMax: 450,
+    rewardUsdMin: 50,
+    rewardUsdMax: 85,
     baseTraceGain: 9,
     streetHeatGain: 1,
     wearDamage: 1,
@@ -842,8 +838,8 @@ export const LAPTOP_FRAUD_SCENARIOS: LaptopFraudScenario[] = [
     riskLevel: 1,
     riskLabel: 'LOW',
     tierRequired: 'VPN',
-    rewardUsdMin: 300,
-    rewardUsdMax: 720,
+    rewardUsdMin: 80,
+    rewardUsdMax: 125,
     baseTraceGain: 13,
     streetHeatGain: 2,
     wearDamage: 1,
@@ -868,8 +864,8 @@ export const LAPTOP_FRAUD_SCENARIOS: LaptopFraudScenario[] = [
     riskLevel: 2,
     riskLabel: 'GUARDED',
     tierRequired: 'VPN',
-    rewardUsdMin: 520,
-    rewardUsdMax: 1_050,
+    rewardUsdMin: 115,
+    rewardUsdMax: 170,
     baseTraceGain: 16,
     streetHeatGain: 4,
     wearDamage: 2,
@@ -894,8 +890,8 @@ export const LAPTOP_FRAUD_SCENARIOS: LaptopFraudScenario[] = [
     riskLevel: 2,
     riskLabel: 'GUARDED',
     tierRequired: 'SOCKS5',
-    rewardUsdMin: 750,
-    rewardUsdMax: 1_450,
+    rewardUsdMin: 155,
+    rewardUsdMax: 220,
     baseTraceGain: 18,
     streetHeatGain: 5,
     wearDamage: 2,
@@ -1180,8 +1176,8 @@ export function getRamazonShippingDays(qty: number): number {
   return Math.max(1, Math.round(qty)) >= 50 ? RAMAZON_BULK50_SHIPPING_DAYS : RAMAZON_STANDARD_SHIPPING_DAYS;
 }
 
-export const RAMAZON_AGENT_PRICE_DISCOUNT = 0.32; // 32% Agent Price discount with ₦200M Import License
-export const RAMAZON_AGENT_DUTY_DISCOUNT = 0.32; // 32% Apapa Customs Duty discount with ₦200M Import License
+export const RAMAZON_AGENT_PRICE_DISCOUNT = 0.12; // 12% Agent Price discount with ₦200M Import License
+export const RAMAZON_AGENT_DUTY_DISCOUNT = 0.12; // 12% Apapa Customs Duty discount with ₦200M Import License
 
 export function getRamazonCustomsDutyNaira(
   totalUsdCost: number,
@@ -1462,17 +1458,20 @@ export function processWireColeDripSettlement(params: {
   targetDay: number;
   walletNaira: number;
   bankBalanceNaira: number;
+  dirtyFundsNaira?: number;
   timeDisplay: string;
 }): {
   updatedTickets: WireColePayoutTicket[];
   nextWallet: number;
   nextBank: number;
+  nextDirtyFunds: number;
   logs: FinanceLogEntry[];
   smsNotices: Array<{ id: string; sender: string; avatar: string; preview: string; fullText: string; timestamp: string; unread: boolean }>;
   totalSettledNaira: number;
 } {
-  let nextWallet = params.walletNaira;
-  let nextBank = params.bankBalanceNaira;
+  const nextWallet = params.walletNaira;
+  const nextBank = params.bankBalanceNaira;
+  let nextDirtyFunds = params.dirtyFundsNaira ?? 0;
   const logs: FinanceLogEntry[] = [];
   const smsNotices: Array<{ id: string; sender: string; avatar: string; preview: string; fullText: string; timestamp: string; unread: boolean }> = [];
   let totalSettledNaira = 0;
@@ -1485,11 +1484,7 @@ export function processWireColeDripSettlement(params: {
     while (ticket.status === 'ACTIVE' && ticket.remainingNaira > 0 && params.targetDay >= ticket.nextPayoutDay) {
       const trancheAmt = Math.min(WIRE_COLE_TRANCHE_CAP_NGN, ticket.remainingNaira);
       const payoutDay = ticket.nextPayoutDay;
-      if (ticket.targetAccount === 'BANK') {
-        nextBank += trancheAmt;
-      } else {
-        nextWallet += trancheAmt;
-      }
+      nextDirtyFunds += trancheAmt;
       totalSettledNaira += trancheAmt;
       ticket.paidNaira += trancheAmt;
       ticket.remainingNaira = Math.max(0, ticket.remainingNaira - trancheAmt);
@@ -1501,10 +1496,10 @@ export function processWireColeDripSettlement(params: {
 
       logs.push({
         id: `fin-wirecole-tranche-${ticket.id}-${ticket.tranchesPaid}-${Date.now()}`,
-        title: `Wire Cole Tranche #${ticket.tranchesPaid} ($${ticket.grossUsd.toLocaleString()} OTC)`,
+        title: `Wire Cole Tranche #${ticket.tranchesPaid} ($${ticket.grossUsd.toLocaleString()} OTC → Dirty Vault)`,
         amount: trancheAmt,
         kind: 'CREDIT',
-        category: ticket.targetAccount === 'BANK' ? 'BANK' : 'ILLEGAL',
+        category: 'ILLEGAL',
         time: params.timeDisplay || '08:00 AM',
         dayNumber: payoutDay,
       });
@@ -1513,11 +1508,11 @@ export function processWireColeDripSettlement(params: {
         id: `sms-wirecole-${ticket.id}-${ticket.tranchesPaid}-${payoutDay}`,
         sender: 'Wire Cole (771-4092)',
         avatar: '🕶️',
-        preview: `Sent ₦${trancheAmt.toLocaleString()} tranche #${ticket.tranchesPaid} (${ticket.remainingNaira > 0 ? `₦${ticket.remainingNaira.toLocaleString()} left` : 'Completed'})`,
+        preview: `Dropped ₦${trancheAmt.toLocaleString()} dirty Naira tranche #${ticket.tranchesPaid} (${ticket.remainingNaira > 0 ? `₦${ticket.remainingNaira.toLocaleString()} left` : 'Completed'})`,
         fullText:
           ticket.remainingNaira > 0
-            ? `Boss, just pushed ₦${trancheAmt.toLocaleString()} into your ${ticket.targetAccount === 'BANK' ? 'Bank' : 'Cash'} to avoid LFCC flags (₦2M/3-day cap). Escrow balance left: ₦${ticket.remainingNaira.toLocaleString()} — next tranche on Day ${ticket.nextPayoutDay}.`
-            : `Boss, final ₦${trancheAmt.toLocaleString()} sent! Your $${ticket.grossUsd.toLocaleString()} BTC OTC ticket (₦${ticket.totalNaira.toLocaleString()} net) is now 100% COMPLETED.`,
+            ? `Boss, pushed ₦${trancheAmt.toLocaleString()} off-book dirty Naira into your Dirty Vault (₦2M/3-day cap). Wash it using clean-money business stock in MyBiz/Office! Escrow balance left: ₦${ticket.remainingNaira.toLocaleString()} — next tranche on Day ${ticket.nextPayoutDay}.`
+            : `Boss, final ₦${trancheAmt.toLocaleString()} dropped! All ₦${ticket.totalNaira.toLocaleString()} for your $${ticket.grossUsd.toLocaleString()} BTC OTC ticket is in your Dirty Vault — use clean-money business stock to wash it clean.`,
         timestamp: `Day ${payoutDay} · ${params.timeDisplay || '08:00 AM'}`,
         unread: true,
       });
@@ -1529,6 +1524,7 @@ export function processWireColeDripSettlement(params: {
     updatedTickets,
     nextWallet,
     nextBank,
+    nextDirtyFunds,
     logs,
     smsNotices,
     totalSettledNaira,

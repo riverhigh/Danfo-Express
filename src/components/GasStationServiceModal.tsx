@@ -146,7 +146,8 @@ export const GasStationServiceModal: React.FC<GasStationServiceModalProps> = ({
   const activeUnitPrice = isElectric ? effectiveEvRate : pricePerLiter;
   const totalCost = Math.round(selectedLiters * activeUnitPrice);
   const selectedGallons = selectedLiters / LITERS_PER_GALLON;
-  const canAfford = walletNaira >= totalCost;
+  const totalAvailableFunds = (walletNaira || 0) + (bankBalanceNaira || 0);
+  const canAfford = totalAvailableFunds >= totalCost;
   const isTankAlreadyFull = currentFuel >= 99.5 || maxLitersCanAdd <= 0.05;
 
   const syncAmountByLiters = (rawLiters: number, autoFull: boolean = false) => {
@@ -501,9 +502,9 @@ export const GasStationServiceModal: React.FC<GasStationServiceModalProps> = ({
                 </span>
               </div>
               <div className="text-right">
-                <span className="text-[10px] text-stone-400 block">YOUR WALLET CASH</span>
+                <span className="text-[10px] text-stone-400 block">WALLET + POS BANK</span>
                 <span className={`text-sm font-black tabular-nums ${canAfford ? 'text-emerald-400' : 'text-rose-400'}`}>
-                  ₦{walletNaira.toLocaleString()}
+                  ₦{walletNaira.toLocaleString()} {bankBalanceNaira > 0 ? `(+₦${bankBalanceNaira.toLocaleString()} POS)` : ''}
                 </span>
               </div>
             </div>
@@ -511,7 +512,7 @@ export const GasStationServiceModal: React.FC<GasStationServiceModalProps> = ({
             {!canAfford && (
               <div className="mt-2 text-[10px] font-mono text-rose-400 flex items-center gap-1.5 bg-rose-950/40 border border-rose-800/60 p-2 rounded-lg">
                 <AlertCircle className="w-3.5 h-3.5 shrink-0" />
-                <span>Insufficient cash in wallet! Need ₦{(totalCost - walletNaira).toLocaleString()} more.</span>
+                <span>Insufficient Wallet + Bank POS funds! Need ₦{(totalCost - totalAvailableFunds).toLocaleString()} more.</span>
               </div>
             )}
 
@@ -610,9 +611,9 @@ export const GasStationServiceModal: React.FC<GasStationServiceModalProps> = ({
               <div className="flex items-center justify-between text-xs">
                 <div className="flex items-center gap-1.5 font-black text-amber-300">
                   <ShoppingBag className="w-3.5 h-3.5" />
-                  <span>FUEL MART · TRUNK JERRYCANS ({jerrycans.length}/2)</span>
+                  <span>FUEL MART · TRUNK JERRYCANS ({jerrycans.length}/3)</span>
                 </div>
-                <span className="text-[10px] font-mono text-stone-400">Emergency reserve</span>
+                <span className="text-[10px] font-mono text-stone-400">Wallet or Bank POS</span>
               </div>
 
               {jerrycans.map((jc) => {
@@ -632,7 +633,7 @@ export const GasStationServiceModal: React.FC<GasStationServiceModalProps> = ({
                     {neededL > 0.1 && onFillJerrycan ? (
                       <button
                         type="button"
-                        disabled={walletNaira < fillCost}
+                        disabled={totalAvailableFunds < fillCost}
                         onClick={() => onFillJerrycan(jc.id, neededL, fillCost)}
                         className="px-2.5 py-1.5 rounded-lg bg-emerald-500 hover:bg-emerald-400 disabled:bg-stone-800 disabled:text-stone-500 text-stone-950 font-black text-[10px] font-mono cursor-pointer shrink-0"
                       >
@@ -645,10 +646,10 @@ export const GasStationServiceModal: React.FC<GasStationServiceModalProps> = ({
                 );
               })}
 
-              {jerrycans.length < 2 && onBuyEmptyJerrycan && (
+              {jerrycans.length < 3 && onBuyEmptyJerrycan && (
                 <button
                   type="button"
-                  disabled={walletNaira < JERRYCAN_EMPTY_STATION_PRICE}
+                  disabled={totalAvailableFunds < JERRYCAN_EMPTY_STATION_PRICE}
                   onClick={onBuyEmptyJerrycan}
                   className="w-full py-2 px-3 rounded-xl bg-stone-900 hover:bg-stone-800 disabled:opacity-40 border border-amber-400/50 text-amber-300 font-bold text-xs flex items-center justify-between cursor-pointer"
                 >
