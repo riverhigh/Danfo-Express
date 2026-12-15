@@ -115,6 +115,7 @@ export interface SaveData {
   lastChurchPrayDay?: number;
   lastCharityDonateDay?: number;
   ownedMjiDroneId?: string | null;
+  droneBatteryPercent?: number;
   hasPortableSolarPanel?: boolean;
   portableSolarGenCharges?: number;
   gymMainlandExpiryDay?: number;
@@ -491,6 +492,7 @@ export const DEFAULT_SAVE: SaveData = {
   lastChurchPrayDay: 0,
   lastCharityDonateDay: 0,
   ownedMjiDroneId: null,
+  droneBatteryPercent: 100,
   hasPortableSolarPanel: false,
   portableSolarGenCharges: 0,
   gymMainlandExpiryDay: 0,
@@ -856,6 +858,7 @@ function normalizeSave(raw: any): SaveData {
         ? Math.max(0, Math.round(parsed.lastCharityDonateDay))
         : 0,
     ownedMjiDroneId: typeof parsed.ownedMjiDroneId === 'string' ? parsed.ownedMjiDroneId : null,
+    droneBatteryPercent: typeof parsed.droneBatteryPercent === 'number' && Number.isFinite(parsed.droneBatteryPercent) ? Math.max(0, Math.min(100, Math.round(parsed.droneBatteryPercent))) : 100,
     hasPortableSolarPanel: Boolean(parsed.hasPortableSolarPanel),
     portableSolarGenCharges:
       typeof parsed.portableSolarGenCharges === 'number' && Number.isFinite(parsed.portableSolarGenCharges)

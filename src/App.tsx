@@ -20258,6 +20258,15 @@ export default function App() {
               return { ok: true, msg: `🚁 Purchased ${droneId} for ₦${priceNaira.toLocaleString()}! Tap Launch to fly.` };
             }}
             onLaunchMjiDrone={() => setDroneLaunchNonce((n) => n + 1)}
+            droneBatteryPercent={saveData.droneBatteryPercent ?? 100}
+            onUpdateDroneBattery={(nextPct) => updateSave({ droneBatteryPercent: nextPct })}
+            onChargeDroneBattery={() => {
+              if ((saveData.droneBatteryPercent ?? 100) >= 100) {
+                return { ok: false, msg: '🔋 Drone battery is already at 100%!' };
+              }
+              updateSave({ droneBatteryPercent: 100 });
+              return { ok: true, msg: '🔌 MJI Drone charged to 100%!' };
+            }}
             apapaWarehouse={saveData.apapaWarehouse}
             npcReceivables={saveData.npcReceivables || []}
             onRentApapaWarehouse={() => {
@@ -20665,7 +20674,8 @@ export default function App() {
               onPourJerrycan={handlePourJerrycanFromInventory}
             onEquipAndLaunchDrone={(droneName) => {
               updateSave({ ownedMjiDroneId: droneName });
-              setDroneLaunchNonce((n) => n + 1);
+              setPhoneInitialApp('MJI_DRONE');
+              setIsPhoneOpen(true);
             }}
               hiddenStorage={(saveData.vehicleHiddenStorage || {})[saveData.selectedBusId || gameState.bus.id] || {}}
               hasVehicleHiddenStorage={Boolean(
@@ -22738,6 +22748,15 @@ export default function App() {
               return { ok: true, msg: `🚁 Purchased ${droneId} for ₦${priceNaira.toLocaleString()}! Tap Launch to fly.` };
             }}
             onLaunchMjiDrone={() => setDroneLaunchNonce((n) => n + 1)}
+            droneBatteryPercent={saveData.droneBatteryPercent ?? 100}
+            onUpdateDroneBattery={(nextPct) => updateSave({ droneBatteryPercent: nextPct })}
+            onChargeDroneBattery={() => {
+              if ((saveData.droneBatteryPercent ?? 100) >= 100) {
+                return { ok: false, msg: '🔋 Drone battery is already at 100%!' };
+              }
+              updateSave({ droneBatteryPercent: 100 });
+              return { ok: true, msg: '🔌 MJI Drone charged to 100%!' };
+            }}
             apapaWarehouse={saveData.apapaWarehouse}
             npcReceivables={saveData.npcReceivables || []}
             onRentApapaWarehouse={() => {

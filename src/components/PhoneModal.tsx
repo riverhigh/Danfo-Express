@@ -1110,6 +1110,8 @@ export const PhoneModal: React.FC<PhoneModalProps> = ({
   const [homeAppOrder, setHomeAppOrder] = useState<HomeAppId[]>(() => loadSavedHomeAppOrder());
   const [homePageIndex, setHomePageIndex] = useState<number>(0);
   const [isReorderingApps, setIsReorderingApps] = useState<boolean>(false);
+  const [droneFlying, setDroneFlying] = useState<boolean>(false);
+  const [dronePos, setDronePos] = useState<{ x: number; y: number; z: number }>({ x: 0, y: 24, z: 320 });
   const [selectedMoveAppId, setSelectedMoveAppId] = useState<HomeAppId | null>(null);
   const [swipeDragX, setSwipeDragX] = useState<number>(0);
   const swipeGestureRef = useRef<{
@@ -1292,6 +1294,19 @@ export const PhoneModal: React.FC<PhoneModalProps> = ({
       setYtubePlaying(false);
     }
   }, [activeApp, ytubePlaying]);
+
+  useEffect(() => {
+    if (!isOpen || activeApp !== 'MJI_DRONE' || !droneFlying) return;
+    const id = window.setInterval(() => {
+      const next = Math.max(0, (droneBatteryPercent ?? 100) - 2);
+      onUpdateDroneBattery?.(next);
+      if (next <= 0) {
+        setDroneFlying(false);
+        addFeedMessage('🪫 MJI Drone battery depleted (0%)! Charge it before flying again.');
+      }
+    }, 3000);
+    return () => window.clearInterval(id);
+  }, [isOpen, activeApp, droneFlying, droneBatteryPercent, onUpdateDroneBattery, addFeedMessage]);
 
   useEffect(() => {
     if (!isOpen) return;
@@ -3893,16 +3908,62 @@ export const PhoneModal: React.FC<PhoneModalProps> = ({
               </div>
 
               {ownedMjiDroneId && (
-                <button
-                  type="button"
-                  onClick={() => {
-                    onClose();
-                    onLaunchMjiDrone?.();
-                  }}
-                  className="w-full py-2.5 rounded-xl bg-gradient-to-r from-cyan-400 to-sky-500 text-slate-950 font-black text-xs shadow-lg cursor-pointer"
-                >
-                  🚁 Launch {ownedMjiDroneId} Drone Camera
-                </button>
+                <div className="p-3 rounded-2xl bg-slate-900 border border-cyan-400/40 space-y-2.5">
+                  <div className="flex items-center justify-between gap-2">
+                    <div>
+                      <div className="text-xs font-black text-cyan-300">🎮 {ownedMjiDroneId}</div>
+                      <div className="text-[10px] text-slate-400">Battery: <span className={droneBatteryPercent <= 20 ? 'text-rose-400 font-black' : 'text-emerald-400 font-black'}>{droneBatteryPercent}%</span></div>
+                    </div>
+                    <div className="flex items-center gap-1.5">
+                      <button
+                        type="button"
+                        onClick={() => {
+                          const res = onChargeDroneBattery?.();
+                          if (res) addFeedMessage(res.msg);
+                        }}
+                        className="px-2 py-1 rounded-lg bg-amber-400 text-slate-950 font-black text-[10px] cursor-pointer"
+                      >
+                        🔌 Charge
+                      </button>
+                      <button
+                        type="button"
+                        onClick={() => {
+                          if (!droneFlying && droneBatteryPercent <= 0) {
+                            addFeedMessage('🪫 Drone battery is 0%! Tap 🔌 Charge first.');
+                            return;
+                          }
+                          setDroneFlying((v) => !v);
+                        }}
+                        className={'px-2.5 py-1 rounded-lg font-black text-[10px] cursor-pointer ' + (droneFlying ? 'bg-rose-500 text-white' : 'bg-cyan-400 text-slate-950')}
+                      >
+                        {droneFlying ? 'Land Drone' : '🚁 Take Off'}
+                      </button>
+                    </div>
+                  </div>
+                  <div className="w-full h-1.5 rounded-full bg-slate-800 overflow-hidden">
+                    <div className={'h-full transition-all ' + (droneBatteryPercent <= 20 ? 'bg-rose-500' : 'bg-emerald-400')} style={{ width: droneBatteryPercent + '%' }} />
+                  </div>
+                  {droneFlying && (
+                    <div className="space-y-2">
+                      <div className="relative h-28 rounded-xl bg-gradient-to-b from-sky-950 via-slate-900 to-emerald-950 border border-cyan-400/30 overflow-hidden flex flex-col items-center justify-center">
+                        <div className="absolute inset-0 opacity-25 bg-[radial-gradient(#38bdf8_1px,transparent_1px)] [background-size:12px_12px]" />
+                        <div className="relative z-10 text-center space-y-0.5">
+                          <div className="text-[10px] font-mono text-cyan-300 font-black">LIVE AERIAL FEED · {dronePos.z >= 5400 ? 'LAGOS ISLAND' : dronePos.z >= 1980 ? '3RD MAINLAND BRIDGE' : 'MAINLAND IKEJA'}</div>
+                          <div className="text-[11px] font-mono text-white">ALT: {dronePos.y}m · X: {dronePos.x}m · Z: {dronePos.z}m</div>
+                          <div className="text-[9px] text-emerald-300">📡 Signal Locked · HD 4K Stream</div>
+                        </div>
+                      </div>
+                      <div className="grid grid-cols-3 gap-1.5 text-[10px] font-black">
+                        <button type="button" onClick={() => setDronePos((p) => ({ ...p, y: Math.min(95, p.y + 6) }))} className="py-1.5 rounded-lg bg-slate-800 hover:bg-cyan-500/30 cursor-pointer">▲ Ascend</button>
+                        <button type="button" onClick={() => setDronePos((p) => ({ ...p, z: Math.min(11200, p.z + 60) }))} className="py-1.5 rounded-lg bg-slate-800 hover:bg-cyan-500/30 cursor-pointer">↑ North</button>
+                        <button type="button" onClick={() => setDronePos((p) => ({ ...p, y: Math.max(4, p.y - 6) }))} className="py-1.5 rounded-lg bg-slate-800 hover:bg-cyan-500/30 cursor-pointer">▼ Descend</button>
+                        <button type="button" onClick={() => setDronePos((p) => ({ ...p, x: Math.max(-200, p.x - 15) }))} className="py-1.5 rounded-lg bg-slate-800 hover:bg-cyan-500/30 cursor-pointer">◀ Left</button>
+                        <button type="button" onClick={() => setDronePos((p) => ({ ...p, z: Math.max(0, p.z - 60) }))} className="py-1.5 rounded-lg bg-slate-800 hover:bg-cyan-500/30 cursor-pointer">↓ South</button>
+                        <button type="button" onClick={() => setDronePos((p) => ({ ...p, x: Math.min(260, p.x + 15) }))} className="py-1.5 rounded-lg bg-slate-800 hover:bg-cyan-500/30 cursor-pointer">▶ Right</button>
+                      </div>
+                    </div>
+                  )}
+                </div>
               )}
 
               <div className="space-y-2">
