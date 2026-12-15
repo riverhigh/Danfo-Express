@@ -185,6 +185,10 @@ export interface SaveData {
   nt5TabletEtaDay?: number;
   nt5TabletShippingTier?: 'CARGO_30D' | 'EXPRESS_15D';
   companyIpoCompleted?: boolean;
+  encryptedUsbOwned?: boolean;
+  encryptedUsbUsdLoaded?: number;
+  btcMinerOwned?: boolean;
+  btcMinerLastClaimDay?: number;
   hiredOutBus?: HiredBusContract | null;
   hiredVehicles?: HiredBusContract[];
   readMessageIds?: string[];

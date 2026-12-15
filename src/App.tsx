@@ -355,7 +355,7 @@ const ThreeDrivingSimulator = lazyNamed(
 );
 const PhoneModal = lazyNamed(() => import('./components/PhoneModal'), 'PhoneModal');
 const InventoryModal = lazyNamed(() => import('./components/InventoryModal'), 'InventoryModal');
-import { evaluateBankTransferCompliance, PHONE_REPAIR_PARTS, LAGOS_6_ATMS } from './game/expansionSystems';
+import { evaluateBankTransferCompliance, PHONE_REPAIR_PARTS, LAGOS_6_ATMS, NT5_TABLET_SHIPPING_OPTIONS, HIDDEN_QUEST_THRESHOLDS, canCompanyIpo } from './game/expansionSystems';
 const WalletModal = lazyNamed(() => import('./components/WalletModal'), 'WalletModal');
 const GymWorkoutModal = lazyNamed(() => import('./components/GymWorkoutModal'), 'GymWorkoutModal');
 const CreatorPlusModal = lazyNamed(() => import('./components/CreatorPlusModal'), 'CreatorPlusModal');
@@ -8870,6 +8870,18 @@ export default function App() {
     },
     [saveData.outdriveWalletNaira, bankBalanceNaira, updateSave, addFeedMessage]
   );
+
+  useEffect(() => {
+    if (
+      activeSlotId !== null &&
+      !saveData.tabletOwned &&
+      saveData.nt5TabletEtaDay &&
+      (saveData.dayNumber || 1) >= saveData.nt5TabletEtaDay
+    ) {
+      updateSave({ tabletOwned: true, nt5TabletOwned: true, tabletInBag: true });
+      addFeedMessage('📦 RAMAZON DELIVERY: Your $9,000 NT5 Pro Trading Tablet has arrived in Lagos! Open Tablet anytime.');
+    }
+  }, [activeSlotId, saveData.tabletOwned, saveData.nt5TabletEtaDay, saveData.dayNumber, updateSave, addFeedMessage]);
 
   const handleWithdrawFleetWallet = useCallback(
     (amount: number) => {
@@ -23241,6 +23253,78 @@ export default function App() {
               onOpenPhoneForNaijaVest={() => {
                 setIsLaptopOpen(false);
                 openPhoneWithCheck('NAIJA_VEST');
+              }}
+              nt5TabletOwned={Boolean(saveData.tabletOwned || saveData.nt5TabletOwned)}
+              nt5TabletEtaDay={saveData.nt5TabletEtaDay ?? 0}
+              onOrderNt5Tablet={(tierId) => {
+                const opt = NT5_TABLET_SHIPPING_OPTIONS.find((o) => o.id === tierId);
+                if (!opt) return;
+                const usdBal = saveData.usdBalance ?? 0;
+                if (usdBal < opt.totalUsd) {
+                  addFeedMessage(`⚠️ Need $${opt.totalUsd.toLocaleString()} USD for NT5 Tablet + ${opt.label}.`);
+                  return;
+                }
+                const curDay = saveData.dayNumber || gameState.dayNumber || 1;
+                const etaDay = curDay + opt.days;
+                updateSave({
+                  usdBalance: usdBal - opt.totalUsd,
+                  nt5TabletOrderDay: curDay,
+                  nt5TabletEtaDay: etaDay,
+                  nt5TabletShippingTier: tierId,
+                });
+                addFeedMessage(`📦 Ordered NT5 Pro Trading Tablet ($${opt.totalUsd.toLocaleString()}) via ${opt.label} — Arrives Day ${etaDay}!`);
+              }}
+              encryptedUsbOwned={Boolean(saveData.encryptedUsbOwned)}
+              encryptedUsbUsdLoaded={saveData.encryptedUsbUsdLoaded ?? 0}
+              btcMinerOwned={Boolean(saveData.btcMinerOwned)}
+              btcMinerLastClaimDay={saveData.btcMinerLastClaimDay ?? 0}
+              companyIpoCompleted={Boolean(saveData.companyIpoCompleted)}
+              onBuyEncryptedUsb={() => {
+                const cost = HIDDEN_QUEST_THRESHOLDS.encryptedUsbPriceNaira;
+                if (bankBalanceNaira < cost || saveData.encryptedUsbOwned) return;
+                const nextBank = bankBalanceNaira - cost;
+                updateSave({ bankBalanceNaira: nextBank, encryptedUsbOwned: true, encryptedUsbUsdLoaded: 0 });
+                setGameState((prev) => ({ ...prev, bankBalanceNaira: nextBank }));
+                addFeedMessage('🔐 Bought Encrypted USB Wallet from Wire Cole (₦280,000)!');
+              }}
+              onLoadEncryptedUsb={(usdAmt) => {
+                if (!saveData.encryptedUsbOwned) return;
+                const curLoaded = saveData.encryptedUsbUsdLoaded ?? 0;
+                const room = Math.max(0, HIDDEN_QUEST_THRESHOLDS.encryptedUsbMaxUsd - curLoaded);
+                const add = Math.min(room, Math.max(0, usdAmt));
+                if (add <= 0) return;
+                updateSave({ encryptedUsbUsdLoaded: curLoaded + add });
+                addFeedMessage(`💾 Loaded $${add.toLocaleString()} onto Encrypted USB (${curLoaded + add}/$30,000). Plug into Office Server Room!`);
+              }}
+              onBuyBtcMiner={() => {
+                const usdBal = saveData.usdBalance ?? 0;
+                const cost = HIDDEN_QUEST_THRESHOLDS.btcMinerCostUsd;
+                if (usdBal < cost || saveData.btcMinerOwned) return;
+                updateSave({
+                  usdBalance: usdBal - cost,
+                  btcMinerOwned: true,
+                  btcMinerLastClaimDay: saveData.dayNumber || gameState.dayNumber || 1,
+                });
+                addFeedMessage('⛏️ Installed Legal BTC Mining Rig via Wire Cole\'s Mining Friend ($18,500)!');
+              }}
+              onClaimBtcMiner={() => {
+                const curDay = saveData.dayNumber || gameState.dayNumber || 1;
+                if (!saveData.btcMinerOwned || curDay - (saveData.btcMinerLastClaimDay ?? 0) < 30) return;
+                const payout = 200 + Math.floor(Math.random() * 221);
+                updateSave({
+                  usdBalance: (saveData.usdBalance ?? 0) + payout,
+                  btcMinerLastClaimDay: curDay,
+                });
+                addFeedMessage(`⛏️ Monthly BTC Mining yield claimed: +$${payout} USD (minus high data & power draw)!`);
+              }}
+              onTriggerCompanyIpo={() => {
+                const val = (saveData.ownedBusinesses?.length || 0) * 1_500_000_000 + bankBalanceNaira;
+                if (!canCompanyIpo(val, Boolean(saveData.companyIpoCompleted))) return;
+                const ipoProceeds = 2_500_000_000;
+                const nextBank = bankBalanceNaira + ipoProceeds;
+                updateSave({ companyIpoCompleted: true, bankBalanceNaira: nextBank });
+                setGameState((prev) => ({ ...prev, bankBalanceNaira: nextBank }));
+                addFeedMessage('📈 COMPANY IPO COMPLETE! Listed on NGX at ₦10B+ valuation (+₦2.5B proceeds)!');
               }}
               {...laptopEcosystemProps}
             />

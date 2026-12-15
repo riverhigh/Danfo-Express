@@ -196,6 +196,19 @@ interface LaptopOSModalProps {
   hotelOrOfficeLabel?: string;
   hasImportLicense?: boolean;
   onBuyImportLicense?: (payFrom: 'BANK' | 'WALLET') => { ok: boolean; msg: string };
+  nt5TabletOwned?: boolean;
+  nt5TabletEtaDay?: number;
+  onOrderNt5Tablet?: (tierId: 'CARGO_30D' | 'EXPRESS_15D') => void;
+  encryptedUsbOwned?: boolean;
+  encryptedUsbUsdLoaded?: number;
+  btcMinerOwned?: boolean;
+  btcMinerLastClaimDay?: number;
+  companyIpoCompleted?: boolean;
+  onBuyEncryptedUsb?: () => void;
+  onLoadEncryptedUsb?: (usdAmt: number) => void;
+  onBuyBtcMiner?: () => void;
+  onClaimBtcMiner?: () => void;
+  onTriggerCompanyIpo?: () => void;
 }
 
 type DesktopAppId = 'FRAUD' | 'STORE' | 'DARKWEB' | 'RAMAZON' | 'COVER' | 'WALLET';
@@ -304,6 +317,19 @@ export const LaptopOSModal: React.FC<LaptopOSModalProps> = ({
   hotelOrOfficeLabel,
   hasImportLicense = false,
   onBuyImportLicense,
+  nt5TabletOwned = false,
+  nt5TabletEtaDay = 0,
+  onOrderNt5Tablet,
+  encryptedUsbOwned = false,
+  encryptedUsbUsdLoaded = 0,
+  btcMinerOwned = false,
+  btcMinerLastClaimDay = 0,
+  companyIpoCompleted = false,
+  onBuyEncryptedUsb,
+  onLoadEncryptedUsb,
+  onBuyBtcMiner,
+  onClaimBtcMiner,
+  onTriggerCompanyIpo,
 }) => {
   const isHackedRig = laptopTier === 'HACKED_RIG';
   const activeBurnRatePerMin = isHackedRig
@@ -2002,6 +2028,41 @@ export const LaptopOSModal: React.FC<LaptopOSModalProps> = ({
 
                 {/* ── APP 4: RAMAZON BTC STOREFRONT ── */}
                 {section === 'RAMAZON' && (
+                  <div className="space-y-4">
+                    <div className="p-4 rounded-xl bg-gradient-to-r from-indigo-950/75 to-slate-900/90 border border-indigo-400/35 space-y-2.5">
+                      <div className="flex items-center justify-between gap-2">
+                        <div>
+                          <div className="text-xs font-black text-indigo-300 uppercase">NT5 Pro Trading Tablet ($9,000 Base)</div>
+                          <div className="text-[11px] text-slate-300">
+                            Portable Forex, Gold/Silver &amp; FX terminal usable anywhere on the Lagos map.
+                          </div>
+                        </div>
+                        {nt5TabletOwned ? (
+                          <span className="px-2.5 py-1 rounded-lg bg-emerald-500/20 text-emerald-300 text-[10px] font-bold">DELIVERED ✓</span>
+                        ) : nt5TabletEtaDay > dayNumber ? (
+                          <span className="px-2.5 py-1 rounded-lg bg-amber-500/20 text-amber-300 text-[10px] font-mono font-bold">
+                            ETA: {nt5TabletEtaDay - dayNumber} days
+                          </span>
+                        ) : null}
+                      </div>
+                      {!nt5TabletOwned && nt5TabletEtaDay <= dayNumber && onOrderNt5Tablet && (
+                        <div className="grid grid-cols-1 sm:grid-cols-2 gap-2">
+                          {NT5_TABLET_SHIPPING_OPTIONS.map((opt) => (
+                            <button
+                              key={opt.id}
+                              type="button"
+                              onClick={() => onOrderNt5Tablet(opt.id)}
+                              className="p-2.5 rounded-xl bg-slate-950/80 hover:bg-indigo-950/70 border border-indigo-400/30 text-left cursor-pointer transition"
+                            >
+                              <div className="text-xs font-bold text-white">{opt.label} ({opt.days}d)</div>
+                              <div className="text-[10px] font-mono text-indigo-300">
+                                +${opt.feeUsd.toLocaleString()} shipping · Total ${opt.totalUsd.toLocaleString()} USD
+                              </div>
+                            </button>
+                          ))}
+                        </div>
+                      )}
+                    </div>
                   <RamazonStoreView
                     hasInternet={hasInternet}
                     dayNumber={dayNumber}
@@ -2036,11 +2097,82 @@ export const LaptopOSModal: React.FC<LaptopOSModalProps> = ({
                     hasImportLicense={hasImportLicense}
                     onBuyImportLicense={onBuyImportLicense}
                   />
+                  </div>
                 )}
 
                 {/* ── APP 5: LFCC AUDIT SHIELD ── */}
                 {section === 'COVER' && (
                   <div className="space-y-4">
+                    {(() => {
+                      const qStatus = getWireHiddenQuestStatus(wireColeTotalUsdTraded);
+                      const estValuation = ownedBusinesses.length * 1_500_000_000 + bankBalanceNaira;
+                      return (
+                        <div className="p-4 rounded-xl bg-slate-900/75 border border-amber-400/30 space-y-3">
+                          <div className="text-xs font-black text-amber-300 uppercase">
+                            Wire Cole Hidden Milestones · Crypto Miner · Company IPO
+                          </div>
+                          <div className="grid grid-cols-1 md:grid-cols-3 gap-2.5 text-xs">
+                            <div className="p-3 rounded-xl bg-slate-950/80 border border-white/10 space-y-1.5">
+                              <div className="font-bold text-white">1. Encrypted USB (₦280k)</div>
+                              <div className="text-[10px] text-slate-400">
+                                {qStatus.canBuyEncryptedUsb
+                                  ? `Unlocked ($20k+ Wire) · Loaded $${encryptedUsbUsdLoaded.toLocaleString()}/$30k`
+                                  : 'Locked: Reach $20,000 Wire Cole deals'}
+                              </div>
+                              {qStatus.canBuyEncryptedUsb && !encryptedUsbOwned && onBuyEncryptedUsb && (
+                                <button type="button" onClick={onBuyEncryptedUsb} className="w-full py-1.5 rounded-lg bg-amber-400 text-slate-950 font-bold text-[10px] cursor-pointer">
+                                  Buy USB (₦280,000)
+                                </button>
+                              )}
+                              {encryptedUsbOwned && onLoadEncryptedUsb && (
+                                <button type="button" onClick={() => onLoadEncryptedUsb(5000)} className="w-full py-1.5 rounded-lg bg-emerald-500 text-slate-950 font-bold text-[10px] cursor-pointer">
+                                  Load +$5,000 to USB
+                                </button>
+                              )}
+                            </div>
+                            <div className="p-3 rounded-xl bg-slate-950/80 border border-white/10 space-y-1.5">
+                              <div className="font-bold text-white">2. Legal BTC Miner ($200–$420/mo)</div>
+                              <div className="text-[10px] text-slate-400">
+                                {qStatus.miningFriendIntroduced
+                                  ? 'Wire Cole introduced his Crypto Mining Friend!'
+                                  : 'Locked: Reach $300,000 Wire Cole trades'}
+                              </div>
+                              {qStatus.miningFriendIntroduced && !btcMinerOwned && onBuyBtcMiner && (
+                                <button type="button" onClick={onBuyBtcMiner} className="w-full py-1.5 rounded-lg bg-sky-400 text-slate-950 font-bold text-[10px] cursor-pointer">
+                                  Buy Miner ($18,500 USD)
+                                </button>
+                              )}
+                              {btcMinerOwned && onClaimBtcMiner && (
+                                <button
+                                  type="button"
+                                  disabled={dayNumber - btcMinerLastClaimDay < 30}
+                                  onClick={onClaimBtcMiner}
+                                  className="w-full py-1.5 rounded-lg bg-emerald-500 disabled:bg-slate-700 text-slate-950 font-bold text-[10px] cursor-pointer"
+                                >
+                                  {dayNumber - btcMinerLastClaimDay < 30 ? `Next Yield: ${30 - (dayNumber - btcMinerLastClaimDay)}d` : 'Claim Monthly BTC'}
+                                </button>
+                              )}
+                            </div>
+                            <div className="p-3 rounded-xl bg-slate-950/80 border border-white/10 space-y-1.5">
+                              <div className="font-bold text-white">3. Company IPO (₦10B+)</div>
+                              <div className="text-[10px] text-slate-400">
+                                Est. Valuation: ₦{(estValuation / 1_000_000_000).toFixed(2)}B
+                              </div>
+                              {onTriggerCompanyIpo && (
+                                <button
+                                  type="button"
+                                  disabled={companyIpoCompleted || estValuation < 10_000_000_000}
+                                  onClick={onTriggerCompanyIpo}
+                                  className="w-full py-1.5 rounded-lg bg-indigo-500 disabled:bg-slate-700 text-white font-bold text-[10px] cursor-pointer"
+                                >
+                                  {companyIpoCompleted ? 'IPO Listed on NGX ✓' : 'Launch ₦10B IPO (+₦2.5B)'}
+                                </button>
+                              )}
+                            </div>
+                          </div>
+                        </div>
+                      );
+                    })()}
                     <div className="grid grid-cols-1 md:grid-cols-3 gap-3">
                       <div className="p-4 rounded-xl bg-slate-900/65 border border-white/10">
                         <div className="text-xs text-slate-400">Clean Bank Allowance</div>
