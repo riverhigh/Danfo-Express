@@ -530,6 +530,11 @@ interface ThreeDrivingSimulatorProps {
   onTalkMuiloxNpc?: (npc: MuiloxLoungeNpc) => void;
   onOpenChurch?: () => void;
   ownedPoloHorseIds?: string[];
+  ownedMjiDroneId?: string | null;
+  requestedDroneLaunchNonce?: number;
+  hasPortableSolarPanel?: boolean;
+  portableSolarGenCharges?: number;
+  onConsumePortableSolarGenCharge?: () => boolean;
   onWorkSideStreetCorner?: (
     districtId: string,
     districtName: string,
@@ -956,6 +961,11 @@ export const ThreeDrivingSimulator: React.FC<ThreeDrivingSimulatorProps> = ({
   onDiscoverLandmark,
   solarPackageId = null,
   hasPortableSolarGen = false,
+  ownedMjiDroneId = null,
+  requestedDroneLaunchNonce = 0,
+  hasPortableSolarPanel = false,
+  portableSolarGenCharges = 0,
+  onConsumePortableSolarGenCharge,
   solarBatteryPercent = 100,
   solarBatteryCount = 0,
   graphicsQuality = 'MEDIUM_30FPS',
@@ -4553,7 +4563,7 @@ export const ThreeDrivingSimulator: React.FC<ThreeDrivingSimulatorProps> = ({
       return;
     }
     if (simRef.current.isSteppedDown) {
-      const walkPos = engineRef.current?.getWalkPosition();
+      const walkPos = engineRef.current?.getDriverWalkPos();
       if (walkPos) {
         const distFromVeh = Math.hypot(
           walkPos.x - simRef.current.laneOffset,

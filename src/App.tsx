@@ -441,6 +441,7 @@ import {
   FREIGHT_SHIP_MAP,
   APAPA_BULK_CARGO_TIERS,
   getImportedItemHomeEffect,
+  LAGOS_HOTELS,
 } from './game/economyData';
 import {
   Trophy,
@@ -20156,7 +20157,6 @@ export default function App() {
             }}
             onLaunchMjiDrone={() => setDroneLaunchNonce((n) => n + 1)}
             hasPortableSolarPanel={Boolean(saveData.hasPortableSolarPanel)}
-            hasPortableSolarGen={Boolean(saveData.hasPortableSolarGen)}
             portableSolarGenCharges={saveData.portableSolarGenCharges ?? 0}
             onBuyPortableSolarGear={(kind) => {
               const cost = kind === 'PANEL' ? 450_000 : 1_250_000;
@@ -22598,7 +22598,6 @@ export default function App() {
             }}
             onLaunchMjiDrone={() => setDroneLaunchNonce((n) => n + 1)}
             hasPortableSolarPanel={Boolean(saveData.hasPortableSolarPanel)}
-            hasPortableSolarGen={Boolean(saveData.hasPortableSolarGen)}
             portableSolarGenCharges={saveData.portableSolarGenCharges ?? 0}
             onBuyPortableSolarGear={(kind) => {
               const cost = kind === 'PANEL' ? 450_000 : 1_250_000;
@@ -23361,7 +23360,7 @@ export default function App() {
               const hSpec = LAGOS_HOTELS.find((h) => h.id === isHotel2DOpen);
               setIsHotel2DOpen(null);
               if (hSpec) {
-                useDanfoStore.getState().setPlayerPosition(hSpec.x, hSpec.z);
+                useDanfoStore.getState().updateTelemetry({ playerX: hSpec.x, playerZ: hSpec.z });
               }
               if (gameState.screen !== 'SHIFT_ACTIVE') {
                 handleStartShift(false);

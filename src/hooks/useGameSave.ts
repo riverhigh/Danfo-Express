@@ -116,7 +116,6 @@ export interface SaveData {
   lastCharityDonateDay?: number;
   ownedMjiDroneId?: string | null;
   hasPortableSolarPanel?: boolean;
-  hasPortableSolarGen?: boolean;
   portableSolarGenCharges?: number;
   gymMainlandExpiryDay?: number;
   gymIslandExpiryDay?: number;
@@ -491,7 +490,6 @@ export const DEFAULT_SAVE: SaveData = {
   lastCharityDonateDay: 0,
   ownedMjiDroneId: null,
   hasPortableSolarPanel: false,
-  hasPortableSolarGen: false,
   portableSolarGenCharges: 0,
   gymMainlandExpiryDay: 0,
   gymIslandExpiryDay: 0,
@@ -855,7 +853,6 @@ function normalizeSave(raw: any): SaveData {
         : 0,
     ownedMjiDroneId: typeof parsed.ownedMjiDroneId === 'string' ? parsed.ownedMjiDroneId : null,
     hasPortableSolarPanel: Boolean(parsed.hasPortableSolarPanel),
-    hasPortableSolarGen: Boolean(parsed.hasPortableSolarGen),
     portableSolarGenCharges:
       typeof parsed.portableSolarGenCharges === 'number' && Number.isFinite(parsed.portableSolarGenCharges)
         ? Math.max(0, Math.min(4, Math.round(parsed.portableSolarGenCharges)))
@@ -868,7 +865,7 @@ function normalizeSave(raw: any): SaveData {
       typeof parsed.gymIslandExpiryDay === 'number' && Number.isFinite(parsed.gymIslandExpiryDay)
         ? Math.max(0, Math.round(parsed.gymIslandExpiryDay))
         : 0,
-    ownedPoloHorseIds: Array.isArray(parsed.ownedPoloHorseIds) ? parsed.ownedPoloHorseIds.filter((x): x is string => typeof x === 'string') : [],
+    ownedPoloHorseIds: Array.isArray(parsed.ownedPoloHorseIds) ? parsed.ownedPoloHorseIds.filter((x: unknown): x is string => typeof x === 'string') : [],
     needsEndOfDayDeposit: Boolean(parsed.needsEndOfDayDeposit),
     lastPlayedAt: typeof parsed.lastPlayedAt === 'string' && parsed.lastPlayedAt ? parsed.lastPlayedAt : new Date().toISOString(),
     worldMinutes:

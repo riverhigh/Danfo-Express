@@ -27,6 +27,8 @@ export interface IkoyiPenthouseModalProps {
   onBuyPenthouse: () => void;
   onHireDomesticStaff: (staffId: string, salaryNaira: number) => void;
   onSendCookShopping: (selectedIds: string[], totalNaira: number) => void;
+  ownedPoloHorseIds?: string[];
+  onBuyPoloHorse?: (horseId: string, priceNaira: number, name: string) => void;
 }
 
 export const IkoyiPenthouseModal: React.FC<IkoyiPenthouseModalProps> = ({
@@ -40,6 +42,8 @@ export const IkoyiPenthouseModal: React.FC<IkoyiPenthouseModalProps> = ({
   onBuyPenthouse,
   onHireDomesticStaff,
   onSendCookShopping,
+  ownedPoloHorseIds = [],
+  onBuyPoloHorse,
 }) => {
   const [floor, setFloor] = useState<'GROUND' | 'TOP_PENTHOUSE' | 'ROOFTOP_POOL'>('GROUND');
   const [selectedGroceries, setSelectedGroceries] = useState<string[]>(['g-rice', 'g-stew']);

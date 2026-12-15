@@ -281,6 +281,8 @@ export class ThreeDrivingEngine {
   private pendingCollisionMessage: string | null = null;
   private tollGateBoomPivots: THREE.Group[] = [];
   public lekkiTollPaidForPass: boolean = false;
+  private muiloxSlideGateGroup: THREE.Group | null = null;
+  private muiloxGateOpen: boolean = false;
   private parkedNeighborCarBoxes: Array<{ minX: number; maxX: number; minZ: number; maxZ: number }> = [];
   private businessWallBoxes: Array<{ minX: number; maxX: number; minZ: number; maxZ: number; label: string }> = [];
   private droneState = { active: false, x: 0, y: 18, z: 0, yaw: 0 };
@@ -18440,7 +18442,7 @@ export class ThreeDrivingEngine {
         // Elevated Upper-Deck Railway Platform linked to Pedestrian Skybridge (y = 8.45m)
         const upperRailDeck = new THREE.Mesh(new THREE.BoxGeometry(6.5, 0.45, 76), platformConcreteMat);
         upperRailDeck.position.set(-29.0, 8.2, 0);
-        const upperRailRoof = new THREE.Mesh(new THREE.BoxGeometry(7.2, 0.25, 78), canopyGlassMat);
+        const upperRailRoof = new THREE.Mesh(new THREE.BoxGeometry(7.2, 0.25, 78), new THREE.MeshStandardMaterial({ color: 0x38bdf8, transparent: true, opacity: 0.45 }));
         upperRailRoof.position.set(-29.0, 12.2, 0);
         group.add(upperRailDeck, upperRailRoof);
 
@@ -36943,9 +36945,7 @@ export class ThreeDrivingEngine {
       // 2 Friendly NPC Neighbors strolling outside each Safehouse Estate
       [-6.2, 6.2].forEach((nz, nIdx) => {
         const neighborNpc = buildStylizedHuman({
-          shirtColor: nIdx === 0 ? 0x0ea5e9 : 0xf97316,
-          pantsColor: 0x1e293b,
-          skinColor: nIdx === 0 ? 0x5c341f : 0x3b2214,
+          gender: nIdx === 0 ? 'MALE' : 'FEMALE',
           lightweight: true,
         });
         neighborNpc.position.set(apronLocalX + roadFaceSign * 3.8, 0.04, nz);
