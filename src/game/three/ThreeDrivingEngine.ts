@@ -11925,7 +11925,7 @@ export class ThreeDrivingEngine {
     // Overhead Entrance Gate & Gantry
     [-18, 18].forEach((pz) => {
       const pillar = new THREE.Mesh(new THREE.BoxGeometry(1.6, 8.8, 1.6), greenGateMat);
-      pillar.position.set(111.5, 4.4, pz);
+      pillar.position.set(129.5, 4.4, pz);
       refGroup.add(pillar);
     });
     const gateSignTex = createSignboardTexture(
@@ -11937,7 +11937,7 @@ export class ThreeDrivingEngine {
       new THREE.BoxGeometry(0.6, 2.8, 38),
       new THREE.MeshStandardMaterial({ map: gateSignTex, roughness: 0.25 })
     );
-    gateHeader.position.set(111.5, 7.6, 0);
+    gateHeader.position.set(129.5, 7.6, 0);
     refGroup.add(gateHeader);
 
     // 2. Massive White Crude & Fuel Storage Tanks with BANGOTE REFINERY Labels
@@ -12141,8 +12141,8 @@ export class ThreeDrivingEngine {
 
       // Beach Car Park & Boardwalk Streetlights
       beachLampSpecs.push(
-        { x: 112.0, y: 0.032, z: beach.parkZ - 15, armDir: 1, poolX: 120.0, poolZ: beach.parkZ - 15, wide: true },
-        { x: 112.0, y: 0.032, z: beach.parkZ + 15, armDir: 1, poolX: 120.0, poolZ: beach.parkZ + 15, wide: true },
+        { x: 128.5, y: 0.032, z: beach.parkZ - 15, armDir: 1, poolX: 135.5, poolZ: beach.parkZ - 15, wide: true },
+        { x: 128.5, y: 0.032, z: beach.parkZ + 15, armDir: 1, poolX: 135.5, poolZ: beach.parkZ + 15, wide: true },
         { x: 137.0, y: 0.032, z: beach.parkZ - 12, armDir: -1, poolX: 129.5, poolZ: beach.parkZ - 12, wide: true },
         { x: 137.0, y: 0.032, z: beach.parkZ + 12, armDir: -1, poolX: 129.5, poolZ: beach.parkZ + 12, wide: true },
         { x: 144.0, y: 0.085, z: beach.parkZ - 8.5, armDir: 1, poolX: 149.0, poolZ: beach.parkZ - 8.5, wide: false },
