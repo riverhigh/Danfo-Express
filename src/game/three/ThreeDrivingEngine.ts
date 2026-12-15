@@ -677,6 +677,8 @@ export class ThreeDrivingEngine {
     } catch {}
   };
   private isSoftwareGl: boolean = false;
+  private isRealAndroid: boolean =
+    typeof navigator !== 'undefined' && /Android/i.test(navigator.userAgent);
   private isAndroid: boolean =
     typeof navigator !== 'undefined' &&
     (/Android|iPhone|iPad|iPod|Mobile/i.test(navigator.userAgent) ||
@@ -1300,7 +1302,7 @@ export class ThreeDrivingEngine {
       antialias: !this.isAndroid && this.graphicsQuality !== 'LOW_24FPS',
       alpha: false,
       powerPreference:
-        this.isAndroid || this.graphicsQuality === 'LOW_24FPS' ? 'default' : 'high-performance',
+        this.isRealAndroid ? 'high-performance' : this.isAndroid || this.graphicsQuality === 'LOW_24FPS' ? 'default' : 'high-performance',
     };
     try {
       this.renderer = new THREE.WebGLRenderer(rendererOpts);
@@ -1335,15 +1337,19 @@ export class ThreeDrivingEngine {
         ? 1
         : Math.min(
             window.devicePixelRatio || 1,
-            this.isAndroid ? Math.min(1.15, qCfgInit.maxPixelRatio) : qCfgInit.maxPixelRatio
+            this.isRealAndroid
+              ? Math.min(0.95, qCfgInit.maxPixelRatio)
+              : this.isAndroid
+                ? Math.min(1.15, qCfgInit.maxPixelRatio)
+                : qCfgInit.maxPixelRatio
           )
     );
     this.renderer.setSize(width, height);
     this.renderer.clear();
-    this.renderer.toneMapping = THREE.ACESFilmicToneMapping;
+    this.renderer.toneMapping = this.isRealAndroid ? THREE.NoToneMapping : THREE.ACESFilmicToneMapping;
     this.renderer.toneMappingExposure = 1.16;
-    this.renderer.shadowMap.enabled = Boolean(qCfgInit.shadowsEnabled && !this.isSoftwareGl);
-    this.renderer.shadowMap.type = THREE.PCFSoftShadowMap;
+    this.renderer.shadowMap.enabled = Boolean(qCfgInit.shadowsEnabled && !this.isSoftwareGl && !this.isRealAndroid);
+    this.renderer.shadowMap.type = this.isAndroid ? THREE.BasicShadowMap : THREE.PCFSoftShadowMap;
     this.renderer.domElement.addEventListener('webglcontextlost', this.onWebglContextLost);
     this.renderer.domElement.addEventListener('webglcontextrestored', this.onWebglContextRestored);
     container.appendChild(this.renderer.domElement);
@@ -17435,11 +17441,15 @@ export class ThreeDrivingEngine {
         ? 1
         : Math.min(
             window.devicePixelRatio || 1,
-            this.isAndroid ? Math.min(1.25, cfg.maxPixelRatio) : cfg.maxPixelRatio
+            this.isRealAndroid
+              ? Math.min(1.0, cfg.maxPixelRatio)
+              : this.isAndroid
+                ? Math.min(1.25, cfg.maxPixelRatio)
+                : cfg.maxPixelRatio
           );
       this.renderer.setPixelRatio(targetPr);
-      this.renderer.shadowMap.enabled = shadowsActive;
-      this.renderer.shadowMap.needsUpdate = shadowsActive;
+      this.renderer.shadowMap.enabled = shadowsActive && !this.isRealAndroid;
+      this.renderer.shadowMap.needsUpdate = shadowsActive && !this.isRealAndroid;
       this.onResize();
     }
     if (this.camera) {
@@ -32996,7 +33006,11 @@ export class ThreeDrivingEngine {
           : this.graphicsQuality === 'HIGH_45FPS'
             ? 4
             : 8;
-      const baseCadence = this.isAndroid || this.isSoftwareGl ? Math.max(8, presetMirrorCadence + 2) : presetMirrorCadence;
+      const baseCadence = this.isRealAndroid
+        ? Math.max(16, presetMirrorCadence + 8)
+        : this.isAndroid || this.isSoftwareGl
+          ? Math.max(8, presetMirrorCadence + 2)
+          : presetMirrorCadence;
       const speedCadence = Math.abs(speedKmH) < 1.0 ? Math.max(12, baseCadence * 2) : baseCadence;
       const rearCadence = Math.min(30, speedCadence + this.rearMirrorSlowStrikeCount * 3);
       if (this.mirrorRenderTick % rearCadence === 0) {
