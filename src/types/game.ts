@@ -1144,6 +1144,18 @@ export interface CivilRegistryDocument {
   expiresDay: number | null;
 }
 
+export interface WalletDebitCard {
+  id: string;
+  bankName: string;
+  network: 'VERVE' | 'MASTERCARD' | 'VISA';
+  last4: string;
+  holderName: string;
+  expiryLabel: string;
+  colorHex: string;
+  issuedDay: number;
+  frozen?: boolean;
+}
+
 export interface CivilRegistryState {
   birthCertificate: CivilRegistryDocument | null;
   nin: CivilRegistryDocument | null;

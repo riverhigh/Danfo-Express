@@ -1216,7 +1216,35 @@ export const CommercialInterior2D: React.FC<CommercialInterior2DProps> = ({
         [counter]
       );
 
+      if (isBokuaa) {
+        // Supermarket Illuminated Glass Drink Coolers along back wall + Checkout Conveyor
+        const coolerBodyMat = trackMat(new THREE.MeshStandardMaterial({ color: 0x0f172a, roughness: 0.35 }));
+        const coolerGlassMat = trackMat(new THREE.MeshStandardMaterial({ color: 0xbae6fd, emissive: 0x0284c7, emissiveIntensity: 0.45, roughness: 0.12 }));
+        for (let c = 0; c < 3; c++) {
+          const cx = -5.4 + c * 2.4;
+          const cooler = new THREE.Mesh(trackGeo(new THREE.BoxGeometry(2.0, 2.3, 0.85)), coolerBodyMat);
+          cooler.position.set(cx, 1.15, -5.9);
+          const glassFront = new THREE.Mesh(trackGeo(new THREE.BoxGeometry(1.75, 1.85, 0.08)), coolerGlassMat);
+          glassFront.position.set(cx, 1.2, -5.46);
+          scene.add(cooler, glassFront);
+        }
+      }
       if (isYokoya) {
+        // Restaurant Steaming Food Warmer Serving Bar
+        const warmerBar = new THREE.Mesh(
+          trackGeo(new THREE.BoxGeometry(3.6, 0.95, 0.95)),
+          trackMat(new THREE.MeshStandardMaterial({ color: 0x7c2d12, roughness: 0.4 }))
+        );
+        warmerBar.position.set(0.2, 0.475, -5.5);
+        scene.add(warmerBar);
+        for (let pt = 0; pt < 3; pt++) {
+          const tray = new THREE.Mesh(
+            trackGeo(new THREE.BoxGeometry(0.85, 0.14, 0.55)),
+            trackMat(new THREE.MeshStandardMaterial({ color: 0xe2e8f0, emissive: 0xf97316, emissiveIntensity: 0.25, metalness: 0.7 }))
+          );
+          tray.position.set(-0.8 + pt * 1.0, 0.98, -5.5);
+          scene.add(tray);
+        }
         // Dining tables + clickable chairs + hand-wash sink
         for (let t = 0; t < 2; t++) {
           const tx = -5.6 + t * 4.2;

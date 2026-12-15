@@ -99,6 +99,7 @@ import {
   PumpFuelKind,
   PumpTargetKind,
   RikanoTankCapacityLiters,
+  WalletDebitCard,
 } from './types/game';
 import {
   MARKET_ASSET_MAP,
@@ -352,6 +353,7 @@ const ThreeDrivingSimulator = lazyNamed(
 );
 const PhoneModal = lazyNamed(() => import('./components/PhoneModal'), 'PhoneModal');
 const InventoryModal = lazyNamed(() => import('./components/InventoryModal'), 'InventoryModal');
+const WalletModal = lazyNamed(() => import('./components/WalletModal'), 'WalletModal');
 const MainMap = lazyNamed(() => import('./components/MainMap'), 'MainMap');
 const AjoApp = lazyNamed(() => import('./components/SavingsSystems'), 'AjoApp');
 const KoloSystem = lazyNamed(() => import('./components/SavingsSystems'), 'KoloSystem');
@@ -1498,6 +1500,7 @@ export default function App() {
   const [phoneInitialApp, setPhoneInitialApp] = useState<PhoneApp | undefined>(undefined);
   const [requestedOffice2DId, setRequestedOffice2DId] = useState<string | null>(null);
   const [isInventoryOpen, setIsInventoryOpen] = useState<boolean>(false);
+  const [isWalletModalOpen, setIsWalletModalOpen] = useState<boolean>(false);
   const [isMapOpen, setIsMapOpen] = useState<boolean>(false);
   const [isKoloOpen, setIsKoloOpen] = useState<boolean>(false);
   const [isAjoOpen, setIsAjoOpen] = useState<boolean>(false);
@@ -5363,6 +5366,7 @@ export default function App() {
     isBankModalOpen ||
     isHome2DOpen ||
     isInventoryOpen ||
+    isWalletModalOpen ||
     isMapOpen ||
     isPhoneOpen ||
     isConductorModalOpen ||
@@ -8838,6 +8842,64 @@ export default function App() {
     [saveData.supplierTrust, saveData.kushGrams, saveData.drugInventory, saveData.homeStorageBoxes, saveData.dayNumber, saveData.financeLogs, walletNaira, gameState.dayNumber, updateSave, addFeedMessage]
   );
 
+  const handleIssueDebitCard = useCallback(
+    (bankName: string, network: WalletDebitCard['network'], colorHex: string): { ok: boolean; msg: string } => {
+      const existing = saveData.walletDebitCards || [];
+      if (existing.length >= 2) {
+        return { ok: false, msg: 'Wallet limit reached: max 2 bank debit cards allowed.' };
+      }
+      if (existing.some((c) => c.bankName === bankName)) {
+        return { ok: false, msg: `You already hold a ${bankName} debit card.` };
+      }
+      const fee = 1500;
+      if (bankBalanceNaira < fee && walletNaira < fee) {
+        return { ok: false, msg: 'Insufficient funds (₦1,500 card issuance fee).' };
+      }
+      const useBank = bankBalanceNaira >= fee;
+      const newCard: WalletDebitCard = {
+        id: `card-${Date.now()}`,
+        bankName,
+        network,
+        last4: String(1000 + Math.floor(Math.random() * 9000)),
+        holderName: saveData.playerName || 'Lagos Driver',
+        expiryLabel: '12/29',
+        colorHex,
+        issuedDay: saveData.dayNumber || 1,
+        frozen: false,
+      };
+      const nextCards = [...existing, newCard];
+      updateSave({
+        walletDebitCards: nextCards,
+        ...(useBank ? { bankBalanceNaira: bankBalanceNaira - fee } : { walletNaira: walletNaira - fee }),
+      });
+      if (!useBank) {
+        setGameState((prev) => ({ ...prev, walletNaira: Math.max(0, prev.walletNaira - fee) }));
+      }
+      addFeedMessage(`💳 Issued ${bankName} (${network}) Debit Card •••• ${newCard.last4}!`);
+      return { ok: true, msg: `${bankName} card •••• ${newCard.last4} added to your Wallet!` };
+    },
+    [saveData.walletDebitCards, saveData.playerName, saveData.dayNumber, bankBalanceNaira, walletNaira, updateSave, addFeedMessage]
+  );
+
+  const handleToggleFreezeDebitCard = useCallback(
+    (cardId: string) => {
+      const next = (saveData.walletDebitCards || []).map((c) =>
+        c.id === cardId ? { ...c, frozen: !c.frozen } : c
+      );
+      updateSave({ walletDebitCards: next });
+    },
+    [saveData.walletDebitCards, updateSave]
+  );
+
+  const handleRemoveDebitCard = useCallback(
+    (cardId: string) => {
+      const next = (saveData.walletDebitCards || []).filter((c) => c.id !== cardId);
+      updateSave({ walletDebitCards: next });
+      addFeedMessage('🗑️ Removed debit card from your Wallet.');
+    },
+    [saveData.walletDebitCards, updateSave, addFeedMessage]
+  );
+
   const handleWorkSideStreetCorner = useCallback(
     (
       districtId: string,
@@ -8845,14 +8907,17 @@ export default function App() {
       hours: 1 | 3,
       roadTier?: number
     ): { ok: boolean; busted?: boolean; gramsSold: number; earnedNaira: number; msg: string } => {
-      if (typeof roadTier === 'number' && roadTier !== 2) {
-        const msg = 'Corner dealing is ONLY allowed on Tier 2 Residential Streets & Closes — blocked on Tier 3 feeders and Tier 4 main expressways!';
+      if (typeof roadTier === 'number' && roadTier !== 2 && roadTier !== 1) {
+        const msg = 'Corner dealing is ONLY allowed on Residential Streets & Closes — blocked on Tier 3 feeders and Tier 4 main expressways!';
         addFeedMessage(`⛔ ${msg}`);
         return { ok: false, gramsSold: 0, earnedNaira: 0, msg };
       }
       const heldKush = saveData.kushGrams ?? 0;
-      if (heldKush <= 0) {
-        const msg = 'No Kush stash left! Text Alhaji Musa in Contacts to re-up bulk grams.';
+      const bagDrugs = { ...(saveData.drugInventory || {}) } as Partial<Record<DrugItemId, number>>;
+      const heldBagUnits = Object.values(bagDrugs).reduce((sum, n) => sum + (n || 0), 0);
+      const totalHeld = heldKush + heldBagUnits;
+      if (totalHeld <= 0) {
+        const msg = 'No stash on hand! Buy or re-up stash first before working a corner.';
         addFeedMessage(`⚠️ ${msg}`);
         return { ok: false, gramsSold: 0, earnedNaira: 0, msg };
       }
@@ -8871,7 +8936,7 @@ export default function App() {
       const minSales = (hours === 1 ? 1 : 1) + repBonusMin;
       const maxSales = (hours === 1 ? 4 : 6) + repBonusMax;
       const rolledSales = minSales + Math.floor(Math.random() * Math.max(1, maxSales - minSales + 1));
-      const gramsSold = Math.min(heldKush, rolledSales);
+      const gramsSold = Math.min(totalHeld, rolledSales);
       const unitPrice =
         Math.round(
           (KUSH_STREET_SELL_MIN_NGN +
@@ -8938,11 +9003,24 @@ export default function App() {
       }
 
       const nextWallet = walletNaira + earnedNaira;
-      const nextKush = Math.max(0, heldKush - gramsSold);
+      const kushUsed = Math.min(heldKush, gramsSold);
+      const nextKush = Math.max(0, heldKush - kushUsed);
+      let remBagToDeduct = Math.max(0, gramsSold - kushUsed);
+      if (remBagToDeduct > 0) {
+        for (const k of Object.keys(bagDrugs) as DrugItemId[]) {
+          const qty = bagDrugs[k] || 0;
+          if (qty <= 0) continue;
+          const take = Math.min(qty, remBagToDeduct);
+          bagDrugs[k] = qty - take;
+          if ((bagDrugs[k] || 0) <= 0) delete bagDrugs[k];
+          remBagToDeduct -= take;
+          if (remBagToDeduct <= 0) break;
+        }
+      }
       const currentDay = saveData.dayNumber || gameState.dayNumber || 1;
       const saleLog: FinanceLogEntry = {
         id: `fin-kushsell-${Date.now()}`,
-        title: `Corner Flip · ${districtName} (${gramsSold}g Kush)`,
+        title: `Corner Flip · ${districtName} (${gramsSold} units)`,
         amount: earnedNaira,
         kind: 'CREDIT',
         category: 'ILLEGAL',
@@ -8953,6 +9031,7 @@ export default function App() {
       updateSave({
         walletNaira: nextWallet,
         kushGrams: nextKush,
+        drugInventory: bagDrugs,
         cornerDistrictRep: repMap,
         cornerDistrictHeat: heatMap,
         streetHeat: Math.min(100, (saveData.streetHeat ?? 0) + (hours === 3 ? 6 : 3)),
@@ -8970,6 +9049,7 @@ export default function App() {
     },
     [
       saveData.kushGrams,
+      saveData.drugInventory,
       saveData.cornerDistrictRep,
       saveData.cornerDistrictHeat,
       saveData.dayNumber,
@@ -21605,6 +21685,8 @@ export default function App() {
             drivingControlMode={saveData.drivingControlMode || globalDrivingControlMode}
             onChangeDrivingControlMode={(mode: DrivingControlMode) => handleChangeDrivingControlMode(mode)}
             onOpenInventory={() => setIsInventoryOpen(true)}
+            onOpenWallet={() => setIsWalletModalOpen(true)}
+            walletCardCount={(saveData.walletDebitCards || []).length}
             onOpenMap={() => setIsMapOpen(true)}
             onGoHome={handleGoHomeFromDrive}
             onUpdateSave={handleDrivingUpdateSave}
@@ -22576,6 +22658,31 @@ export default function App() {
             </div>
           </div>
         </div>
+      )}
+
+      {/* DRIVER LEATHER WALLET MODAL */}
+      {isWalletModalOpen && (
+        <ErrorBoundary title="Wallet Hiccup" onRecover={() => setIsWalletModalOpen(false)}>
+          <Suspense fallback={null}>
+            <WalletModal
+              isOpen={isWalletModalOpen}
+              onClose={() => setIsWalletModalOpen(false)}
+              playerName={saveData.playerName || 'Lagos Driver'}
+              walletNaira={walletNaira}
+              bankBalanceNaira={bankBalanceNaira}
+              dayNumber={saveData.dayNumber || gameState.dayNumber || 1}
+              civilRegistry={saveData.civilRegistry}
+              debitCards={saveData.walletDebitCards || []}
+              ownedVehicles={saveData.ownedBuses || ['RUSTIC_VAN']}
+              selectedVehicleId={saveData.selectedBusId || 'RUSTIC_VAN'}
+              vehicleMaintenance={saveData.vehicleMaintenance || {}}
+              onIssueDebitCard={handleIssueDebitCard}
+              onToggleFreezeCard={handleToggleFreezeDebitCard}
+              onRemoveDebitCard={handleRemoveDebitCard}
+              onOpenCivilRegistry={() => setIsCivilRegistryOpen(true)}
+            />
+          </Suspense>
+        </ErrorBoundary>
       )}
 
       {/* DRIVER INVENTORY MODAL */}

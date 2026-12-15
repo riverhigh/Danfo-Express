@@ -893,7 +893,7 @@ export function getSmallStreetStatus(
     district: d,
     streetName: matched ? matched.name : d.name,
     roadTier,
-    canDealCorner: roadTier === 2,
+    canDealCorner: roadTier === 2 || roadTier === 1,
     isDeadEnd: matched?.kind === 'DEAD_END',
     distToExitM,
   };

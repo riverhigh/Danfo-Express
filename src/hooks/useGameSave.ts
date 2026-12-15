@@ -24,6 +24,7 @@ import {
   ExportShipmentRecord,
   ExportPayoutTicket,
   CivilRegistryState,
+  WalletDebitCard,
   CivilRegistryDocument,
   DocumentValidityYears,
   PowerBandId,
@@ -191,6 +192,7 @@ export interface SaveData {
   ownedGarageIds?: string[];
   garageStoredVehicles?: Record<string, BusModelId | null>;
   civilRegistry?: CivilRegistryState;
+  walletDebitCards?: WalletDebitCard[];
   discoveredLandmarks?: string[];
   powerBand?: PowerBandId;
   solarPackageId?: string | null;

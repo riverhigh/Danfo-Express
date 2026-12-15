@@ -17,6 +17,7 @@ import {
   Zap,
 } from 'lucide-react';
 import { soundEngine } from '../audio/soundEngine';
+import { DealershipShowroom3D } from './DealershipShowroom3D';
 import {
   DEALERSHIP_SHOWROOMS,
   DEALERSHIP_VEHICLES,
@@ -188,6 +189,7 @@ export const Dealership: React.FC<DealershipProps> = ({
 }) => {
   const hasNpcStaff = officeEmployees.length > 0;
   const [activeDealershipId, setActiveDealershipId] = useState<DealershipId>(initialDealershipId);
+  const [show3DShowroom, setShow3DShowroom] = useState<boolean>(true);
   const [showNpcFeed, setShowNpcFeed] = useState(false);
   const [showResellTab, setShowResellTab] = useState(false);
   const [showIslandDealerTab, setShowIslandDealerTab] = useState(false);
@@ -289,6 +291,24 @@ export const Dealership: React.FC<DealershipProps> = ({
     }, 1700);
   };
 
+  if (show3DShowroom) {
+    const stageVehicles = DEALERSHIP_VEHICLES.filter((v) => v.dealershipId === activeDealershipId);
+    return (
+      <DealershipShowroom3D
+        showroomTitle={activeShowroom.name}
+        vehicles={stageVehicles.length > 0 ? stageVehicles : DEALERSHIP_VEHICLES}
+        ownedVehicles={ownedVehicles}
+        selectedBusId={selectedBusId}
+        walletNaira={walletNaira}
+        bankBalanceNaira={bankBalanceNaira}
+        onSelectCatalogView={() => setShow3DShowroom(false)}
+        onClose={onClose}
+        onPurchase={(v) => handleBuy(v, false)}
+        onEquip={onEquipVehicle}
+      />
+    );
+  }
+
   return (
     <div
       className="fixed inset-0 z-[85] bg-black/94 flex flex-col overflow-hidden"
@@ -316,9 +336,18 @@ export const Dealership: React.FC<DealershipProps> = ({
                     📍 {activeShowroom.locationName}
                   </span>
                 </div>
-                <h1 className="font-black text-base sm:text-xl text-white font-['Bungee'] truncate mt-0.5">
-                  {activeShowroom.name}
-                </h1>
+                <div className="flex items-center gap-2 flex-wrap">
+                  <h1 className="font-black text-base sm:text-xl text-white font-['Bungee'] truncate mt-0.5">
+                    {activeShowroom.name}
+                  </h1>
+                  <button
+                    type="button"
+                    onClick={() => setShow3DShowroom(true)}
+                    className="px-2.5 py-1 rounded-lg bg-amber-400 hover:bg-amber-300 text-stone-950 text-[10px] font-black cursor-pointer"
+                  >
+                    3D Rotating Showroom
+                  </button>
+                </div>
                 <p className="text-xs text-stone-300 truncate">{activeShowroom.tagline}</p>
               </div>
             </div>

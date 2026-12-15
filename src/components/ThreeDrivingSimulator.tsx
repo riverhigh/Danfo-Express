@@ -416,6 +416,8 @@ interface ThreeDrivingSimulatorProps {
   drivingControlMode?: string;
   onChangeDrivingControlMode?: (mode: any) => void;
   onOpenInventory: () => void;
+  onOpenWallet?: () => void;
+  walletCardCount?: number;
   onOpenMap?: () => void;
   onGoHome?: (summary?: ShiftLedgerSummary) => void;
   onUpdateSave?: (updates: any) => void;
@@ -836,6 +838,8 @@ export const ThreeDrivingSimulator: React.FC<ThreeDrivingSimulatorProps> = ({
   drivingControlMode,
   onChangeDrivingControlMode,
   onOpenInventory,
+  onOpenWallet,
+  walletCardCount = 0,
   onOpenMap,
   onGoHome,
   onUpdateSave,
@@ -2925,6 +2929,9 @@ export const ThreeDrivingSimulator: React.FC<ThreeDrivingSimulatorProps> = ({
 
   // HUD Telemetry
   const [hudSpeed, setHudSpeed] = useState<number>(0);
+  const [speedLimiterOn, setSpeedLimiterOn] = useState<boolean>(false);
+  const speedLimiterRef = useRef<boolean>(false);
+  speedLimiterRef.current = speedLimiterOn;
   const [hudRPM, setHudRPM] = useState<number>(0);
   const [hudHeat, setHudHeat] = useState<number>(gameState.bus.heat);
   const [hudFuel, setHudFuel] = useState<number>(gameState.bus.fuelPercent);
@@ -6664,8 +6671,9 @@ export const ThreeDrivingSimulator: React.FC<ThreeDrivingSimulatorProps> = ({
         inp.brake = false;
       }
 
-      // 1. Tight Snappy Steering Input & Fast Return-to-Center Spring ([-100, 100])
-      const steerRate = sim.speed > 55 ? 245 : sim.speed > 25 ? 300 : 350;
+      // 1. Speed-Adaptive Steering Input & High-Speed Return-to-Center Stability ([-100, 100])
+      const steerRate = sim.speed > 140 ? 125 : sim.speed > 95 ? 165 : sim.speed > 55 ? 215 : sim.speed > 25 ? 280 : 340;
+      const centerDamp = sim.speed > 110 ? 22.0 : 16.5;
       if (!isCoopAiDriverActive) {
         if (wheelSteerRef.current.active) {
           sim.steeringAngle = THREE.MathUtils.clamp((wheelSteerRef.current.angleDeg / 135) * 100, -100, 100);
@@ -6674,7 +6682,7 @@ export const ThreeDrivingSimulator: React.FC<ThreeDrivingSimulatorProps> = ({
         } else if (inp.steerRight) {
           sim.steeringAngle = Math.min(100, sim.steeringAngle + steerRate * dt);
         } else {
-          sim.steeringAngle = THREE.MathUtils.damp(sim.steeringAngle, 0, 16.5, dt);
+          sim.steeringAngle = THREE.MathUtils.damp(sim.steeringAngle, 0, centerDamp, dt);
           if (Math.abs(sim.steeringAngle) < 0.25) sim.steeringAngle = 0;
         }
       }
@@ -6702,9 +6710,24 @@ export const ThreeDrivingSimulator: React.FC<ThreeDrivingSimulatorProps> = ({
       const boostAddSpeed = boostTimerRef.current > 0 && !needsFatigued ? 38 : 0;
       const boostAccelMult = boostTimerRef.current > 0 && !needsFatigued ? 2.6 : 1.0;
       const inOshodiMarket = engineRef.current ? engineRef.current.isInOshodiMarket() : false;
+      const activeShortcutNow = engineRef.current ? engineRef.current.getActiveShortcutInfo() : null;
+      const tmbZoneSpeed = engineRef.current ? engineRef.current.getThirdMainlandBridgeZone() : null;
+      const curRoadSpeedLimit =
+        inOshodiMarket ? 26
+        : activeShortcutNow ? 45
+        : tmbZoneSpeed?.zone === 'IKOYI_LINK_BRIDGE' ? 65
+        : tmbZoneSpeed?.zone === 'BRIDGE_SPAN' || tmbZoneSpeed?.zone === 'OWORONSHOKI_RAMP' ? 80
+        : sim.laneOffset >= 45 && sim.distanceTraveled >= 5620 && sim.distanceTraveled <= 7600 ? 70
+        : sim.distanceTraveled >= 7600 ? 120
+        : 100;
       const busTopSpeed = Math.max(70, currentGameState.bus.maxSpeed || 85) * fatigueMult;
       const busBaseAccel = Math.max(20, (currentGameState.bus.acceleration || 18) * 1.45);
-      const effectiveMaxForwardSpeed = inOshodiMarket ? 26 : (busTopSpeed + boostAddSpeed);
+      const rawMaxForwardSpeed = inOshodiMarket ? 26 : (busTopSpeed + boostAddSpeed);
+      const effectiveMaxForwardSpeed = speedLimiterRef.current
+        ? Math.min(rawMaxForwardSpeed, curRoadSpeedLimit)
+        : activeShortcutNow
+        ? Math.min(rawMaxForwardSpeed, 65)
+        : rawMaxForwardSpeed;
 
       const activeVehSpec = DEALERSHIP_VEHICLE_MAP[currentGameState.bus.id];
       const activeVehMaint = vehicleMaintenanceRef.current?.[currentGameState.bus.id];
@@ -6978,11 +7001,13 @@ export const ThreeDrivingSimulator: React.FC<ThreeDrivingSimulatorProps> = ({
           sim.laneOffset -= Math.sin(sim.headingYaw) * speedMps * dt;
           sim.distanceTraveled = Math.max(0, sim.distanceTraveled - Math.cos(sim.headingYaw) * speedMps * dt);
         } else {
-          // Progressive Ackermann steer: tight low-speed turn radius with crisp highway lane change
-          const speedRatio = Math.min(1.0, sim.speed / 85);
-          const maxSteerAngle = THREE.MathUtils.lerp(0.74, 0.25, Math.pow(speedRatio, 0.82));
+          // Speed-stabilized Ackermann steer: agile at city speeds, rock-solid at 160-240 km/h
+          const speedRatio = Math.min(1.0, sim.speed / 230);
+          const maxSteerAngle = THREE.MathUtils.lerp(0.72, 0.068, Math.pow(speedRatio, 0.72));
           const steerAngleRad = steerFactor * maxSteerAngle;
-          const yawRate = sim.speed > 0.35 ? -(speedMps / wheelbase) * Math.tan(steerAngleRad) * 1.26 * handlingMult : 0;
+          const rawYawRate = sim.speed > 0.35 ? -(speedMps / wheelbase) * Math.tan(steerAngleRad) * 1.18 * handlingMult : 0;
+          const maxYawAtSpeed = THREE.MathUtils.lerp(2.4, 0.68, Math.min(1.0, sim.speed / 200));
+          const yawRate = THREE.MathUtils.clamp(rawYawRate, -maxYawAtSpeed, maxYawAtSpeed);
           sim.headingYaw += yawRate * dt;
 
           const twoPi = Math.PI * 2;
@@ -10482,6 +10507,13 @@ export const ThreeDrivingSimulator: React.FC<ThreeDrivingSimulatorProps> = ({
       : currentJunction
       ? `Ikorodu / ${currentJunction.name}`
       : 'Lagos Expressway');
+  const currentRoadSpeedLimit =
+    activeShortcutMeta ? 45
+    : roadLabel.includes('Ikoyi Link') ? 65
+    : roadLabel.includes('Third Mainland') ? 80
+    : currentDist >= 5620 && currentDist <= 7600 && (streetTelemetry?.currentStreetName?.includes('Victoria Island') || streetTelemetry?.currentStreetName?.includes('Obalende') || streetTelemetry?.currentStreetName?.includes('CMS')) ? 70
+    : currentDist >= 7600 ? 120
+    : 100;
 
   const formatNairaCompact = (amount: number) => {
     if (amount >= 1_000_000) return `₦${(amount / 1_000_000).toFixed(1).replace(/\.0$/, '')}M`;
@@ -10876,6 +10908,23 @@ export const ThreeDrivingSimulator: React.FC<ThreeDrivingSimulatorProps> = ({
                     title="Open EyePed Pro Tablet (Requires Phone Hotspot)"
                   >
                     <TabletIcon className="w-3.5 h-3.5 shrink-0" />
+                  </button>
+                )}
+
+                {onOpenWallet && (
+                  <button
+                    type="button"
+                    onClick={onOpenWallet}
+                    className="relative h-7 px-1.5 sm:px-2 rounded-xl border bg-amber-500/15 hover:bg-amber-500/30 border-amber-400/45 text-amber-200 flex items-center gap-1 text-[10.5px] font-bold active:scale-95 transition-transform shrink-0 cursor-pointer"
+                    title="Driver Wallet (NIN, Driver's License, Bank Debit Cards & Car Docs)"
+                  >
+                    <Wallet className="w-3.5 h-3.5 shrink-0" />
+                    <span className="hidden sm:inline">Wallet</span>
+                    {walletCardCount > 0 && (
+                      <span className="px-1 rounded-full bg-amber-400 text-stone-950 text-[8.5px] font-black leading-tight">
+                        {walletCardCount}
+                      </span>
+                    )}
                   </button>
                 )}
 
@@ -12672,8 +12721,8 @@ export const ThreeDrivingSimulator: React.FC<ThreeDrivingSimulatorProps> = ({
             );
           })()}
 
-          {/* Side-Street Corner Kush Flipping Panel (Strictly Tier 2 Residential Streets & Closes — blocked on Tier 1/3/4) */}
-          {kushGrams > 0 && supplierTrust >= 50 && !activeNdleaEvent && (
+          {/* Side-Street Corner Drug Flipping Panel (Residential Streets & Closes — blocked on Tier 3/4 expressways) */}
+          {(kushGrams > 0 || Object.values(drugInventory || {}).reduce((s, n) => s + (n || 0), 0) > 0) && !activeNdleaEvent && (
             sideStreetCornerSpot && sideStreetCornerSpot.canDealCorner && (hudSpeed < 6 || isSteppedDown) ? (
               <div className="w-full pointer-events-auto bg-stone-950/92 border border-emerald-400/75 rounded-xl px-2.5 py-2 shadow-lg space-y-1.5">
                 <div className="flex items-center justify-between gap-2">
@@ -12682,7 +12731,7 @@ export const ThreeDrivingSimulator: React.FC<ThreeDrivingSimulatorProps> = ({
                       🌿 TIER 2 SIDE-STREET CORNER · {sideStreetCornerSpot.districtName}
                     </div>
                     <div className="text-[10px] text-stone-300 truncate">
-                      {sideStreetCornerSpot.streetName} · {kushGrams}g Kush · Rep{' '}
+                      {sideStreetCornerSpot.streetName} · {kushGrams + Object.values(drugInventory || {}).reduce((s, n) => s + (n || 0), 0)} units · Rep{' '}
                       {cornerDistrictRep[sideStreetCornerSpot.districtId] ?? 0}% · Heat{' '}
                       {cornerDistrictHeat[sideStreetCornerSpot.districtId] ?? 0}%
                     </div>
@@ -12730,7 +12779,7 @@ export const ThreeDrivingSimulator: React.FC<ThreeDrivingSimulatorProps> = ({
               </div>
             ) : !sideStreetCornerSpot && !isSteppedDown && hudSpeed < 5 ? (
               <div className="w-full pointer-events-auto bg-stone-950/90 border border-stone-700 rounded-xl px-2.5 py-1.5 text-[10px] text-stone-300 font-mono">
-                🌿 {kushGrams}g Kush on hand — Pull into a quiet <span className="text-emerald-300 font-bold">Tier 2 Residential Street / Close</span> (blocked on Tier 3 feeders &amp; Tier 4 expressways).
+                🌿 {kushGrams + Object.values(drugInventory || {}).reduce((s, n) => s + (n || 0), 0)} units on hand — Pull into a quiet <span className="text-emerald-300 font-bold">Residential Street / Close</span> &amp; slow down to sell.
               </div>
             ) : null
           )}
@@ -14673,11 +14722,27 @@ export const ThreeDrivingSimulator: React.FC<ThreeDrivingSimulatorProps> = ({
 
                 {/* Crisp Dark Telemetry Card: Speed · Street Name · Fuel & Condition */}
                 <div className="pointer-events-auto rounded-xl bg-stone-950/92 border border-white/15 px-2 py-1 shadow-xl flex flex-col items-end shrink-0 max-w-[148px]">
-                  <div className="flex items-baseline gap-1">
-                    <span className="text-lg sm:text-xl font-black text-white tabular-nums leading-none">
-                      {hudSpeed}
-                    </span>
-                    <span className="text-[9px] font-bold text-stone-300">km/h</span>
+                  <div className="flex items-center gap-1.5">
+                    <button
+                      type="button"
+                      onClick={() => setSpeedLimiterOn((v) => !v)}
+                      title={`Speed Limiter (${speedLimiterOn ? 'ON' : 'OFF'}): Cap speed at ${currentRoadSpeedLimit} km/h`}
+                      className={`px-1.5 py-0.5 rounded-full border text-[8.5px] font-black tabular-nums cursor-pointer transition ${
+                        hudSpeed > currentRoadSpeedLimit
+                          ? 'bg-rose-500/25 border-rose-400 text-rose-200 animate-pulse'
+                          : speedLimiterOn
+                          ? 'bg-emerald-500/25 border-emerald-400 text-emerald-200'
+                          : 'bg-white/10 border-rose-400/70 text-white'
+                      }`}
+                    >
+                      {currentRoadSpeedLimit}{speedLimiterOn ? ' LIM' : ''}
+                    </button>
+                    <div className="flex items-baseline gap-1">
+                      <span className={`text-lg sm:text-xl font-black tabular-nums leading-none ${hudSpeed > currentRoadSpeedLimit ? 'text-rose-400' : 'text-white'}`}>
+                        {hudSpeed}
+                      </span>
+                      <span className="text-[9px] font-bold text-stone-300">km/h</span>
+                    </div>
                   </div>
                   <div className="text-[9px] font-semibold text-stone-200 truncate w-full text-right mt-0.5">
                     {roadLabel}
