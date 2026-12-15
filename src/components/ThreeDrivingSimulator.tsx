@@ -277,6 +277,7 @@ import {
   Tablet as TabletIcon,
   Lock,
   Unlock,
+  Wallet,
 } from 'lucide-react';
 import { NeedsPanel } from './NeedsPanel';
 import { formatWorldClock, isNightWorldMinutes, formatGameDate } from '../hooks/useGameSave';
