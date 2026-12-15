@@ -540,7 +540,6 @@ export class ThreeDrivingEngine {
   private thirdMainlandWaterTex: THREE.Texture | null = null;
   private bridgeMedianLightBulbMat: THREE.MeshStandardMaterial | null = null;
   private makokoLanternMat: THREE.MeshStandardMaterial | null = null;
-  private lastTmbExpressJumpTime: number = 0;
   private renderer: THREE.WebGLRenderer;
 
   // 3D Player Bus
@@ -4991,13 +4990,13 @@ export class ThreeDrivingEngine {
       };
     }
     if (x >= 44.5 && z >= 2150 && z <= 5500) {
-      const sbDist = z <= 3260 ? (3260 - z) + (5500 - 5360) : Math.max(0, 5500 - z);
-      const nbDist = z >= 5340 ? (z - 5340) + (3240 - 2160) : Math.max(0, z - 2160);
+      const rawDist = isSouthbound ? Math.max(0, 5500 - z) : Math.max(0, z - 2160);
+      // Matches smooth 2.2x bridge crossing scale (zero teleporting)
       return {
         onBridge: true,
         zone: 'BRIDGE_SPAN',
         isSouthbound,
-        distToExitM: Math.max(0, Math.round(isSouthbound ? sbDist : nbDist)),
+        distToExitM: Math.max(0, Math.round(rawDist / 2.2)),
       };
     }
     if (x >= 112.0 && z >= 5585 && z <= 5675) {
@@ -10718,14 +10717,8 @@ export class ThreeDrivingEngine {
     }
 
     // Comprehensive Island Streetlights across Adeniji Ramp, Obalende, Falomo, VI, Marina East, Ajah Ramps, Epe Terminus & Outer Boulevards!
-    // (a) Twin-arm center-median streetlights strictly where concrete center medians exist
+    // (a) Twin-arm center-median streetlights strictly where concrete center medians exist (never inside open descent ramp)
     const islandExtraTwinLamps: Array<{ x: number; y: number; z: number; poolSpan: number }> = [];
-    [5516, 5552, 5588].forEach((rz) => {
-      const vR = THREE.MathUtils.clamp((rz - 5500) / 120, 0, 1);
-      const rx = 88 + vR * 19;
-      const ry = this.getSurfaceHeightAt(rx, rz);
-      islandExtraTwinLamps.push({ x: rx, y: ry, z: rz, poolSpan: 6.0 });
-    });
     [5844, 5880, 5916].forEach((vz) => {
       islandExtraTwinLamps.push({ x: 88.0, y: 0.03, z: vz, poolSpan: 5.8 });
     });
@@ -10774,42 +10767,34 @@ export class ThreeDrivingEngine {
     extraPoolsInst.visible = this.isNightMode;
     this.nightRoadPoolMeshes.push(extraPoolsInst);
 
-    // (b) Outer Curb Boulevard Streetlights flanking West & East lanes across Island (Obalende, Marina West sidewalk, Falomo, Ajah, Epe)
+    // (b) Outer Curb Boulevard Streetlights strictly outside widened x=50..126 Island lanes (44m on Falomo bridge)
     const outerCurbLamps: Array<{ x: number; y: number; z: number; armDir: number; poolX: number }> = [];
-    [5635, 5652, 5670, 5692, 5705, 5728].forEach((oz) => {
-      outerCurbLamps.push({ x: 65.2, y: 0.03, z: oz, armDir: 1, poolX: 70.5 });
+    [5640, 5684, 5728].forEach((oz) => {
+      outerCurbLamps.push({ x: 65.0, y: 0.03, z: oz, armDir: 1, poolX: 70.5 });
     });
-    for (let mz = 5685; mz <= 6335; mz += 52) {
-      if (
-        (mz >= 5735 && mz <= 5825) ||
-        (mz >= 5945 && mz <= 5980) ||
-        (mz >= 6135 && mz <= 6175) ||
-        (mz >= 6335 && mz <= 6385)
-      ) {
-        continue;
-      }
-      outerCurbLamps.push({ x: 119.2, y: 0.03, z: mz, armDir: 1, poolX: 125.0 });
+    for (let mz = 5685; mz <= 5730; mz += 45) {
+      outerCurbLamps.push({ x: 119.8, y: 0.03, z: mz, armDir: 1, poolX: 125.0 });
     }
-    [5754, 5778, 5802].forEach((fz) => {
+    [5756, 5800].forEach((fz) => {
       const fy = this.getSurfaceHeightAt(88.0, fz);
-      outerCurbLamps.push({ x: 66.7, y: fy, z: fz, armDir: 1, poolX: 70.8 });
-      outerCurbLamps.push({ x: 109.3, y: fy, z: fz, armDir: -1, poolX: 105.2 });
+      outerCurbLamps.push({ x: 66.5, y: fy, z: fz, armDir: 1, poolX: 70.8 });
+      outerCurbLamps.push({ x: 109.5, y: fy, z: fz, armDir: -1, poolX: 105.2 });
     });
-    [9490, 9545, 9595].forEach((uz) => {
-      outerCurbLamps.push({ x: 55.4, y: 0.03, z: uz, armDir: 1, poolX: 61.5 });
-      outerCurbLamps.push({ x: 121.6, y: 0.03, z: uz, armDir: -1, poolX: 115.5 });
+    [9490, 9595].forEach((uz) => {
+      outerCurbLamps.push({ x: 49.0, y: 0.03, z: uz, armDir: 1, poolX: 54.5 });
+      outerCurbLamps.push({ x: 127.0, y: 0.03, z: uz, armDir: -1, poolX: 121.5 });
     });
     [11535, 11570].forEach((ez) => {
-      outerCurbLamps.push({ x: 65.0, y: 0.03, z: ez, armDir: 1, poolX: 72.5 });
-      outerCurbLamps.push({ x: 122.5, y: 0.03, z: ez, armDir: -1, poolX: 114.5 });
+      outerCurbLamps.push({ x: 49.0, y: 0.03, z: ez, armDir: 1, poolX: 55.5 });
+      outerCurbLamps.push({ x: 127.0, y: 0.03, z: ez, armDir: -1, poolX: 120.5 });
     });
-    for (let cz = 6000; cz <= 11490; cz += 72) {
+    for (let cz = 6000; cz <= 11490; cz += 108) {
       if (cz >= 9340 && cz <= 9865) continue;
       if (!isWestIslandOccupied(cz)) {
-        outerCurbLamps.push({ x: 65.0, y: 0.03, z: cz, armDir: 1, poolX: 69.6 });
+        outerCurbLamps.push({ x: 49.0, y: 0.03, z: cz, armDir: 1, poolX: 53.6 });
       }
-      if (!isEastIslandOccupied(cz)) {
-        outerCurbLamps.push({ x: 111.0, y: 0.03, z: cz, armDir: -1, poolX: 106.4 });
+      if (cz >= 6388 && !isEastIslandOccupied(cz)) {
+        outerCurbLamps.push({ x: 127.0, y: 0.03, z: cz, armDir: -1, poolX: 122.4 });
       }
     }
     this.ensureSharedRoadLightingResources();
@@ -28397,29 +28382,6 @@ export class ThreeDrivingEngine {
     const safeX = Number.isFinite(targetX) ? targetX : 0;
     let safeZ = Number.isFinite(targetZ) ? targetZ : 0;
 
-    // Shorten Third Mainland Bridge driving distance via seamless Express Lagoon Span (3260m <-> 5360m)
-    if (!params.isSteppedDown && safeX >= 44.5 && safeX <= 131.5) {
-      const nowMs = performance.now();
-      const isHeadingSouth = Math.cos(this.busHeadingYaw) >= 0;
-      if (isHeadingSouth && safeZ >= 3260 && safeZ < 5320 && nowMs - this.lastTmbExpressJumpTime > 2500) {
-        this.lastTmbExpressJumpTime = nowMs;
-        safeZ = 5360;
-        this.lastBusPosZ = 5360;
-        if (this.lastmaPursuitActive) {
-          this.lastmaPursuitPosZ = 5342;
-        }
-        this.pendingCollisionMessage = '🌉 Third Mainland Express Span — Approaching Adeniji Adele / Obalende / Lagos Island!';
-      } else if (!isHeadingSouth && safeZ <= 5340 && safeZ > 3280 && nowMs - this.lastTmbExpressJumpTime > 2500) {
-        this.lastTmbExpressJumpTime = nowMs;
-        safeZ = 3240;
-        this.lastBusPosZ = 3240;
-        if (this.lastmaPursuitActive) {
-          this.lastmaPursuitPosZ = 3258;
-        }
-        this.pendingCollisionMessage = '🌉 Third Mainland Express Span — Approaching Makoko & Oworonshoki Mainland Exit!';
-      }
-    }
-
     this.smoothedSteerNorm = THREE.MathUtils.lerp(
       this.smoothedSteerNorm,
       steerNorm,
@@ -32135,7 +32097,11 @@ export class ThreeDrivingEngine {
       } else if (isIslandVeh) {
         const bridgeHintY = Math.abs(t.position.x - 88) < 16.8 && t.position.z >= 9415 && t.position.z <= 9855 ? 6.80 : t.position.y;
         const nextNpcY = this.getSurfaceHeightAt(t.position.x, t.position.z, bridgeHintY);
-        if ((t.position.z >= 9410 && t.position.z <= 9860) || (t.position.z >= 5736 && t.position.z <= 5820)) {
+        if (
+          (t.position.z >= 9410 && t.position.z <= 9860) ||
+          (t.position.z >= 5736 && t.position.z <= 5820) ||
+          (t.position.z >= 5480 && t.position.z <= 5630)
+        ) {
           const yF = this.getSurfaceHeightAt(t.position.x, t.position.z + dir * 1.6, nextNpcY);
           const yB = this.getSurfaceHeightAt(t.position.x, t.position.z - dir * 1.6, nextNpcY);
           const dySlope = yF - yB;
@@ -32185,23 +32151,31 @@ export class ThreeDrivingEngine {
       const safeToRecycleOrWrap = (u.collisionRecoveryTimer || 0) <= 0 && Math.abs(t.position.z - streamZ) > 185;
       if (isBridgeVeh) {
         const onBridgeZone = this.busRoot.position.x > 40 && streamZ >= 2100 && streamZ <= 5580;
-        if (onBridgeZone && safeToRecycleOrWrap && (relToStreamFwd < -185 || relToStreamFwd > 520 || t.position.z > 5480 || t.position.z < 2170)) {
+        if (onBridgeZone && safeToRecycleOrWrap && (relToStreamFwd < -185 || relToStreamFwd > 520 || t.position.z > 5495 || t.position.z < 2165)) {
           recycleTrafficAhead(t, u, lanes, i, 2185, 5465, 6.5);
-        } else if (t.position.z > 5480) {
+        } else if (t.position.z > 5485 && dir === 1) {
           if (safeToRecycleOrWrap) {
             t.position.z = 2180 + (i % 5) * 35;
             u.currentSpeed = u.baseSpeed || 30.0;
           } else {
-            t.position.z = 5480;
-            u.currentSpeed = 0;
+            // Smoothly continue down the Island descent ramp onto Obalende/VI instead of pausing at bridge end
+            u.isBridgeTraffic = false;
+            u.isIslandTraffic = true;
+            u.baseSpeed = Math.max(12.0, Math.min(22.0, (u.baseSpeed || 28.0) - 10.0));
+            u.currentSpeed = Math.max(10.0, u.currentSpeed);
+            const islandEntryLanes = [68.8, 73.0, 77.2, 81.4, 85.6];
+            const entryLane = islandEntryLanes[i % islandEntryLanes.length];
+            u.targetLaneX = entryLane;
+            u.baseLaneX = entryLane;
           }
-        } else if (t.position.z < 2170) {
+        } else if (t.position.z < 2170 && dir === -1) {
           if (safeToRecycleOrWrap) {
             t.position.z = 5460 - (i % 5) * 35;
             u.currentSpeed = u.baseSpeed || 30.0;
-          } else {
-            t.position.z = 2170;
-            u.currentSpeed = 0;
+          } else if (t.position.z < 2040) {
+            // Beyond Oworonshoki ramp foot: recycle quietly back to the far Island end
+            t.position.z = 5460 - (i % 5) * 35;
+            u.currentSpeed = u.baseSpeed || 30.0;
           }
         }
       } else if (isMarinaVeh) {
@@ -34162,11 +34136,11 @@ export class ThreeDrivingEngine {
       if (tmbZone.zone === 'BRIDGE_SPAN') {
         const z = this.busRoot?.position.z || 2200;
         const prompt = tmbZone.isSouthbound
-          ? z < 2650
-            ? 'Third Mainland Bridge Southbound • Express Span to Island'
-            : z < 3300
-            ? 'Pass Makoko Waterfront (Right) • Express Span Ahead'
-            : 'Keep Left for Obalende / VI • Exit Right for Adeniji / CMS'
+          ? z < 2900
+            ? 'Third Mainland Bridge Southbound • Lagos Lagoon Crossing'
+            : z < 4700
+            ? 'Pass Makoko Waterfront (Right) • Continue Straight to Island'
+            : 'Keep Center/Left for Obalende / VI • Exit Right for Adeniji / CMS'
           : 'Third Mainland Northbound ➔ Oworonshoki / Ikeja Mainland';
         return {
           ...base,
