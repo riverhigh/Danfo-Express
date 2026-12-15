@@ -355,7 +355,13 @@ const ThreeDrivingSimulator = lazyNamed(
 );
 const PhoneModal = lazyNamed(() => import('./components/PhoneModal'), 'PhoneModal');
 const InventoryModal = lazyNamed(() => import('./components/InventoryModal'), 'InventoryModal');
+import { evaluateBankTransferCompliance, PHONE_REPAIR_PARTS, LAGOS_6_ATMS } from './game/expansionSystems';
 const WalletModal = lazyNamed(() => import('./components/WalletModal'), 'WalletModal');
+const GymWorkoutModal = lazyNamed(() => import('./components/GymWorkoutModal'), 'GymWorkoutModal');
+const CreatorPlusModal = lazyNamed(() => import('./components/CreatorPlusModal'), 'CreatorPlusModal');
+const EnforcementDutyModal = lazyNamed(() => import('./components/EnforcementDutyModal'), 'EnforcementDutyModal');
+const AtmOsModal = lazyNamed(() => import('./components/AtmOsModal'), 'AtmOsModal');
+const PhoneRepairShopModal = lazyNamed(() => import('./components/PhoneRepairShopModal'), 'PhoneRepairShopModal');
 const MainMap = lazyNamed(() => import('./components/MainMap'), 'MainMap');
 const AjoApp = lazyNamed(() => import('./components/SavingsSystems'), 'AjoApp');
 const KoloSystem = lazyNamed(() => import('./components/SavingsSystems'), 'KoloSystem');
@@ -1504,6 +1510,11 @@ export default function App() {
   const [requestedOffice2DId, setRequestedOffice2DId] = useState<string | null>(null);
   const [isInventoryOpen, setIsInventoryOpen] = useState<boolean>(false);
   const [isWalletModalOpen, setIsWalletModalOpen] = useState<boolean>(false);
+  const [isGymModalOpen, setIsGymModalOpen] = useState<boolean>(false);
+  const [isCreatorPlusOpen, setIsCreatorPlusOpen] = useState<boolean>(false);
+  const [isEnforcementOpen, setIsEnforcementOpen] = useState<boolean>(false);
+  const [isAtmOsOpen, setIsAtmOsOpen] = useState<boolean>(false);
+  const [isPhoneRepairOpen, setIsPhoneRepairOpen] = useState<boolean>(false);
   const [isMapOpen, setIsMapOpen] = useState<boolean>(false);
   const [isKoloOpen, setIsKoloOpen] = useState<boolean>(false);
   const [isAjoOpen, setIsAjoOpen] = useState<boolean>(false);
@@ -22738,7 +22749,14 @@ export default function App() {
               onIssueDebitCard={handleIssueDebitCard}
               onToggleFreezeCard={handleToggleFreezeDebitCard}
               onRemoveDebitCard={handleRemoveDebitCard}
+              bankStanding={saveData.bankStanding || 'CLEAN'}
+              dutyRole={saveData.activeDutyRole || 'NONE'}
               onOpenCivilRegistry={() => setIsCivilRegistryOpen(true)}
+              onOpenGym={() => setIsGymModalOpen(true)}
+              onOpenCreatorPlus={() => setIsCreatorPlusOpen(true)}
+              onOpenEnforcement={() => setIsEnforcementOpen(true)}
+              onOpenAtmOs={() => setIsAtmOsOpen(true)}
+              onOpenPhoneRepair={() => setIsPhoneRepairOpen(true)}
             />
           </Suspense>
         </ErrorBoundary>
@@ -23188,8 +23206,8 @@ export default function App() {
         </Suspense>
         </ErrorBoundary>
       )}
-      {/* WORKSTATION LAPTOP OS (At home, Hotel/Office table, OR packed in Bag via Phone Hotspot) */}
-      {isLaptopOpen && (isHome2DOpen || saveData.laptopInBag || Boolean(isHotel2DOpen) || Boolean(requestedOffice2DId)) && (
+      {/* WORKSTATION LAPTOP OS (Must be unpacked onto desk/table: Home, Hotel/Shortlet, or Office — never on road/walking) */}
+      {isLaptopOpen && (isHome2DOpen || Boolean(isHotel2DOpen) || Boolean(requestedOffice2DId)) && (
         <ErrorBoundary title="Laptop OS Hiccup" onRecover={() => setIsLaptopOpen(false)}>
           <Suspense fallback={null}>
             <LaptopOSModal
@@ -23266,6 +23284,221 @@ export default function App() {
             />
           </Suspense>
         </ErrorBoundary>
+      )}
+
+      {/* GYM ENERGY PROGRESSION MODAL */}
+      {isGymModalOpen && (
+        <Suspense fallback={null}>
+          <GymWorkoutModal
+            isOpen={isGymModalOpen}
+            onClose={() => setIsGymModalOpen(false)}
+            dayNumber={saveData.dayNumber || gameState.dayNumber || 1}
+            maxEnergyCap={saveData.maxEnergyCap ?? 30}
+            gymWeekKey={saveData.gymWeekKey ?? 0}
+            gymDaysThisWeek={saveData.gymDaysThisWeek || []}
+            gymLastQualifiedDay={saveData.gymLastQualifiedDay ?? 0}
+            onCompleteQualifyingSession={(newCap, weekKey, daysThisWeek) => {
+              updateSave({
+                maxEnergyCap: newCap,
+                gymWeekKey: weekKey,
+                gymDaysThisWeek: daysThisWeek,
+                gymLastQualifiedDay: saveData.dayNumber || gameState.dayNumber || 1,
+              });
+              addFeedMessage(`💪 Gym session complete! Max Energy Cap increased to ${newCap}/100.`);
+            }}
+          />
+        </Suspense>
+      )}
+
+      {/* CREATOR+ & PLAYER WIKI BIO MODAL */}
+      {isCreatorPlusOpen && (
+        <Suspense fallback={null}>
+          <CreatorPlusModal
+            isOpen={isCreatorPlusOpen}
+            onClose={() => setIsCreatorPlusOpen(false)}
+            playerName={saveData.playerName || 'Lagos Driver'}
+            dayNumber={saveData.dayNumber || gameState.dayNumber || 1}
+            bankBalanceNaira={bankBalanceNaira}
+            usdBalance={saveData.usdBalance ?? 0}
+            creatorGearOwned={Boolean(saveData.creatorGearOwned)}
+            creatorSubs={saveData.creatorSubs ?? 12_500}
+            creatorPostsThisMonth={saveData.creatorPostsThisMonth ?? 0}
+            creatorMonthKey={saveData.creatorMonthKey ?? 0}
+            wikiBioText={saveData.wikiBioText || ''}
+            onBuyGear={() => {
+              const cost = 4_500_000;
+              if (bankBalanceNaira < cost) return;
+              const nextBank = bankBalanceNaira - cost;
+              updateSave({ bankBalanceNaira: nextBank, creatorGearOwned: true });
+              setGameState((prev) => ({ ...prev, bankBalanceNaira: nextBank }));
+              addFeedMessage('🎥 Bought Creator+ Pro Streaming Setup (₦4.5M)!');
+            }}
+            onPostStream={(title) => {
+              const curDay = saveData.dayNumber || gameState.dayNumber || 1;
+              const curMonth = Math.floor((Math.max(1, curDay) - 1) / 30);
+              const prevPosts = saveData.creatorMonthKey === curMonth ? saveData.creatorPostsThisMonth ?? 0 : 0;
+              if (prevPosts >= 6) return;
+              const curSubs = saveData.creatorSubs ?? 12_500;
+              const gainedSubs = 15_000 + Math.floor(Math.random() * 35_000);
+              const nextSubs = curSubs + gainedSubs;
+              const payoutUsd = Number(Math.max(0.05, nextSubs / 200_000).toFixed(2));
+              const nextUsd = Number(((saveData.usdBalance ?? 0) + payoutUsd).toFixed(2));
+              updateSave({
+                creatorSubs: nextSubs,
+                creatorPostsThisMonth: prevPosts + 1,
+                creatorMonthKey: curMonth,
+                usdBalance: nextUsd,
+              });
+              addFeedMessage(`📺 Posted "${title}" to YTube! +${gainedSubs.toLocaleString()} subs · +$${payoutUsd} USD.`);
+            }}
+            onSaveWikiBio={(text) => {
+              updateSave({ wikiBioText: text });
+              addFeedMessage('📖 Updated LagosWiki Player Biography.');
+            }}
+          />
+        </Suspense>
+      )}
+
+      {/* PLAYABLE LASTMA & POLICE DUTY MODAL */}
+      {isEnforcementOpen && (
+        <Suspense fallback={null}>
+          <EnforcementDutyModal
+            isOpen={isEnforcementOpen}
+            onClose={() => setIsEnforcementOpen(false)}
+            activeDutyRole={saveData.activeDutyRole || 'NONE'}
+            dutyCitationsIssued={saveData.dutyCitationsIssued ?? 0}
+            dutyLastTicketAt={saveData.dutyLastTicketAt ?? 0}
+            dutySalaryEarnedNaira={saveData.dutySalaryEarnedNaira ?? 0}
+            onSetRole={(role) => {
+              updateSave({ activeDutyRole: role });
+              addFeedMessage(
+                role === 'NONE'
+                  ? '👔 Signed off enforcement duty.'
+                  : `🚨 Signed on duty as [${role}] Officer!`
+              );
+            }}
+            onIssueCitation={(fineNaira, reason) => {
+              const now = Date.now();
+              if (now - (saveData.dutyLastTicketAt ?? 0) < 90_000) return;
+              const bonus = Math.round(fineNaira * 0.25);
+              const nextBank = bankBalanceNaira + bonus;
+              updateSave({
+                dutyCitationsIssued: (saveData.dutyCitationsIssued ?? 0) + 1,
+                dutyLastTicketAt: now,
+                dutySalaryEarnedNaira: (saveData.dutySalaryEarnedNaira ?? 0) + bonus,
+                bankBalanceNaira: nextBank,
+              });
+              setGameState((prev) => ({ ...prev, bankBalanceNaira: nextBank }));
+              addFeedMessage(`🚓 Issued ${reason} citation (₦${fineNaira.toLocaleString()}) · +₦${bonus.toLocaleString()} duty bonus!`);
+            }}
+            onClaimDutyPay={() => {
+              const stipend = 18_000;
+              const nextBank = bankBalanceNaira + stipend;
+              updateSave({
+                dutySalaryEarnedNaira: (saveData.dutySalaryEarnedNaira ?? 0) + stipend,
+                bankBalanceNaira: nextBank,
+              });
+              setGameState((prev) => ({ ...prev, bankBalanceNaira: nextBank }));
+              addFeedMessage(`🛡️ Logged traffic patrol — +₦${stipend.toLocaleString()} duty stipend paid to Bank!`);
+            }}
+          />
+        </Suspense>
+      )}
+
+      {/* SHARED ATM OS MODAL */}
+      {isAtmOsOpen && (
+        <Suspense fallback={null}>
+          <AtmOsModal
+            isOpen={isAtmOsOpen}
+            onClose={() => setIsAtmOsOpen(false)}
+            atmLabel={LAGOS_6_ATMS[0].bankLabel}
+            bankBalanceNaira={bankBalanceNaira}
+            walletNaira={walletNaira}
+            bankStanding={saveData.bankStanding || 'CLEAN'}
+            onWithdrawCash={(amt, pin) => {
+              if (pin.length !== 4) return { ok: false, msg: 'Enter a valid 4-digit PIN.' };
+              if (amt <= 0 || bankBalanceNaira < amt) return { ok: false, msg: 'Insufficient bank funds.' };
+              if (walletNaira + amt > 10_000_000) return { ok: false, msg: 'Pocket cash cap is ₦10,000,000!' };
+              const nextBank = bankBalanceNaira - amt;
+              const nextCash = walletNaira + amt;
+              updateSave({ bankBalanceNaira: nextBank, cashNaira: nextCash });
+              setGameState((prev) => ({ ...prev, bankBalanceNaira: nextBank, cashNaira: nextCash }));
+              return { ok: true, msg: `Dispensed ₦${amt.toLocaleString()} cash.` };
+            }}
+            onTransferWithMemo={(recipient, amt, memo, pin) => {
+              if (pin.length !== 4) return { ok: false, msg: 'Enter a valid 4-digit PIN.' };
+              if (amt <= 0 || bankBalanceNaira < amt) return { ok: false, msg: 'Insufficient bank funds.' };
+              const now = Date.now();
+              const check = evaluateBankTransferCompliance({
+                amountNaira: amt,
+                memo,
+                recentTransferTimestampsMs: saveData.bankTransferTimestampsMs || [],
+                nowMs: now,
+                lfccHeat: saveData.efccTraceMeter ?? 0,
+              });
+              const nextTimestamps = [...(saveData.bankTransferTimestampsMs || []).slice(-14), now];
+              if (check.blocked) {
+                updateSave({ bankStanding: check.standing, bankTransferTimestampsMs: nextTimestamps });
+                return { ok: false, msg: check.reason || 'Transfer blocked by Bank Compliance.' };
+              }
+              const nextBank = bankBalanceNaira - amt;
+              updateSave({
+                bankBalanceNaira: nextBank,
+                bankStanding: check.standing,
+                bankTransferTimestampsMs: nextTimestamps,
+              });
+              setGameState((prev) => ({ ...prev, bankBalanceNaira: nextBank }));
+              return {
+                ok: true,
+                msg: `NIBSS Transfer ₦${amt.toLocaleString()} to ${recipient} (${memo || 'No memo'}) complete.${check.reason ? ' ' + check.reason : ''}`,
+              };
+            }}
+          />
+        </Suspense>
+      )}
+
+      {/* RENTABLE PHONE REPAIR SHOP MODAL */}
+      {isPhoneRepairOpen && (
+        <Suspense fallback={null}>
+          <PhoneRepairShopModal
+            isOpen={isPhoneRepairOpen}
+            onClose={() => setIsPhoneRepairOpen(false)}
+            shopOwned={Boolean(saveData.phoneRepairShopOwned)}
+            bankBalanceNaira={bankBalanceNaira}
+            partsInventory={saveData.phoneRepairParts || {}}
+            onRentShop={() => {
+              const cost = 450_000;
+              if (bankBalanceNaira < cost) return;
+              const nextBank = bankBalanceNaira - cost;
+              updateSave({ bankBalanceNaira: nextBank, phoneRepairShopOwned: true });
+              setGameState((prev) => ({ ...prev, bankBalanceNaira: nextBank }));
+              addFeedMessage('🔧 Rented Ikeja Computer Village Phone Repair Kiosk!');
+            }}
+            onBuyPart={(partId, bulk) => {
+              const def = PHONE_REPAIR_PARTS.find((p) => p.id === partId);
+              if (!def) return;
+              const cost = bulk ? def.bulkPackPriceNaira : def.unitPriceNaira;
+              const qtyAdd = bulk ? def.bulkQty : 1;
+              if (bankBalanceNaira < cost) return;
+              const nextBank = bankBalanceNaira - cost;
+              const curParts = saveData.phoneRepairParts || {};
+              updateSave({
+                bankBalanceNaira: nextBank,
+                phoneRepairParts: { ...curParts, [partId]: (curParts[partId] || 0) + qtyAdd },
+              });
+              setGameState((prev) => ({ ...prev, bankBalanceNaira: nextBank }));
+            }}
+            onCompleteRepair={(partId, feeNaira) => {
+              const curParts = saveData.phoneRepairParts || {};
+              const nextBank = bankBalanceNaira + feeNaira;
+              updateSave({
+                bankBalanceNaira: nextBank,
+                phoneRepairParts: { ...curParts, [partId]: Math.max(0, (curParts[partId] || 0) - 1) },
+              });
+              setGameState((prev) => ({ ...prev, bankBalanceNaira: nextBank }));
+            }}
+          />
+        </Suspense>
       )}
 
       {/* LFCC AUDIT & RAID CONSEQUENCE MODAL */}
