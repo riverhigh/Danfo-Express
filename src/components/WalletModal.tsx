@@ -105,6 +105,7 @@ export interface WalletModalProps {
   onOpenEnforcement?: () => void;
   onOpenAtmOs?: () => void;
   onOpenPhoneRepair?: () => void;
+  onOpenSupremeCourt?: () => void;
 }
 
 export const WalletModal: React.FC<WalletModalProps> = ({
@@ -131,6 +132,7 @@ export const WalletModal: React.FC<WalletModalProps> = ({
   onOpenEnforcement,
   onOpenAtmOs,
   onOpenPhoneRepair,
+  onOpenSupremeCourt,
 }) => {
   const [activePocket, setActivePocket] = useState<WalletPocketId>('IDS');
   const [feedback, setFeedback] = useState<string | null>(null);
@@ -511,6 +513,9 @@ export const WalletModal: React.FC<WalletModalProps> = ({
           )}
           {onOpenPhoneRepair && (
             <button type="button" onClick={() => { onClose(); onOpenPhoneRepair(); }} className="px-2.5 py-1.5 rounded-lg bg-cyan-500/20 hover:bg-cyan-500/30 border border-cyan-400/35 text-cyan-200 text-[10px] font-bold cursor-pointer">🔧 Phone Repair Shop</button>
+          )}
+          {onOpenSupremeCourt && (
+            <button type="button" onClick={() => { onClose(); onOpenSupremeCourt(); }} className="px-2.5 py-1.5 rounded-lg bg-amber-600/25 hover:bg-amber-600/40 border border-amber-400/40 text-amber-200 text-[10px] font-bold cursor-pointer">⚖️ Supreme Court</button>
           )}
         </div>
       </div>

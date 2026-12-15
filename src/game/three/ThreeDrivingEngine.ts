@@ -36654,6 +36654,34 @@ export class ThreeDrivingEngine {
       this.scene.add(g);
     });
 
+    // ⚖️ Supreme Court of Lagos (Island Civic Corridor, x=148, z=6440 — cleanly off road)
+    {
+      const courtGrp = new THREE.Group();
+      courtGrp.position.set(148, 0, 6440);
+      const marbleMat = new THREE.MeshStandardMaterial({ color: 0xf8fafc, roughness: 0.45 });
+      const courtTrimMat = new THREE.MeshStandardMaterial({ color: 0xf59e0b, roughness: 0.25, metalness: 0.7 });
+      const plinth = new THREE.Mesh(new THREE.BoxGeometry(24, 1.4, 34), marbleMat);
+      plinth.position.y = 0.7;
+      const hall = new THREE.Mesh(new THREE.BoxGeometry(20, 11.5, 28), marbleMat);
+      hall.position.y = 7.15;
+      const pediment = new THREE.Mesh(new THREE.BoxGeometry(21.5, 2.2, 30), courtTrimMat);
+      pediment.position.y = 13.8;
+      [-10, -5, 0, 5, 10].forEach((cz) => {
+        const col = new THREE.Mesh(new THREE.CylinderGeometry(0.55, 0.65, 11.5, 10), marbleMat);
+        col.position.set(-10.6, 7.15, cz);
+        courtGrp.add(col);
+      });
+      const courtSign = new THREE.Mesh(
+        new THREE.BoxGeometry(0.45, 2.4, 20),
+        new THREE.MeshStandardMaterial({
+          map: createSignboardTexture('⚖️ SUPREME COURT OF LAGOS • ISLAND', 'CITATIONS • LFCC APPEALS • EXONERATION BENCH', '#78350f'),
+        })
+      );
+      courtSign.position.set(-11.2, 11.5, 0);
+      courtGrp.add(plinth, hall, pediment, courtSign);
+      this.scene.add(courtGrp);
+    }
+
     // Spawn 6 Shared ATM Kiosks across Lagos
     const atmBodyMat = new THREE.MeshStandardMaterial({ color: 0x1e293b, roughness: 0.4, metalness: 0.5 });
     const atmScreenMat = new THREE.MeshBasicMaterial({ color: 0x22d3ee });

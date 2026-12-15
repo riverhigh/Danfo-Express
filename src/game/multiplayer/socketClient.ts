@@ -1,4 +1,5 @@
 import { io, Socket } from 'socket.io-client';
+import { getLagosSectorId, shouldEmitTransformDelta } from './spatialSectors';
 import { create } from 'zustand';
 import type {
   CoopConductorActionPayload,
@@ -75,6 +76,16 @@ interface MultiplayerStoreState {
 let socketInstance: Socket | null = null;
 let lastJoinPayload: JoinServerPayload | null = null;
 let lastTelemetrySentAt = 0;
+let lastSentX = 0;
+let lastSentZ = 0;
+let lastSentYaw = 0;
+if (typeof document !== 'undefined') {
+  document.addEventListener('visibilitychange', () => {
+    if (document.visibilityState === 'visible' && socketInstance && !socketInstance.connected && lastJoinPayload) {
+      socketInstance.connect();
+    }
+  });
+}
 let lastCoopSyncSentAt = 0;
 
 function mergeChatIdempotent(
@@ -440,9 +451,24 @@ export const useMultiplayerStore = create<MultiplayerStoreState>((set, get) => {
     sendTelemetry: (payload: PlayerTelemetryPayload) => {
       if (!socketInstance?.connected || !get().activeServerId) return;
       const now = performance.now();
-      if (now - lastTelemetrySentAt < 80) return;
+      const shouldSend = shouldEmitTransformDelta({
+        lastEmitAtMs: lastTelemetrySentAt,
+        nowMs: now,
+        speedMps: (payload.speedKmh || 0) / 3.6,
+        lastX: lastSentX,
+        lastZ: lastSentZ,
+        lastYaw: lastSentYaw,
+        curX: payload.laneOffset || 0,
+        curZ: payload.distanceTraveled || 0,
+        curYaw: payload.headingYaw || 0,
+      });
+      if (!shouldSend) return;
       lastTelemetrySentAt = now;
-      socketInstance.emit('player:update', payload);
+      lastSentX = payload.laneOffset || 0;
+      lastSentZ = payload.distanceTraveled || 0;
+      lastSentYaw = payload.headingYaw || 0;
+      const sectorId = getLagosSectorId(lastSentX, lastSentZ);
+      socketInstance.emit('player:update', { ...payload, sectorId });
     },
 
     claimStopPassengers: (stopUid: string, count: number = 1) => {

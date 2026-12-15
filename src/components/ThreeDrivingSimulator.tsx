@@ -7052,6 +7052,7 @@ export const ThreeDrivingSimulator: React.FC<ThreeDrivingSimulatorProps> = ({
           // Side-Street Commuter Street-Hail Pickups when cruising on side streets with open seats (unlocked after Story Mode)
           streetHailCooldownRef.current = Math.max(0, streetHailCooldownRef.current - dt);
           if (
+            !activeOutDriveJobRef.current &&
             streetHailCooldownRef.current <= 0 &&
             (isKekeVehicle || (!sim.doorLocked && sim.doorState === 'OPEN')) &&
             sim.speed > 2 &&
@@ -8604,7 +8605,12 @@ export const ThreeDrivingSimulator: React.FC<ThreeDrivingSimulatorProps> = ({
                 );
               }
 
-              if (!blockedByIslandPass && seatsUsed < busCapacity && remainingWaiting > 0 && downstreamStops.length > 0) {
+              const blockedByOutDrive = Boolean(activeOutDriveJobRef.current);
+              if (blockedByOutDrive && Date.now() - islandPassWarnAtRef.current > 6000) {
+                islandPassWarnAtRef.current = Date.now();
+                feedMsgs.push('🚘 OUTDRIVE PRO ACTIVE: Complete your ride-hail trip before picking up roadside commuters!');
+              }
+              if (!blockedByOutDrive && !blockedByIslandPass && seatsUsed < busCapacity && remainingWaiting > 0 && downstreamStops.length > 0) {
                 const pendingCargo =
                   !isKekeNow && pendingBootCargoRef.current && pendingBootCargoRef.current.stopUid === activeJ.uid
                     ? pendingBootCargoRef.current

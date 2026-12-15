@@ -362,6 +362,7 @@ const CreatorPlusModal = lazyNamed(() => import('./components/CreatorPlusModal')
 const EnforcementDutyModal = lazyNamed(() => import('./components/EnforcementDutyModal'), 'EnforcementDutyModal');
 const AtmOsModal = lazyNamed(() => import('./components/AtmOsModal'), 'AtmOsModal');
 const PhoneRepairShopModal = lazyNamed(() => import('./components/PhoneRepairShopModal'), 'PhoneRepairShopModal');
+const SupremeCourtModal = lazyNamed(() => import('./components/SupremeCourtModal'), 'SupremeCourtModal');
 const MainMap = lazyNamed(() => import('./components/MainMap'), 'MainMap');
 const AjoApp = lazyNamed(() => import('./components/SavingsSystems'), 'AjoApp');
 const KoloSystem = lazyNamed(() => import('./components/SavingsSystems'), 'KoloSystem');
@@ -1515,6 +1516,7 @@ export default function App() {
   const [isEnforcementOpen, setIsEnforcementOpen] = useState<boolean>(false);
   const [isAtmOsOpen, setIsAtmOsOpen] = useState<boolean>(false);
   const [isPhoneRepairOpen, setIsPhoneRepairOpen] = useState<boolean>(false);
+  const [isSupremeCourtOpen, setIsSupremeCourtOpen] = useState<boolean>(false);
   const [isMapOpen, setIsMapOpen] = useState<boolean>(false);
   const [isKoloOpen, setIsKoloOpen] = useState<boolean>(false);
   const [isAjoOpen, setIsAjoOpen] = useState<boolean>(false);
@@ -22770,6 +22772,7 @@ export default function App() {
               onOpenEnforcement={() => setIsEnforcementOpen(true)}
               onOpenAtmOs={() => setIsAtmOsOpen(true)}
               onOpenPhoneRepair={() => setIsPhoneRepairOpen(true)}
+              onOpenSupremeCourt={() => setIsSupremeCourtOpen(true)}
             />
           </Suspense>
         </ErrorBoundary>
@@ -23581,6 +23584,41 @@ export default function App() {
                 phoneRepairParts: { ...curParts, [partId]: Math.max(0, (curParts[partId] || 0) - 1) },
               });
               setGameState((prev) => ({ ...prev, bankBalanceNaira: nextBank }));
+            }}
+          />
+        </Suspense>
+      )}
+
+      {/* ISLAND SUPREME COURT CASES MODAL */}
+      {isSupremeCourtOpen && (
+        <Suspense fallback={null}>
+          <SupremeCourtModal
+            isOpen={isSupremeCourtOpen}
+            onClose={() => setIsSupremeCourtOpen(false)}
+            playerName={saveData.playerName || 'Lagos Driver'}
+            bankBalanceNaira={bankBalanceNaira}
+            bankStanding={saveData.bankStanding || 'CLEAN'}
+            lfccTraceMeter={saveData.efccTraceMeter ?? 0}
+            streetHeat={saveData.streetHeat ?? 0}
+            exonerated={Boolean(saveData.companyIpoCompleted && (saveData.bankStanding || 'CLEAN') === 'CLEAN' && bankBalanceNaira >= 50_000_000_000)}
+            canPetitionExoneration={bankBalanceNaira >= 50_000_000_000 && (saveData.bankStanding || 'CLEAN') === 'CLEAN'}
+            onPaySettlement={(amt, clearStanding, title) => {
+              if (bankBalanceNaira < amt) return { ok: false, msg: 'Insufficient Bank Balance.' };
+              const nextBank = bankBalanceNaira - amt;
+              updateSave({
+                bankBalanceNaira: nextBank,
+                ...(clearStanding ? { efccTraceMeter: 0, streetHeat: 0, bankStanding: 'CLEAN' as const } : {}),
+              });
+              setGameState((prev) => ({ ...prev, bankBalanceNaira: nextBank }));
+              addFeedMessage(`⚖️ Supreme Court: ${title} settled (₦${amt.toLocaleString()}).`);
+              return { ok: true, msg: `${title} settled cleanly!` };
+            }}
+            onFileExoneration={() => {
+              if (bankBalanceNaira < 50_000_000_000 || (saveData.bankStanding || 'CLEAN') !== 'CLEAN') {
+                return { ok: false, msg: 'Requires ₦50B Bangote wealth & CLEAN Bank standing.' };
+              }
+              addFeedMessage('👑 SUPREME COURT DECREE: Wrongful Age-17 conviction officially EXONERATED!');
+              return { ok: true, msg: 'Official Exoneration Decree granted — record cleared!' };
             }}
           />
         </Suspense>
