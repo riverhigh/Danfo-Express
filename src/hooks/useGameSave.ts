@@ -161,6 +161,8 @@ export interface SaveData {
   uberEarningsTotal?: number;
   outdriveWalletNaira?: number;
   fleetWalletNaira?: number;
+  dailyFraudDayKey?: number;
+  dailyFraudCount?: number;
   hiredOutBus?: HiredBusContract | null;
   hiredVehicles?: HiredBusContract[];
   readMessageIds?: string[];

@@ -152,6 +152,8 @@ import {
   rollLaptopNextSpoilDay,
   rollHackedRigNextSpoilDay,
   STANDARD_PC_FRAUD_MAX_USD,
+  STARTER_PC_DAILY_FRAUD_LIMIT,
+  STARTER_PC_FRAUD_SUCCESS_RATE,
   WIRE_COLE_HACKED_RIG_MILESTONE_USD,
   HACKED_RIG_PRICE_USD,
   HACKED_RIG_FRAUD_MIN_USD,
@@ -793,8 +795,9 @@ function createNpcImportOrder(
   const buyerPool = wantVip && vipPool.length > 0 ? vipPool : stdPool.length > 0 ? stdPool : NPC_IMPORT_BUYER_POOL;
   const buyer = buyerPool[Math.floor(Math.random() * buyerPool.length)];
   const baseOffer = Math.round((car.price * (buyer.isHighSpender ? 1.24 : 1.15)) / 50_000) * 50_000;
-  const tol =
+  const rawTol =
     buyer.toleranceMin + Math.random() * Math.max(0.05, buyer.toleranceMax - buyer.toleranceMin);
+  const tol = Math.min(1.25, Math.max(1.05, rawTol));
   return {
     id: `npc-ord-${Date.now()}-${Math.floor(Math.random() * 999)}`,
     buyerName: buyer.name,
@@ -3127,7 +3130,7 @@ export default function App() {
         dayNumber: currentDay,
       });
       notices.push(
-        `🔑 RENTAL PAID: ${contract.lesseeName} remitted +₦${payout.toLocaleString()} to your Bank Account for ${contract.vehicleName} (Next pay: ${formatGameDate(nextPayDay, 'short')})!`
+        `🔑 RENTAL PAID: ${contract.lesseeName} remitted +₦${payout.toLocaleString()} to your Fleet App Wallet for ${contract.vehicleName} (Next pay: ${formatGameDate(nextPayDay, 'short')})!`
       );
       return {
         ...contract,
@@ -3139,11 +3142,11 @@ export default function App() {
 
     if (totalPayout <= 0 && !prunedUnauthorized) return;
 
-    const nextBank = (saveData.bankBalanceNaira ?? 0) + totalPayout;
+    const nextFleetWallet = (saveData.fleetWalletNaira ?? 0) + totalPayout;
     const nextLogs = [...newLogs, ...(saveData.financeLogs || gameStateRef.current.financeLogs || [])].slice(0, 40);
 
     updateSave({
-      bankBalanceNaira: nextBank,
+      fleetWalletNaira: nextFleetWallet,
       hiredVehicles: updatedContracts,
       hiredOutBus: updatedContracts[0] || null,
       financeLogs: nextLogs,
@@ -3158,7 +3161,7 @@ export default function App() {
     saveData.ownedVehicles,
     saveData.hiredOutBus,
     saveData.hiredVehicles,
-    saveData.bankBalanceNaira,
+    saveData.fleetWalletNaira,
     saveData.financeLogs,
     updateSave,
     addFeedMessage,
@@ -8857,6 +8860,21 @@ export default function App() {
     [saveData.outdriveWalletNaira, bankBalanceNaira, updateSave, addFeedMessage]
   );
 
+  const handleWithdrawFleetWallet = useCallback(
+    (amount: number) => {
+      const avail = saveData.fleetWalletNaira ?? 0;
+      const take = Math.max(0, Math.min(avail, Math.round(amount || 0)));
+      if (take <= 0) return;
+      const nextBank = bankBalanceNaira + take;
+      const nextFleet = avail - take;
+      updateSave({ fleetWalletNaira: nextFleet, bankBalanceNaira: nextBank });
+      setGameState((prev) => ({ ...prev, bankBalanceNaira: nextBank }));
+      soundEngine.playCoin();
+      addFeedMessage(`🚚 Withdrew ₦${take.toLocaleString()} from Fleet Hire Wallet to Bank!`);
+    },
+    [saveData.fleetWalletNaira, bankBalanceNaira, updateSave, addFeedMessage]
+  );
+
   const handleIssueDebitCard = useCallback(
     (bankName: string, network: WalletDebitCard['network'], colorHex: string): { ok: boolean; msg: string } => {
       const existing = saveData.walletDebitCards || [];
@@ -13509,13 +13527,19 @@ export default function App() {
     }
     const currentDay = saveData.dayNumber || gameState.dayNumber || 1;
     const curWeek = getFraudWeekKey(currentDay);
+    const isHackedRig = saveData.laptopTier === 'HACKED_RIG';
     const usedThisWeek = saveData.weeklyFraudHackWeekKey === curWeek ? saveData.weeklyFraudHackCount ?? 0 : 0;
-    if (usedThisWeek >= FRAUD_WEEKLY_HACK_LIMIT) {
-      const msg = `Weekly Fraud Hack limit reached (${FRAUD_WEEKLY_HACK_LIMIT}/${FRAUD_WEEKLY_HACK_LIMIT} this week)! Wait for next week.`;
+    const usedToday = saveData.dailyFraudDayKey === currentDay ? saveData.dailyFraudCount ?? 0 : 0;
+    if (!isHackedRig && usedToday >= STARTER_PC_DAILY_FRAUD_LIMIT) {
+      const msg = `Daily Starter PC target limit reached (${STARTER_PC_DAILY_FRAUD_LIMIT}/${STARTER_PC_DAILY_FRAUD_LIMIT} today)! Come back tomorrow.`;
       addFeedMessage(`🛑 ${msg}`);
       return { ok: false, msg };
     }
-    const isHackedRig = saveData.laptopTier === 'HACKED_RIG';
+    if (isHackedRig && usedThisWeek >= FRAUD_WEEKLY_HACK_LIMIT) {
+      const msg = `Weekly Hacked Rig limit reached (${FRAUD_WEEKLY_HACK_LIMIT}/${FRAUD_WEEKLY_HACK_LIMIT} this week)! Wait for next week.`;
+      addFeedMessage(`🛑 ${msg}`);
+      return { ok: false, msg };
+    }
     const requiredDataMb = isHackedRig
       ? DATA_BURN_RATES_MB.HACKED_RIG_FRAUD_TRY_MB
       : DATA_BURN_RATES_MB.FRAUD_TRY_MB;
@@ -13526,12 +13550,15 @@ export default function App() {
       addFeedMessage(`📶 ${msg}`);
       return { ok: false, msg };
     }
-    const nextCount = usedThisWeek + 1;
-    updateSave({
-      weeklyFraudHackWeekKey: curWeek,
-      weeklyFraudHackCount: nextCount,
-    });
-    const msg = `${isHackedRig ? 'Hacked Rig brute-tunnel' : 'Spoof tunnel'} locked via ${saveData.laptopTunnelIp || 'exit node'} (-${requiredGbLabel} data · Hack ${nextCount}/${FRAUD_WEEKLY_HACK_LIMIT} this week).`;
+    const nextCount = isHackedRig ? usedThisWeek + 1 : usedToday + 1;
+    updateSave(
+      isHackedRig
+        ? { weeklyFraudHackWeekKey: curWeek, weeklyFraudHackCount: nextCount }
+        : { dailyFraudDayKey: currentDay, dailyFraudCount: nextCount }
+    );
+    const msg = isHackedRig
+      ? `Hacked Rig brute-tunnel locked via ${saveData.laptopTunnelIp || 'exit node'} (-${requiredGbLabel} data · Hack ${nextCount}/${FRAUD_WEEKLY_HACK_LIMIT} this week).`
+      : `Starter PC target ${nextCount}/${STARTER_PC_DAILY_FRAUD_LIMIT} locked via ${saveData.laptopTunnelIp || 'exit node'} (-${requiredGbLabel} data · 50% hit rate).`;
     addFeedMessage(`💻 ${msg}`);
     return { ok: true, msg };
   }, [
@@ -13610,7 +13637,8 @@ export default function App() {
       }
 
       const curHealth = saveData.laptopHealth ?? 100;
-      const failed = Boolean(opts?.failed);
+      const rngMissed = !opts?.failed && !isHackedRig && Math.random() >= STARTER_PC_FRAUD_SUCCESS_RATE;
+      const failed = Boolean(opts?.failed) || rngMissed;
       const wear = Math.max(1, Math.round(opts?.wearDamage ?? (failed ? 5 : 2)));
       const nextHealth = Math.max(0, curHealth - wear);
       const brokeNow = nextHealth <= 0;
@@ -15918,9 +15946,11 @@ export default function App() {
         if (ord.status !== 'NEGOTIATING') return { ok: false, msg: 'Negotiation already closed.' };
         const pct = action === 'COUNTER_10' ? 1.1 : 1.05;
         const patDrop = action === 'COUNTER_10' ? 28 : 15;
+        const hardCapOffer = Math.round((ord.baseOfferNaira * 1.25) / 25_000) * 25_000;
+        const effectiveMax = Math.min(ord.maxAcceptableOfferNaira, hardCapOffer);
         const nextOffer = Math.round((ord.currentOfferNaira * pct) / 25_000) * 25_000;
         const nextPatience = Math.max(0, ord.patience - patDrop);
-        const pushedTooFar = nextOffer > ord.maxAcceptableOfferNaira || nextPatience <= 0;
+        const pushedTooFar = nextOffer > effectiveMax || nextPatience <= 0;
         const updated: NpcCarImportOrder = pushedTooFar
           ? { ...ord, patience: 0, status: 'WALKED_AWAY' }
           : { ...ord, currentOfferNaira: nextOffer, patience: nextPatience };
@@ -20024,6 +20054,8 @@ export default function App() {
               uberEarningsTotal={saveData.uberEarningsTotal ?? 0}
             outdriveWalletNaira={saveData.outdriveWalletNaira ?? 0}
             onWithdrawOutdriveWallet={handleWithdrawOutdriveWallet}
+            fleetWalletNaira={saveData.fleetWalletNaira ?? 0}
+            onWithdrawFleetWallet={handleWithdrawFleetWallet}
               hiredOutBus={saveData.hiredOutBus ?? null}
               hiredVehicles={hiredContracts}
               readMessageIds={saveData.readMessageIds || []}
@@ -22405,6 +22437,8 @@ export default function App() {
             uberEarningsTotal={saveData.uberEarningsTotal ?? 0}
             outdriveWalletNaira={saveData.outdriveWalletNaira ?? 0}
             onWithdrawOutdriveWallet={handleWithdrawOutdriveWallet}
+            fleetWalletNaira={saveData.fleetWalletNaira ?? 0}
+            onWithdrawFleetWallet={handleWithdrawFleetWallet}
             hiredOutBus={saveData.hiredOutBus ?? null}
             hiredVehicles={hiredContracts}
             readMessageIds={saveData.readMessageIds || []}

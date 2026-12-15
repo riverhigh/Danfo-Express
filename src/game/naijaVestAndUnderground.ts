@@ -773,6 +773,8 @@ export const HACKED_RIG_MAX_SPOIL_DAYS = 1_200; // 40 months maximum lifespan
 
 export const STANDARD_PC_FRAUD_MIN_USD = 80;
 export const STANDARD_PC_FRAUD_MAX_USD = 220;
+export const STARTER_PC_DAILY_FRAUD_LIMIT = 6;
+export const STARTER_PC_FRAUD_SUCCESS_RATE = 0.5;
 export const WIRE_COLE_HACKED_RIG_MILESTONE_USD = 100_000;
 export const HACKED_RIG_PRICE_USD = 8_000;
 export const HACKED_RIG_FRAUD_MIN_USD = 180;

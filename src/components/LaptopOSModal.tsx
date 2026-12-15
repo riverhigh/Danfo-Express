@@ -1587,7 +1587,7 @@ export const LaptopOSModal: React.FC<LaptopOSModalProps> = ({
                                 ) : (
                                   <button
                                     type="button"
-                                    disabled={!hasInternet || weeklyFraudHacksUsed >= 2}
+                                    disabled={!hasInternet || (isHackedRig && weeklyFraudHacksUsed >= 2)}
                                     onClick={() => handleLaunchScenario(inspectedScenario)}
                                     className="w-full min-h-[46px] py-2.5 px-4 rounded-xl bg-amber-400 hover:bg-amber-300 disabled:bg-slate-800 disabled:text-slate-500 text-slate-950 font-bold text-xs flex items-center justify-center gap-2 cursor-pointer transition"
                                   >
@@ -1595,9 +1595,11 @@ export const LaptopOSModal: React.FC<LaptopOSModalProps> = ({
                                     <span>
                                       {!hasInternet
                                         ? 'Offline — Top Up Data'
-                                        : weeklyFraudHacksUsed >= 2
+                                        : isHackedRig && weeklyFraudHacksUsed >= 2
                                           ? 'Weekly Hack Cap Reached (2/2)'
-                                          : `Launch Spoof Op (-${fraudLaunchGbLabel})`}
+                                          : isHackedRig
+                                            ? `Launch Spoof Op (-${fraudLaunchGbLabel})`
+                                            : `Launch Target (-${fraudLaunchGbLabel} · 6/day · 50% hit)`}
                                     </span>
                                   </button>
                                 )}

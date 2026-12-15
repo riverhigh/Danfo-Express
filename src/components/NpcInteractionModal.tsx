@@ -72,7 +72,11 @@ export const NpcInteractionModal: React.FC<NpcInteractionModalProps> = ({
   };
 
   const handleAcceptHaggle = () => {
-    if (walletNaira < hagglePrice) {
+    const minAllowed = Math.max(100, Math.round(cost * 0.5));
+    const maxAllowed = Math.round(cost * 1.25);
+    const safeHaggle = Math.max(minAllowed, Math.min(maxAllowed, Math.round(hagglePrice || defaultHaggle)));
+    if (safeHaggle !== hagglePrice) setHagglePrice(safeHaggle);
+    if (walletNaira < safeHaggle) {
       setErrorMsg(`Not enough pocket cash — need ₦${hagglePrice.toLocaleString()} (you have ₦${walletNaira.toLocaleString()}).`);
       return;
     }

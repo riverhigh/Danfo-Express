@@ -309,6 +309,8 @@ interface PhoneModalProps {
   uberEarningsTotal?: number;
   outdriveWalletNaira?: number;
   onWithdrawOutdriveWallet?: (amount: number) => void;
+  fleetWalletNaira?: number;
+  onWithdrawFleetWallet?: (amount: number) => void;
   hiredOutBus?: HiredBusContract | null;
   hiredVehicles?: HiredBusContract[];
   readMessageIds?: string[];
@@ -846,6 +848,8 @@ export const PhoneModal: React.FC<PhoneModalProps> = ({
   uberEarningsTotal = 0,
   outdriveWalletNaira = 0,
   onWithdrawOutdriveWallet,
+  fleetWalletNaira = 0,
+  onWithdrawFleetWallet,
   hiredOutBus = null,
   hiredVehicles = [],
   readMessageIds = [],
@@ -4809,6 +4813,23 @@ export const PhoneModal: React.FC<PhoneModalProps> = ({
                 </div>
 
                 <div className="flex-1 p-3.5 overflow-y-auto space-y-3">
+                  <div className="p-3 rounded-2xl bg-amber-50 border border-amber-200 flex items-center justify-between gap-2">
+                    <div>
+                      <div className="text-[10px] font-bold uppercase text-amber-800">Fleet Hire Wallet</div>
+                      <div className="text-base font-black text-amber-950 tabular-nums">₦{fleetWalletNaira.toLocaleString()}</div>
+                    </div>
+                    {onWithdrawFleetWallet && (
+                      <button
+                        type="button"
+                        disabled={fleetWalletNaira <= 0}
+                        onClick={() => onWithdrawFleetWallet(fleetWalletNaira)}
+                        className="px-3 py-1.5 rounded-xl bg-amber-600 hover:bg-amber-500 disabled:bg-slate-300 text-white text-[11px] font-bold cursor-pointer shrink-0"
+                      >
+                        Withdraw to Bank
+                      </button>
+                    )}
+                  </div>
+
                   <div className="p-3 bg-emerald-50 border border-emerald-200 rounded-2xl space-y-1">
                     <div className="text-xs font-bold text-emerald-800">Hire Out or Retrieve Your Fleet</div>
                     <p className="text-[11px] text-emerald-700 leading-snug">
