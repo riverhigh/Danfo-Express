@@ -1269,12 +1269,9 @@ export function generateOutDriveProRideOffers<
     return da - db;
   });
 
-  // Nearby pickup candidates (at least ~120m away so the driver actually drives to pick up the customer!)
-  const pickupPool = sortedStops.filter((s) => {
-    const d = Math.hypot((s.xOffsetMeters ?? 0) - currentX, s.distanceMarkerMeters - currentZ);
-    return d >= 120 && d <= 1450;
-  });
-  const effectivePickupPool = pickupPool.length > 0 ? pickupPool : sortedStops.slice(Math.min(1, sortedStops.length - 1), Math.min(sortedStops.length, 10));
+  // Strict 1-5 bus stop pickup radius from player's current position (drop-off can still be anywhere across Lagos)
+  const oneToFiveStops = sortedStops.slice(Math.min(1, sortedStops.length - 1), Math.min(sortedStops.length, 6));
+  const effectivePickupPool = oneToFiveStops.length > 0 ? oneToFiveStops : sortedStops.slice(0, 1);
 
   // Pick a spread of near, medium, and cross-Lagos drop-off routes
   const candidateIndices = [

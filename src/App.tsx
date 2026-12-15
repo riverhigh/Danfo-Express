@@ -17778,6 +17778,43 @@ export default function App() {
     ]
   );
 
+  const handleSendRamazonToOfficeStock = useCallback(
+    (source: 'VEHICLE' | 'BAG', itemId: RamazonItemId, qty: number): { ok: boolean; msg: string } => {
+      const spec = RAMAZON_PRODUCT_MAP[itemId];
+      if (!spec) return { ok: false, msg: 'Unknown Ramazon item.' };
+      if ((saveData.ownedBusinesses || []).length === 0 && (saveData.rentedCommercial || []).length === 0) {
+        return { ok: false, msg: 'Rent or own an Office / Store first before stocking Office inventory!' };
+      }
+      const cleanReq = Math.max(1, Math.round(qty));
+      const storageId = makeRamazonStorageId(itemId);
+      const curInv = { ...(saveData.ramazonCargoInventory || {}) };
+      const curBag = Array.isArray(saveData.bagInventory) ? [...saveData.bagInventory] : [...(gameStateRef.current.inventory || [])];
+      const available = source === 'VEHICLE' ? (curInv[itemId] || 0) : (curBag.find((i) => i.id === storageId)?.quantity || 0);
+      if (available <= 0) {
+        return { ok: false, msg: `No ${spec.name} in ${source === 'VEHICLE' ? 'Vehicle trunk' : 'Driver Bag'}.` };
+      }
+      const moveQty = Math.min(cleanReq, available);
+      const curOfficeStock = { ...(saveData.officeRamazonStock || {}) };
+      curOfficeStock[itemId] = (curOfficeStock[itemId] || 0) + moveQty;
+      if (source === 'VEHICLE') {
+        const rem = available - moveQty;
+        if (rem <= 0) delete curInv[itemId];
+        else curInv[itemId] = rem;
+        updateSave({ ramazonCargoInventory: curInv, officeRamazonStock: curOfficeStock });
+      } else {
+        const nextBag = curBag
+          .map((i) => (i.id === storageId ? { ...i, quantity: i.quantity - moveQty } : i))
+          .filter((i) => i.quantity > 0);
+        updateSave({ bagInventory: nextBag, officeRamazonStock: curOfficeStock });
+        setGameState((prev) => ({ ...prev, inventory: nextBag }));
+      }
+      const msg = `🏢 Sent ${moveQty}× ${spec.name} directly to Office Stocks!`;
+      addFeedMessage(msg);
+      return { ok: true, msg };
+    },
+    [saveData.ownedBusinesses, saveData.rentedCommercial, saveData.ramazonCargoInventory, saveData.bagInventory, saveData.officeRamazonStock, updateSave, addFeedMessage]
+  );
+
   const handleSendRamazonToHomeStorage = useCallback(
     (source: 'VEHICLE' | 'BAG', itemId: RamazonItemId, qty: number): { ok: boolean; msg: string } => {
       const spec = RAMAZON_PRODUCT_MAP[itemId];
