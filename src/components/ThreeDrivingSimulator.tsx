@@ -528,6 +528,7 @@ interface ThreeDrivingSimulatorProps {
   onCompleteOshodiCourier?: () => void;
   onOrderMuiloxVipTable?: (table: MuiloxVipTableSpec) => boolean;
   onTalkMuiloxNpc?: (npc: MuiloxLoungeNpc) => void;
+  onOpenChurch?: () => void;
   onWorkSideStreetCorner?: (
     districtId: string,
     districtName: string,
@@ -927,6 +928,7 @@ export const ThreeDrivingSimulator: React.FC<ThreeDrivingSimulatorProps> = ({
   onRetrieveSupplierDrop,
   onCompleteDarkwebDelivery,
   isDrugMissionActive = false,
+  onOpenChurch,
   oshodiCourierRun = null,
   kushGrams = 0,
   cornerDistrictRep = {},
@@ -1203,6 +1205,10 @@ export const ThreeDrivingSimulator: React.FC<ThreeDrivingSimulatorProps> = ({
     z: number;
   } | null>(null);
   const [isHousingAgencyOpen, setIsHousingAgencyOpen] = useState<boolean>(false);
+  const [nearLekkiTollGate, setNearLekkiTollGate] = useState<boolean>(false);
+  const nearLekkiTollGateRef = useRef<boolean>(false);
+  const [nearCmsChurch, setNearCmsChurch] = useState<boolean>(false);
+  const nearCmsChurchRef = useRef<boolean>(false);
   const [parkedCivilRegistry, setParkedCivilRegistry] = useState<{
     id: string;
     name: string;
@@ -7629,6 +7635,27 @@ export const ThreeDrivingSimulator: React.FC<ThreeDrivingSimulatorProps> = ({
         setParkedHouse(null);
       }
 
+      // 3B-4B. Lekki Toll Plaza Barrier & CMS Cathedral Church Detection
+      const isAtToll =
+        !sim.isSteppedDown &&
+        sim.laneOffset >= 50 &&
+        sim.laneOffset <= 126 &&
+        Math.abs(sim.distanceTraveled - 7350) <= 16 &&
+        !(engineRef.current?.lekkiTollPaidForPass);
+      if (isAtToll !== nearLekkiTollGateRef.current) {
+        nearLekkiTollGateRef.current = isAtToll;
+        setNearLekkiTollGate(isAtToll);
+      }
+      const isAtChurch =
+        sim.laneOffset >= 110 &&
+        sim.laneOffset <= 168 &&
+        Math.abs(sim.distanceTraveled - 5940) <= 30 &&
+        sim.speed < 10;
+      if (isAtChurch !== nearCmsChurchRef.current) {
+        nearCmsChurchRef.current = isAtChurch;
+        setNearCmsChurch(isAtChurch);
+      }
+
       // 3B-5. Eko Homes & Tenancy Agency Pull-Up Detection (z = 855m, Right Side -X)
       const agencyZone = engineRef.current ? engineRef.current.getIntersectingHousingAgencyZone() : null;
       if (agencyZone && !sim.isSteppedDown && sim.speed < 8) {
@@ -12845,6 +12872,64 @@ export const ThreeDrivingSimulator: React.FC<ThreeDrivingSimulatorProps> = ({
                 className="px-2 py-1 bg-fuchsia-400 hover:bg-fuchsia-300 text-stone-950 font-black text-[10px] rounded-lg cursor-pointer shrink-0"
               >
                 Enter Hotel
+              </button>
+            </div>
+          )}
+
+          {/* Lekki Toll Plaza Boom Barrier Prompt */}
+          {nearLekkiTollGate && !isSteppedDown && (
+            <div className="w-full pointer-events-auto bg-stone-950/95 border border-amber-400 rounded-xl px-2.5 py-1.5 shadow-xl flex items-center justify-between gap-2">
+              <div className="flex items-center gap-1.5 min-w-0 flex-1">
+                <span className="text-base shrink-0">🚧</span>
+                <div className="min-w-0">
+                  <div className="text-[9px] font-mono font-black text-amber-400 uppercase truncate">LEKKI TOLL PLAZA</div>
+                  <div className="text-[10.5px] text-white font-semibold truncate">Boom barrier down • Pay ₦500 to pass</div>
+                </div>
+              </div>
+              <button
+                type="button"
+                onClick={() => {
+                  const snap = gameStateRef.current;
+                  const cash = snap.walletNaira || 0;
+                  const bank = snap.bankBalanceNaira || 0;
+                  if (cash + bank < 500) {
+                    addFeedMessage('❌ Need ₦500 cash or bank balance to pay Lekki Toll!');
+                    return;
+                  }
+                  const nextWallet = cash >= 500 ? cash - 500 : 0;
+                  const bankDebit = cash >= 500 ? 0 : 500 - cash;
+                  const nextBank = Math.max(0, bank - bankDebit);
+                  gameStateRef.current = { ...snap, walletNaira: nextWallet, bankBalanceNaira: nextBank };
+                  onUpdateSaveRef.current?.({ walletNaira: nextWallet, bankBalanceNaira: nextBank });
+                  setGameState((prev) => ({ ...prev, walletNaira: nextWallet, bankBalanceNaira: nextBank }));
+                  engineRef.current?.payLekkiToll();
+                  nearLekkiTollGateRef.current = false;
+                  setNearLekkiTollGate(false);
+                  addFeedMessage('🚧 Toll paid (₦500)! Boom barrier raising — drive through!');
+                }}
+                className="px-2.5 py-1 bg-amber-400 hover:bg-amber-300 active:scale-95 text-stone-950 font-black text-[10px] rounded-lg shrink-0 cursor-pointer"
+              >
+                Pay ₦500 Toll
+              </button>
+            </div>
+          )}
+
+          {/* CMS Cathedral Church Prompt */}
+          {nearCmsChurch && (
+            <div className="w-full pointer-events-auto bg-stone-950/95 border border-indigo-400 rounded-xl px-2.5 py-1.5 shadow-xl flex items-center justify-between gap-2">
+              <div className="flex items-center gap-1.5 min-w-0 flex-1">
+                <span className="text-base shrink-0">⛪</span>
+                <div className="min-w-0">
+                  <div className="text-[9px] font-mono font-black text-indigo-300 uppercase truncate">CMS CATHEDRAL CHURCH</div>
+                  <div className="text-[10.5px] text-white font-semibold truncate">Step inside for Sunday Service & Prayer (+Karma)</div>
+                </div>
+              </div>
+              <button
+                type="button"
+                onClick={() => onOpenChurch?.()}
+                className="px-2.5 py-1 bg-indigo-400 hover:bg-indigo-300 active:scale-95 text-stone-950 font-black text-[10px] rounded-lg shrink-0 cursor-pointer"
+              >
+                ⛪ Enter Church
               </button>
             </div>
           )}

@@ -366,6 +366,8 @@ const SupremeCourtModal = lazyNamed(() => import('./components/SupremeCourtModal
 const DeveloperModeModal = lazyNamed(() => import('./components/DeveloperModeModal'), 'DeveloperModeModal');
 const MyAdsCustomerModal = lazyNamed(() => import('./components/MyAdsCustomerModal'), 'MyAdsCustomerModal');
 const IkoyiPenthouseModal = lazyNamed(() => import('./components/IkoyiPenthouseModal'), 'IkoyiPenthouseModal');
+const ChurchInterior2D = lazyNamed(() => import('./components/ChurchInterior2D'), 'ChurchInterior2D');
+const CharityOrphanageModal = lazyNamed(() => import('./components/CharityOrphanageModal'), 'CharityOrphanageModal');
 const MainMap = lazyNamed(() => import('./components/MainMap'), 'MainMap');
 const AjoApp = lazyNamed(() => import('./components/SavingsSystems'), 'AjoApp');
 const KoloSystem = lazyNamed(() => import('./components/SavingsSystems'), 'KoloSystem');
@@ -1523,6 +1525,8 @@ export default function App() {
   const [isDeveloperModeOpen, setIsDeveloperModeOpen] = useState<boolean>(false);
   const [isMyAdsCustomerOpen, setIsMyAdsCustomerOpen] = useState<boolean>(false);
   const [isIkoyiModalOpen, setIsIkoyiModalOpen] = useState<boolean>(false);
+  const [isChurchOpen, setIsChurchOpen] = useState<boolean>(false);
+  const [isCharityOpen, setIsCharityOpen] = useState<boolean>(false);
   const [lagosTitleTapCount, setLagosTitleTapCount] = useState<number>(0);
   const [isMapOpen, setIsMapOpen] = useState<boolean>(false);
   const [isKoloOpen, setIsKoloOpen] = useState<boolean>(false);
@@ -8421,6 +8425,7 @@ export default function App() {
         walletNaira: nextWallet,
         drugInventory: nextInv,
         streetHeat: nextHeat,
+        karmaScore: Math.max(-100, (saveData.karmaScore ?? 10) - 6),
         financeLogs: nextLogs,
       });
       setGameState((prev) => ({
@@ -10022,6 +10027,7 @@ export default function App() {
         darkwebDeliveriesCompleted: nextDeliveries,
         darkwebOrders: nextOrders,
         streetHeat: nextHeat,
+        karmaScore: Math.max(-100, (saveData.karmaScore ?? 10) - 8),
         financeLogs: nextLogs,
       });
       setGameState((prev) => ({
@@ -13712,6 +13718,7 @@ export default function App() {
         laptopBtcBalance: nextBtc,
         efccTraceMeter: nextTrace,
         streetHeat: nextHeat,
+        karmaScore: Math.max(-100, (saveData.karmaScore ?? 10) - 5),
         laptopFraudRunsCompleted: nextRuns,
         laptopHealth: finalHealth,
         laptopBroken: brokeNow,
@@ -21965,6 +21972,7 @@ export default function App() {
             onCompleteSupplierErrand={handleCompleteSupplierErrand}
             onRetrieveSupplierDrop={handleRetrieveSupplierDrop}
             onCompleteDarkwebDelivery={handleCompleteDarkwebDelivery}
+            onOpenChurch={() => setIsChurchOpen(true)}
             isDrugMissionActive={isDrugMissionActive}
             oshodiCourierRun={saveData.oshodiCourierRun ?? null}
             kushGrams={saveData.kushGrams ?? 0}
@@ -22832,8 +22840,79 @@ export default function App() {
               onOpenEnforcement={() => setIsEnforcementOpen(true)}
               onOpenAtmOs={() => setIsAtmOsOpen(true)}
               onOpenPhoneRepair={() => setIsPhoneRepairOpen(true)}
+              karmaScore={saveData.karmaScore ?? 10}
               onOpenSupremeCourt={() => setIsSupremeCourtOpen(true)}
               onOpenIkoyiPenthouse={() => setIsIkoyiModalOpen(true)}
+              onOpenChurch={() => setIsChurchOpen(true)}
+              onOpenCharity={() => setIsCharityOpen(true)}
+            />
+          </Suspense>
+        </ErrorBoundary>
+      )}
+
+      {isChurchOpen && (
+        <ErrorBoundary title="CMS Church Hiccup" onRecover={() => setIsChurchOpen(false)}>
+          <Suspense fallback={null}>
+            <ChurchInterior2D
+              isOpen={isChurchOpen}
+              onClose={() => setIsChurchOpen(false)}
+              dayNumber={saveData.dayNumber || gameState.dayNumber || 1}
+              karmaScore={saveData.karmaScore ?? 10}
+              bankBalanceNaira={bankBalanceNaira}
+              lastPrayDay={saveData.lastChurchPrayDay ?? 0}
+              onPrayAtAltar={() => {
+                const curDay = saveData.dayNumber || gameState.dayNumber || 1;
+                if ((saveData.lastChurchPrayDay ?? 0) >= curDay) {
+                  return { ok: false, msg: 'You already prayed at the altar today! Come back tomorrow.' };
+                }
+                const nextKarma = Math.min(100, (saveData.karmaScore ?? 10) + 3);
+                updateSave({ karmaScore: nextKarma, lastChurchPrayDay: curDay });
+                return { ok: true, msg: `🙏 Prayed at CMS Cathedral Altar (+3 Karma -> ${nextKarma}).` };
+              }}
+              onGiveOffering={(amountNaira: number) => {
+                if (bankBalanceNaira < amountNaira) {
+                  return { ok: false, msg: 'Insufficient bank balance for church offering.' };
+                }
+                const curDay = saveData.dayNumber || gameState.dayNumber || 1;
+                const nextBank = bankBalanceNaira - amountNaira;
+                const nextKarma = Math.min(100, (saveData.karmaScore ?? 10) + 4);
+                updateSave({ bankBalanceNaira: nextBank, karmaScore: nextKarma, lastChurchPrayDay: curDay });
+                setGameState((prev) => ({ ...prev, bankBalanceNaira: nextBank }));
+                return { ok: true, msg: `⛪ Offering ₦${amountNaira.toLocaleString()} received (+4 Karma -> ${nextKarma}).` };
+              }}
+            />
+          </Suspense>
+        </ErrorBoundary>
+      )}
+
+      {isCharityOpen && (
+        <ErrorBoundary title="Charity & Orphanage Hiccup" onRecover={() => setIsCharityOpen(false)}>
+          <Suspense fallback={null}>
+            <CharityOrphanageModal
+              isOpen={isCharityOpen}
+              onClose={() => setIsCharityOpen(false)}
+              karmaScore={saveData.karmaScore ?? 10}
+              bankBalanceNaira={bankBalanceNaira}
+              dayNumber={saveData.dayNumber || gameState.dayNumber || 1}
+              lastCharityDay={saveData.lastCharityDonateDay ?? 0}
+              onDonateToOrphanage={(amountNaira: number, karmaGain: number, orgName: string) => {
+                const curDay = saveData.dayNumber || gameState.dayNumber || 1;
+                if ((saveData.lastCharityDonateDay ?? 0) >= curDay) {
+                  return { ok: false, msg: 'Daily orphanage donation limit reached! Come back tomorrow.' };
+                }
+                if (bankBalanceNaira < amountNaira) {
+                  return { ok: false, msg: 'Insufficient bank balance for this donation.' };
+                }
+                const nextBank = bankBalanceNaira - amountNaira;
+                const nextKarma = Math.min(100, (saveData.karmaScore ?? 10) + karmaGain);
+                updateSave({
+                  bankBalanceNaira: nextBank,
+                  karmaScore: nextKarma,
+                  lastCharityDonateDay: curDay,
+                });
+                setGameState((prev) => ({ ...prev, bankBalanceNaira: nextBank }));
+                return { ok: true, msg: `🤲 Donated ₦${amountNaira.toLocaleString()} to ${orgName} (+${karmaGain} Karma -> ${nextKarma})!` };
+              }}
             />
           </Suspense>
         </ErrorBoundary>

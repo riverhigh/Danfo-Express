@@ -279,6 +279,11 @@ export class ThreeDrivingEngine {
   private bumpCooldown: number = 0;
   private lastCollisionAlertTime: number = 0;
   private pendingCollisionMessage: string | null = null;
+  private tollGateBoomPivots: THREE.Group[] = [];
+  public lekkiTollPaidForPass: boolean = false;
+  public payLekkiToll(): void {
+    this.lekkiTollPaidForPass = true;
+  }
   private roadManager!: RoadManager;
   private smoothedSteerNorm: number = 0;
   private smoothedBodyRoll: number = 0;
@@ -3904,6 +3909,18 @@ export class ThreeDrivingEngine {
         }
       }
     }
+    }
+
+    // Lekki Toll Plaza physical boom barrier (z = 7350, x = 50..126)
+    if (newX >= 50 && newX <= 126) {
+      if (newZ >= 7345 && newZ <= 7355 && !this.lekkiTollPaidForPass) {
+        newZ = this.lastBusPosZ < 7350 ? 7344.8 : 7355.2;
+        collided = true;
+        isHardHit = speedMps > 6.5;
+        collisionMsg = '🚧 TOLL GATE: Tap Pay ₦500 Toll to raise barrier!';
+      } else if (this.lekkiTollPaidForPass && Math.abs(newZ - 7350) > 35) {
+        this.lekkiTollPaidForPass = false;
+      }
     }
 
     this.lastBusPosX = newX;
@@ -9350,6 +9367,36 @@ export class ThreeDrivingEngine {
     );
     lekkiTollBoard.position.set(88, 7.45, 7346);
     tmb.add(lekkiCanopy, lekkiTollBoard);
+
+    // Tollgate Booth Islands & Animated Boom Barriers (z = 7350)
+    const tollBoothMat = new THREE.MeshStandardMaterial({ color: 0xe2e8f0, roughness: 0.5 });
+    const tollRoofMat = new THREE.MeshStandardMaterial({ color: 0x0369a1, roughness: 0.4 });
+    const boomRedMat = new THREE.MeshStandardMaterial({ color: 0xef4444, roughness: 0.35 });
+    const boomWhiteMat = new THREE.MeshStandardMaterial({ color: 0xf8fafc, roughness: 0.35 });
+    [76, 100].forEach((bx) => {
+      const booth = new THREE.Mesh(new THREE.BoxGeometry(2.4, 3.2, 5.5), tollBoothMat);
+      booth.position.set(bx, 1.6, 7350);
+      const boothRoof = new THREE.Mesh(new THREE.BoxGeometry(3.0, 0.35, 6.2), tollRoofMat);
+      boothRoof.position.set(bx, 3.35, 7350);
+      tmb.add(booth, boothRoof);
+    });
+    [67.5, 89.5].forEach((px) => {
+      const post = new THREE.Mesh(new THREE.BoxGeometry(0.45, 1.6, 0.45), tollRoofMat);
+      post.position.set(px, 0.8, 7349.5);
+      tmb.add(post);
+      const pivot = new THREE.Group();
+      pivot.position.set(px, 1.35, 7349.5);
+      for (let s = 0; s < 9; s++) {
+        const seg = new THREE.Mesh(
+          new THREE.BoxGeometry(2.0, 0.16, 0.16),
+          s % 2 === 0 ? boomRedMat : boomWhiteMat
+        );
+        seg.position.set(1.0 + s * 2.0, 0, 0);
+        pivot.add(seg);
+      }
+      tmb.add(pivot);
+      this.tollGateBoomPivots.push(pivot);
+    });
 
     // Tall Side Toll Booth Pillars extending up to support the Tall Full-Span Skyboard Crown
     [66.6, 109.4].forEach((px) => {
@@ -28383,6 +28430,18 @@ export class ThreeDrivingEngine {
     const safeX = Number.isFinite(targetX) ? targetX : 0;
     let safeZ = Number.isFinite(targetZ) ? targetZ : 0;
 
+    if (this.tollGateBoomPivots.length > 0) {
+      const targetBoomRot = this.lekkiTollPaidForPass ? 1.35 : 0;
+      const alpha = Math.min(1, dt * 6);
+      for (let i = 0; i < this.tollGateBoomPivots.length; i++) {
+        this.tollGateBoomPivots[i].rotation.z = THREE.MathUtils.lerp(
+          this.tollGateBoomPivots[i].rotation.z,
+          targetBoomRot,
+          alpha
+        );
+      }
+    }
+
     this.smoothedSteerNorm = THREE.MathUtils.lerp(
       this.smoothedSteerNorm,
       steerNorm,
@@ -36069,13 +36128,38 @@ export class ThreeDrivingEngine {
       const is2004 = loc.houseId === 'APARTMENTS_2004';
       group.position.set(loc.houseCenterX, 0, loc.z);
 
-      // 1. Inward Residential Driveway & Compound Parking Bay facing Tier 2 Close/Street (NEVER opening onto expressway!)
+      // 1. Inward Residential Driveway & Expanded Compound Parking Bay facing Tier 2 Close/Street (NEVER opening onto expressway!)
       const apronLocalX = loc.apronX - loc.houseCenterX;
-      const apronLen = is2004 ? 36 : 22;
-      const apron = new THREE.Mesh(new THREE.PlaneGeometry(11.0, apronLen), apronMat);
+      const apronW = loc.tierIndex >= 2 ? 15.5 : 11.0;
+      const apronLen = is2004 ? 42 : loc.tierIndex >= 2 ? 30 : 22;
+      const apron = new THREE.Mesh(new THREE.PlaneGeometry(apronW, apronLen), apronMat);
       apron.rotation.x = -Math.PI / 2;
       apron.position.set(apronLocalX, 0.025, 0);
       group.add(apron);
+
+      // Beautify Residential Street: Warm Avenue Lanterns & Ornamental Palm Planters
+      const palmTrunkMat = new THREE.MeshStandardMaterial({ color: 0x78350f, roughness: 0.9 });
+      const palmLeafMat = new THREE.MeshStandardMaterial({ color: 0x15803d, roughness: 0.7 });
+      const planterMat = new THREE.MeshStandardMaterial({ color: 0x475569, roughness: 0.8 });
+      const lanternGlowMat = new THREE.MeshBasicMaterial({ color: 0xfef08a });
+      [-10, 0, 10].forEach((lz) => {
+        const lx = apronLocalX + roadFaceSign * (apronW * 0.5 + 1.2);
+        const planter = new THREE.Mesh(new THREE.BoxGeometry(1.1, 0.35, 1.1), planterMat);
+        planter.position.set(lx, 0.18, lz);
+        const trunk = new THREE.Mesh(new THREE.CylinderGeometry(0.14, 0.22, 3.2, 6), palmTrunkMat);
+        trunk.position.set(lx, 1.8, lz);
+        const crown = new THREE.Mesh(new THREE.ConeGeometry(1.4, 1.3, 6), palmLeafMat);
+        crown.position.set(lx, 3.6, lz);
+        group.add(planter, trunk, crown);
+
+        if (lz !== 0) {
+          const pole = new THREE.Mesh(new THREE.CylinderGeometry(0.06, 0.08, 4.2, 6), planterMat);
+          pole.position.set(lx, 2.1, lz + 2.2);
+          const bulb = new THREE.Mesh(new THREE.SphereGeometry(0.22, 6, 6), lanternGlowMat);
+          bulb.position.set(lx, 4.25, lz + 2.2);
+          group.add(pole, bulb);
+        }
+      });
 
       const stripeMat = new THREE.MeshBasicMaterial({ color: loc.accentColor });
       const stopMat = new THREE.MeshStandardMaterial({ color: 0x94a3b8, roughness: 0.8 });
@@ -36590,7 +36674,38 @@ export class ThreeDrivingEngine {
           carGrp.add(body, cabin);
           group.add(carGrp);
         });
+      } else if (loc.tierIndex >= 2) {
+        const neighborColors = [0x1d4ed8, 0xe2e8f0];
+        [-9.5, 9.5].forEach((cz, idx) => {
+          const carGrp = new THREE.Group();
+          carGrp.position.set(apronLocalX + roadFaceSign * 2.2, 0.04, cz);
+          const body = new THREE.Mesh(
+            new THREE.BoxGeometry(1.85, 0.68, 4.2),
+            new THREE.MeshStandardMaterial({ color: neighborColors[idx], roughness: 0.3, metalness: 0.55 })
+          );
+          body.position.y = 0.52;
+          const cabin = new THREE.Mesh(
+            new THREE.BoxGeometry(1.65, 0.5, 2.1),
+            new THREE.MeshStandardMaterial({ color: 0x0f172a, roughness: 0.2, metalness: 0.8 })
+          );
+          cabin.position.set(0, 1.08, -0.1);
+          carGrp.add(body, cabin);
+          group.add(carGrp);
+        });
       }
+
+      // 2 Friendly NPC Neighbors strolling outside each Safehouse Estate
+      [-6.2, 6.2].forEach((nz, nIdx) => {
+        const neighborNpc = buildStylizedHuman({
+          shirtColor: nIdx === 0 ? 0x0ea5e9 : 0xf97316,
+          pantsColor: 0x1e293b,
+          skinColor: nIdx === 0 ? 0x5c341f : 0x3b2214,
+          lightweight: true,
+        });
+        neighborNpc.position.set(apronLocalX + roadFaceSign * 3.8, 0.04, nz);
+        neighborNpc.rotation.y = nIdx === 0 ? Math.PI * 0.25 : -Math.PI * 0.6;
+        group.add(neighborNpc);
+      });
       if (loc.tierIndex >= 4) {
         const guardHouse = new THREE.Mesh(
           new THREE.BoxGeometry(2.1, 2.5, 2.1),
@@ -36680,6 +36795,39 @@ export class ThreeDrivingEngine {
       courtSign.position.set(-11.2, 11.5, 0);
       courtGrp.add(plinth, hall, pediment, courtSign);
       this.scene.add(courtGrp);
+    }
+
+    // ⛪ CMS Cathedral Church (Island Civic Corridor, x=148, z=5940 — cleanly off road)
+    {
+      const churchGrp = new THREE.Group();
+      churchGrp.position.set(148, 0, 5940);
+      const stoneMat = new THREE.MeshStandardMaterial({ color: 0xf1f5f9, roughness: 0.65 });
+      const roofMat = new THREE.MeshStandardMaterial({ color: 0x7c2d12, roughness: 0.55 });
+      const goldMat = new THREE.MeshStandardMaterial({ color: 0xfacc15, roughness: 0.25, metalness: 0.8 });
+      const glassMat = new THREE.MeshBasicMaterial({ color: 0x38bdf8 });
+      const nave = new THREE.Mesh(new THREE.BoxGeometry(18, 10, 26), stoneMat);
+      nave.position.y = 5;
+      const steeple = new THREE.Mesh(new THREE.BoxGeometry(5.5, 16, 5.5), stoneMat);
+      steeple.position.set(-6, 13, 0);
+      const spire = new THREE.Mesh(new THREE.ConeGeometry(3.8, 7.5, 4), roofMat);
+      spire.position.set(-6, 24.5, 0);
+      spire.rotation.y = Math.PI * 0.25;
+      const crossV = new THREE.Mesh(new THREE.BoxGeometry(0.35, 3.2, 0.35), goldMat);
+      crossV.position.set(-6, 29.5, 0);
+      const crossH = new THREE.Mesh(new THREE.BoxGeometry(0.35, 0.35, 2.0), goldMat);
+      crossH.position.set(-6, 30.2, 0);
+      const roseWindow = new THREE.Mesh(new THREE.CircleGeometry(2.2, 16), glassMat);
+      roseWindow.position.set(-9.05, 6.8, 0);
+      roseWindow.rotation.y = -Math.PI / 2;
+      const churchSign = new THREE.Mesh(
+        new THREE.BoxGeometry(0.45, 2.2, 18),
+        new THREE.MeshStandardMaterial({
+          map: createSignboardTexture('⛪ CMS CATHEDRAL CHURCH • ISLAND', 'SUNDAY SERVICE • PRAYER • CHARITY & KARMA', '#312e81'),
+        })
+      );
+      churchSign.position.set(-9.3, 10.6, 0);
+      churchGrp.add(nave, steeple, spire, crossV, crossH, roseWindow, churchSign);
+      this.scene.add(churchGrp);
     }
 
     // Spawn 6 Shared ATM Kiosks across Lagos

@@ -111,6 +111,9 @@ export interface SaveData {
   drivingControlMode: DrivingControlMode;
   totalShiftsCompleted: number;
   dayNumber: number;
+  karmaScore?: number;
+  lastChurchPrayDay?: number;
+  lastCharityDonateDay?: number;
   needsEndOfDayDeposit: boolean;
   hasDepositedToBank?: boolean;
   lastPlayedAt: string;
@@ -476,6 +479,9 @@ export const DEFAULT_SAVE: SaveData = {
   drivingControlMode: 'BUTTONS',
   totalShiftsCompleted: 0,
   dayNumber: 1,
+  karmaScore: 10,
+  lastChurchPrayDay: 0,
+  lastCharityDonateDay: 0,
   needsEndOfDayDeposit: false,
   hasDepositedToBank: false,
   lastPlayedAt: new Date().toISOString(),
@@ -821,6 +827,18 @@ function normalizeSave(raw: any): SaveData {
       typeof parsed.dayNumber === 'number' && Number.isFinite(parsed.dayNumber) && parsed.dayNumber >= 1
         ? Math.round(parsed.dayNumber)
         : 1,
+    karmaScore:
+      typeof parsed.karmaScore === 'number' && Number.isFinite(parsed.karmaScore)
+        ? Math.max(-100, Math.min(100, Math.round(parsed.karmaScore)))
+        : 10,
+    lastChurchPrayDay:
+      typeof parsed.lastChurchPrayDay === 'number' && Number.isFinite(parsed.lastChurchPrayDay)
+        ? Math.max(0, Math.round(parsed.lastChurchPrayDay))
+        : 0,
+    lastCharityDonateDay:
+      typeof parsed.lastCharityDonateDay === 'number' && Number.isFinite(parsed.lastCharityDonateDay)
+        ? Math.max(0, Math.round(parsed.lastCharityDonateDay))
+        : 0,
     needsEndOfDayDeposit: Boolean(parsed.needsEndOfDayDeposit),
     lastPlayedAt: typeof parsed.lastPlayedAt === 'string' && parsed.lastPlayedAt ? parsed.lastPlayedAt : new Date().toISOString(),
     worldMinutes:
