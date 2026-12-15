@@ -1112,6 +1112,12 @@ export const PhoneModal: React.FC<PhoneModalProps> = ({
   const [isReorderingApps, setIsReorderingApps] = useState<boolean>(false);
   const [droneFlying, setDroneFlying] = useState<boolean>(false);
   const [dronePos, setDronePos] = useState<{ x: number; y: number; z: number }>({ x: 0, y: 24, z: 320 });
+  const safeDroneBattery = Number.isFinite(droneBatteryPercent) ? Math.max(0, Math.min(100, Math.round(droneBatteryPercent))) : 100;
+  const droneBatteryRef = useRef<number>(safeDroneBattery);
+  droneBatteryRef.current = safeDroneBattery;
+  const onUpdateDroneBatteryRef = useRef(onUpdateDroneBattery);
+  onUpdateDroneBatteryRef.current = onUpdateDroneBattery;
+  const prevDroneFlightRef = useRef<boolean>(false);
   const [selectedMoveAppId, setSelectedMoveAppId] = useState<HomeAppId | null>(null);
   const [swipeDragX, setSwipeDragX] = useState<number>(0);
   const swipeGestureRef = useRef<{
@@ -1297,10 +1303,18 @@ export const PhoneModal: React.FC<PhoneModalProps> = ({
 
   useEffect(() => {
     const isActiveFlight = Boolean(isOpen && activeApp === 'MJI_DRONE' && droneFlying);
-    window.dispatchEvent(new CustomEvent('lagos-mji-drone-mode', { detail: { active: isActiveFlight } }));
+    if (prevDroneFlightRef.current !== isActiveFlight) {
+      prevDroneFlightRef.current = isActiveFlight;
+      try {
+        window.dispatchEvent(new CustomEvent('lagos-mji-drone-mode', { detail: { active: isActiveFlight } }));
+      } catch {}
+    }
     return () => {
-      if (isActiveFlight) {
-        window.dispatchEvent(new CustomEvent('lagos-mji-drone-mode', { detail: { active: false } }));
+      if (prevDroneFlightRef.current) {
+        prevDroneFlightRef.current = false;
+        try {
+          window.dispatchEvent(new CustomEvent('lagos-mji-drone-mode', { detail: { active: false } }));
+        } catch {}
       }
     };
   }, [isOpen, activeApp, droneFlying]);
@@ -1308,15 +1322,16 @@ export const PhoneModal: React.FC<PhoneModalProps> = ({
   useEffect(() => {
     if (!isOpen || activeApp !== 'MJI_DRONE' || !droneFlying) return;
     const id = window.setInterval(() => {
-      const next = Math.max(0, (droneBatteryPercent ?? 100) - 2);
-      onUpdateDroneBattery?.(next);
+      const next = Math.max(0, droneBatteryRef.current - 2);
+      droneBatteryRef.current = next;
+      onUpdateDroneBatteryRef.current?.(next);
       if (next <= 0) {
         setDroneFlying(false);
         addFeedMessage('🪫 MJI Drone battery depleted (0%)! Charge it before flying again.');
       }
     }, 3000);
     return () => window.clearInterval(id);
-  }, [isOpen, activeApp, droneFlying, droneBatteryPercent, onUpdateDroneBattery, addFeedMessage]);
+  }, [isOpen, activeApp, droneFlying, addFeedMessage]);
 
   useEffect(() => {
     if (!isOpen) return;
@@ -3926,7 +3941,7 @@ export const PhoneModal: React.FC<PhoneModalProps> = ({
                   <div className="flex items-center justify-between gap-2">
                     <div>
                       <div className="text-xs font-black text-cyan-300">🎮 {ownedMjiDroneId}</div>
-                      <div className="text-[10px] text-slate-400">Battery: <span className={droneBatteryPercent <= 20 ? 'text-rose-400 font-black' : 'text-emerald-400 font-black'}>{droneBatteryPercent}%</span></div>
+                      <div className="text-[10px] text-slate-400">Battery: <span className={safeDroneBattery <= 20 ? 'text-rose-400 font-black' : 'text-emerald-400 font-black'}>{safeDroneBattery}%</span></div>
                     </div>
                     <div className="flex items-center gap-1.5">
                       <button
@@ -3942,7 +3957,7 @@ export const PhoneModal: React.FC<PhoneModalProps> = ({
                       <button
                         type="button"
                         onClick={() => {
-                          if (!droneFlying && droneBatteryPercent <= 0) {
+                          if (!droneFlying && safeDroneBattery <= 0) {
                             addFeedMessage('🪫 Drone battery is 0%! Tap 🔌 Charge first.');
                             return;
                           }
@@ -3955,7 +3970,7 @@ export const PhoneModal: React.FC<PhoneModalProps> = ({
                     </div>
                   </div>
                   <div className="w-full h-1.5 rounded-full bg-slate-800 overflow-hidden">
-                    <div className={'h-full transition-all ' + (droneBatteryPercent <= 20 ? 'bg-rose-500' : 'bg-emerald-400')} style={{ width: droneBatteryPercent + '%' }} />
+                    <div className={'h-full transition-all ' + (safeDroneBattery <= 20 ? 'bg-rose-500' : 'bg-emerald-400')} style={{ width: safeDroneBattery + '%' }} />
                   </div>
                   {droneFlying && (
                     <div className="space-y-2">
