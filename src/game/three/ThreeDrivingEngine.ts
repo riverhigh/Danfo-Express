@@ -10541,11 +10541,11 @@ export class ThreeDrivingEngine {
     const palmSpots: Array<{ x: number; z: number }> = [];
     for (let pz = 5980; pz <= 11500; pz += 65) {
       const inAjahBridgeSpan = pz >= 9340 && pz <= 9865;
-      if (!inAjahBridgeSpan && !isEastIslandOccupied(pz)) {
-        palmSpots.push({ x: 111.5, z: pz });
+      if (!inAjahBridgeSpan && pz >= 6388 && !isEastIslandOccupied(pz)) {
+        palmSpots.push({ x: 129.5, z: pz });
       }
       if (!inAjahBridgeSpan && !isWestIslandOccupied(pz)) {
-        palmSpots.push({ x: 64.5, z: pz });
+        palmSpots.push({ x: 46.5, z: pz });
       }
     }
     const palmTrunksInst = new THREE.InstancedMesh(palmTrunkGeo, palmTrunkMat, palmSpots.length);
@@ -10586,7 +10586,7 @@ export class ThreeDrivingEngine {
       const styleIdx = Math.floor(bz / 68) % 3;
 
       if (!isWestIslandOccupied(bz)) {
-        islandWallSpots.push({ x: 54.0, z: bz, side: 'W' });
+        islandWallSpots.push({ x: 46.0, z: bz, side: 'W' });
         if (!inViTowerBeltWest && ![7960, 8380, 8780, 8940, 10320].some((lz) => Math.abs(bz - lz) < 42)) {
           islandBuildingSpots.push({
             x: 40.5,
@@ -10597,8 +10597,8 @@ export class ThreeDrivingEngine {
           });
         }
       }
-      if (!isEastIslandOccupied(bz)) {
-        islandWallSpots.push({ x: 122.0, z: bz, side: 'E' });
+      if (!isEastIslandOccupied(bz) && bz >= 6388) {
+        islandWallSpots.push({ x: 130.0, z: bz, side: 'E' });
         if (!inViTowerBeltEast && ![7565, 8060, 8820, 9280, 11440].some((lz) => Math.abs(bz - lz) < 42)) {
           islandBuildingSpots.push({
             x: 138.0,
@@ -14660,7 +14660,7 @@ export class ThreeDrivingEngine {
     });
 
     // Surulere residential apartments pushed back behind car parks with night illumination
-    [[-68.0, 0, -10], [-68.0, 0, 20], [68.0, 0, -10], [68.0, 0, 20]].forEach(([x, , z], idx) => {
+    [[-68.0, 0, -10], [-68.0, 0, 20]].forEach(([x, , z], idx) => {
       const h = [18, 22, 16, 20][idx];
       const title = ['SURULERE COURTS', 'BODE THOMAS FLATS', 'ADENIRAN OGUNSANYA ST', 'OJUELEGBA LINK'][idx];
       const accent = ['#7c3aed', '#059669', '#1e40af', '#9333ea'][idx];
@@ -15651,11 +15651,11 @@ export class ThreeDrivingEngine {
     const stairMidPierGeo = new THREE.CylinderGeometry(0.24, 0.28, 3.9, 8);
     const signBoardGeo = new THREE.BoxGeometry(12.2, 1.35, 0.18);
 
-    const islDeckSlabGeo = new THREE.BoxGeometry(51.0, 0.52, 3.2);
-    const islWalkwayStripGeo = new THREE.BoxGeometry(50.6, 0.05, 2.75);
-    const islChordBeamGeo = new THREE.BoxGeometry(50.6, 0.16, 0.16);
-    const islMidRailGeo = new THREE.BoxGeometry(50.6, 0.09, 0.09);
-    const islRoofSlopeGeo = new THREE.BoxGeometry(51.2, 0.08, 2.05);
+    const islDeckSlabGeo = new THREE.BoxGeometry(82.0, 0.52, 3.2);
+    const islWalkwayStripGeo = new THREE.BoxGeometry(81.6, 0.05, 2.75);
+    const islChordBeamGeo = new THREE.BoxGeometry(81.6, 0.16, 0.16);
+    const islMidRailGeo = new THREE.BoxGeometry(81.6, 0.09, 0.09);
+    const islRoofSlopeGeo = new THREE.BoxGeometry(82.2, 0.08, 2.05);
 
     const bridgeSpecs = [
       { id: 'ped-bridge-ikeja', name: 'MANGORO • IKEJA ALONG', centerX: 0, z: 135, color: '#15803d' },
@@ -15681,13 +15681,13 @@ export class ThreeDrivingEngine {
 
     bridgeSpecs.forEach((spec) => {
       const isIslandSpan = Math.abs(spec.centerX - 88) < 1;
-      const colOffset = isIslandSpan ? 23.6 : 24.4;
-      const sideOffset = isIslandSpan ? 24.4 : 25.2;
+      const colOffset = isIslandSpan ? 40.0 : 24.4;
+      const sideOffset = isIslandSpan ? 40.8 : 25.2;
       const trussSteps = 18;
-      const trussStart = -24.8;
-      const trussStepW = 49.6 / 18;
-      const ribMax = 24.0;
-      const lampOffsets = [-18.0, -9.0, 0.0, 9.0, 18.0];
+      const trussStart = isIslandSpan ? -39.6 : -24.8;
+      const trussStepW = (isIslandSpan ? 79.2 : 49.6) / 18;
+      const ribMax = isIslandSpan ? 39.0 : 24.0;
+      const lampOffsets = isIslandSpan ? [-32.0, -16.0, 0.0, 16.0, 32.0] : [-18.0, -9.0, 0.0, 9.0, 18.0];
 
       const bGroup = new THREE.Group();
       bGroup.position.set(spec.centerX, 0, spec.z);
@@ -16796,7 +16796,7 @@ export class ThreeDrivingEngine {
         name: 'VI / Ozumba Mbadiwe Auto Clinic & Diagnostics',
         specialty: 'Hybrid & AC Servicing • Suspension • Express Overhaul',
         z: 6960,
-        x: 50.5,
+        x: 36.0,
         roadCenterX: 88,
       },
       {
@@ -16805,7 +16805,7 @@ export class ThreeDrivingEngine {
         name: 'Lekki / Jakande Express Autocare Village',
         specialty: 'Heavy Duty Brakes • Gearboxes • Tyre & Radiator Bay',
         z: 8760,
-        x: 125.5,
+        x: 140.0,
         roadCenterX: 88,
       },
     ];
@@ -27832,15 +27832,15 @@ export class ThreeDrivingEngine {
               }
             } else {
               ped.sideSign = -1;
-              ped.sidewalkX = corridorCenterX - ((isIslandCorridor ? 23.4 : 24.8) + (i % 4) * 0.42);
+              ped.sidewalkX = corridorCenterX - ((isIslandCorridor ? 39.2 : 24.8) + (i % 4) * 0.42);
               pos.x = ped.sidewalkX;
               pos.y = this.getWalkSurfaceHeightAt(pos.x, pos.z);
             }
           }
 
-          const expectedSideX = corridorCenterX + ped.sideSign * ((isIslandCorridor ? 23.4 : 24.8) + (i % 4) * 0.42);
+          const expectedSideX = corridorCenterX + ped.sideSign * ((isIslandCorridor ? 39.2 : 24.8) + (i % 4) * 0.42);
           ped.sidewalkX = expectedSideX;
-          if (Math.abs(pos.x - corridorCenterX) > 36 || pos.z < streamZ - 55) {
+          if (Math.abs(pos.x - corridorCenterX) > (isIslandCorridor ? 48 : 36) || pos.z < streamZ - 55) {
             let nextZ = Math.max(60, streamZ + 185 + (i % 7) * 18);
             if (!isIslandCorridor && ped.sideSign > 0 && nextZ >= 1970 && nextZ <= 2215) {
               nextZ = ped.walkDirZ > 0 ? 1962 : 2225;
@@ -34335,8 +34335,8 @@ export class ThreeDrivingEngine {
       { id: 'mech-0', mechanicName: 'Baba Suwe', name: 'Baba Suwe Drive-In Mechanic Compound', specialty: 'Engine Overhaul & Radiator', z: 95, x: 43.5, roadCenterX: 0 },
       { id: 'mech-1', mechanicName: 'Baba Kazeem', name: 'Ladipo Auto Parts & Mechanic Village', specialty: 'Chassis & Suspension Repair', z: 1160, x: -43.5, roadCenterX: 0 },
       { id: 'mech-2', mechanicName: 'Master Kabiru', name: 'Surulere / Costain Express Mechanic Yard', specialty: 'Heavy Duty Shocks & Body Work', z: 2295, x: -43.5, roadCenterX: 0 },
-      { id: 'mech-isl-1', mechanicName: 'Engr. Tobi', name: 'VI / Ozumba Mbadiwe Auto Clinic & Diagnostics', specialty: 'Hybrid & AC Servicing & Overhaul', z: 6960, x: 58.5, roadCenterX: 88 },
-      { id: 'mech-isl-2', mechanicName: 'Master Femi', name: 'Lekki / Jakande Express Autocare Village', specialty: 'Heavy Duty Brakes & Gearboxes', z: 8760, x: 117.5, roadCenterX: 88 },
+      { id: 'mech-isl-1', mechanicName: 'Engr. Tobi', name: 'VI / Ozumba Mbadiwe Auto Clinic & Diagnostics', specialty: 'Hybrid & AC Servicing & Overhaul', z: 6960, x: 36.0, roadCenterX: 88 },
+      { id: 'mech-isl-2', mechanicName: 'Master Femi', name: 'Lekki / Jakande Express Autocare Village', specialty: 'Heavy Duty Brakes & Gearboxes', z: 8760, x: 140.0, roadCenterX: 88 },
     ];
     for (const mc of mechanicCompounds) {
       const isLeft = mc.x - mc.roadCenterX > 0;
