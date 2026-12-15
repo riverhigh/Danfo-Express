@@ -8636,7 +8636,9 @@ export const ThreeDrivingSimulator: React.FC<ThreeDrivingSimulatorProps> = ({
                     setBootCargoPrompt(null);
                   }
 
-                  let targetStop = downstreamStops[Math.floor(Math.random() * Math.min(6, downstreamStops.length))];
+                  let targetStop = downstreamStops.length > 0
+                    ? downstreamStops[Math.floor(Math.random() * Math.min(6, downstreamStops.length))]
+                    : allStops[0];
                   // Mainland southbound stops also attract high-fare Island commuters across Third Mainland Bridge
                   const islandChance = rushHourModeRef.current === 'MORNING_ISLAND' ? 0.45 : 0.32;
                   if (

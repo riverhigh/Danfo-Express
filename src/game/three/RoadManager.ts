@@ -209,8 +209,10 @@ export class RoadManager {
       { id: 'ml-uturn-maryland', name: 'Maryland / Anthony U-Turn Signal', z: 3260, kind: 'UTURN', turnSide: 'BOTH' },
       { id: 'ml-uturn-costain', name: 'Surulere / Costain U-Turn Signal', z: 4520, kind: 'UTURN', turnSide: 'BOTH' },
     ];
-    persistentMainlandSignals.forEach((sig) => {
-      this.trafficLights.registerJunction(sig.id, sig.name, sig.z, 11, 3, 15, {
+    persistentMainlandSignals.forEach((sig, idx) => {
+      const gDur = sig.kind === 'UTURN' ? 10 + (idx % 3) * 2 : 12 + (idx % 4) * 2;
+      const rDur = 12 + ((idx + 2) % 4) * 2;
+      this.trafficLights.registerJunction(sig.id, sig.name, sig.z, gDur, 3, rDur, {
         roadCenterX: 0,
         roadWidth: 48,
         junctionKind: sig.kind,
@@ -242,10 +244,12 @@ export class RoadManager {
       { id: 'isl-uturn-10450', name: 'Lufaso Park / Sangotedo U-Turn Signal', z: 10450, kind: 'UTURN', turnSide: 'BOTH' },
       { id: 'isl-uturn-11050', name: 'Epe / Bangote U-Turn Signal', z: 11050, kind: 'UTURN', turnSide: 'BOTH' },
     ];
-    persistentIslandSignals.forEach((sig) => {
-      this.trafficLights.registerJunction(sig.id, sig.name, sig.z, 11, 3, 15, {
+    persistentIslandSignals.forEach((sig, idx) => {
+      const gDur = sig.kind === 'INTERSECTION' ? 14 + (idx % 3) * 2 : sig.kind === 'UTURN' ? 10 + (idx % 4) : 12 + (idx % 3) * 2;
+      const rDur = 12 + ((idx + 1) % 4) * 2;
+      this.trafficLights.registerJunction(sig.id, sig.name, sig.z, gDur, 3, rDur, {
         roadCenterX: 88,
-        roadWidth: 44,
+        roadWidth: sig.z >= 5975 && sig.z <= 6337 ? 44 : 76,
         junctionKind: sig.kind,
         turnSide: sig.turnSide,
       });

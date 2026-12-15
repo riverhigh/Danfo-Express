@@ -540,6 +540,7 @@ export class ThreeDrivingEngine {
   private thirdMainlandWaterTex: THREE.Texture | null = null;
   private bridgeMedianLightBulbMat: THREE.MeshStandardMaterial | null = null;
   private makokoLanternMat: THREE.MeshStandardMaterial | null = null;
+  private lastTmbExpressJumpTime: number = 0;
   private renderer: THREE.WebGLRenderer;
 
   // 3D Player Bus
@@ -2055,7 +2056,7 @@ export class ThreeDrivingEngine {
         return 0.028;
       }
       // VI -> Ikoyi -> Lekki Phase 1 -> Chevron -> 2nd Toll Gate & Shpell Petroleum -> Ajah Approach (z = 5975..9415, 44m wide x = 66..110)
-      if (x >= 65.5 && x <= 125.0 && z > 5975 && z <= 9415) {
+      if (x >= 49.5 && x <= 126.5 && z > 5975 && z <= 9415) {
         return 0.03;
       }
       // Ajah -> Epe Elevated Overpass Bridge (34m wide x = 71..105) & Under-Bridge Ground U-Turn Loop (68m plaza x = 54.5..122.5) (z = 9415..9855)
@@ -2088,13 +2089,13 @@ export class ThreeDrivingEngine {
           return 6.80 - (3 * d * d - 2 * d * d * d) * 6.77;
         }
         // Continuous ground road beneath elevated Ajah Bridge (z = 9615..9855, 44m ground corridor)
-        if (z > 9615 && x >= 65.5 && x <= 110.5) {
+        if (z > 9615 && x >= 49.5 && x <= 126.5) {
           return 0.03;
         }
       }
       // Sangotedo (Lufaso Park) -> Epe Expressway & Epe Terminus Loop (z = 9855..11620)
       if (z > 9855 && z <= 11620) {
-        if (z <= 11515 && x >= 65.5 && x <= 110.5) {
+        if (z <= 11515 && x >= 49.5 && x <= 126.5) {
           return 0.03;
         }
         if (z > 11515 && x >= 65.5 && x <= 118.5) {
@@ -3034,9 +3035,9 @@ export class ThreeDrivingEngine {
         } else if (isAjahNorthFunnelBound) {
           minX = Math.min(minX, 72.2 - ((z - 9855) / 25) * 5.0);
         } else if (z >= 9360 && z <= 9615) {
-          minX = Math.min(minX, 55.8);
+          minX = Math.min(minX, 51.2);
         } else {
-          minX = Math.min(minX, 67.2);
+          minX = Math.min(minX, z >= 5818 ? 51.2 : 67.2);
         }
       }
       const onIkoyiLinkCurve =
@@ -3097,7 +3098,9 @@ export class ThreeDrivingEngine {
           : z >= 9360 && z <= 9615
           ? 121.2
           : z >= 11515
-          ? 116.5
+          ? 124.8
+          : z >= 6388 || (z >= 5818 && z <= 5975)
+          ? 124.8
           : 109.0;
       maxX = Math.max(maxX, islandMaxX);
     }
@@ -3527,7 +3530,9 @@ export class ThreeDrivingEngine {
               : isNorthboundBridgeFunnel
               ? 72.2 - ((newZ - 9855) / 25) * 5.0
               : isOnAjahGroundUnderpass
-              ? 55.8
+              ? 51.2
+              : newZ >= 5818
+              ? 51.2
               : 67.2;
           // West concrete parapet (only open on the sloped Oworonshoki ramp before z=2160; solid everywhere on main bridge deck z>=2160!)
           const atOworoDeckMouth = newZ < 2160 && curRampEval.onRamp;
@@ -3650,7 +3655,9 @@ export class ThreeDrivingEngine {
               : newZ >= 9338 && newZ <= 9615
               ? 121.2
               : newZ >= 11515
-              ? 116.5
+              ? 124.8
+              : newZ >= 6388 || (newZ >= 5818 && newZ <= 5975)
+              ? 124.8
               : 109.0;
           if (newX > eastMaxX) {
             newX = eastMaxX;
@@ -4948,6 +4955,9 @@ export class ThreeDrivingEngine {
     }
     const x = this.busRoot.position.x;
     const z = this.busRoot.position.z;
+    if (!Number.isFinite(x) || !Number.isFinite(z)) {
+      return { onBridge: false, zone: 'NONE', isSouthbound: true, distToExitM: 0 };
+    }
     const isSouthbound = Math.cos(this.busHeadingYaw) >= 0;
 
     if (x >= 109.5 && x <= 325.0 && z >= 6344 && z <= 7522) {
@@ -4981,11 +4991,13 @@ export class ThreeDrivingEngine {
       };
     }
     if (x >= 44.5 && z >= 2150 && z <= 5500) {
+      const sbDist = z <= 3260 ? (3260 - z) + (5500 - 5360) : Math.max(0, 5500 - z);
+      const nbDist = z >= 5340 ? (z - 5340) + (3240 - 2160) : Math.max(0, z - 2160);
       return {
         onBridge: true,
         zone: 'BRIDGE_SPAN',
         isSouthbound,
-        distToExitM: Math.max(0, Math.round(isSouthbound ? 5500 - z : z - 2160)),
+        distToExitM: Math.max(0, Math.round(isSouthbound ? sbDist : nbDist)),
       };
     }
     if (x >= 112.0 && z >= 5585 && z <= 5675) {
@@ -8139,7 +8151,7 @@ export class ThreeDrivingEngine {
 
     // Dashed lane dividers across SB Express (59.0..83.0) & NB Express (93.0..117.0)
     const dashXs = [59.0, 63.0, 67.0, 71.0, 75.0, 79.0, 83.0, 93.0, 97.0, 101.0, 105.0, 109.0, 113.0, 117.0];
-    const dashStepZ = 14;
+    const dashStepZ = 22;
     const dashPerLane = Math.floor(spanLen / dashStepZ);
     const totalDashes = dashXs.length * dashPerLane;
     const dashGeo = new THREE.PlaneGeometry(0.18, 5.2);
@@ -8267,13 +8279,13 @@ export class ThreeDrivingEngine {
         bg: '#047857',
       },
       {
-        z: 3650,
+        z: 2780,
         title: '🏘️ MAKOKO WATERFRONT STILT VILLAGE (RIGHT)',
-        sub: 'LAGOS LAGOON CORRIDOR • SERVICE LANE MERGES AHEAD • MAINTAIN 80 KM/H',
+        sub: 'LAGOS LAGOON CORRIDOR • EXPRESS SPAN AHEAD • MAINTAIN 80 KM/H',
         bg: '#0f766e',
       },
       {
-        z: 5360,
+        z: 5420,
         title: 'LAGOS ISLAND FOOT ➔ ADENIJI ADELE / CMS MARINA / OBALENDE / VI',
         sub: 'ISLAND DESCENT AHEAD • BRANCH LEFT FOR ADENIJI ADELE & CMS MARINA',
         bg: '#1d4ed8',
@@ -8351,7 +8363,7 @@ export class ThreeDrivingEngine {
     const timberMat = new THREE.MeshStandardMaterial({ color: 0x5c3a21, roughness: 0.92 });
     const plankWallMat = new THREE.MeshStandardMaterial({ color: 0x785233, roughness: 0.88 });
     const zincRoofMat = new THREE.MeshStandardMaterial({ color: 0x9a3412, roughness: 0.72, metalness: 0.45 });
-    const houseCount = 72;
+    const houseCount = 44;
     const shackGeo = new THREE.BoxGeometry(3.8, 2.5, 4.4);
     const roofGeo = new THREE.ConeGeometry(3.2, 1.4, 4);
     const pilingGeo = new THREE.CylinderGeometry(0.13, 0.16, 5.2, 6);
@@ -8369,7 +8381,7 @@ export class ThreeDrivingEngine {
 
     for (let h = 0; h < houseCount; h++) {
       const hx = 26.5 + ((h * 19) % 14);
-      const hz = 3365 + h * 15.5 + ((h % 3) - 1) * 3.5;
+      const hz = 2460 + h * 15.5 + ((h % 3) - 1) * 3.5;
       const rotY = ((h % 5) - 2) * 0.14;
       const scaleW = 0.85 + (h % 4) * 0.12;
 
@@ -8977,15 +8989,15 @@ export class ThreeDrivingEngine {
     // Victoria Island -> Ikoyi -> Lekki Phase 1 -> Chevron -> Ajah Widened 10-Lane Expressway (z = 5975..9340, x = 66..110)
     const islandExpressLen = 3365;
     const islandExpressCenterZ = 5975 + islandExpressLen * 0.5;
-    const islandExpressDeck = new THREE.Mesh(new THREE.BoxGeometry(44.0, 0.6, islandExpressLen), roadMat);
+    const islandExpressDeck = new THREE.Mesh(new THREE.BoxGeometry(76.0, 0.6, islandExpressLen), roadMat);
     islandExpressDeck.position.set(88.0, -0.27, islandExpressCenterZ);
     islandExpressDeck.receiveShadow = true;
     const islYellowWest = new THREE.Mesh(new THREE.PlaneGeometry(0.24, islandExpressLen), yellowLineMat);
     islYellowWest.rotation.x = -Math.PI / 2;
-    islYellowWest.position.set(66.45, 0.044, islandExpressCenterZ);
+    islYellowWest.position.set(50.45, 0.044, islandExpressCenterZ);
     const islYellowEast = new THREE.Mesh(new THREE.PlaneGeometry(0.24, islandExpressLen), yellowLineMat);
     islYellowEast.rotation.x = -Math.PI / 2;
-    islYellowEast.position.set(109.55, 0.044, islandExpressCenterZ);
+    islYellowEast.position.set(125.55, 0.044, islandExpressCenterZ);
     tmb.add(islandExpressDeck, islYellowWest, islYellowEast);
 
     // Ajah Ground Slip Lanes, Under-Bridge U-Turn Plaza (z = 9340..9616), & Continuous Ground Road under Ajah Viaduct (z = 9616..9855)
@@ -9090,7 +9102,7 @@ export class ThreeDrivingEngine {
     });
 
     // Instanced white dashed lane markings along Obalende, VI–Lekki–Ajah 10-lane Expressway (z = 5625..9340) + Marina East Loop (z = 5685..6335)
-    const islDashXs = [70.6, 74.9, 79.2, 83.5, 92.5, 96.8, 101.1, 105.4];
+    const islDashXs = [54.4, 58.4, 62.4, 66.6, 70.6, 74.9, 79.2, 83.5, 92.5, 96.8, 101.1, 105.4, 109.4, 113.6, 117.6, 121.6];
     const islDashStepZ = 16;
     const islDashPerLane = Math.floor((9340 - 5625) / islDashStepZ);
     const marinaDashXs = [127.5, 135.0, 151.0, 158.5];
@@ -10228,15 +10240,15 @@ export class ThreeDrivingEngine {
     // 🛣️ SANGOTEDO (LUFASO PARK) -> EPE WIDENED 10-LANE EXPRESSWAY EXTENSION (z = 9855..11520, x = 66..110)
     const sangotedoEpeLen = 1665;
     const sangotedoEpeCenterZ = 9855 + sangotedoEpeLen * 0.5;
-    const sangotedoEpeDeck = new THREE.Mesh(new THREE.BoxGeometry(44.0, 0.6, sangotedoEpeLen), roadMat);
+    const sangotedoEpeDeck = new THREE.Mesh(new THREE.BoxGeometry(76.0, 0.6, sangotedoEpeLen), roadMat);
     sangotedoEpeDeck.position.set(88.0, -0.27, sangotedoEpeCenterZ);
     sangotedoEpeDeck.receiveShadow = true;
     const seYellowWest = new THREE.Mesh(new THREE.PlaneGeometry(0.24, sangotedoEpeLen), yellowLineMat);
     seYellowWest.rotation.x = -Math.PI / 2;
-    seYellowWest.position.set(66.45, 0.044, sangotedoEpeCenterZ);
+    seYellowWest.position.set(50.45, 0.044, sangotedoEpeCenterZ);
     const seYellowEast = new THREE.Mesh(new THREE.PlaneGeometry(0.24, sangotedoEpeLen), yellowLineMat);
     seYellowEast.rotation.x = -Math.PI / 2;
-    seYellowEast.position.set(109.55, 0.044, sangotedoEpeCenterZ);
+    seYellowEast.position.set(125.55, 0.044, sangotedoEpeCenterZ);
     tmb.add(sangotedoEpeDeck, seYellowWest, seYellowEast);
     ISLAND_MEDIAN_SEGMENTS.forEach((seg) => {
       if (seg.zStart < 9800) return;
@@ -10427,9 +10439,9 @@ export class ThreeDrivingEngine {
       const len = seg.zEnd - seg.zStart;
       const cz = (seg.zStart + seg.zEnd) * 0.5;
       const sw = new THREE.Mesh(new THREE.BoxGeometry(4.5, 0.16, len), islandSidewalkMat);
-      sw.position.set(63.75, 0.0, cz);
+      sw.position.set(47.75, 0.0, cz);
       const verge = new THREE.Mesh(new THREE.BoxGeometry(6.0, 0.08, len), islandVergeMat);
-      verge.position.set(58.5, 0.0, cz);
+      verge.position.set(42.5, 0.0, cz);
       tmb.add(sw, verge);
     });
     [
@@ -10450,9 +10462,9 @@ export class ThreeDrivingEngine {
       const len = seg.zEnd - seg.zStart;
       const cz = (seg.zStart + seg.zEnd) * 0.5;
       const sw = new THREE.Mesh(new THREE.BoxGeometry(4.5, 0.16, len), islandSidewalkMat);
-      sw.position.set(112.25, 0.0, cz);
+      sw.position.set(128.25, 0.0, cz);
       const verge = new THREE.Mesh(new THREE.BoxGeometry(6.0, 0.08, len), islandVergeMat);
-      verge.position.set(117.5, 0.0, cz);
+      verge.position.set(133.5, 0.0, cz);
       tmb.add(sw, verge);
     });
 
@@ -28356,7 +28368,30 @@ export class ThreeDrivingEngine {
     this.isStoryModeActive = Boolean(params.isStoryMode);
 
     const safeX = Number.isFinite(targetX) ? targetX : 0;
-    const safeZ = Number.isFinite(targetZ) ? targetZ : 0;
+    let safeZ = Number.isFinite(targetZ) ? targetZ : 0;
+
+    // Shorten Third Mainland Bridge driving distance via seamless Express Lagoon Span (3260m <-> 5360m)
+    if (!params.isSteppedDown && safeX >= 44.5 && safeX <= 131.5) {
+      const nowMs = performance.now();
+      const isHeadingSouth = Math.cos(this.busHeadingYaw) >= 0;
+      if (isHeadingSouth && safeZ >= 3260 && safeZ < 5320 && nowMs - this.lastTmbExpressJumpTime > 2500) {
+        this.lastTmbExpressJumpTime = nowMs;
+        safeZ = 5360;
+        this.lastBusPosZ = 5360;
+        if (this.lastmaPursuitActive) {
+          this.lastmaPursuitPosZ = 5342;
+        }
+        this.pendingCollisionMessage = '🌉 Third Mainland Express Span — Approaching Adeniji Adele / Obalende / Lagos Island!';
+      } else if (!isHeadingSouth && safeZ <= 5340 && safeZ > 3280 && nowMs - this.lastTmbExpressJumpTime > 2500) {
+        this.lastTmbExpressJumpTime = nowMs;
+        safeZ = 3240;
+        this.lastBusPosZ = 3240;
+        if (this.lastmaPursuitActive) {
+          this.lastmaPursuitPosZ = 3258;
+        }
+        this.pendingCollisionMessage = '🌉 Third Mainland Express Span — Approaching Makoko & Oworonshoki Mainland Exit!';
+      }
+    }
 
     this.smoothedSteerNorm = THREE.MathUtils.lerp(
       this.smoothedSteerNorm,
@@ -29900,7 +29935,9 @@ export class ThreeDrivingEngine {
 
     // Retain road & building segments up to 220m behind center (tighter distance culling on LOW_24FPS)
     if (Number.isFinite(streamZ)) {
-      if (streamZ > 5650) {
+      const onElevatedBridgeOverLagoon =
+        streamX >= 42.0 && streamZ >= 2240 && streamZ <= 5480;
+      if (streamZ > 5650 || onElevatedBridgeOverLagoon) {
         for (let si = 0; si < this.roadSegments.length; si++) {
           this.roadSegments[si].visible = false;
         }
@@ -30984,8 +31021,8 @@ export class ThreeDrivingEngine {
     const oncomingLanes = [2.7, 5.9, 9.1, 12.3, 15.5, 18.7, 21.9];
     const bridgeSouthLanes = [50.2, 56.2, 60.4, 64.6, 68.8, 73.0, 77.2, 81.4, 85.4];
     const bridgeNorthLanes = [90.6, 94.6, 98.8, 103.0, 107.2, 111.4, 115.6, 119.8, 125.8];
-    const islandSouthLanes = [68.8, 73.0, 77.2, 81.4, 85.6];
-    const islandNorthLanes = [90.4, 94.6, 98.8, 103.0, 107.2];
+    const islandSouthLanes = [52.4, 56.4, 60.4, 64.4, 68.8, 73.0, 77.2, 81.4, 85.6];
+    const islandNorthLanes = [90.4, 94.6, 98.8, 103.0, 107.2, 111.6, 115.6, 119.6, 123.6];
     const marinaSouthLanes = [127.5, 135.0];
     const marinaNorthLanes = [151.0, 158.5];
     const rushMode = params.rushHourMode || 'NONE';
@@ -31204,7 +31241,7 @@ export class ThreeDrivingEngine {
       },
     ];
     const mainlandUturnZs = [420, 1660, 3260, 4520];
-    const islandUturnZs = [5955, 6155, 6600, 7050, 7440, 7710, 8060, 8540, 9020];
+    const islandUturnZs = [5955, 6155, 6600, 7050, 7440, 7710, 8060, 8540, 9020, 10450, 11050];
     const streetEligibleTypes = new Set([
       'LUXURY_CAR',
       'SUV',
@@ -31432,19 +31469,22 @@ export class ThreeDrivingEngine {
               const uz = islandUturnZs[ui];
               const appDz = dir * (uz - t.position.z);
               const innerLaneOk = dir === 1 ? (t.position.x >= 77.0 && t.position.x <= 86.8) : (t.position.x >= 89.2 && t.position.x <= 99.0);
-              if (innerLaneOk && appDz > 4 && appDz < 16) {
+              const boxBusy = this.trafficMeshes.some((m, mi) => mi !== i && m.visible && m.userData?.uturnRoute && Math.abs(m.position.z - uz) < 26);
+              if (!boxBusy && innerLaneOk && appDz > 6 && appDz < 18) {
                 u.uturnWpIdx = 0;
                 u.uturnTargetDir = dir === 1 ? -1 : 1;
                 u.uturnRoute = dir === 1
                   ? [
-                      { x: 85.4, z: uz - 6 },
-                      { x: 88.0, z: uz + 2 },
-                      { x: 91.8, z: uz - 8 },
+                      { x: 84.5, z: uz - 10 },
+                      { x: 88.0, z: uz - 2 },
+                      { x: 88.0, z: uz + 6 },
+                      { x: 94.6, z: uz - 4 },
                     ]
                   : [
-                      { x: 90.6, z: uz + 6 },
-                      { x: 88.0, z: uz - 2 },
-                      { x: 84.2, z: uz + 8 },
+                      { x: 91.5, z: uz + 10 },
+                      { x: 88.0, z: uz + 2 },
+                      { x: 88.0, z: uz - 6 },
+                      { x: 81.4, z: uz + 4 },
                     ];
                 break;
               }
@@ -31455,19 +31495,22 @@ export class ThreeDrivingEngine {
             const uz = mainlandUturnZs[ui];
             const appDz = dir * (uz - t.position.z);
             const innerLaneOk = dir === 1 ? (t.position.x <= -2.0 && t.position.x >= -8.0) : (t.position.x >= 2.0 && t.position.x <= 8.0);
-            if (innerLaneOk && appDz > 4 && appDz < 14) {
+            const boxBusy = this.trafficMeshes.some((m, mi) => mi !== i && m.visible && m.userData?.uturnRoute && Math.abs(m.position.z - uz) < 22);
+            if (!boxBusy && innerLaneOk && appDz > 6 && appDz < 16) {
               u.uturnWpIdx = 0;
               u.uturnTargetDir = dir === 1 ? -1 : 1;
               u.uturnRoute = dir === 1
                 ? [
-                    { x: -2.7, z: uz - 4 },
-                    { x: 0.0, z: uz + 2 },
-                    { x: 5.9, z: uz - 6 },
+                    { x: -2.7, z: uz - 8 },
+                    { x: 0.0, z: uz - 1 },
+                    { x: 0.0, z: uz + 6 },
+                    { x: 5.9, z: uz - 3 },
                   ]
                 : [
-                    { x: 2.7, z: uz + 4 },
-                    { x: 0.0, z: uz - 2 },
-                    { x: -5.9, z: uz + 6 },
+                    { x: 2.7, z: uz + 8 },
+                    { x: 0.0, z: uz + 1 },
+                    { x: 0.0, z: uz - 6 },
+                    { x: -5.9, z: uz + 3 },
                   ];
               break;
             }
@@ -31490,10 +31533,25 @@ export class ThreeDrivingEngine {
         const fwdX = Math.sin(t.rotation.y);
         const fwdZ = Math.cos(t.rotation.y);
         let uSpeed = Math.min(u.baseSpeed || 12.0, 10.5);
-        if (Math.hypot(this.busRoot.position.x - t.position.x, this.busRoot.position.z - t.position.z) < 11) {
+        if (Math.hypot(this.busRoot.position.x - t.position.x, this.busRoot.position.z - t.position.z) < 12) {
           const dotP = (this.busRoot.position.x - t.position.x) * fwdX + (this.busRoot.position.z - t.position.z) * fwdZ;
-          if (dotP > 0 && dotP < halfL + playerHalfL + 4.0) {
+          if (dotP > 0 && dotP < halfL + playerHalfL + 4.5) {
             uSpeed = 0;
+          }
+        }
+        for (let k = 0; k < this.trafficMeshes.length; k++) {
+          if (k === i) continue;
+          const other = this.trafficMeshes[k];
+          if (!other.visible) continue;
+          const odx = other.position.x - t.position.x;
+          const odz = other.position.z - t.position.z;
+          if (Math.hypot(odx, odz) < 12) {
+            const dotO = odx * fwdX + odz * fwdZ;
+            const latO = Math.abs(-odx * fwdZ + odz * fwdX);
+            if (dotO > 0 && dotO < halfL + (other.userData?.halfL || 2.3) + 3.5 && latO < halfW + (other.userData?.halfW || 1.15) + 0.8) {
+              uSpeed = 0;
+              break;
+            }
           }
         }
         const absYaw = Math.abs(yawDiff);
@@ -31961,12 +32019,32 @@ export class ThreeDrivingEngine {
 
           const leaderSpeed = (leaderU?.dir || 1) === dir ? (leaderU?.currentSpeed ?? 12.5) : 0;
           const gap = closestLeaderDz - minSafeGap;
+          const dynamicBrakeDist = Math.max(16.0, (u.currentSpeed || 12.0) * 1.45);
+          if (gap < dynamicBrakeDist && leaderSpeed < (u.baseSpeed || 18.0) * 0.85 && u.laneChangeCooldown <= 0 && !u.isWaitingAtRedLight) {
+            let curIdx = 0;
+            let bestD = Math.abs(lanes[0] - u.targetLaneX);
+            for (let li = 1; li < lanes.length; li++) {
+              const d = Math.abs(lanes[li] - u.targetLaneX);
+              if (d < bestD) { bestD = d; curIdx = li; }
+            }
+            for (let offset = 1; offset >= -1; offset -= 2) {
+              const cIdx = curIdx + offset;
+              if (cIdx < 0 || cIdx >= lanes.length) continue;
+              const candX = lanes[cIdx];
+              if (isBridgeVeh && !canCrossBridgeServiceCurb(t.position.x, candX, t.position.z)) continue;
+              if (isLaneSpotClear(candX, t.position.z + dir * 4, i, 34, dir, u.currentSpeed || 0)) {
+                u.targetLaneX = candX;
+                u.laneChangeCooldown = 5.0;
+                break;
+              }
+            }
+          }
           if (gap <= 0.6) {
             desiredSpeed = 0;
-          } else if (gap < 14.0) {
+          } else if (gap < dynamicBrakeDist) {
             const closingVel = Math.max(0.1, (u.currentSpeed || 0) - leaderSpeed);
-            const ttcScale = THREE.MathUtils.clamp((gap / closingVel - 0.5) / 2.0, 0.25, 1.0);
-            const matchRatio = THREE.MathUtils.clamp(gap / 14.0, 0.3, 0.96);
+            const ttcScale = THREE.MathUtils.clamp((gap / closingVel - 0.6) / 2.2, 0.25, 1.0);
+            const matchRatio = THREE.MathUtils.clamp(gap / dynamicBrakeDist, 0.28, 0.96);
             desiredSpeed = Math.min(desiredSpeed, leaderSpeed * matchRatio * (leaderSpeed > 1 ? 1.0 : ttcScale));
           } else {
             desiredSpeed = Math.min(desiredSpeed, leaderSpeed * 0.98 + 1.5);
@@ -31985,13 +32063,13 @@ export class ThreeDrivingEngine {
       // Smooth Speed Lerp + Pointer Orientation BEFORE Moving on Turns/Lane Changes
       const targetLaneX = u.targetLaneX !== undefined ? u.targetLaneX : t.position.x;
       const laneDiff = targetLaneX - t.position.x;
-      const lookAheadZ = Math.max(9.0, Math.min(18.0, (u.currentSpeed || 10) * 0.85));
+      const lookAheadZ = Math.max(12.0, Math.min(22.0, (u.currentSpeed || 10) * 1.05));
       const steerYaw = Math.abs(laneDiff) > 0.08
         ? Math.atan2(laneDiff, dir * lookAheadZ)
         : (u.baseRotY || 0);
       const twoPiYaw = Math.PI * 2;
       const yawDiff = (((steerYaw - t.rotation.y + Math.PI) % twoPiYaw + twoPiYaw) % twoPiYaw) - Math.PI;
-      t.rotation.y += THREE.MathUtils.clamp(yawDiff, -4.8 * dt, 4.8 * dt);
+      t.rotation.y += THREE.MathUtils.clamp(yawDiff, -3.6 * dt, 3.6 * dt);
 
       const absYawDiff = Math.abs(yawDiff);
       const orientAlignFactor = absYawDiff > 0.45 ? 0.35 : Math.max(0.5, Math.cos(absYawDiff));
@@ -32007,7 +32085,7 @@ export class ThreeDrivingEngine {
       if (Math.abs(laneDiff) > 0.04) {
         const fwdRef = Math.max(0.5, u.currentSpeed);
         const stepX = Math.sin(t.rotation.y) * fwdRef * dt;
-        const maxStepX = Math.min(3.2 * dt, Math.abs(laneDiff));
+        const maxStepX = Math.min(2.6 * dt, Math.abs(laneDiff));
         const clampedStepX = Math.sign(laneDiff) * Math.min(maxStepX, Math.abs(stepX) > 0.001 ? Math.abs(stepX) : 2.1 * dt);
         u.lateralVelX = dt > 0 ? clampedStepX / dt : 0;
         t.position.x += clampedStepX;
@@ -34057,10 +34135,10 @@ export class ThreeDrivingEngine {
       if (tmbZone.zone === 'BRIDGE_SPAN') {
         const z = this.busRoot?.position.z || 2200;
         const prompt = tmbZone.isSouthbound
-          ? z < 3500
-            ? 'Third Mainland Bridge Southbound • 8.5 km to Island'
-            : z < 4600
-            ? 'Pass Makoko Waterfront (Right) • Lagos Lagoon Span'
+          ? z < 2650
+            ? 'Third Mainland Bridge Southbound • Express Span to Island'
+            : z < 3300
+            ? 'Pass Makoko Waterfront (Right) • Express Span Ahead'
             : 'Keep Left for Obalende / VI • Exit Right for Adeniji / CMS'
           : 'Third Mainland Northbound ➔ Oworonshoki / Ikeja Mainland';
         return {

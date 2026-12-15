@@ -23,9 +23,11 @@ export interface TrafficLightJunction {
   turnSide?: 'RIGHT' | 'LEFT' | 'BOTH';
   // Durations in seconds
   greenDuration: number;
+  oppGreenDuration: number;
   yellowDuration: number;
   redDuration: number;
   allRedDuration: number;
+  wasInRange?: boolean;
   // Dynamic state (+Z Southbound = state, -Z Northbound = oppState)
   timer: number;
   state: TrafficLightState;
@@ -168,23 +170,28 @@ export class TrafficLightSystem {
     const roadCenterX = options?.roadCenterX ?? 0;
     const roadWidth = options?.roadWidth ?? 28;
     const junctionKind: TrafficLightJunctionKind = options?.junctionKind ?? 'INTERSECTION';
-    const allRedDuration = 0.5;
-    const targetRedDuration = Math.min(15, Math.max(8, redDuration || 15));
-    const effectiveYellow = Math.min(3, Math.max(2, yellowDuration));
-    const effectiveGreen = Math.max(8, targetRedDuration - effectiveYellow - allRedDuration * 2);
-    const totalCycle =
-      effectiveGreen + effectiveYellow + allRedDuration + effectiveGreen + effectiveYellow + allRedDuration;
     let hash = 2166136261;
     const hashKey = `${id}:${Math.round(worldZ)}:${Math.round(roadCenterX)}`;
     for (let i = 0; i < hashKey.length; i++) {
       hash ^= hashKey.charCodeAt(i);
       hash = Math.imul(hash, 16777619);
     }
-    const phaseRatio = (((hash >>> 0) % 1000) / 1000 + 0.6180339887 * ((hash >>> 8) & 15)) % 1;
+    const hU = hash >>> 0;
+    const kindBaseGreen =
+      junctionKind === 'INTERSECTION' ? 14 : junctionKind === 'UTURN' ? 10 : 12;
+    const baseG = Math.max(8, Math.min(18, _greenDuration > 0 ? _greenDuration : kindBaseGreen));
+    const effectiveGreen = baseG + (hU % 5); // 8..22s unique per junction
+    const oppGreenDuration = Math.max(8, Math.min(20, (redDuration > 0 ? redDuration - 4 : baseG) + ((hU >>> 4) % 5)));
+    const effectiveYellow = 2.5 + (((hU >>> 8) % 3) * 0.5); // 2.5s, 3.0s, or 3.5s
+    const allRedDuration = 1.5; // Clear intersection/U-turn box before opposing direction turns green
+    const totalCycle =
+      effectiveGreen + effectiveYellow + allRedDuration + oppGreenDuration + effectiveYellow + allRedDuration;
+    const phaseRatio = ((hU % 1000) / 1000 + 0.6180339887 * ((hU >>> 10) & 31)) % 1;
     const initialTimer = phaseRatio * totalCycle;
     const { fwdState, oppState } = this.computePhaseStates(
       initialTimer,
       effectiveGreen,
+      oppGreenDuration,
       effectiveYellow,
       allRedDuration
     );
@@ -199,8 +206,9 @@ export class TrafficLightSystem {
       junctionKind,
       turnSide: options?.turnSide,
       greenDuration: effectiveGreen,
+      oppGreenDuration,
       yellowDuration: effectiveYellow,
-      redDuration: effectiveGreen + effectiveYellow + allRedDuration * 2,
+      redDuration: oppGreenDuration + effectiveYellow + allRedDuration * 2,
       allRedDuration,
       timer: initialTimer,
       state: fwdState,
@@ -487,6 +495,7 @@ export class TrafficLightSystem {
   private computePhaseStates(
     timer: number,
     greenDuration: number,
+    oppGreenDuration: number,
     yellowDuration: number,
     allRedDuration: number
   ): {
@@ -498,7 +507,7 @@ export class TrafficLightSystem {
     const p1 = greenDuration;
     const p2 = p1 + yellowDuration;
     const p3 = p2 + allRedDuration;
-    const p4 = p3 + greenDuration;
+    const p4 = p3 + oppGreenDuration;
     const p5 = p4 + yellowDuration;
     const totalCycle = p5 + allRedDuration;
     const cycleTime = ((timer % totalCycle) + totalCycle) % totalCycle;
@@ -537,6 +546,7 @@ export class TrafficLightSystem {
       const { fwdState, oppState } = this.computePhaseStates(
         junction.timer,
         junction.greenDuration,
+        junction.oppGreenDuration || junction.greenDuration,
         junction.yellowDuration,
         junction.allRedDuration
       );
@@ -551,11 +561,15 @@ export class TrafficLightSystem {
       if (junction.gantryGroup) {
         junction.gantryGroup.visible = inRange;
       }
-      if (!inRange) return;
+      if (!inRange) {
+        junction.wasInRange = false;
+        return;
+      }
 
-      if (junction.needsVisualSync) {
+      if (!junction.wasInRange || junction.needsVisualSync) {
         this.updateVisuals(junction);
         junction.needsVisualSync = false;
+        junction.wasInRange = true;
       }
 
       if (junction.hasLastmaOfficer && junction.lastmaGroup?.visible) {
