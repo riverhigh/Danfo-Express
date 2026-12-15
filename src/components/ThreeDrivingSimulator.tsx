@@ -4474,12 +4474,14 @@ export const ThreeDrivingSimulator: React.FC<ThreeDrivingSimulatorProps> = ({
       else if (prev === 'CABIN_VIEW') next = 'THIRD_PERSON';
       else if (prev === 'THIRD_PERSON') next = 'TOP_DOWN';
       else if (prev === 'TOP_DOWN') next = 'ORBIT';
+      else if (prev === 'ORBIT') next = 'DRONE';
       else next = 'FIRST_PERSON';
     } else {
       if (prev === 'FIRST_PERSON') next = 'CABIN_VIEW';
       else if (prev === 'CABIN_VIEW') next = 'THIRD_PERSON';
       else if (prev === 'THIRD_PERSON') next = 'TOP_DOWN';
       else if (prev === 'TOP_DOWN') next = 'ORBIT';
+      else if (prev === 'ORBIT') next = 'DRONE';
       else next = 'FIRST_PERSON';
     }
 
@@ -4497,6 +4499,7 @@ export const ThreeDrivingSimulator: React.FC<ThreeDrivingSimulatorProps> = ({
       THIRD_PERSON: '🚗 3RD PERSON (CHASE CAM)',
       TOP_DOWN: '🦅 TOP-DOWN (BIRD EYE)',
       ORBIT: '🔄 360 FREE ORBIT',
+      DRONE: '🚁 DRONE CAM (FREE FLIGHT)',
     };
     addFeedMessage(`📷 CAMERA VIEW: ${labels[next] || next}`);
   }, [addFeedMessage]);
@@ -8209,8 +8212,8 @@ export const ThreeDrivingSimulator: React.FC<ThreeDrivingSimulatorProps> = ({
           }
 
           credDropBufferRef.current += matchedDrops.length;
-          const credEarnedNow = Math.floor(credDropBufferRef.current / 10);
-          credDropBufferRef.current %= 10;
+          const credEarnedNow = Math.floor(credDropBufferRef.current / 30);
+          credDropBufferRef.current %= 30;
 
           if (cashCollected > 0) {
             soundEngine.playCoin();
@@ -8218,7 +8221,7 @@ export const ThreeDrivingSimulator: React.FC<ThreeDrivingSimulatorProps> = ({
             triggerCashToast(cashCollected, `+₦${cashCollected.toLocaleString()} Drop-Off Fare!`);
           }
           if (credEarnedNow > 0) {
-            alightedLogs.push(`⭐ STREET CRED +${credEarnedNow} (10 passenger drop-offs!)`);
+            alightedLogs.push(`⭐ STREET CRED +${credEarnedNow} (30 passenger drop-offs!)`);
           }
           alightedLogs.slice(0, 4).forEach((msg) => addFeedMessage(msg));
 
@@ -8490,8 +8493,8 @@ export const ThreeDrivingSimulator: React.FC<ThreeDrivingSimulatorProps> = ({
             waybillEarningsRef.current += Math.round(delJob.rewardNaira);
             tripsCompletedRef.current += 1;
             waybillCredBufferRef.current += 1;
-            const waybillCredGain = Math.floor(waybillCredBufferRef.current / 2);
-            waybillCredBufferRef.current %= 2;
+            const waybillCredGain = Math.floor(waybillCredBufferRef.current / 10);
+            waybillCredBufferRef.current %= 10;
             const nextWallet = currentGameState.walletNaira + delJob.rewardNaira;
             const nextCred = currentGameState.streetCred + waybillCredGain;
             currentGameState.walletNaira = nextWallet;
@@ -12873,6 +12876,47 @@ export const ThreeDrivingSimulator: React.FC<ThreeDrivingSimulatorProps> = ({
               >
                 Enter Hotel
               </button>
+            </div>
+          )}
+
+          {/* Player-Controlled Drone Flight HUD */}
+          {cameraMode === 'DRONE' && !isSteppedDown && (
+            <div className="w-full pointer-events-auto bg-stone-950/92 border border-cyan-400/80 rounded-xl px-2.5 py-2 shadow-xl flex flex-col gap-1.5">
+              <div className="flex items-center justify-between">
+                <span className="text-[10px] font-mono font-black text-cyan-300 uppercase">🚁 DRONE CAM • FREE FLIGHT</span>
+                <button
+                  type="button"
+                  onClick={() => {
+                    cameraModeRef.current = 'THIRD_PERSON';
+                    setCameraMode('THIRD_PERSON');
+                    engineRef.current?.setDroneControlInput({ forward: 0, right: 0, up: 0, yawRate: 0 });
+                  }}
+                  className="px-2 py-0.5 rounded bg-rose-500/80 hover:bg-rose-400 text-white text-[9px] font-black cursor-pointer"
+                >
+                  Exit Drone
+                </button>
+              </div>
+              <div className="grid grid-cols-6 gap-1 text-[10px] font-black">
+                {[
+                  { label: '▲ Up', inp: { up: 1 } },
+                  { label: '▼ Dn', inp: { up: -1 } },
+                  { label: '↑ Fwd', inp: { forward: 1 } },
+                  { label: '↓ Back', inp: { forward: -1 } },
+                  { label: '↺ Left', inp: { yawRate: 1 } },
+                  { label: '↻ Right', inp: { yawRate: -1 } },
+                ].map((btn) => (
+                  <button
+                    key={btn.label}
+                    type="button"
+                    onPointerDown={() => engineRef.current?.setDroneControlInput(btn.inp)}
+                    onPointerUp={() => engineRef.current?.setDroneControlInput({ forward: 0, right: 0, up: 0, yawRate: 0 })}
+                    onPointerLeave={() => engineRef.current?.setDroneControlInput({ forward: 0, right: 0, up: 0, yawRate: 0 })}
+                    className="py-1.5 rounded-lg bg-slate-800 hover:bg-cyan-500/30 border border-cyan-400/35 text-cyan-100 active:scale-95 cursor-pointer select-none"
+                  >
+                    {btn.label}
+                  </button>
+                ))}
+              </div>
             </div>
           )}
 

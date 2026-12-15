@@ -4484,8 +4484,32 @@ export const PlayerHome2D: React.FC<PlayerHome2DProps> = ({
     const onWheel = (e: WheelEvent) => {
       e.preventDefault();
       cameraAnimRef.current = null;
-      orbitRef.current.zoom = Math.max(0.48, Math.min(4.2, orbitRef.current.zoom - e.deltaY * 0.0014));
+      orbitRef.current.zoom = Math.max(0.45, Math.min(4.2, orbitRef.current.zoom - e.deltaY * 0.0014));
       updateCameraTransform();
+    };
+
+    let lastPinchDist: number | null = null;
+    const getTouchDist = (t1: Touch, t2: Touch) => Math.hypot(t1.clientX - t2.clientX, t1.clientY - t2.clientY);
+    const onTouchStartPinch = (e: TouchEvent) => {
+      if (e.touches.length === 2) {
+        lastPinchDist = getTouchDist(e.touches[0], e.touches[1]);
+      }
+    };
+    const onTouchMovePinch = (e: TouchEvent) => {
+      if (e.touches.length === 2) {
+        e.preventDefault();
+        const dist = getTouchDist(e.touches[0], e.touches[1]);
+        if (lastPinchDist !== null && lastPinchDist > 0) {
+          cameraAnimRef.current = null;
+          const ratio = dist / lastPinchDist;
+          orbitRef.current.zoom = Math.max(0.45, Math.min(4.2, orbitRef.current.zoom * ratio));
+          updateCameraTransform();
+        }
+        lastPinchDist = dist;
+      }
+    };
+    const onTouchEndPinch = (e: TouchEvent) => {
+      if (e.touches.length < 2) lastPinchDist = null;
     };
 
     const domElem = renderer.domElement;
@@ -4493,6 +4517,9 @@ export const PlayerHome2D: React.FC<PlayerHome2DProps> = ({
     window.addEventListener('pointermove', onPointerMove);
     window.addEventListener('pointerup', onPointerUp);
     domElem.addEventListener('wheel', onWheel, { passive: false });
+    domElem.addEventListener('touchstart', onTouchStartPinch, { passive: true });
+    domElem.addEventListener('touchmove', onTouchMovePinch, { passive: false });
+    domElem.addEventListener('touchend', onTouchEndPinch, { passive: true });
 
     const onResize = () => {
       if (!container) return;
@@ -4620,6 +4647,9 @@ export const PlayerHome2D: React.FC<PlayerHome2DProps> = ({
       window.removeEventListener('pointermove', onPointerMove);
       window.removeEventListener('pointerup', onPointerUp);
       domElem.removeEventListener('wheel', onWheel);
+      domElem.removeEventListener('touchstart', onTouchStartPinch);
+      domElem.removeEventListener('touchmove', onTouchMovePinch);
+      domElem.removeEventListener('touchend', onTouchEndPinch);
       window.removeEventListener('resize', onResize);
       if (resizeObserver) resizeObserver.disconnect();
 

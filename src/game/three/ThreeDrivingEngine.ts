@@ -281,6 +281,19 @@ export class ThreeDrivingEngine {
   private pendingCollisionMessage: string | null = null;
   private tollGateBoomPivots: THREE.Group[] = [];
   public lekkiTollPaidForPass: boolean = false;
+  private parkedNeighborCarBoxes: Array<{ minX: number; maxX: number; minZ: number; maxZ: number }> = [];
+  private droneState = { active: false, x: 0, y: 18, z: 0, yaw: 0 };
+  private droneInput = { forward: 0, right: 0, up: 0, yawRate: 0 };
+  private droneMesh: THREE.Group | null = null;
+  private droneRotors: THREE.Mesh[] = [];
+  public setDroneControlInput(input: { forward?: number; right?: number; up?: number; yawRate?: number }): void {
+    this.droneInput = {
+      forward: input.forward ?? 0,
+      right: input.right ?? 0,
+      up: input.up ?? 0,
+      yawRate: input.yawRate ?? 0,
+    };
+  }
   public payLekkiToll(): void {
     this.lekkiTollPaidForPass = true;
   }
@@ -3909,6 +3922,25 @@ export class ThreeDrivingEngine {
         }
       }
     }
+    }
+
+    // Solid collision against parked neighborhood cars
+    for (let i = 0; i < this.parkedNeighborCarBoxes.length; i++) {
+      const box = this.parkedNeighborCarBoxes[i];
+      if (newX > box.minX - 1.15 && newX < box.maxX + 1.15 && newZ > box.minZ - 2.3 && newZ < box.maxZ + 2.3) {
+        const dxLeft = Math.abs(newX - (box.minX - 1.15));
+        const dxRight = Math.abs((box.maxX + 1.15) - newX);
+        const dzBack = Math.abs(newZ - (box.minZ - 2.3));
+        const dzFront = Math.abs((box.maxZ + 2.3) - newZ);
+        const m = Math.min(dxLeft, dxRight, dzBack, dzFront);
+        if (m === dxLeft) newX = box.minX - 1.15;
+        else if (m === dxRight) newX = box.maxX + 1.15;
+        else if (m === dzBack) newZ = box.minZ - 2.3;
+        else newZ = box.maxZ + 2.3;
+        collided = true;
+        isHardHit = speedMps > 5.0;
+        collisionMsg = '💥 Careful! You bumped a neighbor\'s parked car!';
+      }
     }
 
     // Lekki Toll Plaza physical boom barrier (z = 7350, x = 50..126)
@@ -29786,6 +29818,10 @@ export class ThreeDrivingEngine {
 
       const aspect = this.camera.aspect || 1;
       const isPortrait = aspect < 1;
+      if (params.cameraMode !== 'DRONE' && this.droneState.active) {
+        this.droneState.active = false;
+        if (this.droneMesh) this.droneMesh.visible = false;
+      }
       const portraitFovBoost = isPortrait ? Math.min(18, (1 - aspect) * 30) : 0;
 
       if (params.cameraMode === 'TOP_DOWN' || (params.cameraMode as any) === 'BIRD') {
@@ -29912,7 +29948,69 @@ export class ThreeDrivingEngine {
         this.camera.lookAt(this._coopCamLookVec);
         this.camera.fov = 78 + portraitFovBoost * 0.5;
         this.updateCameraProjectionIfNeeded();
+      } else if (params.cameraMode === 'DRONE') {
+        this.camera.up.set(0, 1, 0);
+        if (!this.droneState.active || modeJustChanged) {
+          this.droneState.active = true;
+          this.droneState.x = this.busRoot.position.x;
+          this.droneState.y = Math.max(12, this.busRoot.position.y + 14);
+          this.droneState.z = this.busRoot.position.z - 6;
+          this.droneState.yaw = this.busHeadingYaw;
+        }
+        if (!this.droneMesh) {
+          const dg = new THREE.Group();
+          const core = new THREE.Mesh(
+            new THREE.BoxGeometry(0.6, 0.18, 0.85),
+            new THREE.MeshStandardMaterial({ color: 0x1e293b, roughness: 0.3, metalness: 0.7 })
+          );
+          dg.add(core);
+          const armMat = new THREE.MeshStandardMaterial({ color: 0x475569, roughness: 0.5 });
+          const rotorMat = new THREE.MeshBasicMaterial({ color: 0x38bdf8, transparent: true, opacity: 0.75 });
+          [[-0.55, 0.55], [0.55, 0.55], [-0.55, -0.55], [0.55, -0.55]].forEach(([ax, az], idx) => {
+            const arm = new THREE.Mesh(new THREE.BoxGeometry(0.1, 0.06, 0.85), armMat);
+            arm.position.set(ax * 0.5, 0, az * 0.5);
+            arm.rotation.y = ax * az > 0 ? Math.PI / 4 : -Math.PI / 4;
+            const rotor = new THREE.Mesh(new THREE.CylinderGeometry(0.32, 0.32, 0.03, 12), rotorMat);
+            rotor.position.set(ax, 0.1, az);
+            const led = new THREE.Mesh(
+              new THREE.SphereGeometry(0.06, 6, 6),
+              new THREE.MeshBasicMaterial({ color: idx < 2 ? 0x22c55e : 0xef4444 })
+            );
+            led.position.set(ax, -0.05, az);
+            dg.add(arm, rotor, led);
+            this.droneRotors.push(rotor);
+          });
+          this.scene.add(dg);
+          this.droneMesh = dg;
+        }
+        this.droneMesh.visible = true;
+        this.droneState.yaw += this.droneInput.yawRate * dt * 2.1;
+        const fwdX = Math.sin(this.droneState.yaw);
+        const fwdZ = Math.cos(this.droneState.yaw);
+        const rightX = Math.cos(this.droneState.yaw);
+        const rightZ = -Math.sin(this.droneState.yaw);
+        const moveSpeed = 28 * dt;
+        this.droneState.x = Math.max(-220, Math.min(360, this.droneState.x + (fwdX * this.droneInput.forward + rightX * this.droneInput.right) * moveSpeed));
+        this.droneState.z = Math.max(-120, Math.min(10800, this.droneState.z + (fwdZ * this.droneInput.forward + rightZ * this.droneInput.right) * moveSpeed));
+        this.droneState.y = Math.max(4, Math.min(95, this.droneState.y + this.droneInput.up * 14 * dt));
+        this.droneMesh.position.set(this.droneState.x, this.droneState.y, this.droneState.z);
+        this.droneMesh.rotation.y = this.droneState.yaw;
+        for (let r = 0; r < this.droneRotors.length; r++) {
+          this.droneRotors[r].rotation.y += dt * 32;
+        }
+        this._tmpVecA.set(
+          this.droneState.x - fwdX * 5.8,
+          this.droneState.y + 2.0,
+          this.droneState.z - fwdZ * 5.8
+        );
+        this.camera.position.lerp(this._tmpVecA, expAlpha(12.0));
+        this._tmpVecB.set(this.droneState.x + fwdX * 4.5, this.droneState.y - 0.6, this.droneState.z + fwdZ * 4.5);
+        this.camera.lookAt(this._tmpVecB);
+        this.camera.fov = 68 + portraitFovBoost * 0.6;
+        this.updateCameraProjectionIfNeeded();
       } else if (params.cameraMode === 'ORBIT') {
+        this.droneState.active = false;
+        if (this.droneMesh) this.droneMesh.visible = false;
         this.camera.up.set(0, 1, 0);
         const orbitDist = (isKekeVehicle ? 5.2 : isCompactVehicle ? 7.2 : 8.6) + (isPortrait ? 1.4 : 0);
         const orbitHeight = (isKekeVehicle ? 2.0 : isCompactVehicle ? 2.6 : 3.2) + (isPortrait ? 0.5 : 0);
@@ -36128,14 +36226,36 @@ export class ThreeDrivingEngine {
       const is2004 = loc.houseId === 'APARTMENTS_2004';
       group.position.set(loc.houseCenterX, 0, loc.z);
 
-      // 1. Inward Residential Driveway & Expanded Compound Parking Bay facing Tier 2 Close/Street (NEVER opening onto expressway!)
+      // 1. Inward Residential Driveway & Structured Car Park Layout (matching aerial bay + landscaped curb median design)
       const apronLocalX = loc.apronX - loc.houseCenterX;
-      const apronW = loc.tierIndex >= 2 ? 15.5 : 11.0;
-      const apronLen = is2004 ? 42 : loc.tierIndex >= 2 ? 30 : 22;
+      const apronW = loc.tierIndex >= 2 ? 17.5 : 11.5;
+      const apronLen = is2004 ? 44 : loc.tierIndex >= 2 ? 32 : 22;
       const apron = new THREE.Mesh(new THREE.PlaneGeometry(apronW, apronLen), apronMat);
       apron.rotation.x = -Math.PI / 2;
       apron.position.set(apronLocalX, 0.025, 0);
       group.add(apron);
+
+      // Structured Car Park: White bay stall lines + raised tan/concrete landscaped median islands for larger lots
+      const bayLineMat = new THREE.MeshBasicMaterial({ color: 0xf8fafc });
+      if (loc.tierIndex >= 2) {
+        const curbStoneMat = new THREE.MeshStandardMaterial({ color: 0xe2e8f0, roughness: 0.7 });
+        const mulchBedMat = new THREE.MeshStandardMaterial({ color: 0x9a5b32, roughness: 0.92 });
+        const medianZOffsets = is2004 ? [-11.5, 11.5] : [-9.5, 9.5];
+        medianZOffsets.forEach((mz) => {
+          const curb = new THREE.Mesh(new THREE.BoxGeometry(apronW - 5.5, 0.22, 1.35), curbStoneMat);
+          curb.position.set(apronLocalX - roadFaceSign * 0.6, 0.11, mz);
+          const mulch = new THREE.Mesh(new THREE.BoxGeometry(apronW - 6.0, 0.25, 0.95), mulchBedMat);
+          mulch.position.set(apronLocalX - roadFaceSign * 0.6, 0.12, mz);
+          group.add(curb, mulch);
+        });
+        // Crisp white parking stall dividers along the bays
+        [-15.5, -12.5, -6.5, -3.5, 3.5, 6.5, 12.5, 15.5].forEach((bz) => {
+          const stallLine = new THREE.Mesh(new THREE.PlaneGeometry(4.6, 0.14), bayLineMat);
+          stallLine.rotation.x = -Math.PI / 2;
+          stallLine.position.set(apronLocalX + roadFaceSign * 2.2, 0.033, bz);
+          group.add(stallLine);
+        });
+      }
 
       // Beautify Residential Street: Warm Avenue Lanterns & Ornamental Palm Planters
       const palmTrunkMat = new THREE.MeshStandardMaterial({ color: 0x78350f, roughness: 0.9 });
@@ -36656,41 +36776,64 @@ export class ThreeDrivingEngine {
       const minApronX = Math.min(loc.apronX - 6.0, loc.doorX - 2.0);
       const maxApronX = Math.max(loc.apronX + 6.0, loc.doorX + 2.0);
       group.visible = loc.tierIndex === this.activeHomeTierIndex || is2004;
+      const tireMat = new THREE.MeshStandardMaterial({ color: 0x09090b, roughness: 0.85 });
+      const rimMat = new THREE.MeshStandardMaterial({ color: 0xd4d4d8, roughness: 0.25, metalness: 0.85 });
+      const attachFourWheels = (carGrp: THREE.Group, halfW: number, halfL: number) => {
+        [[-halfW, halfL], [halfW, halfL], [-halfW, -halfL], [halfW, -halfL]].forEach(([wx, wz]) => {
+          const wheel = new THREE.Mesh(new THREE.CylinderGeometry(0.36, 0.36, 0.24, 12), tireMat);
+          wheel.rotation.z = Math.PI / 2;
+          wheel.position.set(wx, 0.36, wz);
+          const rim = new THREE.Mesh(new THREE.CylinderGeometry(0.2, 0.2, 0.26, 10), rimMat);
+          rim.rotation.z = Math.PI / 2;
+          rim.position.set(wx, 0.36, wz);
+          carGrp.add(wheel, rim);
+        });
+      };
       if (is2004) {
         const luxColors = [0xfacc15, 0x0f172a, 0xf8fafc, 0x94a3b8];
         [-14.5, -8.5, 8.5, 14.5].forEach((cz, idx) => {
           const carGrp = new THREE.Group();
-          carGrp.position.set(apronLocalX + roadFaceSign * 1.4, 0.04, cz);
+          const localX = apronLocalX + roadFaceSign * 2.2;
+          carGrp.position.set(localX, 0.04, cz);
           const body = new THREE.Mesh(
             new THREE.BoxGeometry(1.95, 0.72, 4.4),
             new THREE.MeshStandardMaterial({ color: luxColors[idx], roughness: 0.25, metalness: 0.65 })
           );
-          body.position.y = 0.56;
+          body.position.y = 0.62;
           const cabin = new THREE.Mesh(
             new THREE.BoxGeometry(1.75, 0.55, 2.3),
             new THREE.MeshStandardMaterial({ color: 0x020617, roughness: 0.15, metalness: 0.85 })
           );
-          cabin.position.set(0, 1.15, -0.15);
+          cabin.position.set(0, 1.2, -0.15);
+          attachFourWheels(carGrp, 0.94, 1.38);
           carGrp.add(body, cabin);
           group.add(carGrp);
+          const wx = loc.houseCenterX + localX;
+          const wz = loc.z + cz;
+          this.parkedNeighborCarBoxes.push({ minX: wx - 1.0, maxX: wx + 1.0, minZ: wz - 2.2, maxZ: wz + 2.2 });
         });
       } else if (loc.tierIndex >= 2) {
         const neighborColors = [0x1d4ed8, 0xe2e8f0];
-        [-9.5, 9.5].forEach((cz, idx) => {
+        [-5.0, 5.0].forEach((cz, idx) => {
           const carGrp = new THREE.Group();
-          carGrp.position.set(apronLocalX + roadFaceSign * 2.2, 0.04, cz);
+          const localX = apronLocalX + roadFaceSign * 2.2;
+          carGrp.position.set(localX, 0.04, cz);
           const body = new THREE.Mesh(
             new THREE.BoxGeometry(1.85, 0.68, 4.2),
             new THREE.MeshStandardMaterial({ color: neighborColors[idx], roughness: 0.3, metalness: 0.55 })
           );
-          body.position.y = 0.52;
+          body.position.y = 0.58;
           const cabin = new THREE.Mesh(
             new THREE.BoxGeometry(1.65, 0.5, 2.1),
             new THREE.MeshStandardMaterial({ color: 0x0f172a, roughness: 0.2, metalness: 0.8 })
           );
-          cabin.position.set(0, 1.08, -0.1);
+          cabin.position.set(0, 1.14, -0.1);
+          attachFourWheels(carGrp, 0.9, 1.3);
           carGrp.add(body, cabin);
           group.add(carGrp);
+          const wx = loc.houseCenterX + localX;
+          const wz = loc.z + cz;
+          this.parkedNeighborCarBoxes.push({ minX: wx - 0.95, maxX: wx + 0.95, minZ: wz - 2.1, maxZ: wz + 2.1 });
         });
       }
 
