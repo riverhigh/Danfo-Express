@@ -1296,6 +1296,16 @@ export const PhoneModal: React.FC<PhoneModalProps> = ({
   }, [activeApp, ytubePlaying]);
 
   useEffect(() => {
+    const isActiveFlight = Boolean(isOpen && activeApp === 'MJI_DRONE' && droneFlying);
+    window.dispatchEvent(new CustomEvent('lagos-mji-drone-mode', { detail: { active: isActiveFlight } }));
+    return () => {
+      if (isActiveFlight) {
+        window.dispatchEvent(new CustomEvent('lagos-mji-drone-mode', { detail: { active: false } }));
+      }
+    };
+  }, [isOpen, activeApp, droneFlying]);
+
+  useEffect(() => {
     if (!isOpen || activeApp !== 'MJI_DRONE' || !droneFlying) return;
     const id = window.setInterval(() => {
       const next = Math.max(0, (droneBatteryPercent ?? 100) - 2);
@@ -1745,10 +1755,14 @@ export const PhoneModal: React.FC<PhoneModalProps> = ({
     <div
       onPointerDown={(e) => e.stopPropagation()}
       onPointerMove={(e) => e.stopPropagation()}
-      className="fixed inset-0 z-[110] bg-slate-900/70 backdrop-blur-xs flex items-center justify-center p-3"
+      className={activeApp === 'MJI_DRONE' && droneFlying
+        ? 'fixed inset-x-0 bottom-0 z-[110] pointer-events-none flex items-end justify-center p-3'
+        : 'fixed inset-0 z-[110] bg-slate-900/70 backdrop-blur-xs flex items-center justify-center p-3'}
     >
       {/* PHONE CONTAINER */}
-      <div className="relative w-[360px] sm:w-[390px] h-[720px] max-h-[94vh] bg-slate-900 border-[6px] border-slate-800 rounded-[48px] shadow-[0_25px_60px_rgba(15,23,42,0.55)] flex flex-col overflow-hidden ring-2 ring-white/20">
+      <div className={activeApp === 'MJI_DRONE' && droneFlying
+        ? 'pointer-events-auto relative w-[360px] sm:w-[410px] h-[250px] bg-slate-950/95 border-2 border-cyan-400/60 rounded-3xl shadow-2xl flex flex-col overflow-hidden'
+        : 'relative w-[360px] sm:w-[390px] h-[720px] max-h-[94vh] bg-slate-900 border-[6px] border-slate-800 rounded-[48px] shadow-[0_25px_60px_rgba(15,23,42,0.55)] flex flex-col overflow-hidden ring-2 ring-white/20'}>
         
         {/* Dynamic Island Pill */}
         <div className="absolute top-3 left-1/2 -translate-x-1/2 z-50 w-28 h-7 bg-slate-900 rounded-full flex items-center justify-between px-2.5 shadow-md">
@@ -3954,12 +3968,25 @@ export const PhoneModal: React.FC<PhoneModalProps> = ({
                         </div>
                       </div>
                       <div className="grid grid-cols-3 gap-1.5 text-[10px] font-black">
-                        <button type="button" onClick={() => setDronePos((p) => ({ ...p, y: Math.min(95, p.y + 6) }))} className="py-1.5 rounded-lg bg-slate-800 hover:bg-cyan-500/30 cursor-pointer">▲ Ascend</button>
-                        <button type="button" onClick={() => setDronePos((p) => ({ ...p, z: Math.min(11200, p.z + 60) }))} className="py-1.5 rounded-lg bg-slate-800 hover:bg-cyan-500/30 cursor-pointer">↑ North</button>
-                        <button type="button" onClick={() => setDronePos((p) => ({ ...p, y: Math.max(4, p.y - 6) }))} className="py-1.5 rounded-lg bg-slate-800 hover:bg-cyan-500/30 cursor-pointer">▼ Descend</button>
-                        <button type="button" onClick={() => setDronePos((p) => ({ ...p, x: Math.max(-200, p.x - 15) }))} className="py-1.5 rounded-lg bg-slate-800 hover:bg-cyan-500/30 cursor-pointer">◀ Left</button>
-                        <button type="button" onClick={() => setDronePos((p) => ({ ...p, z: Math.max(0, p.z - 60) }))} className="py-1.5 rounded-lg bg-slate-800 hover:bg-cyan-500/30 cursor-pointer">↓ South</button>
-                        <button type="button" onClick={() => setDronePos((p) => ({ ...p, x: Math.min(260, p.x + 15) }))} className="py-1.5 rounded-lg bg-slate-800 hover:bg-cyan-500/30 cursor-pointer">▶ Right</button>
+                        {[
+                          { label: '▲ Ascend', inp: { up: 1 } },
+                          { label: '↑ Fwd', inp: { forward: 1 } },
+                          { label: '▼ Descend', inp: { up: -1 } },
+                          { label: '↺ Left', inp: { yawRate: 1 } },
+                          { label: '↓ Back', inp: { forward: -1 } },
+                          { label: '↻ Right', inp: { yawRate: -1 } },
+                        ].map((b) => (
+                          <button
+                            key={b.label}
+                            type="button"
+                            onPointerDown={() => window.dispatchEvent(new CustomEvent('lagos-mji-drone-input', { detail: b.inp }))}
+                            onPointerUp={() => window.dispatchEvent(new CustomEvent('lagos-mji-drone-input', { detail: { forward: 0, right: 0, up: 0, yawRate: 0 } }))}
+                            onPointerLeave={() => window.dispatchEvent(new CustomEvent('lagos-mji-drone-input', { detail: { forward: 0, right: 0, up: 0, yawRate: 0 } }))}
+                            className="py-1.5 rounded-lg bg-slate-800 hover:bg-cyan-500/30 active:bg-cyan-400 active:text-slate-950 cursor-pointer select-none"
+                          >
+                            {b.label}
+                          </button>
+                        ))}
                       </div>
                     </div>
                   )}
@@ -3968,9 +3995,9 @@ export const PhoneModal: React.FC<PhoneModalProps> = ({
 
               <div className="space-y-2">
                 {[
-                  { id: 'MJI Mini 4K', price: 5_000_000, desc: 'Entry 4K Lagos Aerial Drone (Lowest Tier)' },
-                  { id: 'MJI Air 3S', price: 9_500_000, desc: 'Dual-Camera Long-Range Pro Drone' },
-                  { id: 'MJI Inspire Pro', price: 18_000_000, desc: 'Cinema-Grade Carbon Quadcopter' },
+                  { id: 'MJI Mini 4K', price: 7_500_000, desc: 'Official MJI Store (Cheaper on Ramazon!)' },
+                  { id: 'MJI Air 3S', price: 14_000_000, desc: 'Dual-Camera Long-Range Pro Drone' },
+                  { id: 'MJI Inspire Pro', price: 25_000_000, desc: 'Cinema-Grade Carbon Quadcopter' },
                 ].map((d) => {
                   const owned = ownedMjiDroneId === d.id;
                   return (

@@ -20247,7 +20247,7 @@ export default function App() {
             fleetWalletNaira={saveData.fleetWalletNaira ?? 0}
             onWithdrawFleetWallet={handleWithdrawFleetWallet}
             onOpenMyAdsCustomer={() => setIsMyAdsCustomerOpen(true)}
-            ownedMjiDroneId={saveData.ownedMjiDroneId || ((saveData.ramazonCargoInventory?.mji_drone || 0) > 0 || (saveData.bagInventory || []).some((i) => i.id.toLowerCase().includes('drone') || i.name.toLowerCase().includes('drone')) ? 'MJI Cinema Drone' : null)}
+            ownedMjiDroneId={saveData.ownedMjiDroneId || ((saveData.ramazonCargoInventory?.mji_drone || 0) > 0 || (saveData.bagInventory || []).some((i) => i.id.toLowerCase().includes('drone') || i.name.toLowerCase().includes('drone')) || (saveData.homeStorageBoxes || []).some((b) => b.items.some((it) => it.id.toLowerCase().includes('drone') || it.name.toLowerCase().includes('drone'))) ? 'MJI Cinema Drone' : null)}
             onBuyMjiDrone={(droneId, priceNaira) => {
               if (bankBalanceNaira < priceNaira) {
                 return { ok: false, msg: `Need ₦${priceNaira.toLocaleString()} in bank for ${droneId}.` };
@@ -22166,7 +22166,7 @@ export default function App() {
             onRetrieveSupplierDrop={handleRetrieveSupplierDrop}
             onCompleteDarkwebDelivery={handleCompleteDarkwebDelivery}
             onOpenChurch={() => setIsChurchOpen(true)}
-            ownedMjiDroneId={saveData.ownedMjiDroneId || ((saveData.ramazonCargoInventory?.mji_drone || 0) > 0 || (saveData.bagInventory || []).some((i) => i.id.toLowerCase().includes('drone') || i.name.toLowerCase().includes('drone')) ? 'MJI Cinema Drone' : null)}
+            ownedMjiDroneId={saveData.ownedMjiDroneId || ((saveData.ramazonCargoInventory?.mji_drone || 0) > 0 || (saveData.bagInventory || []).some((i) => i.id.toLowerCase().includes('drone') || i.name.toLowerCase().includes('drone')) || (saveData.homeStorageBoxes || []).some((b) => b.items.some((it) => it.id.toLowerCase().includes('drone') || it.name.toLowerCase().includes('drone'))) ? 'MJI Cinema Drone' : null)}
             requestedDroneLaunchNonce={droneLaunchNonce}
             hasPortableSolarPanel={Boolean(saveData.hasPortableSolarPanel)}
             hasPortableSolarGen={Boolean(saveData.hasPortableSolarGen)}
@@ -22737,7 +22737,7 @@ export default function App() {
             fleetWalletNaira={saveData.fleetWalletNaira ?? 0}
             onWithdrawFleetWallet={handleWithdrawFleetWallet}
             onOpenMyAdsCustomer={() => setIsMyAdsCustomerOpen(true)}
-            ownedMjiDroneId={saveData.ownedMjiDroneId || ((saveData.ramazonCargoInventory?.mji_drone || 0) > 0 || (saveData.bagInventory || []).some((i) => i.id.toLowerCase().includes('drone') || i.name.toLowerCase().includes('drone')) ? 'MJI Cinema Drone' : null)}
+            ownedMjiDroneId={saveData.ownedMjiDroneId || ((saveData.ramazonCargoInventory?.mji_drone || 0) > 0 || (saveData.bagInventory || []).some((i) => i.id.toLowerCase().includes('drone') || i.name.toLowerCase().includes('drone')) || (saveData.homeStorageBoxes || []).some((b) => b.items.some((it) => it.id.toLowerCase().includes('drone') || it.name.toLowerCase().includes('drone'))) ? 'MJI Cinema Drone' : null)}
             onBuyMjiDrone={(droneId, priceNaira) => {
               if (bankBalanceNaira < priceNaira) {
                 return { ok: false, msg: `Need ₦${priceNaira.toLocaleString()} in bank for ${droneId}.` };

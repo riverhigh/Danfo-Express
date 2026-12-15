@@ -46,8 +46,8 @@ const FORBEES_EXTRA_LEGENDS: Omit<RichListEntry, 'isPlayer'>[] = [
   { id: 'forbii-oramide', name: 'Oramide', title: 'YBNL Boss', avatar: '🔥', sector: 'YBNL Nation • Talent Empire', hqLocation: 'Bariga / Lekki, Lagos', netWorthNaira: 68_000_000_000, region: 'AFRICA' },
   { id: 'forbii-omahray', name: 'Omahray', title: 'Afro-Fusion Icon', avatar: '🎧', sector: 'KeyQaad / Global Streaming', hqLocation: 'Port Harcourt / Lagos', netWorthNaira: 46_000_000_000, region: 'AFRICA' },
   { id: 'forbii-white-bonez', name: 'White Bonez', title: 'Street Anthem King', avatar: '💎', sector: 'Independent Label & Merch', hqLocation: 'Mainland, Lagos', netWorthNaira: 38_000_000_000, region: 'AFRICA' },
-  { id: 'forbees-bangote-africa', name: 'Aliko Bangote', title: '#1 Africa Tycoon · ₦100B', avatar: '🏭', sector: 'Cement, Sugar & Lagos Refinery', hqLocation: 'Ikoyi, Lagos', netWorthNaira: 100_000_000_000, region: 'AFRICA' },
-  { id: 'forbees-bangote-world', name: 'Aliko Bangote', title: 'Global Industrialist · $50M', avatar: '🛢️', sector: 'Bangote Global Commodities', hqLocation: 'Lagos / London', netWorthNaira: 80_000_000_000, region: 'WORLD' },
+  { id: 'forbees-bangote-africa', name: 'Balinko Bangote', title: '#1 Africa Tycoon · ₦100B', avatar: '🏭', sector: 'Cement, Sugar & Lagos Refinery', hqLocation: 'Ikoyi, Lagos', netWorthNaira: 100_000_000_000, region: 'AFRICA' },
+  { id: 'forbees-bangote-world', name: 'Balinko Bangote', title: 'Global Industrialist · $50M', avatar: '🛢️', sector: 'Bangote Global Commodities', hqLocation: 'Lagos / London', netWorthNaira: 80_000_000_000, region: 'WORLD' },
   ...Array.from({ length: 50 }, (_, idx) => ({
     id: 'forbees-world-' + (idx + 1),
     name: [
@@ -67,6 +67,15 @@ const FORBEES_EXTRA_LEGENDS: Omit<RichListEntry, 'isPlayer'>[] = [
     region: 'WORLD' as const,
   })),
 ];
+
+function formatCompactUsd(nairaAmount: number): string {
+  const usd = Math.max(0, Math.round((nairaAmount || 0) / 1600));
+  if (usd >= 1_000_000_000_000) return `$${(usd / 1_000_000_000_000).toFixed(2).replace(/\.?0+$/, '')}T`;
+  if (usd >= 1_000_000_000) return `$${(usd / 1_000_000_000).toFixed(2).replace(/\.?0+$/, '')}B`;
+  if (usd >= 1_000_000) return `$${(usd / 1_000_000).toFixed(1).replace(/\.?0+$/, '')}M`;
+  if (usd >= 1_000) return `$${Math.round(usd / 1_000)}k`;
+  return `$${usd.toLocaleString()}`;
+}
 
 function formatCompactNaira(amount: number): string {
   const safe = Math.max(0, Math.round(amount || 0));
@@ -373,10 +382,14 @@ export const LeaderboardModal: React.FC<LeaderboardModalProps> = ({
                         : 'text-stone-100'
                     }`}
                   >
-                    ₦{entry.netWorthNaira.toLocaleString()}
+                    {(category === 'WORLD' || (category === 'ALL' && entry.region === 'WORLD'))
+                      ? `$${Math.round((entry.netWorthNaira || 0) / 1600).toLocaleString()}`
+                      : `₦${entry.netWorthNaira.toLocaleString()}`}
                   </div>
                   <div className="text-[10px] font-mono font-bold text-stone-400 mt-0.5 tabular-nums">
-                    ({formatCompactNaira(entry.netWorthNaira)})
+                    ({(category === 'WORLD' || (category === 'ALL' && entry.region === 'WORLD'))
+                      ? formatCompactUsd(entry.netWorthNaira)
+                      : formatCompactNaira(entry.netWorthNaira)})
                   </div>
                 </div>
               </div>

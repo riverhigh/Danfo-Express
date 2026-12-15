@@ -332,13 +332,18 @@ export const MainMap: React.FC<MainMapProps> = ({
   const dragStartRef = useRef<{ x: number; y: number; centerX: number; centerZ: number; moved: boolean } | null>(null);
 
   const allPins = useMemo(() => {
-    const basePins = buildLagosMapPins({
+    let basePins: LagosMapPin[] = [];
+    try {
+      basePins = buildLagosMapPins({
       junctions,
       gasStations,
       homeTierIndex,
       ownedGarageIds,
       garageStoredVehicles,
     });
+    } catch {
+      basePins = [];
+    }
     const extraPins: LagosMapPin[] = [];
     if (supplierErrand && !supplierErrand.completed) {
       extraPins.push({
@@ -1391,9 +1396,15 @@ export const MainMap: React.FC<MainMapProps> = ({
     }
   };
 
-  const selectedRouteDist = selectedPin
-    ? computeLagosRoutePath(playerX, playerZ, selectedPin.x, selectedPin.z).routeDistanceMeters
-    : 0;
+  const selectedRouteDist = useMemo(() => {
+    if (!selectedPin) return 0;
+    try {
+      const res = computeLagosRoutePath(playerX, playerZ, selectedPin.x, selectedPin.z);
+      return Number.isFinite(res?.routeDistanceMeters) ? res.routeDistanceMeters : 0;
+    } catch {
+      return Math.round(Math.hypot(playerX - selectedPin.x, playerZ - selectedPin.z));
+    }
+  }, [selectedPin, playerX, playerZ]);
   const selectedEtaMin = Math.max(1, Math.round(selectedRouteDist / 450));
   const selectedVisual = selectedPin ? getPinVisualStyle(selectedPin) : null;
   const isSelectedAlreadyActive = Boolean(selectedPin && activeGpsTarget?.id === selectedPin.id);
@@ -1684,7 +1695,7 @@ export const MainMap: React.FC<MainMapProps> = ({
                 </div>
                 <div className="min-w-0">
                   <div className="text-xs text-slate-400 truncate">
-                    {CATEGORY_LABEL_META[selectedPin.category]} · {selectedPin.district}
+                    {CATEGORY_LABEL_META[selectedPin.category] || 'Lagos Stop'} · {selectedPin.district || 'Lagos'}
                   </div>
                   <h3 className="text-base sm:text-lg font-bold text-white leading-snug mt-0.5">
                     {selectedPin.name}

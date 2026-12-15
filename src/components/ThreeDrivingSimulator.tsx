@@ -1417,6 +1417,30 @@ export const ThreeDrivingSimulator: React.FC<ThreeDrivingSimulatorProps> = ({
   const [cameraMode, setCameraMode] = useState<CameraViewMode>('THIRD_PERSON');
   const cameraModeRef = useRef<CameraViewMode>('THIRD_PERSON');
   useEffect(() => {
+    const onPhoneDroneMode = (ev: Event) => {
+      const active = Boolean((ev as CustomEvent<{ active?: boolean }>).detail?.active);
+      if (active) {
+        cameraModeRef.current = 'DRONE';
+        setCameraMode('DRONE');
+      } else if (cameraModeRef.current === 'DRONE') {
+        cameraModeRef.current = 'THIRD_PERSON';
+        setCameraMode('THIRD_PERSON');
+        engineRef.current?.setDroneControlInput({ forward: 0, right: 0, up: 0, yawRate: 0 });
+      }
+    };
+    const onPhoneDroneInput = (ev: Event) => {
+      const detail = (ev as CustomEvent<{ forward?: number; right?: number; up?: number; yawRate?: number }>).detail || {};
+      engineRef.current?.setDroneControlInput(detail);
+    };
+    window.addEventListener('lagos-mji-drone-mode', onPhoneDroneMode);
+    window.addEventListener('lagos-mji-drone-input', onPhoneDroneInput);
+    return () => {
+      window.removeEventListener('lagos-mji-drone-mode', onPhoneDroneMode);
+      window.removeEventListener('lagos-mji-drone-input', onPhoneDroneInput);
+    };
+  }, []);
+
+  useEffect(() => {
     if (requestedDroneLaunchNonce > 0) {
       if (!ownedMjiDroneId) {
         addFeedMessage('🚁 Buy an MJI Drone (from ₦5M) in the MJI App on your phone first!');
