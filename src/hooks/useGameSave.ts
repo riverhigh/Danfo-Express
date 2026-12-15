@@ -116,6 +116,22 @@ export interface SaveData {
   lastCharityDonateDay?: number;
   ownedMjiDroneId?: string | null;
   droneBatteryPercent?: number;
+  phoneModel?: 'BONKIA_3310' | 'EYEFON_15';
+  storyQuestStep?: string;
+  tonyAccountLimitNaira?: number;
+  debitCardArrivalDay?: number;
+  mainlandParkTicketExpiryDay?: number;
+  islandParkTicketExpiryDay?: number;
+  wireColeBagDay?: number;
+  wireColeExchangeRate?: number;
+  stolenBtcUsdTotal?: number;
+  donKulioBottleOwned?: boolean;
+  bartenderCanaGramsRemaining?: number;
+  bartenderCanaDebtNaira?: number;
+  bartenderBatch?: 0 | 100 | 200;
+  bronzeCrossOwned?: boolean;
+  bronzeCrossEquipped?: boolean;
+  legit1mCelebrated?: boolean;
   hasPortableSolarPanel?: boolean;
   portableSolarGenCharges?: number;
   gymMainlandExpiryDay?: number;
@@ -470,7 +486,7 @@ export const DEFAULT_UPGRADES: BusUpgrades = {
 };
 
 export const DEFAULT_SAVE: SaveData = {
-  walletNaira: 5000,
+  walletNaira: 0,
   bankBalanceNaira: 0,
   koloBalanceNaira: 0,
   hasKolo: false,
@@ -493,6 +509,22 @@ export const DEFAULT_SAVE: SaveData = {
   lastCharityDonateDay: 0,
   ownedMjiDroneId: null,
   droneBatteryPercent: 100,
+  phoneModel: 'BONKIA_3310',
+  storyQuestStep: 'SIM_UMBRELLA',
+  tonyAccountLimitNaira: 1_000_000,
+  debitCardArrivalDay: 0,
+  mainlandParkTicketExpiryDay: 0,
+  islandParkTicketExpiryDay: 0,
+  wireColeBagDay: 0,
+  wireColeExchangeRate: 500,
+  stolenBtcUsdTotal: 0,
+  donKulioBottleOwned: false,
+  bartenderCanaGramsRemaining: 0,
+  bartenderCanaDebtNaira: 0,
+  bartenderBatch: 0,
+  bronzeCrossOwned: false,
+  bronzeCrossEquipped: false,
+  legit1mCelebrated: false,
   hasPortableSolarPanel: false,
   portableSolarGenCharges: 0,
   gymMainlandExpiryDay: 0,
@@ -859,6 +891,22 @@ function normalizeSave(raw: any): SaveData {
         : 0,
     ownedMjiDroneId: typeof parsed.ownedMjiDroneId === 'string' ? parsed.ownedMjiDroneId : null,
     droneBatteryPercent: typeof parsed.droneBatteryPercent === 'number' && Number.isFinite(parsed.droneBatteryPercent) ? Math.max(0, Math.min(100, Math.round(parsed.droneBatteryPercent))) : 100,
+    phoneModel: parsed.phoneModel === 'EYEFON_15' ? 'EYEFON_15' : 'BONKIA_3310',
+    storyQuestStep: typeof parsed.storyQuestStep === 'string' ? parsed.storyQuestStep : 'SIM_UMBRELLA',
+    tonyAccountLimitNaira: typeof parsed.tonyAccountLimitNaira === 'number' ? parsed.tonyAccountLimitNaira : 1_000_000,
+    debitCardArrivalDay: typeof parsed.debitCardArrivalDay === 'number' ? parsed.debitCardArrivalDay : 0,
+    mainlandParkTicketExpiryDay: typeof parsed.mainlandParkTicketExpiryDay === 'number' ? parsed.mainlandParkTicketExpiryDay : 0,
+    islandParkTicketExpiryDay: typeof parsed.islandParkTicketExpiryDay === 'number' ? parsed.islandParkTicketExpiryDay : 0,
+    wireColeBagDay: typeof parsed.wireColeBagDay === 'number' ? parsed.wireColeBagDay : 0,
+    wireColeExchangeRate: typeof parsed.wireColeExchangeRate === 'number' ? parsed.wireColeExchangeRate : 500,
+    stolenBtcUsdTotal: typeof parsed.stolenBtcUsdTotal === 'number' ? parsed.stolenBtcUsdTotal : 0,
+    donKulioBottleOwned: Boolean(parsed.donKulioBottleOwned),
+    bartenderCanaGramsRemaining: typeof parsed.bartenderCanaGramsRemaining === 'number' ? parsed.bartenderCanaGramsRemaining : 0,
+    bartenderCanaDebtNaira: typeof parsed.bartenderCanaDebtNaira === 'number' ? parsed.bartenderCanaDebtNaira : 0,
+    bartenderBatch: parsed.bartenderBatch === 100 || parsed.bartenderBatch === 200 ? parsed.bartenderBatch : 0,
+    bronzeCrossOwned: Boolean(parsed.bronzeCrossOwned),
+    bronzeCrossEquipped: Boolean(parsed.bronzeCrossEquipped),
+    legit1mCelebrated: Boolean(parsed.legit1mCelebrated),
     hasPortableSolarPanel: Boolean(parsed.hasPortableSolarPanel),
     portableSolarGenCharges:
       typeof parsed.portableSolarGenCharges === 'number' && Number.isFinite(parsed.portableSolarGenCharges)

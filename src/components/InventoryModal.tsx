@@ -681,6 +681,41 @@ export const InventoryModal: React.FC<InventoryModalProps> = ({
             </button>
           </div>
 
+          {(bronzeCrossOwned || donKulioBottleOwned) && (
+            <div className="space-y-2 mb-3">
+              {bronzeCrossOwned && (
+                <div className="p-3 rounded-2xl bg-amber-950/40 border border-amber-400/50 flex items-center justify-between gap-2">
+                  <div>
+                    <div className="text-xs font-black text-amber-300">✝️ Father Josh's Bronze Cross</div>
+                    <div className="text-[10px] text-amber-100/80">Inspect: Blessed at CMS Cathedral · Grants ×1.12 (+12%) bonus on passenger drops &amp; waybills when equipped.</div>
+                  </div>
+                  <button
+                    type="button"
+                    onClick={() => onToggleBronzeCross?.()}
+                    className={'px-2.5 py-1.5 rounded-xl text-[10px] font-black shrink-0 cursor-pointer ' + (bronzeCrossEquipped ? 'bg-emerald-400 text-stone-950' : 'bg-amber-400 text-stone-950')}
+                  >
+                    {bronzeCrossEquipped ? 'Equipped (×1.12)' : 'Equip'}
+                  </button>
+                </div>
+              )}
+              {donKulioBottleOwned && (
+                <div className="p-3 rounded-2xl bg-yellow-950/40 border border-yellow-400/50 flex items-center justify-between gap-2">
+                  <div>
+                    <div className="text-xs font-black text-yellow-300">🍾 Don Kulio Gold Bottle</div>
+                    <div className="text-[10px] text-yellow-100/80">Gift from Wire Cole at Oniru Beach · Resale value ₦500,000.</div>
+                  </div>
+                  <button
+                    type="button"
+                    onClick={() => onSellDonKulioBottle?.()}
+                    className="px-2.5 py-1.5 rounded-xl bg-yellow-400 text-stone-950 text-[10px] font-black shrink-0 cursor-pointer"
+                  >
+                    Sell ₦500k
+                  </button>
+                </div>
+              )}
+            </div>
+          )}
+
           {/* Bag & Linked Storage Capacity Meters */}
           <div className="grid grid-cols-3 gap-2 text-[10px] font-mono">
             <div className="px-2.5 py-1.5 rounded-xl bg-[#0E1118] border border-white/10">

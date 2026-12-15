@@ -5490,6 +5490,23 @@ export default function App() {
     pendingNewSlotId !== null ||
     storyCutsceneMode !== null;
 
+  // Story Milestone Triggers: ₦300k Wire Cole Bag, 7-day Oniru Beach, & ₦1M Legit Chinedu DM
+  useEffect(() => {
+    const step = saveData.storyQuestStep || 'SIM_UMBRELLA';
+    const curDay = saveData.dayNumber || 1;
+    if (step === 'GRIND_300K' && bankBalanceNaira >= 300_000) {
+      updateSave({ storyQuestStep: 'WIRE_BAG_EVENT' });
+      addFeedMessage('💼 STORY EVENT: A passenger forgot a bag with $200 inside your bus!');
+    } else if (step === 'WIRE_BEACH_WAIT' && (saveData.wireColeBagDay ?? 0) > 0 && curDay >= (saveData.wireColeBagDay ?? 0) + 7) {
+      updateSave({ storyQuestStep: 'WIRE_BEACH_MEET' });
+      addFeedMessage('🏖️ WIRE COLE CALL: Pull up to Oniru Beach — Don Kulio bottle OR learn real money!');
+    }
+    if (!saveData.legit1mCelebrated && bankBalanceNaira >= 1_000_000 && (saveData.efccTraceMeter ?? 0) < 20) {
+      updateSave({ legit1mCelebrated: true });
+      addFeedMessage('🎉 CHINEDU DM: My guy!! You hit ₦1,000,000 clean! Respect from day one — sky is the limit!');
+    }
+  }, [saveData.storyQuestStep, saveData.wireColeBagDay, saveData.dayNumber, saveData.legit1mCelebrated, saveData.efccTraceMeter, bankBalanceNaira, updateSave, addFeedMessage]);
+
   // Trigger Brother Chinedu's incoming call strictly once BANK BALANCE reaches ₦200,000
   useEffect(() => {
     if (
@@ -20258,6 +20275,17 @@ export default function App() {
               return { ok: true, msg: `🚁 Purchased ${droneId} for ₦${priceNaira.toLocaleString()}! Tap Launch to fly.` };
             }}
             onLaunchMjiDrone={() => setDroneLaunchNonce((n) => n + 1)}
+            phoneModel={saveData.phoneModel || 'BONKIA_3310'}
+            onBuyEyefon15={() => {
+              if (saveData.phoneModel === 'EYEFON_15') return { ok: false, msg: 'You already own Eyefon 15!' };
+              if (bankBalanceNaira < 400_000 && walletNaira < 400_000) return { ok: false, msg: 'Need ₦400,000 for Eyefon 15!' };
+              const useBank = bankBalanceNaira >= 400_000;
+              const nextB = useBank ? bankBalanceNaira - 400_000 : bankBalanceNaira;
+              const nextW = useBank ? walletNaira : walletNaira - 400_000;
+              updateSave({ bankBalanceNaira: nextB, walletNaira: nextW, phoneModel: 'EYEFON_15' });
+              setGameState((prev) => ({ ...prev, bankBalanceNaira: nextB, walletNaira: nextW }));
+              return { ok: true, msg: '📱 Bought Eyefon 15 (₦400,000)! Full smartphone apps unlocked.' };
+            }}
             droneBatteryPercent={saveData.droneBatteryPercent ?? 100}
             onUpdateDroneBattery={(nextPct) => updateSave({ droneBatteryPercent: nextPct })}
             onChargeDroneBattery={() => {
@@ -20672,6 +20700,21 @@ export default function App() {
               onUpdateSave={updateSave}
               addFeedMessage={addFeedMessage}
               onPourJerrycan={handlePourJerrycanFromInventory}
+            bronzeCrossOwned={Boolean(saveData.bronzeCrossOwned)}
+            bronzeCrossEquipped={Boolean(saveData.bronzeCrossEquipped)}
+            onToggleBronzeCross={() => {
+              const next = !saveData.bronzeCrossEquipped;
+              updateSave({ bronzeCrossEquipped: next });
+              addFeedMessage(next ? '✝️ Equipped Father Josh Bronze Cross (×1.12 drop-offs & waybills)!' : '✝️ Unequipped Bronze Cross.');
+            }}
+            donKulioBottleOwned={Boolean(saveData.donKulioBottleOwned)}
+            onSellDonKulioBottle={() => {
+              if (!saveData.donKulioBottleOwned) return;
+              const nextW = walletNaira + 500_000;
+              updateSave({ donKulioBottleOwned: false, walletNaira: nextW });
+              setGameState((prev) => ({ ...prev, walletNaira: nextW }));
+              addFeedMessage('🍾 Sold Don Kulio Gold Bottle for +₦500,000!');
+            }}
             onEquipAndLaunchDrone={(droneName) => {
               updateSave({ ownedMjiDroneId: droneName });
               setPhoneInitialApp('MJI_DRONE');
@@ -22172,6 +22215,89 @@ export default function App() {
             hasPortableSolarGen={Boolean(saveData.hasPortableSolarGen)}
             portableSolarGenCharges={saveData.portableSolarGenCharges ?? 0}
             ownedPoloHorseIds={saveData.ownedPoloHorseIds || []}
+            bronzeCrossEquipped={Boolean(saveData.bronzeCrossEquipped)}
+            storyQuestStep={saveData.storyQuestStep || 'SIM_UMBRELLA'}
+            onAdvanceStoryQuest={(actionId) => {
+              const curDay = saveData.dayNumber || gameState.dayNumber || 1;
+              if (actionId === 'COMPLETE_SIM_UMBRELLA') {
+                const nextW = walletNaira + 10_000;
+                updateSave({ walletNaira: nextW, storyQuestStep: 'GAS_FILL' });
+                setGameState((prev) => ({ ...prev, walletNaira: nextW }));
+                return { ok: true, msg: '📲 SIM Registered on Umbrella Lady! Chinedu sent +₦10,000 to fill your 44% Keke tank @₦500/L!' };
+              }
+              if (actionId === 'COMPLETE_GAS_FILL') {
+                updateSave({ storyQuestStep: 'MECHANIC_INTRO' });
+                setGameState((prev) => ({ ...prev, bus: { ...prev.bus, fuelPercent: 100 } }));
+                return { ok: true, msg: '⛽ Filled Keke @₦500/L + Extra Keg! Drive to Mechanic next.' };
+              }
+              if (actionId === 'COMPLETE_MECHANIC') {
+                updateSave({ storyQuestStep: 'SAFEHOUSE_REST' });
+                return { ok: true, msg: '🔧 Mechanic intro complete! Drive to your Face-Me-I-Slap-You safe house & rest.' };
+              }
+              if (actionId === 'COMPLETE_SAFEHOUSE_REST') {
+                updateSave({ storyQuestStep: 'TONY_BANK' });
+                return { ok: true, msg: '🏠 Rested! Tony called — meet him to pick 1 of 4 banks (₦1M limit, card in 7 days).' };
+              }
+              if (actionId === 'COMPLETE_TONY_BANK') {
+                updateSave({ storyQuestStep: 'MAINLAND_PARK', tonyAccountLimitNaira: 1_000_000, debitCardArrivalDay: curDay + 7 });
+                return { ok: true, msg: '🏦 Tony activated your starter Bank Account (₦1M limit · Debit card arrives Day ' + (curDay + 7) + ')! Meet Mainland Park Chairman.' };
+              }
+              if (actionId === 'COMPLETE_MAINLAND_PARK') {
+                if (walletNaira + bankBalanceNaira < 5000) return { ok: false, msg: 'Need ₦5,000 for Mainland Keke permit!' };
+                const nextW = walletNaira >= 5000 ? walletNaira - 5000 : walletNaira;
+                const nextB = walletNaira >= 5000 ? bankBalanceNaira : Math.max(0, bankBalanceNaira - 5000);
+                updateSave({ walletNaira: nextW, bankBalanceNaira: nextB, mainlandParkTicketExpiryDay: curDay + 7, storyQuestStep: 'GRIND_200K' });
+                setGameState((prev) => ({ ...prev, walletNaira: nextW, bankBalanceNaira: nextB }));
+                return { ok: true, msg: '🪪 Paid ₦5,000 Mainland Park permit! Grind passengers until ₦200k in Bank.' };
+              }
+              if (actionId === 'COMPLETE_ISLAND_PARK') {
+                if (walletNaira + bankBalanceNaira < 15000) return { ok: false, msg: 'Need ₦15,000 for Island Park permit!' };
+                const nextW = walletNaira >= 15000 ? walletNaira - 15000 : walletNaira;
+                const nextB = walletNaira >= 15000 ? bankBalanceNaira : Math.max(0, bankBalanceNaira - 15000);
+                updateSave({ walletNaira: nextW, bankBalanceNaira: nextB, islandParkTicketExpiryDay: curDay + 7, storyQuestStep: 'GRIND_300K' });
+                setGameState((prev) => ({ ...prev, walletNaira: nextW, bankBalanceNaira: nextB }));
+                return { ok: true, msg: '🌴 Paid ₦15,000 Island Park permit! Earn ₦300k in Bank for the next chapter.' };
+              }
+              if (actionId === 'WIRE_BAG_KEEP') {
+                const nextW = walletNaira + 100_000;
+                const nextCred = Math.max(-100, streetCred - 100);
+                updateSave({ walletNaira: nextW, streetCred: nextCred, storyQuestStep: 'FATHER_JOSH' });
+                setGameState((prev) => ({ ...prev, walletNaira: nextW, streetCred: nextCred }));
+                return { ok: true, msg: '💵 Kept $200 bag (+₦100,000, -100 Street Cred)! Next: Father Josh needs a lift.' };
+              }
+              if (actionId === 'WIRE_BAG_RETURN') {
+                const nextKarma = Math.min(100, (saveData.karmaScore ?? 10) + 40);
+                updateSave({ karmaScore: nextKarma, wireColeBagDay: curDay, storyQuestStep: 'WIRE_BEACH_WAIT' });
+                return { ok: true, msg: '🤝 Returned $200 bag (+40 Karma)! Wire Cole exchanged contacts — wait 7 days for his Oniru Beach call.' };
+              }
+              if (actionId === 'WIRE_TAKE_BOTTLE') {
+                updateSave({ donKulioBottleOwned: true, storyQuestStep: 'FATHER_JOSH' });
+                return { ok: true, msg: '🍾 Took Don Kulio Gold Bottle (sell in Bag for ₦500k)! Wire Cole parted ways. Father Josh ahead!' };
+              }
+              if (actionId === 'WIRE_LEARN_MONEY') {
+                if (walletNaira + bankBalanceNaira < 90_000) return { ok: false, msg: 'Need ₦90,000 for Wire Cole starter PC!' };
+                const nextB = bankBalanceNaira >= 90_000 ? bankBalanceNaira - 90_000 : bankBalanceNaira;
+                const nextW = bankBalanceNaira >= 90_000 ? walletNaira : Math.max(0, walletNaira - 90_000);
+                updateSave({ bankBalanceNaira: nextB, walletNaira: nextW, laptopOwned: true, storyQuestStep: 'MUILOX_BARTENDER', wireColeExchangeRate: 500 });
+                setGameState((prev) => ({ ...prev, bankBalanceNaira: nextB, walletNaira: nextW }));
+                return { ok: true, msg: '💻 Bought Starter PC (₦90k)! Wire Cole takes $500 of first $1k. Ramazon unlocks at $10k stolen BTC!' };
+              }
+              if (actionId === 'BARTENDER_TAKE_HIT') {
+                updateSave({ bartenderCanaGramsRemaining: 100, bartenderCanaDebtNaira: 1_500_000, bartenderBatch: 100, storyQuestStep: 'DONE' });
+                return { ok: true, msg: '🌿 Woke up in Underground Marijuana Warehouse! Chief Musa fronted 100g Cana @₦15k/g (street ₦18-22k/g)!' };
+              }
+              if (actionId === 'FATHER_JOSH_NO') {
+                const nextK = Math.max(-100, (saveData.karmaScore ?? 10) - 10);
+                updateSave({ karmaScore: nextK, storyQuestStep: 'DONE' });
+                return { ok: true, msg: '✝️ Refused Father Josh (-10 Karma).' };
+              }
+              if (actionId === 'FATHER_JOSH_YES') {
+                const nextK = Math.min(100, (saveData.karmaScore ?? 10) + 6);
+                updateSave({ karmaScore: nextK, bronzeCrossOwned: true, bronzeCrossEquipped: true, storyQuestStep: 'DONE' });
+                return { ok: true, msg: '✝️ Dropped Father Josh at CMS Cathedral (+6 Karma)! Received & equipped Bronze Cross (×1.12 bonus)!' };
+              }
+              return { ok: false, msg: 'Step updated.' };
+            }}
             onConsumePortableSolarGenCharge={() => {
               const cur = saveData.portableSolarGenCharges ?? 0;
               if (cur <= 0) return false;
@@ -22748,6 +22874,17 @@ export default function App() {
               return { ok: true, msg: `🚁 Purchased ${droneId} for ₦${priceNaira.toLocaleString()}! Tap Launch to fly.` };
             }}
             onLaunchMjiDrone={() => setDroneLaunchNonce((n) => n + 1)}
+            phoneModel={saveData.phoneModel || 'BONKIA_3310'}
+            onBuyEyefon15={() => {
+              if (saveData.phoneModel === 'EYEFON_15') return { ok: false, msg: 'You already own Eyefon 15!' };
+              if (bankBalanceNaira < 400_000 && walletNaira < 400_000) return { ok: false, msg: 'Need ₦400,000 for Eyefon 15!' };
+              const useBank = bankBalanceNaira >= 400_000;
+              const nextB = useBank ? bankBalanceNaira - 400_000 : bankBalanceNaira;
+              const nextW = useBank ? walletNaira : walletNaira - 400_000;
+              updateSave({ bankBalanceNaira: nextB, walletNaira: nextW, phoneModel: 'EYEFON_15' });
+              setGameState((prev) => ({ ...prev, bankBalanceNaira: nextB, walletNaira: nextW }));
+              return { ok: true, msg: '📱 Bought Eyefon 15 (₦400,000)! Full smartphone apps unlocked.' };
+            }}
             droneBatteryPercent={saveData.droneBatteryPercent ?? 100}
             onUpdateDroneBattery={(nextPct) => updateSave({ droneBatteryPercent: nextPct })}
             onChargeDroneBattery={() => {

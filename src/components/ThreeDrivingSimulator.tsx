@@ -530,6 +530,9 @@ interface ThreeDrivingSimulatorProps {
   onTalkMuiloxNpc?: (npc: MuiloxLoungeNpc) => void;
   onOpenChurch?: () => void;
   ownedPoloHorseIds?: string[];
+  bronzeCrossEquipped?: boolean;
+  storyQuestStep?: string;
+  onAdvanceStoryQuest?: (actionId: string, payload?: Record<string, any>) => { ok: boolean; msg: string };
   ownedMjiDroneId?: string | null;
   requestedDroneLaunchNonce?: number;
   hasPortableSolarPanel?: boolean;
@@ -936,6 +939,9 @@ export const ThreeDrivingSimulator: React.FC<ThreeDrivingSimulatorProps> = ({
   isDrugMissionActive = false,
   onOpenChurch,
   ownedPoloHorseIds = [],
+  bronzeCrossEquipped = false,
+  storyQuestStep = 'SIM_UMBRELLA',
+  onAdvanceStoryQuest,
   oshodiCourierRun = null,
   kushGrams = 0,
   cornerDistrictRep = {},
@@ -3080,7 +3086,7 @@ export const ThreeDrivingSimulator: React.FC<ThreeDrivingSimulatorProps> = ({
   const simRef = useRef({
     speed: 0,
     heat: gameState.bus.heat,
-    fuel: gameState.bus.fuelPercent,
+    fuel: storyQuestStep === 'SIM_UMBRELLA' && gameState.bus.fuelPercent >= 95 ? 44 : gameState.bus.fuelPercent,
     health: gameState.bus.durability ?? 100,
     comfort: gameState.bus.comfortMeter,
     laneOffset: initialLaneOffset,
@@ -8299,6 +8305,9 @@ export const ThreeDrivingSimulator: React.FC<ThreeDrivingSimulatorProps> = ({
           const credEarnedNow = Math.floor(credDropBufferRef.current / 30);
           credDropBufferRef.current %= 30;
 
+          if (bronzeCrossEquipped && cashCollected > 0) {
+            cashCollected = Math.round(cashCollected * 1.12);
+          }
           if (cashCollected > 0) {
             soundEngine.playCoin();
             faresCollectedRef.current += cashCollected;
@@ -8579,7 +8588,8 @@ export const ThreeDrivingSimulator: React.FC<ThreeDrivingSimulatorProps> = ({
             waybillCredBufferRef.current += 1;
             const waybillCredGain = Math.floor(waybillCredBufferRef.current / 10);
             waybillCredBufferRef.current %= 10;
-            const nextWallet = currentGameState.walletNaira + delJob.rewardNaira;
+            const finalWaybillReward = bronzeCrossEquipped ? Math.round(delJob.rewardNaira * 1.12) : delJob.rewardNaira;
+            const nextWallet = currentGameState.walletNaira + finalWaybillReward;
             const nextCred = currentGameState.streetCred + waybillCredGain;
             currentGameState.walletNaira = nextWallet;
             currentGameState.streetCred = nextCred;
@@ -13009,6 +13019,54 @@ export const ThreeDrivingSimulator: React.FC<ThreeDrivingSimulatorProps> = ({
               </div>
             </div>
           )}
+
+          {/* Interactive Lagos Story Quest Tracker */}
+          {storyQuestStep && storyQuestStep !== 'DONE' && onAdvanceStoryQuest && (() => {
+            const questMeta: Record<string, { title: string; desc: string; btn: string; action: string }> = {
+              SIM_UMBRELLA: { title: '📲 Chinedu: Umbrella SIM Lady', desc: 'Register SIM (NTM/Ytel/Clo/8mobile) & get Bonkia 3310!', btn: 'Register SIM & Top Up', action: 'COMPLETE_SIM_UMBRELLA' },
+              GAS_FILL: { title: '⛽ Chinedu: Fill Keke (44% Tank)', desc: 'Chinedu sent ₦10k! Fill up @₦500/L + buy extra keg.', btn: 'Fill @₦500/L + Keg', action: 'COMPLETE_GAS_FILL' },
+              MECHANIC_INTRO: { title: '🔧 Chinedu: Meet Mechanic', desc: 'Learn vehicle servicing & repairs at the mechanic bay.', btn: 'Complete Mechanic Intro', action: 'COMPLETE_MECHANIC' },
+              SAFEHOUSE_REST: { title: '🏠 Face-Me-I-Slap-You Safe House', desc: 'Rest at your starter room. Tony calls tomorrow!', btn: 'Rest & Call Tony', action: 'COMPLETE_SAFEHOUSE_REST' },
+              TONY_BANK: { title: '🏦 Meet Tony: Open Bank Account', desc: 'Pick 1 of 4 banks (₦1M limit · Debit card in 7 days).', btn: 'Activate Bank (₦1M Limit)', action: 'COMPLETE_TONY_BANK' },
+              MAINLAND_PARK: { title: '🪪 Mainland Park Chairman', desc: 'Register Keke for Mainland work (₦5,000/week).', btn: 'Pay ₦5k Mainland Permit', action: 'COMPLETE_MAINLAND_PARK' },
+              ISLAND_PARK: { title: '🌴 Island Park Chairman', desc: 'Register bus on Island (₦15,000/week).', btn: 'Pay ₦15k Island Permit', action: 'COMPLETE_ISLAND_PARK' },
+              WIRE_BAG_EVENT: { title: '💼 Forgotten Bag ($200 Inside!)', desc: 'Passenger left a bag with $200 on your bus!', btn: 'Return Bag (+40 Karma)', action: 'WIRE_BAG_RETURN' },
+              WIRE_BEACH_MEET: { title: '🏖️ Oniru Beach: Wire Cole Offer', desc: 'Take Don Kulio Bottle (₦500k) OR Learn Money (₦90k PC)?', btn: 'Learn Money (₦90k PC)', action: 'WIRE_LEARN_MONEY' },
+              MUILOX_BARTENDER: { title: '🍸 Club Muilox: Chief Musa (Owner)', desc: 'Bartender offers Cana hit -> 100g @₦15k/g (street ₦18-22k/g)!', btn: 'Take Hit & Work 100g', action: 'BARTENDER_TAKE_HIT' },
+              FATHER_JOSH: { title: '✝️ Father Josh: Lift to CMS Cathedral', desc: 'Free ride to CMS Cathedral -> +6 Karma & Bronze Cross (×1.12)!', btn: 'Drop at CMS (+Cross)', action: 'FATHER_JOSH_YES' },
+            };
+            const q = questMeta[storyQuestStep];
+            if (!q) return null;
+            return (
+              <div className="w-full pointer-events-auto bg-slate-950/92 border border-amber-400/70 rounded-xl px-2.5 py-1.5 shadow-xl flex items-center justify-between gap-2">
+                <div className="min-w-0 flex-1">
+                  <div className="text-[9px] font-mono font-black text-amber-300 truncate">{q.title}</div>
+                  <div className="text-[10px] text-white font-semibold truncate">{q.desc}</div>
+                </div>
+                <div className="flex items-center gap-1 shrink-0">
+                  {storyQuestStep === 'WIRE_BAG_EVENT' && (
+                    <button type="button" onClick={() => { const r = onAdvanceStoryQuest('WIRE_BAG_KEEP'); addFeedMessage(r.msg); }} className="px-2 py-1 rounded-lg bg-rose-500 text-white font-black text-[9px] cursor-pointer">Keep (-100 Cred)</button>
+                  )}
+                  {storyQuestStep === 'WIRE_BEACH_MEET' && (
+                    <button type="button" onClick={() => { const r = onAdvanceStoryQuest('WIRE_TAKE_BOTTLE'); addFeedMessage(r.msg); }} className="px-2 py-1 rounded-lg bg-yellow-400 text-slate-950 font-black text-[9px] cursor-pointer">Bottle (₦500k)</button>
+                  )}
+                  {storyQuestStep === 'FATHER_JOSH' && (
+                    <button type="button" onClick={() => { const r = onAdvanceStoryQuest('FATHER_JOSH_NO'); addFeedMessage(r.msg); }} className="px-2 py-1 rounded-lg bg-rose-500 text-white font-black text-[9px] cursor-pointer">Refuse (-10 Karma)</button>
+                  )}
+                  <button
+                    type="button"
+                    onClick={() => {
+                      const r = onAdvanceStoryQuest(q.action);
+                      addFeedMessage(r.msg);
+                    }}
+                    className="px-2 py-1 rounded-lg bg-amber-400 hover:bg-amber-300 text-slate-950 font-black text-[9px] cursor-pointer"
+                  >
+                    {q.btn}
+                  </button>
+                </div>
+              </div>
+            );
+          })()}
 
           {/* Player-Controlled Drone Flight HUD */}
           {cameraMode === 'DRONE' && !isSteppedDown && (

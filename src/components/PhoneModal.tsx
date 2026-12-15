@@ -314,6 +314,8 @@ interface PhoneModalProps {
   onWithdrawFleetWallet?: (amount: number) => void;
   onOpenMyAdsCustomer?: () => void;
   ownedMjiDroneId?: string | null;
+  phoneModel?: 'BONKIA_3310' | 'EYEFON_15';
+  onBuyEyefon15?: () => { ok: boolean; msg: string };
   onBuyMjiDrone?: (droneId: string, priceNaira: number) => { ok: boolean; msg: string };
   onLaunchMjiDrone?: () => void;
   apapaWarehouse?: { rented: boolean; nextRentDueDay: number; storedCars: Array<{ id: string; vehicleId: string; title: string }>; storedGadgets: Record<string, number> };
@@ -867,6 +869,8 @@ export const PhoneModal: React.FC<PhoneModalProps> = ({
   onWithdrawFleetWallet,
   onOpenMyAdsCustomer,
   ownedMjiDroneId = null,
+  phoneModel = 'BONKIA_3310',
+  onBuyEyefon15,
   onBuyMjiDrone,
   onLaunchMjiDrone,
   apapaWarehouse,
@@ -1853,6 +1857,21 @@ export const PhoneModal: React.FC<PhoneModalProps> = ({
             </div>
           );
         })()}
+
+        {phoneModel === 'BONKIA_3310' && (
+          <div className="mx-3 mt-1 px-2.5 py-1.5 rounded-xl bg-amber-50 border border-amber-300 text-[10px] text-amber-900 flex items-center justify-between gap-2 z-40 shrink-0">
+            <span className="truncate font-bold">📟 Bonkia 3310 Starter Phone · Buy Eyefon 15 (₦400k) for full smartphone!</span>
+            {onBuyEyefon15 && (
+              <button
+                type="button"
+                onClick={() => { const r = onBuyEyefon15(); addFeedMessage(r.msg); }}
+                className="px-2 py-0.5 rounded bg-slate-900 text-amber-300 font-black text-[9px] shrink-0 cursor-pointer"
+              >
+                Buy ₦400k
+              </button>
+            )}
+          </div>
+        )}
 
         {/* Hardware Fault Strip (Battery / Charging Port / Cracked Screen) */}
         {(phoneIssues.battery || phoneIssues.chargingPort || phoneIssues.screen) && (
@@ -9573,8 +9592,8 @@ export const PhoneModal: React.FC<PhoneModalProps> = ({
                         </div>
 
                         <div className="space-y-1.5">
-                          <div className="grid grid-cols-3 gap-1.5">
-                            {[25_000, 100_000, 600_000].map((amt) => (
+                          <div className="grid grid-cols-4 gap-1.5">
+                            {[50_000, 500_000, 5_000_000].map((amt) => (
                               <button
                                 key={amt}
                                 type="button"
@@ -9586,9 +9605,21 @@ export const PhoneModal: React.FC<PhoneModalProps> = ({
                                 }}
                                 className="min-h-[36px] py-1.5 rounded-xl bg-emerald-50 hover:bg-emerald-100 disabled:opacity-40 border border-emerald-200 text-emerald-700 font-bold text-xs cursor-pointer tabular-nums"
                               >
-                                +₦{(amt / 1000).toFixed(0)}k
+                                +₦{amt >= 1_000_000 ? (amt / 1_000_000) + 'M' : (amt / 1000).toFixed(0) + 'k'}
                               </button>
                             ))}
+                            <button
+                              type="button"
+                              disabled={!hasInternetGlobal || !onTradeNaijaVestAsset || bankCash <= 0}
+                              onClick={() => {
+                                if (onTradeNaijaVestAsset?.(stock.id, 'BUY', bankCash)) {
+                                  soundEngine.playCoin();
+                                }
+                              }}
+                              className="min-h-[36px] py-1.5 rounded-xl bg-amber-400 hover:bg-amber-300 disabled:opacity-40 text-slate-950 font-black text-xs cursor-pointer"
+                            >
+                              MAX
+                            </button>
                           </div>
                           <div className="grid grid-cols-2 gap-1.5">
                             <button
@@ -9834,8 +9865,8 @@ export const PhoneModal: React.FC<PhoneModalProps> = ({
                               </div>
                             ) : (
                               <div className="space-y-1.5">
-                                <div className="grid grid-cols-3 gap-1.5">
-                                  {[50_000, 200_000, 600_000].map((amt) => (
+                                <div className="grid grid-cols-4 gap-1.5">
+                                  {[50_000, 500_000, 5_000_000].map((amt) => (
                                     <button
                                       key={amt}
                                       type="button"
@@ -9847,9 +9878,21 @@ export const PhoneModal: React.FC<PhoneModalProps> = ({
                                       }}
                                       className="min-h-[36px] py-1.5 rounded-xl bg-orange-50 hover:bg-orange-100 disabled:opacity-40 border border-orange-200 text-orange-700 font-bold text-xs cursor-pointer tabular-nums"
                                     >
-                                      +₦{(amt / 1000).toFixed(0)}k
+                                      +₦{amt >= 1_000_000 ? (amt / 1_000_000) + 'M' : (amt / 1000).toFixed(0) + 'k'}
                                     </button>
                                   ))}
+                                  <button
+                                    type="button"
+                                    disabled={!hasInternetGlobal || !onTradeNaijaVestAsset || bankCash <= 0}
+                                    onClick={() => {
+                                      if (onTradeNaijaVestAsset?.(coin.id, 'BUY', bankCash)) {
+                                        soundEngine.playCoin();
+                                      }
+                                    }}
+                                    className="min-h-[36px] py-1.5 rounded-xl bg-amber-400 hover:bg-amber-300 disabled:opacity-40 text-slate-950 font-black text-xs cursor-pointer"
+                                  >
+                                    MAX
+                                  </button>
                                 </div>
                                 <div className="grid grid-cols-2 gap-1.5">
                                   <button
