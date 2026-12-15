@@ -114,6 +114,7 @@ import {
 import { BAG_MAX_ITEMS, getBagTotalItems } from '../game/storageSystem';
 import { stampCookedFoodFields } from '../game/cookingData';
 import { soundEngine } from '../audio/soundEngine';
+import { LAGOS_BANK_PROFILES, evaluateBankTransferCompliance } from '../game/expansionSystems';
 import { useDanfoStore } from '../game/store/useDanfoStore';
 import { useMultiplayerStore } from '../game/multiplayer/socketClient';
 import { BillboardAdminModal } from './BillboardAdminModal';
@@ -1342,8 +1343,14 @@ export const PhoneModal: React.FC<PhoneModalProps> = ({
   const toggleTundaLike = useDanfoStore((s) => s.toggleTundaLike);
   const clearTundaUnread = useDanfoStore((s) => s.clearTundaUnread);
   const [bankTab, setBankTab] = useState<'OVERVIEW' | 'TRANSFER' | 'SHOP'>('OVERVIEW');
-  const [transferRecipient, setTransferRecipient] = useState<string>('Conductor Rasaki');
+  const [transferRecipient, setTransferRecipient] = useState<string>('Landlord (Chief Adeyemi)');
   const [transferAmount, setTransferAmount] = useState<number>(2000);
+  const [transferMemo, setTransferMemo] = useState<string>('Monthly Apartment Rent');
+  const [transferPin, setTransferPin] = useState<string>('1234');
+  const [activeBankId, setActiveBankId] = useState<string>('gtbank');
+  const transferTimestampsRef = React.useRef<number[]>([]);
+  const [bankStandingLocal, setBankStandingLocal] = useState<'CLEAN' | 'UNDER_REVIEW' | 'FLAGGED_OR_FROZEN'>('CLEAN');
+  const [lastNibssReceipt, setLastNibssReceipt] = useState<string | null>(null);
   const [customLoanPay, setCustomLoanPay] = useState<number>(50000);
   const [bankLogs, setBankLogs] = useState<Array<{ id: string; title: string; amount: number; kind: 'CREDIT' | 'DEBIT'; time: string }>>([
     { id: 'init-1', title: 'Eko Trust Account Active', amount: 0, kind: 'CREDIT', time: '08:00 AM' },
@@ -1473,11 +1480,30 @@ export const PhoneModal: React.FC<PhoneModalProps> = ({
       addFeedMessage('📵 No Data — Top up mobile bundle or connect to Home Wi-Fi to send Bank transfers.');
       return;
     }
+    if (transferPin.length !== 4) {
+      addFeedMessage('🔐 Enter your 4-digit Bank PIN to authorize transfer.');
+      return;
+    }
     const cleanAmt = Math.max(100, Math.round(transferAmount || 0));
+    const bankProfile = LAGOS_BANK_PROFILES.find((b) => b.id === activeBankId) || LAGOS_BANK_PROFILES[0];
+    const totalDebit = cleanAmt + bankProfile.transferFeeNaira;
     const currentBank = gameState.bankBalanceNaira || 0;
     const liveClock = gameState.shiftClockDisplay || '08:00 AM';
-    if (currentBank < cleanAmt) {
-      addFeedMessage(`⚠️ Bank balance too low! Deposit cash or earn fares before transferring ₦${cleanAmt.toLocaleString()}.`);
+    if (currentBank < totalDebit) {
+      addFeedMessage(`⚠️ Bank balance too low! Need ₦${totalDebit.toLocaleString()} (incl. ₦${bankProfile.transferFeeNaira} ${bankProfile.name} fee).`);
+      return;
+    }
+    const nowMs = Date.now();
+    const compliance = evaluateBankTransferCompliance({
+      amountNaira: cleanAmt,
+      memo: transferMemo,
+      recentTransferTimestampsMs: transferTimestampsRef.current,
+      nowMs,
+    });
+    transferTimestampsRef.current = [...transferTimestampsRef.current.slice(-14), nowMs];
+    setBankStandingLocal(compliance.standing);
+    if (compliance.blocked) {
+      addFeedMessage(`🛑 ${compliance.reason || 'Transfer blocked by Bank Compliance.'}`);
       return;
     }
     if (onConsumeOnlineData) {
@@ -1485,16 +1511,19 @@ export const PhoneModal: React.FC<PhoneModalProps> = ({
       if (!net.ok) return;
     }
     onDrainPhoneBattery?.(6);
-    const nextBank = currentBank - cleanAmt;
+    const nextBank = currentBank - totalDebit;
+    const safeMemo = (transferMemo || 'General Transfer').trim().slice(0, 40);
+    const sessionId = `NIBSS-${Math.floor(100000 + Math.random() * 899999)}`;
+    setLastNibssReceipt(`${sessionId} · ${bankProfile.name} → ${transferRecipient} · ₦${cleanAmt.toLocaleString()} · "${safeMemo}"`);
     soundEngine.playCoin();
     onUpdateBalances?.(
       gameState.walletNaira,
       nextBank,
-      `💸 BANK TRANSFER: Sent ₦${cleanAmt.toLocaleString()} to ${transferRecipient}!`
+      `💸 ${bankProfile.name}: Sent ₦${cleanAmt.toLocaleString()} to ${transferRecipient} ("${safeMemo}")!${compliance.reason ? ' ⚠️ ' + compliance.reason : ''}`
     );
     onAppendFinanceLog?.({
-      title: `Transfer to ${transferRecipient}`,
-      amount: cleanAmt,
+      title: `Transfer to ${transferRecipient} (${safeMemo})`,
+      amount: totalDebit,
       kind: 'DEBIT',
       category: 'BANK',
       time: liveClock,
@@ -1504,7 +1533,7 @@ export const PhoneModal: React.FC<PhoneModalProps> = ({
       bankBalanceNaira: nextBank,
     }));
     setBankLogs((prev) => [
-      { id: `tx-${Date.now()}`, title: `Transfer to ${transferRecipient}`, amount: cleanAmt, kind: 'DEBIT', time: liveClock },
+      { id: `tx-${Date.now()}`, title: `${transferRecipient} · ${safeMemo}`, amount: totalDebit, kind: 'DEBIT', time: liveClock },
       ...prev.slice(0, 9),
     ]);
   };
@@ -3942,13 +3971,30 @@ export const PhoneModal: React.FC<PhoneModalProps> = ({
                     </div>
                     <div className="space-y-1.5">
                       <label className="text-[11px] font-semibold text-slate-500">Recipient</label>
+                      <div className="flex items-center justify-between gap-2 pb-1">
+                        <select
+                          value={activeBankId}
+                          onChange={(e) => setActiveBankId(e.target.value)}
+                          className="px-2 py-1 rounded-lg bg-slate-100 border border-slate-200 text-[11px] font-bold text-slate-800"
+                        >
+                          {LAGOS_BANK_PROFILES.map((b) => (
+                            <option key={b.id} value={b.id}>
+                              {b.name} (₦{b.transferFeeNaira} fee · {b.savingsAprPct}% APR)
+                            </option>
+                          ))}
+                        </select>
+                        <span className={`px-2 py-0.5 rounded text-[10px] font-bold ${bankStandingLocal === 'CLEAN' ? 'bg-emerald-100 text-emerald-700' : 'bg-amber-100 text-amber-800'}`}>
+                          {bankStandingLocal}
+                        </span>
+                      </div>
                       <div className="flex flex-wrap gap-1.5">
                         {[
+                          'Landlord (Chief Adeyemi)',
+                          'Ladipo Mechanic (Bros Kayode)',
+                          'SunGrid Solar Tech',
+                          'IronForge Gym Lagos',
+                          'Barrister Femi (Legal Retainer)',
                           'Conductor Rasaki',
-                          'Mechanic Baba Kazeem',
-                          'Park Chairman',
-                          'Landlord Chief',
-                          'OPay External',
                         ].map((person) => (
                           <button
                             key={person}
@@ -3992,6 +4038,31 @@ export const PhoneModal: React.FC<PhoneModalProps> = ({
                         className="w-full mt-1 px-3 py-2 rounded-xl bg-white border border-slate-200 text-slate-900 text-xs tabular-nums outline-none focus:border-sky-400"
                       />
                     </div>
+
+                    <div className="grid grid-cols-3 gap-2">
+                      <input
+                        type="text"
+                        maxLength={40}
+                        value={transferMemo}
+                        onChange={(e) => setTransferMemo(e.target.value)}
+                        placeholder="Memo / Narration (40 chars)"
+                        className="col-span-2 px-3 py-2 rounded-xl bg-white border border-slate-200 text-slate-900 text-xs outline-none focus:border-sky-400"
+                      />
+                      <input
+                        type="password"
+                        maxLength={4}
+                        value={transferPin}
+                        onChange={(e) => setTransferPin(e.target.value.replace(/\D/g, '').slice(0, 4))}
+                        placeholder="PIN"
+                        className="px-3 py-2 rounded-xl bg-white border border-slate-200 text-slate-900 text-xs text-center font-mono tracking-widest outline-none focus:border-sky-400"
+                      />
+                    </div>
+
+                    {lastNibssReceipt && (
+                      <div className="p-2 rounded-xl bg-emerald-50 border border-emerald-200 text-[10px] font-mono text-emerald-800">
+                        ✓ Receipt: {lastNibssReceipt}
+                      </div>
+                    )}
 
                     <button
                       onClick={handleRecipientTransfer}
