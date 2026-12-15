@@ -316,6 +316,10 @@ interface PhoneModalProps {
   ownedMjiDroneId?: string | null;
   onBuyMjiDrone?: (droneId: string, priceNaira: number) => { ok: boolean; msg: string };
   onLaunchMjiDrone?: () => void;
+  apapaWarehouse?: { rented: boolean; nextRentDueDay: number; storedCars: Array<{ id: string; vehicleId: string; title: string }>; storedGadgets: Record<string, number> };
+  npcReceivables?: Array<{ id: string; buyerName: string; remainingNaira: number; monthlyInstallmentNaira: number; nextDueDay: number }>;
+  onRentApapaWarehouse?: () => { ok: boolean; msg: string };
+  onStorePortInApapaWarehouse?: () => { ok: boolean; msg: string };
   hasPortableSolarPanel?: boolean;
   portableSolarGenCharges?: number;
   onBuyPortableSolarGear?: (kind: 'PANEL' | 'GEN') => { ok: boolean; msg: string };
@@ -865,6 +869,10 @@ export const PhoneModal: React.FC<PhoneModalProps> = ({
   ownedMjiDroneId = null,
   onBuyMjiDrone,
   onLaunchMjiDrone,
+  apapaWarehouse,
+  npcReceivables = [],
+  onRentApapaWarehouse,
+  onStorePortInApapaWarehouse,
   hasPortableSolarPanel = false,
   portableSolarGenCharges = 0,
   onBuyPortableSolarGear,
@@ -10469,6 +10477,40 @@ export const PhoneModal: React.FC<PhoneModalProps> = ({
                   <ArrowLeft className="w-4 h-4" />
                 </button>
                 <span className="text-xs font-black text-emerald-700">MyBiz · Business &amp; Offices</span>
+              </div>
+              <div className="p-2.5 bg-slate-900 text-white border-b border-slate-700 space-y-1.5 shrink-0">
+                <div className="flex items-center justify-between gap-2">
+                  <div>
+                    <div className="text-[11px] font-black text-amber-300">🏭 Apapa Mega Warehouse (Rent-Only · ₦30M/yr)</div>
+                    <div className="text-[10px] text-slate-300">
+                      {apapaWarehouse?.rented
+                        ? `Cars: ${apapaWarehouse.storedCars.length}/30 · Gadgets: ${Object.values(apapaWarehouse.storedGadgets || {}).reduce((s, n) => s + (Number(n) || 0), 0)}/400 · Due Day ${apapaWarehouse.nextRentDueDay}`
+                        : 'Capacity: 30 Cars & 400 Gadgets · Cannot be bought outright'}
+                    </div>
+                  </div>
+                  {!apapaWarehouse?.rented ? (
+                    <button
+                      type="button"
+                      onClick={() => { const r = onRentApapaWarehouse?.(); if (r) addFeedMessage(r.msg); }}
+                      className="px-2.5 py-1 rounded-lg bg-amber-400 text-slate-950 font-black text-[10px] shrink-0 cursor-pointer"
+                    >
+                      Rent ₦30M/yr
+                    </button>
+                  ) : (
+                    <button
+                      type="button"
+                      onClick={() => { const r = onStorePortInApapaWarehouse?.(); if (r) addFeedMessage(r.msg); }}
+                      className="px-2.5 py-1 rounded-lg bg-emerald-400 text-slate-950 font-black text-[10px] shrink-0 cursor-pointer"
+                    >
+                      Move Port Cars
+                    </button>
+                  )}
+                </div>
+                {npcReceivables.length > 0 && (
+                  <div className="text-[10px] text-cyan-300 font-bold">
+                    💳 NPC 60% Monthly Receivables: ₦{npcReceivables.reduce((s, r) => s + r.remainingNaira, 0).toLocaleString()} pending across {npcReceivables.length} buyer(s)
+                  </div>
+                )}
               </div>
               <div className="flex-1 overflow-hidden">
                 <MyBizAppView

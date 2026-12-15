@@ -1261,11 +1261,35 @@ function computeGlobalDayRolloverEffects(params: {
     const adBoost = getBusinessWeeklyAdBoost(activeAds, 'island_dealership', targetDay, 'ISLAND_DEALERSHIP');
     const negotiatingCount = nextDealer.npcImportOrders.filter((o) => o.status === 'NEGOTIATING').length;
     const daysSinceSpawn = targetDay - (nextDealer.lastNpcSpawnDay ?? 0);
+    // Automated Showroom Lot Sales ONLY happen if NPC staff are hired (1-3 cars/week per staff)
+    const staffCount = (save.officeEmployees || []).length;
+    if (staffCount > 0 && nextDealer.lotStock.length > 0) {
+      const dailySellChance = Math.min(0.45, (staffCount * 2) / 7);
+      if (Math.random() < dailySellChance) {
+        const soldLotCar = nextDealer.lotStock[0];
+        const salePrice = soldLotCar.askingPriceNaira || 12_000_000;
+        nextDealer.lotStock = nextDealer.lotStock.slice(1);
+        nextDealer.companyBankBalanceNaira = (nextDealer.companyBankBalanceNaira || 0) + salePrice;
+        dealerDirty = true;
+        logs.push({
+          id: `fin-dealer-staff-sale-${targetDay}-${soldLotCar.id}`,
+          title: `Dealership Staff Sold: ${soldLotCar.title}`,
+          amount: salePrice,
+          kind: 'CREDIT',
+          category: 'VEHICLE',
+          time: clockDisplay,
+          dayNumber: targetDay,
+        });
+        feedMessages.push(`🚘 DEALERSHIP STAFF SALE: NPC staff sold ${soldLotCar.title} from showroom storage for +₦${salePrice.toLocaleString()}!`);
+      }
+    }
+
+    // Custom import orders come infrequently
     const walkInChance =
-      adBoost.totalBoostPct > 0 ? Math.min(0.85, 0.35 + adBoost.totalBoostPct / 150) : 0.22;
+      adBoost.totalBoostPct > 0 ? Math.min(0.32, 0.14 + adBoost.totalBoostPct / 300) : 0.09;
     if (
-      negotiatingCount < 3 &&
-      (daysSinceSpawn >= 2 || (adBoost.totalBoostPct > 0 && daysSinceSpawn >= 1)) &&
+      negotiatingCount < 2 &&
+      daysSinceSpawn >= 6 &&
       Math.random() < walkInChance
     ) {
       const freshOrder = createNpcImportOrder(targetDay, nextDealer.lotStock, adBoost.totalBoostPct);
@@ -1289,6 +1313,55 @@ function computeGlobalDayRolloverEffects(params: {
     if (dealerDirty) {
       patch.islandDealership = nextDealer;
     }
+  }
+
+  // 4b. Process NPC Wholesale/Port 60% Monthly Installment Receivables
+  if (Array.isArray(save.npcReceivables) && save.npcReceivables.length > 0) {
+    let recChanged = false;
+    const nextRecs: typeof save.npcReceivables = [];
+    for (const rec of save.npcReceivables) {
+      if (targetDay >= rec.nextDueDay && rec.remainingNaira > 0) {
+        const payNow = Math.min(rec.remainingNaira, rec.monthlyInstallmentNaira);
+        nextBank += payNow;
+        const rem = rec.remainingNaira - payNow;
+        recChanged = true;
+        logs.push({
+          id: `fin-rec-${rec.id}-${targetDay}`,
+          title: `NPC Installment Paid (${rec.buyerName})`,
+          amount: payNow,
+          kind: 'CREDIT',
+          category: 'BUSINESS',
+          time: clockDisplay,
+          dayNumber: targetDay,
+        });
+        feedMessages.push(`💳 NPC INSTALLMENT: ${rec.buyerName} paid +₦${payNow.toLocaleString()} (${rem > 0 ? '₦' + rem.toLocaleString() + ' left' : 'Paid in full'}).`);
+        if (rem > 0) {
+          nextRecs.push({ ...rec, remainingNaira: rem, nextDueDay: targetDay + 30 });
+        }
+      } else if (rec.remainingNaira > 0) {
+        nextRecs.push(rec);
+      }
+    }
+    if (recChanged) {
+      patch.npcReceivables = nextRecs;
+    }
+  }
+
+  // 4c. Apapa Mega Warehouse ₦30M Yearly Rent (Rent-Only)
+  if (save.apapaWarehouse?.rented && save.apapaWarehouse.nextRentDueDay > 0 && targetDay >= save.apapaWarehouse.nextRentDueDay) {
+    const whRent = 30_000_000;
+    nextBank = Math.max(0, nextBank - whRent);
+    patch.apapaWarehouse = { ...save.apapaWarehouse, nextRentDueDay: targetDay + 365 };
+    logs.push({
+      id: `fin-apapa-wh-${targetDay}`,
+      title: 'Apapa Mega Warehouse Yearly Rent',
+      amount: whRent,
+      kind: 'DEBIT',
+      category: 'RENT',
+      time: clockDisplay,
+      dayNumber: targetDay,
+    });
+    feedMessages.push('🏭 APAPA WAREHOUSE RENT: -₦30,000,000 yearly lease billed.');
   }
 
   // 5. Annual Business Tax Rollover Notice & Jan 15 Overdue Penalty
@@ -10836,8 +10909,21 @@ export default function App() {
       const currentDay = saveData.dayNumber || gameStateRef.current.dayNumber || 1;
       const adBoost = getBusinessWeeklyAdBoost(saveData.businessWeeklyAds, 'island_dealership', currentDay, 'ISLAND_DEALERSHIP');
       const finalPrice = Math.round((val.resalePriceNaira * Math.min(1.2, adBoost.salesMultiplier)) / 5_000) * 5_000;
-      const nextWallet = payoutTarget === 'WALLET' ? walletNaira + finalPrice : walletNaira;
-      const nextBank = payoutTarget === 'BANK' ? bankBalanceNaira + finalPrice : bankBalanceNaira;
+      const upfront40 = Math.round(finalPrice * 0.4);
+      const remainder60 = Math.max(0, finalPrice - upfront40);
+      const monthlyInstallment = Math.max(1, Math.round(remainder60 / 3));
+      const nextWallet = payoutTarget === 'WALLET' ? walletNaira + upfront40 : walletNaira;
+      const nextBank = payoutTarget === 'BANK' ? bankBalanceNaira + upfront40 : bankBalanceNaira;
+      const nextReceivables = [
+        ...(saveData.npcReceivables || []),
+        {
+          id: `rec-port-${Date.now()}`,
+          buyerName: `Port Car Buyer (${pv.title})`,
+          remainingNaira: remainder60,
+          monthlyInstallmentNaira: monthlyInstallment,
+          nextDueDay: currentDay + 30,
+        },
+      ];
       const nextPort = stored.filter((p) => p.id !== portVehicleId);
       const nextTasks = (saveData.accidentRepairTasks || []).map((t) =>
         t.portUnitId === pv.id ? { ...t, status: 'COMPLETED' as const } : t
@@ -10856,6 +10942,7 @@ export default function App() {
         walletNaira: nextWallet,
         bankBalanceNaira: nextBank,
         portStoredVehicles: nextPort,
+        npcReceivables: nextReceivables,
         accidentRepairTasks: nextTasks,
         financeLogs: nextLogs,
       });
@@ -10866,7 +10953,7 @@ export default function App() {
         financeLogs: nextLogs,
       }));
       soundEngine.playCoin();
-      const msg = `Sold ${pv.title} right at Apapa Port for +₦${finalPrice.toLocaleString()} (${payoutTarget === 'BANK' ? 'Bank' : 'Cash'})!`;
+      const msg = `Sold ${pv.title} at Port: +₦${upfront40.toLocaleString()} (40% upfront) + ₦${remainder60.toLocaleString()} in monthly installments! Stock in Dealership for 100% upfront.`;
       addFeedMessage(`⚓💰 ${msg}`);
       return { ok: true, msg };
     },
@@ -18014,7 +18101,21 @@ export default function App() {
         takeFromTrunk = Math.min(inTrunk, sellQty);
         takeFromBag = Math.max(0, sellQty - takeFromTrunk);
       }
-      const earnedNaira = sellQty * spec.resellPriceNaira;
+      // Selling Ramazon gadgets to wholesale NPCs buys at a loss (72%) and pays 40% upfront + 60% monthly
+      const fullNpcLossTotal = Math.round(sellQty * spec.resellPriceNaira * 0.72);
+      const earnedNaira = Math.round(fullNpcLossTotal * 0.4);
+      const ramazonRem60 = Math.max(0, fullNpcLossTotal - earnedNaira);
+      const ramazonMonthly = Math.max(1, Math.round(ramazonRem60 / 3));
+      const nextRamazonRecs = [
+        ...(saveData.npcReceivables || []),
+        {
+          id: `rec-ram-${Date.now()}`,
+          buyerName: `Wholesale Buyer (${spec.name})`,
+          remainingNaira: ramazonRem60,
+          monthlyInstallmentNaira: ramazonMonthly,
+          nextDueDay: currentDay + 30,
+        },
+      ];
       const traceCooled = Math.min(saveData.efccTraceMeter ?? 0, sellQty * spec.traceCoolingPerUnit);
 
       if (takeFromTrunk > 0) {
@@ -18059,6 +18160,7 @@ export default function App() {
         ramazonCargoInventory: currentInv,
         ...(takeFromBag > 0 ? { bagInventory: nextBag } : {}),
         ramazonMonthlySales: monthlySales,
+        npcReceivables: nextRamazonRecs,
         walletNaira: nextWallet,
         bankBalanceNaira: nextBank,
         efccTraceMeter: nextTrace,
@@ -18074,7 +18176,7 @@ export default function App() {
       }));
       soundEngine.playCoin();
 
-      const msg = `Sold ${spec.name} × ${sellQty} in bulk to ${hub.shortName} for +₦${earnedNaira.toLocaleString()} (LFCC Trace -${traceCooled}%)!`;
+      const msg = `Sold ${spec.name} × ${sellQty} at wholesale loss: +₦${earnedNaira.toLocaleString()} (40% upfront) + ₦${ramazonRem60.toLocaleString()} monthly! Sell in your Own Store for full profit.`;
       addFeedMessage(`💻 ${msg}`);
       return { ok: true, earnedNaira, traceCooled, msg };
     },
@@ -20156,6 +20258,41 @@ export default function App() {
               return { ok: true, msg: `🚁 Purchased ${droneId} for ₦${priceNaira.toLocaleString()}! Tap Launch to fly.` };
             }}
             onLaunchMjiDrone={() => setDroneLaunchNonce((n) => n + 1)}
+            apapaWarehouse={saveData.apapaWarehouse}
+            npcReceivables={saveData.npcReceivables || []}
+            onRentApapaWarehouse={() => {
+              if (saveData.apapaWarehouse?.rented) {
+                return { ok: false, msg: 'Apapa Mega Warehouse is already rented (30 Cars / 400 Gadgets).' };
+              }
+              const whRent = 30_000_000;
+              if (bankBalanceNaira < whRent) {
+                return { ok: false, msg: 'Need ₦30,000,000 in bank for Apapa Mega Warehouse yearly rent (Rent-Only).' };
+              }
+              const curDay = saveData.dayNumber || gameState.dayNumber || 1;
+              const nextBank = bankBalanceNaira - whRent;
+              updateSave({
+                bankBalanceNaira: nextBank,
+                apapaWarehouse: { rented: true, nextRentDueDay: curDay + 365, storedCars: [], storedGadgets: {} },
+              });
+              setGameState((prev) => ({ ...prev, bankBalanceNaira: nextBank }));
+              return { ok: true, msg: '🏭 Rented Apapa Mega Warehouse (30 Cars · 400 Gadgets) for ₦30M/year!' };
+            }}
+            onStorePortInApapaWarehouse={() => {
+              const wh = saveData.apapaWarehouse;
+              if (!wh?.rented) return { ok: false, msg: 'Rent Apapa Mega Warehouse (₦30M/yr) first!' };
+              const portCars = saveData.portStoredVehicles || [];
+              const space = Math.max(0, 30 - wh.storedCars.length);
+              if (portCars.length === 0 || space <= 0) {
+                return { ok: false, msg: space <= 0 ? 'Warehouse car capacity full (30/30)!' : 'No port cars to move.' };
+              }
+              const moving = portCars.slice(0, space).map((p) => ({ id: p.id, vehicleId: p.vehicleId, title: p.title }));
+              const remPort = portCars.slice(moving.length);
+              updateSave({
+                portStoredVehicles: remPort,
+                apapaWarehouse: { ...wh, storedCars: [...wh.storedCars, ...moving] },
+              });
+              return { ok: true, msg: `🏭 Moved ${moving.length} car(s) into Apapa Warehouse (${wh.storedCars.length + moving.length}/30 cars)!` };
+            }}
             hasPortableSolarPanel={Boolean(saveData.hasPortableSolarPanel)}
             portableSolarGenCharges={saveData.portableSolarGenCharges ?? 0}
             onBuyPortableSolarGear={(kind) => {
@@ -22597,6 +22734,41 @@ export default function App() {
               return { ok: true, msg: `🚁 Purchased ${droneId} for ₦${priceNaira.toLocaleString()}! Tap Launch to fly.` };
             }}
             onLaunchMjiDrone={() => setDroneLaunchNonce((n) => n + 1)}
+            apapaWarehouse={saveData.apapaWarehouse}
+            npcReceivables={saveData.npcReceivables || []}
+            onRentApapaWarehouse={() => {
+              if (saveData.apapaWarehouse?.rented) {
+                return { ok: false, msg: 'Apapa Mega Warehouse is already rented (30 Cars / 400 Gadgets).' };
+              }
+              const whRent = 30_000_000;
+              if (bankBalanceNaira < whRent) {
+                return { ok: false, msg: 'Need ₦30,000,000 in bank for Apapa Mega Warehouse yearly rent (Rent-Only).' };
+              }
+              const curDay = saveData.dayNumber || gameState.dayNumber || 1;
+              const nextBank = bankBalanceNaira - whRent;
+              updateSave({
+                bankBalanceNaira: nextBank,
+                apapaWarehouse: { rented: true, nextRentDueDay: curDay + 365, storedCars: [], storedGadgets: {} },
+              });
+              setGameState((prev) => ({ ...prev, bankBalanceNaira: nextBank }));
+              return { ok: true, msg: '🏭 Rented Apapa Mega Warehouse (30 Cars · 400 Gadgets) for ₦30M/year!' };
+            }}
+            onStorePortInApapaWarehouse={() => {
+              const wh = saveData.apapaWarehouse;
+              if (!wh?.rented) return { ok: false, msg: 'Rent Apapa Mega Warehouse (₦30M/yr) first!' };
+              const portCars = saveData.portStoredVehicles || [];
+              const space = Math.max(0, 30 - wh.storedCars.length);
+              if (portCars.length === 0 || space <= 0) {
+                return { ok: false, msg: space <= 0 ? 'Warehouse car capacity full (30/30)!' : 'No port cars to move.' };
+              }
+              const moving = portCars.slice(0, space).map((p) => ({ id: p.id, vehicleId: p.vehicleId, title: p.title }));
+              const remPort = portCars.slice(moving.length);
+              updateSave({
+                portStoredVehicles: remPort,
+                apapaWarehouse: { ...wh, storedCars: [...wh.storedCars, ...moving] },
+              });
+              return { ok: true, msg: `🏭 Moved ${moving.length} car(s) into Apapa Warehouse (${wh.storedCars.length + moving.length}/30 cars)!` };
+            }}
             hasPortableSolarPanel={Boolean(saveData.hasPortableSolarPanel)}
             portableSolarGenCharges={saveData.portableSolarGenCharges ?? 0}
             onBuyPortableSolarGear={(kind) => {

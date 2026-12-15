@@ -120,6 +120,8 @@ export interface SaveData {
   gymMainlandExpiryDay?: number;
   gymIslandExpiryDay?: number;
   ownedPoloHorseIds?: string[];
+  npcReceivables?: Array<{ id: string; buyerName: string; remainingNaira: number; monthlyInstallmentNaira: number; nextDueDay: number }>;
+  apapaWarehouse?: { rented: boolean; nextRentDueDay: number; storedCars: Array<{ id: string; vehicleId: string; title: string }>; storedGadgets: Record<string, number> };
   needsEndOfDayDeposit: boolean;
   hasDepositedToBank?: boolean;
   lastPlayedAt: string;
@@ -494,6 +496,8 @@ export const DEFAULT_SAVE: SaveData = {
   gymMainlandExpiryDay: 0,
   gymIslandExpiryDay: 0,
   ownedPoloHorseIds: [],
+  npcReceivables: [],
+  apapaWarehouse: { rented: false, nextRentDueDay: 0, storedCars: [], storedGadgets: {} },
   needsEndOfDayDeposit: false,
   hasDepositedToBank: false,
   lastPlayedAt: new Date().toISOString(),
@@ -866,6 +870,15 @@ function normalizeSave(raw: any): SaveData {
         ? Math.max(0, Math.round(parsed.gymIslandExpiryDay))
         : 0,
     ownedPoloHorseIds: Array.isArray(parsed.ownedPoloHorseIds) ? parsed.ownedPoloHorseIds.filter((x: unknown): x is string => typeof x === 'string') : [],
+    npcReceivables: Array.isArray(parsed.npcReceivables) ? parsed.npcReceivables : [],
+    apapaWarehouse: parsed.apapaWarehouse && typeof parsed.apapaWarehouse === 'object'
+      ? {
+          rented: Boolean((parsed.apapaWarehouse as any).rented),
+          nextRentDueDay: Number((parsed.apapaWarehouse as any).nextRentDueDay) || 0,
+          storedCars: Array.isArray((parsed.apapaWarehouse as any).storedCars) ? (parsed.apapaWarehouse as any).storedCars : [],
+          storedGadgets: (parsed.apapaWarehouse as any).storedGadgets && typeof (parsed.apapaWarehouse as any).storedGadgets === 'object' ? (parsed.apapaWarehouse as any).storedGadgets : {},
+        }
+      : { rented: false, nextRentDueDay: 0, storedCars: [], storedGadgets: {} },
     needsEndOfDayDeposit: Boolean(parsed.needsEndOfDayDeposit),
     lastPlayedAt: typeof parsed.lastPlayedAt === 'string' && parsed.lastPlayedAt ? parsed.lastPlayedAt : new Date().toISOString(),
     worldMinutes:
