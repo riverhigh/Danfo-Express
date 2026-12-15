@@ -5883,9 +5883,9 @@ export class ThreeDrivingEngine {
     }
     if (this.moonDiscMat && this.moonInnerHaloMat && this.moonIceHaloMat) {
       const moonClear = 1 - Math.max(0, Math.min(1, this.currentRainIntensity)) * 0.65;
-      this.moonDiscMat.opacity = moonClear;
-      this.moonInnerHaloMat.opacity = 0.96 * moonClear;
-      this.moonIceHaloMat.opacity = 0.85 * moonClear;
+      this.moonDiscMat.opacity = 0.84 * moonClear;
+      this.moonInnerHaloMat.opacity = 0.72 * moonClear;
+      this.moonIceHaloMat.opacity = 0.58 * moonClear;
     }
 
     const skyRadius = this.isAndroid ? 250 : 420;
@@ -21342,6 +21342,33 @@ export class ThreeDrivingEngine {
     const danfoGroup = new THREE.Group();
     danfoGroup.scale.set(1, heightScale, lengthScale);
     busBody.add(danfoGroup);
+
+    // Distinct 3D silhouette kits per vehicle model (Turbo Sprinter 240D, Sharp Danfo, Coaster, Townace)
+    if (isSprinter) {
+      const chromeMat = new THREE.MeshStandardMaterial({ color: 0xe2e8f0, roughness: 0.2, metalness: 0.85 });
+      const glassTint = new THREE.MeshStandardMaterial({ color: 0x0f172a, roughness: 0.1, metalness: 0.8 });
+      // Mercedes Sprinter aerodynamic sloped hood & chrome grille
+      const hoodNose = new THREE.Mesh(new THREE.BoxGeometry(1.88, 0.56, 0.68), new THREE.MeshStandardMaterial({ color: bodyColorHex, roughness: 0.2, metalness: 0.25 }));
+      hoodNose.position.set(0, 0.72, 2.38);
+      const grille = new THREE.Mesh(new THREE.BoxGeometry(1.22, 0.34, 0.08), chromeMat);
+      grille.position.set(0, 0.72, 2.74);
+      // Rooftop AC Pod & Panoramic Glass Band
+      const acPod = new THREE.Mesh(new THREE.BoxGeometry(1.25, 0.24, 1.55), chromeMat);
+      acPod.position.set(0, 2.52, -0.25);
+      const panoBand = new THREE.Mesh(new THREE.BoxGeometry(2.14, 0.52, 3.35), glassTint);
+      panoBand.position.set(0, 1.78, -0.35);
+      danfoGroup.add(hoodNose, grille, acPod, panoBand);
+    } else if (busId === 'SHARP_DANFO') {
+      const rackMat = new THREE.MeshStandardMaterial({ color: 0xd4d4d8, roughness: 0.35, metalness: 0.75 });
+      const roofRack = new THREE.Mesh(new THREE.BoxGeometry(1.75, 0.14, 3.2), rackMat);
+      roofRack.position.set(0, 2.46, -0.25);
+      danfoGroup.add(roofRack);
+    } else if (isCoaster) {
+      const hatchMat = new THREE.MeshStandardMaterial({ color: 0xf8fafc, roughness: 0.35 });
+      const hatch = new THREE.Mesh(new THREE.BoxGeometry(0.95, 0.16, 0.95), hatchMat);
+      hatch.position.set(0, 2.5, 0.2);
+      danfoGroup.add(hatch);
+    }
 
     // --- Showcase-Grade Lagos Commercial Vehicle Materials ---
     const yellowMat = new THREE.MeshStandardMaterial({

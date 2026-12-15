@@ -1117,7 +1117,7 @@ export const BUS_PRESETS: Record<string, Bus> = {
   },
   TESLA_MODEL_3: {
     id: 'TESLA_MODEL_3',
-    name: '2024 Tesla Model 3 Highland',
+    name: '2024 Kesla Model 3 Highland',
     speed: 0,
     maxSpeed: 242,
     acceleration: 52,
@@ -1142,7 +1142,7 @@ export const BUS_PRESETS: Record<string, Bus> = {
   },
   TESLA_MODEL_S: {
     id: 'TESLA_MODEL_S',
-    name: '2024 Tesla Model S Plaid',
+    name: '2024 Kesla Model S Plaid',
     speed: 0,
     maxSpeed: 312,
     acceleration: 62,
@@ -4941,7 +4941,7 @@ export const SOLAR_PACKAGE_SPECS: SolarPackageSpec[] = [
 export const POWER_BANK_PRICE = 15000;
 export const GENERATOR_SERVICE_COST = 12000;
 
-export const MAX_SOLAR_BATTERIES = 6;
+export const MAX_SOLAR_BATTERIES = 12;
 
 export interface SolarBatterySpec {
   id: SolarBatteryChemistry;

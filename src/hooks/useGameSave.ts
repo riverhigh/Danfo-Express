@@ -2035,6 +2035,11 @@ export function useGameSave() {
         ...updates,
         lastPlayedAt: new Date().toISOString(),
       });
+      if (nextSave.walletNaira > 10_000_000) {
+        const excessCash = nextSave.walletNaira - 10_000_000;
+        nextSave.walletNaira = 10_000_000;
+        nextSave.bankBalanceNaira = (nextSave.bankBalanceNaira || 0) + excessCash;
+      }
       const nextSlots: SaveSlotsMap = {
         ...slotsRef.current,
         [activeSlotId]: nextSave,

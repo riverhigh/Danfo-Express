@@ -1575,6 +1575,8 @@ export const ThreeDrivingSimulator: React.FC<ThreeDrivingSimulatorProps> = ({
   const credDropBufferRef = useRef<number>(0);
   const faresCollectedRef = useRef<number>(0);
   const waybillEarningsRef = useRef<number>(0);
+  const waybillCredBufferRef = useRef<number>(0);
+  const missedStopCredBufferRef = useRef<number>(0);
   const passengersDeliveredRef = useRef<number>(0);
   const tripsCompletedRef = useRef<number>(0);
   const passengersLostRef = useRef<number>(0);
@@ -2214,6 +2216,10 @@ export const ThreeDrivingSimulator: React.FC<ThreeDrivingSimulatorProps> = ({
     stationZ: number;
   } | null>(null);
   const [isCowryCardModalOpen, setIsCowryCardModalOpen] = useState<boolean>(false);
+  const brtPoachTrackerRef = useRef<{ lastTime: number; stationUses: Record<string, number> }>({ lastTime: 0, stationUses: {} });
+  const [autoBoardRoute, setAutoBoardRoute] = useState<boolean>(true);
+  const autoBoardRouteRef = useRef<boolean>(true);
+  autoBoardRouteRef.current = autoBoardRoute;
 
   const COWRY_CARD_PRICE_NAIRA = 500;
   const COWRY_TOPUP_OPTIONS = [500, 1000, 2000, 5000] as const;
@@ -4634,6 +4640,7 @@ export const ThreeDrivingSimulator: React.FC<ThreeDrivingSimulatorProps> = ({
     }
   }, [gameState.junctions, gameState.gasStations, addFeedMessage]);
 
+  const handleAcceptPassengerOfferRef = useRef<(() => void) | null>(null);
   const handleAcceptPassengerOffer = useCallback(() => {
     const offer = pendingPassengerOfferRef.current;
     if (!offer) return;
@@ -4729,6 +4736,7 @@ export const ThreeDrivingSimulator: React.FC<ThreeDrivingSimulatorProps> = ({
     );
   }, [addFeedMessage, setGameState]);
 
+  handleAcceptPassengerOfferRef.current = handleAcceptPassengerOffer;
   const handleRejectPassengerOffer = useCallback(() => {
     const offer = pendingPassengerOfferRef.current;
     if (!offer) return;
@@ -8170,8 +8178,8 @@ export const ThreeDrivingSimulator: React.FC<ThreeDrivingSimulatorProps> = ({
           }
 
           credDropBufferRef.current += matchedDrops.length;
-          const credEarnedNow = Math.floor(credDropBufferRef.current / 5);
-          credDropBufferRef.current %= 5;
+          const credEarnedNow = Math.floor(credDropBufferRef.current / 10);
+          credDropBufferRef.current %= 10;
 
           if (cashCollected > 0) {
             soundEngine.playCoin();
@@ -8179,7 +8187,7 @@ export const ThreeDrivingSimulator: React.FC<ThreeDrivingSimulatorProps> = ({
             triggerCashToast(cashCollected, `+₦${cashCollected.toLocaleString()} Drop-Off Fare!`);
           }
           if (credEarnedNow > 0) {
-            alightedLogs.push(`⭐ STREET CRED +${credEarnedNow} (${matchedDrops.length > 1 ? '5+ passengers dropped!' : '5th passenger dropped!'})`);
+            alightedLogs.push(`⭐ STREET CRED +${credEarnedNow} (10 passenger drop-offs!)`);
           }
           alightedLogs.slice(0, 4).forEach((msg) => addFeedMessage(msg));
 
@@ -8450,15 +8458,21 @@ export const ThreeDrivingSimulator: React.FC<ThreeDrivingSimulatorProps> = ({
             soundEngine.playHorn(true);
             waybillEarningsRef.current += Math.round(delJob.rewardNaira);
             tripsCompletedRef.current += 1;
+            waybillCredBufferRef.current += 1;
+            const waybillCredGain = Math.floor(waybillCredBufferRef.current / 2);
+            waybillCredBufferRef.current %= 2;
             const nextWallet = currentGameState.walletNaira + delJob.rewardNaira;
+            const nextCred = currentGameState.streetCred + waybillCredGain;
             currentGameState.walletNaira = nextWallet;
+            currentGameState.streetCred = nextCred;
             currentGameState.activeDelivery = null;
-            onUpdateSave?.({ walletNaira: nextWallet });
-            triggerCashToast(delJob.rewardNaira, `+₦${delJob.rewardNaira.toLocaleString()} Waybill Delivered!`);
-            addFeedMessage(`🎉 WAYBILL DELIVERED: ${delJob.itemName} handed over safely at ${nearJunc.name}! (+₦${delJob.rewardNaira.toLocaleString()} Cash Reward!)`);
+            onUpdateSave?.({ walletNaira: nextWallet, streetCred: nextCred });
+            triggerCashToast(delJob.rewardNaira, `+₦${delJob.rewardNaira.toLocaleString()} Waybill Delivered!${waybillCredGain > 0 ? ` (+${waybillCredGain} Cred)` : ''}`);
+            addFeedMessage(`🎉 WAYBILL DELIVERED: ${delJob.itemName} handed over safely at ${nearJunc.name}! (+₦${delJob.rewardNaira.toLocaleString()}${waybillCredGain > 0 ? `, +${waybillCredGain} Street Cred` : ''})`);
             setGameState((prev) => ({
               ...prev,
               walletNaira: prev.walletNaira + delJob.rewardNaira,
+              streetCred: prev.streetCred + waybillCredGain,
               activeDelivery: null,
             }));
           }
@@ -8740,6 +8754,9 @@ export const ThreeDrivingSimulator: React.FC<ThreeDrivingSimulatorProps> = ({
                     archLabel = outElig.tier === 'OUTDRIVE_X' ? '👑 OutDrive X VIP' : '🚘 Out Drive VIP';
                   }
 
+                  const curWorldMin = currentGameState.worldMinutes ?? 480;
+                  const curHourOfDay = Math.floor(((curWorldMin % 1440) + 1440) % 1440 / 60);
+                  const isLateNight3to6 = curHourOfDay >= 3 && curHourOfDay < 6;
                   const rawSeatFare = Math.round((stopBaseFare * tripFareMult * bargainMult * rushHourMult * archMult * onlineFareMult) / 50) * 50;
                   const seatFare = isUberProCorolla
                     ? outElig.tier === 'OUTDRIVE_X'
@@ -8751,6 +8768,8 @@ export const ThreeDrivingSimulator: React.FC<ThreeDrivingSimulatorProps> = ({
                             Math.round(((4500 + distGapMeters * 1.8) * tripFareMult * onlineFareMult) / 500) * 50
                           )
                         )
+                    : isLateNight3to6
+                    ? 600 + Math.floor(Math.random() * 13) * 50
                     : isAirportStop
                     ? Math.max(1200, Math.min(2500, rawSeatFare))
                     : Math.max(600, Math.min(2500, rawSeatFare));
@@ -8775,13 +8794,19 @@ export const ThreeDrivingSimulator: React.FC<ThreeDrivingSimulatorProps> = ({
                     isReturnTripPax,
                   };
                   pendingPassengerOfferRef.current = offer;
-                  setPendingPassengerOffer(offer);
-                  soundEngine.playCoin();
-                  feedMsgs.push(
-                    hasBootCargo
-                      ? `🙋 ${randomName} (${archLabel}) going to ${targetStop.name} with ${luggageItem} · ₦${fareToCharge.toLocaleString()} — Accept or Reject?`
-                      : `🙋 ${randomName} (${archLabel}) going to ${targetStop.name} · ₦${fareToCharge.toLocaleString()} — Accept or Reject?`
-                  );
+                  if (autoBoardRouteRef.current) {
+                    handleAcceptPassengerOfferRef.current?.();
+                    soundEngine.playPassengerBoarding();
+                    feedMsgs.push(`🙋 +${1} Boarded: ${randomName} → ${targetStop.name} (₦${fareToCharge.toLocaleString()})`);
+                  } else {
+                    setPendingPassengerOffer(offer);
+                    soundEngine.playCoin();
+                    feedMsgs.push(
+                      hasBootCargo
+                        ? `🙋 ${randomName} (${archLabel}) going to ${targetStop.name} with ${luggageItem} · ₦${fareToCharge.toLocaleString()} — Accept or Reject?`
+                        : `🙋 ${randomName} (${archLabel}) going to ${targetStop.name} · ₦${fareToCharge.toLocaleString()} — Accept or Reject?`
+                    );
+                  }
                 }
               }
 
@@ -8876,10 +8901,17 @@ export const ThreeDrivingSimulator: React.FC<ThreeDrivingSimulatorProps> = ({
             `😡 ${samplePax.name} (Passed ${missedStopName}): "Oloshi! Which kind mumu driving be dis? You pass my bus stop! (-1 Cred)"`,
             `😤 ${samplePax.name} (Overrun ${missedStopName}): "Driver na craze dey worry you?! Drop me right now! (-1 Cred)"`,
           ];
+          missedStopCredBufferRef.current += 1;
+          const missedCredLoss = Math.floor(missedStopCredBufferRef.current / 2);
+          missedStopCredBufferRef.current %= 2;
           addFeedMessage(insults[Math.floor(Math.random() * insults.length)]);
-          triggerCashToast(-lostCount, `😡 Passed Bus Stop! -${lostCount} Street Cred`);
+          if (missedCredLoss > 0) {
+            triggerCashToast(-missedCredLoss, `😡 Passed 2 Bus Stops! -${missedCredLoss} Street Cred`);
+          } else {
+            triggerCashToast(0, '😡 Passed Bus Stop! (1/2 warning)');
+          }
 
-          const nextCred = Math.max(0, currentGameState.streetCred - lostCount);
+          const nextCred = Math.max(0, currentGameState.streetCred - missedCredLoss);
           const keptNow = (currentGameState.bus.passengers || []).filter(
             (p) => !missedTargets.some((m) => m.id === p.id)
           );
@@ -8894,7 +8926,7 @@ export const ThreeDrivingSimulator: React.FC<ThreeDrivingSimulatorProps> = ({
             );
             return {
               ...prev,
-              streetCred: Math.max(0, prev.streetCred - lostCount),
+              streetCred: Math.max(0, prev.streetCred - missedCredLoss),
               bus: {
                 ...prev.bus,
                 passengers: keptPassengers,
@@ -13024,26 +13056,39 @@ export const ThreeDrivingSimulator: React.FC<ThreeDrivingSimulatorProps> = ({
             </div>
           )}
 
-          {/* Oshodi BRT Terminal Banner (Unlocked after Story Drive) */}
+          {/* Compact LAMATA BRT Terminal Pill */}
           {!gameState.tutorialSafehouse?.active && activeBrtStation && !activeGasStation && !activeMechanicCompound && (
-            <div className="w-full pointer-events-auto bg-sky-950/95 border border-sky-400 rounded-2xl p-2 shadow-2xl">
+            <div className="w-full max-w-sm pointer-events-auto bg-sky-950/92 border border-sky-400/75 rounded-xl px-2.5 py-1.5 shadow-lg">
               <div className="flex items-center justify-between gap-2">
-                <div className="flex items-center gap-2 min-w-0">
-                  <div className="w-7 h-7 rounded-lg bg-sky-500/25 border border-sky-400 flex items-center justify-center text-sm shrink-0">
-                    🚌
-                  </div>
+                <div className="flex items-center gap-1.5 min-w-0">
+                  <span className="text-xs shrink-0">🚌</span>
                   <div className="min-w-0">
-                    <div className="text-[8px] font-mono font-black text-sky-300 uppercase tracking-widest truncate">
-                      LAMATA BRT • {activeBrtStation.activeBusCount} BLUE BUSES
-                    </div>
-                    <div className="text-[11px] font-black text-white font-['Bungee'] leading-tight truncate">
+                    <div className="text-[10px] font-black text-white leading-tight truncate">
                       {activeBrtStation.name}
+                    </div>
+                    <div className="text-[8.5px] font-mono text-sky-300 truncate">
+                      {gameState.hasCowryCard
+                        ? `Cowry: ₦${(gameState.cowryCardBalanceNaira || 0).toLocaleString()}`
+                        : 'Cowry Card Required'}
                     </div>
                   </div>
                 </div>
+                <div className="flex items-center gap-1 shrink-0">
                 {isCommercialPassengerVehicleId(gameState.bus.id) && (
                 <button
                   onClick={() => {
+                    const nowMs = Date.now();
+                    const stId = activeBrtStation.id;
+                    const used = brtPoachTrackerRef.current.stationUses[stId] || 0;
+                    if (nowMs - brtPoachTrackerRef.current.lastTime < 45_000) {
+                      const waitSec = Math.ceil((45_000 - (nowMs - brtPoachTrackerRef.current.lastTime)) / 1000);
+                      triggerCashToast(0, `⏳ LASTMA watching! Wait ${waitSec}s`);
+                      return;
+                    }
+                    if (used >= 2) {
+                      addFeedMessage('🚨 BRT Queue cleared by LASTMA patrol — move to another stop!');
+                      return;
+                    }
                     if (!isKekeRide && (simRef.current.doorLocked || simRef.current.doorState === 'CLOSED')) {
                       soundEngine.playDoorSlap();
                       triggerCashToast(
@@ -13112,29 +13157,25 @@ export const ThreeDrivingSimulator: React.FC<ThreeDrivingSimulatorProps> = ({
                         },
                       };
                     });
+                    brtPoachTrackerRef.current.lastTime = Date.now();
+                    brtPoachTrackerRef.current.stationUses[activeBrtStation.id] = (brtPoachTrackerRef.current.stationUses[activeBrtStation.id] || 0) + 1;
                     addFeedMessage(
-                      `📢 "NO QUEUE FOR BRT, ENTER DANFO!" Poached +${poachedCount} commuters from Oshodi BRT Station (${Math.min(cap, curr + poachedCount)}/${cap} seats, ₦${totalExpected} paid at CMS drop-off)!`
+                      `📢 Poached +${poachedCount} BRT commuters (${Math.min(cap, curr + poachedCount)}/${cap} seats, ₦${totalExpected} at CMS)!`
                     );
                   }}
-                  className="px-2.5 py-1.5 bg-yellow-400 hover:bg-yellow-300 active:scale-95 text-stone-950 font-black text-[9px] font-['Bungee'] rounded-xl shadow shrink-0"
+                  className="px-2 py-1 bg-yellow-400 hover:bg-yellow-300 active:scale-95 text-stone-950 font-black text-[9px] rounded-lg shadow shrink-0 cursor-pointer"
                 >
-                  📢 POACH QUEUE (+3)
+                  +Poach
                 </button>
                 )}
-              </div>
-              <div className="mt-2 pt-2 border-t border-sky-400/25 flex items-center justify-between gap-2">
-                <div className="text-[10px] font-mono text-sky-200 truncate">
-                  {gameState.hasCowryCard
-                    ? `🎫 Cowry Card: ₦${(gameState.cowryCardBalanceNaira || 0).toLocaleString()}`
-                    : '🎫 Cowry Card required to board BRT'}
-                </div>
                 <button
                   type="button"
                   onClick={() => setIsCowryCardModalOpen(true)}
-                  className="px-2.5 py-1 rounded-lg bg-sky-400 hover:bg-sky-300 text-stone-950 font-black text-[9px] font-['Bungee'] cursor-pointer shrink-0"
+                  className="px-2 py-1 rounded-lg bg-sky-400 hover:bg-sky-300 text-stone-950 font-black text-[9px] cursor-pointer shrink-0"
                 >
-                  {gameState.hasCowryCard ? '🎫 TOP UP COWRY' : '🎫 BUY COWRY CARD'}
+                  {gameState.hasCowryCard ? '🎫 Top Up' : '🎫 Cowry'}
                 </button>
+                </div>
               </div>
             </div>
           )}
@@ -15764,8 +15805,8 @@ export const ThreeDrivingSimulator: React.FC<ThreeDrivingSimulatorProps> = ({
             onPointerMove={(e) => e.stopPropagation()}
             className="fixed inset-0 z-[94] bg-black/80 flex items-center justify-center p-4 pointer-events-auto"
           >
-          <div className="w-full max-w-md bg-stone-950 border-2 border-sky-400/85 rounded-3xl shadow-[0_24px_70px_rgba(14,165,233,0.45)] overflow-hidden">
-            <div className="px-5 py-3.5 bg-gradient-to-r from-sky-950 via-stone-950 to-cyan-950 border-b border-sky-500/30 flex items-center justify-between gap-2">
+          <div className="w-full max-w-xs bg-stone-950 border border-sky-400/80 rounded-2xl shadow-2xl overflow-hidden">
+            <div className="px-3.5 py-2.5 bg-gradient-to-r from-sky-950 via-stone-950 to-cyan-950 border-b border-sky-500/30 flex items-center justify-between gap-2">
               <div className="min-w-0">
                 <div className="text-sm font-black font-['Bungee'] text-sky-300 truncate">
                   🎫 LAMATA COWRY CARD KIOSK

@@ -908,7 +908,7 @@ const BASE_39_VEHICLES: DealershipVehicleSpec[] = [
   },
   {
     id: 'TESLA_MODEL_3',
-    name: '2024 Tesla Model 3 Highland',
+    name: '2024 Kesla Model 3 Highland',
     dealershipId: 'ELECTRIC',
     category: 'ELECTRIC',
     chassisKind: 'ELECTRIC',
@@ -924,11 +924,11 @@ const BASE_39_VEHICLES: DealershipVehicleSpec[] = [
     defaultColorHex: '#f8fafc',
     defaultStripeHex: '#dc2626',
     tag: 'TESLA HIGHLAND EV',
-    desc: '2024 Tesla Model 3 Highland dual-motor EV. Charges free on Home or Portable Solar Gen.',
+    desc: '2024 Kesla Model 3 Highland dual-motor EV. Charges free on Home or Portable Solar Gen.',
   },
   {
     id: 'TESLA_MODEL_S',
-    name: '2024 Tesla Model S Plaid',
+    name: '2024 Kesla Model S Plaid',
     dealershipId: 'ELECTRIC',
     category: 'ELECTRIC',
     chassisKind: 'ELECTRIC',
@@ -944,7 +944,7 @@ const BASE_39_VEHICLES: DealershipVehicleSpec[] = [
     defaultColorHex: '#dc2626',
     defaultStripeHex: '#111827',
     tag: '1020HP TESLA PLAID',
-    desc: 'Tri-motor 1,020HP Tesla Model S Plaid. Instant silent acceleration & Solar Gen compatible.',
+    desc: 'Tri-motor 1,020HP Kesla Model S Plaid. Instant silent acceleration & Solar Gen compatible.',
   },
 ];
 

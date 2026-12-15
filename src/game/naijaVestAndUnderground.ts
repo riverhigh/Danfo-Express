@@ -97,8 +97,8 @@ export const NAIJAVEST_STOCKS: MarketAssetDef[] = [
   },
   {
     id: 'MTN_NAIJA',
-    ticker: 'MTNN',
-    name: 'MTN-Naija Telecom',
+    ticker: 'NTM',
+    name: 'NTM-Naija Telecom',
     kind: 'STOCK',
     sector: 'NGX Telecoms & Fintech',
     basePriceNaira: 425,
@@ -743,7 +743,7 @@ export const LAPTOP_MAX_SPOIL_DAYS = 730; // 2 years maximum before random hardw
 export const HACKED_RIG_MIN_SPOIL_DAYS = 600; // 20 months minimum lifespan
 export const HACKED_RIG_MAX_SPOIL_DAYS = 1_200; // 40 months maximum lifespan
 
-export const STANDARD_PC_FRAUD_MIN_USD = 50;
+export const STANDARD_PC_FRAUD_MIN_USD = 80;
 export const STANDARD_PC_FRAUD_MAX_USD = 220;
 export const WIRE_COLE_HACKED_RIG_MILESTONE_USD = 100_000;
 export const HACKED_RIG_PRICE_USD = 8_000;

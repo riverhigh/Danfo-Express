@@ -4761,7 +4761,7 @@ export default function App() {
       const issues = saveData.phoneIssues || { battery: false, chargingPort: false, screen: false };
       // Reduced phone battery decay speed by -40% (-30% base + extra 10% battery life boost)
       const baseDrain = issues.battery ? amount * 1.5 : amount;
-      const reducedDrain = baseDrain * 0.6;
+      const reducedDrain = baseDrain * 0.51;
       const total = phoneBatteryDrainRemainderRef.current + reducedDrain;
       const effectiveDrain = Math.floor(total);
       phoneBatteryDrainRemainderRef.current = total - effectiveDrain;
@@ -12743,7 +12743,7 @@ export default function App() {
           const now = Date.now();
           if (now - lastZeroDataFeedAtRef.current >= 8000) {
             lastZeroDataFeedAtRef.current = now;
-            addFeedMessage('📵 inDrive GPS & Dispatch out of data (0 MB)! Top up a data bundle.');
+            addFeedMessage('📵 OutDrive GPS & Dispatch out of data (0 MB)! Top up a data bundle.');
           }
         }
       }

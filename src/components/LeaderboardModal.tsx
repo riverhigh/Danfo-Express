@@ -1,4 +1,4 @@
-import React, { useMemo, useEffect } from 'react';
+import React, { useMemo, useEffect, useState } from 'react';
 import { Trophy, X, Crown, MapPin, Briefcase, Wallet, Landmark, Car, Home } from 'lucide-react';
 import { NAIJA_RICH_LIST_BILLIONAIRES } from '../game/config';
 
@@ -20,6 +20,8 @@ export interface LeaderboardModalProps {
   netWorthBreakdown?: NetWorthBreakdown;
 }
 
+type ForbiiCategory = 'ALL' | 'WORLD' | 'AFRICA';
+
 interface RichListEntry {
   id: string;
   name: string;
@@ -29,10 +31,31 @@ interface RichListEntry {
   hqLocation: string;
   netWorthNaira: number;
   isPlayer: boolean;
+  region: 'WORLD' | 'AFRICA';
 }
+
+const FORBII_EXTRA_LEGENDS: Omit<RichListEntry, 'isPlayer'>[] = [
+  { id: 'forbii-blon-tusk', name: 'Blon Tusk', title: '#1 World · $1 Trillion', avatar: '🚀', sector: 'Kesla Motors • SpaceX-NG • AI Robotics', hqLocation: 'Global / Starbase', netWorthNaira: 1_600_000_000_000_000, region: 'WORLD' },
+  { id: 'forbii-davida', name: 'Davida', title: '#60bg #o8o', avatar: '🎤', sector: 'Afrobeats Mogul • 30BG Empire', hqLocation: 'Lekki Phase 1, Lagos', netWorthNaira: 145_000_000_000, region: 'AFRICA' },
+  { id: 'forbii-stuna-boy', name: 'Stuna Boy', title: '#giant4africa', avatar: '🦍', sector: 'Spaceship Records • Global Tours', hqLocation: 'Ikoyi / Port Harcourt', netWorthNaira: 138_000_000_000, region: 'AFRICA' },
+  { id: 'forbii-kidwiz', name: 'Kidwiz', title: '#kidwizfc', avatar: '🦅', sector: 'Starboy Entertainment • Fashion & Music', hqLocation: 'Surulere / London', netWorthNaira: 132_000_000_000, region: 'AFRICA' },
+  { id: 'forbii-don-bazzy', name: 'Don Bazzy', title: 'Davins Record Label CEO', avatar: '🎹', sector: 'Owner of Davins Record Label & Publishing', hqLocation: 'Victoria Island, Lagos', netWorthNaira: 120_000_000_000, region: 'AFRICA' },
+  { id: 'forbii-remachuwku', name: 'Remachuwku', title: 'Rave Lord', avatar: '🦇', sector: 'Davins Global • Stadium Headliner', hqLocation: 'Benin / Lagos', netWorthNaira: 78_000_000_000, region: 'AFRICA' },
+  { id: 'forbii-tima-savag', name: 'Tima Savag', title: 'Queen of Afrobeats', avatar: '👑', sector: 'Music, Film & Luxury Endorsements', hqLocation: 'Ikoyi, Lagos', netWorthNaira: 72_000_000_000, region: 'AFRICA' },
+  { id: 'forbii-ayla-sta', name: 'Ayla Sta', title: 'Celestial Star', avatar: '✨', sector: 'Davins Record Label • Global Pop', hqLocation: 'Lagos / Paris', netWorthNaira: 54_000_000_000, region: 'AFRICA' },
+  { id: 'forbii-oramide', name: 'Oramide', title: 'YBNL Boss', avatar: '🔥', sector: 'YBNL Nation • Talent Empire', hqLocation: 'Bariga / Lekki, Lagos', netWorthNaira: 68_000_000_000, region: 'AFRICA' },
+  { id: 'forbii-omahray', name: 'Omahray', title: 'Afro-Fusion Icon', avatar: '🎧', sector: 'KeyQaad / Global Streaming', hqLocation: 'Port Harcourt / Lagos', netWorthNaira: 46_000_000_000, region: 'AFRICA' },
+  { id: 'forbii-white-bonez', name: 'White Bonez', title: 'Street Anthem King', avatar: '💎', sector: 'Independent Label & Merch', hqLocation: 'Mainland, Lagos', netWorthNaira: 38_000_000_000, region: 'AFRICA' },
+];
 
 function formatCompactNaira(amount: number): string {
   const safe = Math.max(0, Math.round(amount || 0));
+  if (safe >= 1_000_000_000_000_000) {
+    return `₦${(safe / 1_000_000_000_000_000).toFixed(2).replace(/\.?0+$/, '')}Q ($1T)`;
+  }
+  if (safe >= 1_000_000_000_000) {
+    return `₦${(safe / 1_000_000_000_000).toFixed(2).replace(/\.?0+$/, '')}T`;
+  }
   if (safe >= 1_000_000_000) {
     const b = safe / 1_000_000_000;
     return `₦${Number.isInteger(b) ? b : b.toFixed(2).replace(/\.?0+$/, '')}B`;
@@ -53,6 +76,7 @@ export const LeaderboardModal: React.FC<LeaderboardModalProps> = ({
   playerStreetCred,
   netWorthBreakdown,
 }) => {
+  const [category, setCategory] = useState<ForbiiCategory>('ALL');
   const cleanPlayerWorth = Math.max(0, Math.round(playerNetWorthNaira || 0));
 
   const rankedEntries = useMemo(() => {
@@ -65,6 +89,11 @@ export const LeaderboardModal: React.FC<LeaderboardModalProps> = ({
       hqLocation: b.hqLocation,
       netWorthNaira: b.netWorthNaira,
       isPlayer: false,
+      region: 'AFRICA' as const,
+    }));
+    const forbiiExtras: RichListEntry[] = FORBII_EXTRA_LEGENDS.map((x) => ({
+      ...x,
+      isPlayer: false,
     }));
 
     const playerEntry: RichListEntry = {
@@ -76,15 +105,18 @@ export const LeaderboardModal: React.FC<LeaderboardModalProps> = ({
       hqLocation: 'Lagos Mainland & Island',
       netWorthNaira: cleanPlayerWorth,
       isPlayer: true,
+      region: 'AFRICA',
     };
 
-    return [...billionaireEntries, playerEntry].sort((a, b) => {
-      if (b.netWorthNaira !== a.netWorthNaira) {
-        return b.netWorthNaira - a.netWorthNaira;
-      }
-      return a.isPlayer ? -1 : 1;
-    });
-  }, [playerName, cleanPlayerWorth, playerVehicleName, playerStreetCred]);
+    return [...billionaireEntries, ...forbiiExtras, playerEntry]
+      .filter((e) => category === 'ALL' || e.isPlayer || e.region === category)
+      .sort((a, b) => {
+        if (b.netWorthNaira !== a.netWorthNaira) {
+          return b.netWorthNaira - a.netWorthNaira;
+        }
+        return a.isPlayer ? -1 : 1;
+      });
+  }, [playerName, cleanPlayerWorth, playerVehicleName, playerStreetCred, category]);
 
   useEffect(() => {
     if (!isOpen) return;
@@ -123,10 +155,10 @@ export const LeaderboardModal: React.FC<LeaderboardModalProps> = ({
             </div>
             <div className="min-w-0">
               <h2 className="font-black text-base sm:text-xl text-amber-400 font-['Bungee'] leading-tight truncate">
-                NAIJA RICH LIST LEADERBOARD
+                FORBII RICHEST LIST
               </h2>
               <p className="text-[11px] font-mono text-stone-400 truncate">
-                Lagos Billionaires &amp; Industry Moguls vs Your Total Net Worth (#1: ₦100B)
+                World (#1 Blon Tusk $1T) &amp; Africa Moguls &amp; Icons
               </p>
             </div>
           </div>
@@ -141,13 +173,35 @@ export const LeaderboardModal: React.FC<LeaderboardModalProps> = ({
           </button>
         </div>
 
+        {/* Forbii Category Filter: All | World Richest | Africa Richest */}
+        <div className="px-4 sm:px-6 py-2 bg-stone-950/90 border-b border-stone-800 flex items-center gap-2 shrink-0">
+          {([
+            { id: 'ALL', label: '🌍 All' },
+            { id: 'WORLD', label: '🌐 World Richest' },
+            { id: 'AFRICA', label: '🦁 Africa Richest' },
+          ] as const).map((tab) => (
+            <button
+              key={tab.id}
+              type="button"
+              onClick={() => setCategory(tab.id)}
+              className={`px-3 py-1.5 rounded-xl text-xs font-black transition cursor-pointer ${
+                category === tab.id
+                  ? 'bg-amber-400 text-stone-950 shadow'
+                  : 'bg-stone-800 text-stone-300 hover:bg-stone-700'
+              }`}
+            >
+              {tab.label}
+            </button>
+          ))}
+        </div>
+
         {/* Summary Strip: #1 Mogul & Player Standing */}
         <div className="px-4 sm:px-6 py-3 bg-stone-950/70 border-b border-stone-800 grid grid-cols-1 sm:grid-cols-2 gap-2.5 shrink-0">
           <div className="p-3 rounded-2xl bg-amber-400/10 border border-amber-400/40 flex items-center justify-between gap-2">
             <div className="min-w-0">
               <div className="text-[10px] font-mono font-bold text-amber-300 uppercase flex items-center gap-1">
                 <Crown className="w-3.5 h-3.5 text-amber-400 shrink-0" />
-                <span>#1 Richest in Naija</span>
+                <span>#1 on Forbii List</span>
               </div>
               <div className="text-xs sm:text-sm font-black text-white truncate mt-0.5">
                 {topMogul.avatar} {topMogul.name}

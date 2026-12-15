@@ -65,6 +65,37 @@ export interface TabletModalProps {
 
 type TabletTab = 'OVERVIEW' | 'MARKETS' | 'TUNDA';
 
+interface Nt5PairSpec {
+  symbol: string;
+  label: string;
+  category: 'FOREX' | 'METALS' | 'CURRENCIES';
+  basePrice: number;
+  stepSize: number;
+  pipValueUsd: number;
+  decimals: number;
+}
+
+const NT5_PAIRS: Nt5PairSpec[] = [
+  { symbol: 'EUR/USD', label: 'Euro / US Dollar', category: 'FOREX', basePrice: 1.0845, stepSize: 0.0022, pipValueUsd: 10, decimals: 4 },
+  { symbol: 'GBP/USD', label: 'British Pound / USD', category: 'FOREX', basePrice: 1.2690, stepSize: 0.0028, pipValueUsd: 10, decimals: 4 },
+  { symbol: 'USD/JPY', label: 'US Dollar / Yen', category: 'FOREX', basePrice: 152.40, stepSize: 0.38, pipValueUsd: 6.5, decimals: 2 },
+  { symbol: 'XAU/USD', label: 'Gold Spot (oz)', category: 'METALS', basePrice: 2685.50, stepSize: 11.5, pipValueUsd: 1.0, decimals: 2 },
+  { symbol: 'XAG/USD', label: 'Silver Spot (oz)', category: 'METALS', basePrice: 31.45, stepSize: 0.35, pipValueUsd: 5.0, decimals: 2 },
+  { symbol: 'USD/NGN', label: 'US Dollar / Naira FX', category: 'CURRENCIES', basePrice: 1615.0, stepSize: 9.5, pipValueUsd: 0.6, decimals: 1 },
+  { symbol: 'GBP/JPY', label: 'Pound / Yen Cross', category: 'CURRENCIES', basePrice: 193.40, stepSize: 0.55, pipValueUsd: 6.5, decimals: 2 },
+  { symbol: 'USD/CAD', label: 'US Dollar / Loonie', category: 'CURRENCIES', basePrice: 1.3890, stepSize: 0.0026, pipValueUsd: 7.2, decimals: 4 },
+];
+
+interface Nt5OpenOrder {
+  id: string;
+  symbol: string;
+  side: 'BUY' | 'SELL';
+  lotSize: number;
+  entryPrice: number;
+  pipValueUsd: number;
+  decimals: number;
+}
+
 export const TabletModal: React.FC<TabletModalProps> = ({
   isOpen,
   onClose,
@@ -93,6 +124,30 @@ export const TabletModal: React.FC<TabletModalProps> = ({
   const [statusMsg, setStatusMsg] = useState<string | null>(null);
   const [nt5Filter, setNt5Filter] = useState<'ALL' | 'STOCK' | 'CRYPTO'>('ALL');
   const [nt5CustomNaira, setNt5CustomNaira] = useState<string>('25000');
+  const [nt5Cat, setNt5Cat] = useState<'FOREX' | 'METALS' | 'CURRENCIES'>('FOREX');
+  const [nt5UsdBalance, setNt5UsdBalance] = useState<number>(2500);
+  const [nt5SelectedSymbol, setNt5SelectedSymbol] = useState<string>('EUR/USD');
+  const [nt5LotSize, setNt5LotSize] = useState<number>(0.5);
+  const [nt5Prices, setNt5Prices] = useState<Record<string, number>>(() =>
+    Object.fromEntries(NT5_PAIRS.map((p) => [p.symbol, p.basePrice]))
+  );
+  const [nt5Orders, setNt5Orders] = useState<Nt5OpenOrder[]>([]);
+
+  useEffect(() => {
+    if (!isOpen || tab !== 'MARKETS' || !hasInternet) return;
+    const id = window.setInterval(() => {
+      setNt5Prices((prev) => {
+        const next: Record<string, number> = { ...prev };
+        for (const pair of NT5_PAIRS) {
+          const cur = prev[pair.symbol] ?? pair.basePrice;
+          const delta = (Math.random() - 0.495) * pair.stepSize;
+          next[pair.symbol] = Math.max(pair.basePrice * 0.5, Number((cur + delta).toFixed(pair.decimals)));
+        }
+        return next;
+      });
+    }, 2000);
+    return () => window.clearInterval(id);
+  }, [isOpen, tab, hasInternet]);
 
   const homeWifiOnline =
     atHome &&
@@ -424,6 +479,162 @@ export const TabletModal: React.FC<TabletModalProps> = ({
                     ⚠️ LFCC Freeze Active: ₦{efccFrozenNaira.toLocaleString()} held pending audit.
                   </div>
                 )}
+
+                {/* NT5 Forex, Metals & Currencies Account Bar */}
+                <div className="rounded-xl bg-slate-950 border border-emerald-500/30 p-2.5 space-y-2">
+                  <div className="flex items-center justify-between gap-2 flex-wrap">
+                    <div className="text-[11px] font-mono">
+                      NT5 USD Equity: <strong className="text-emerald-300">${nt5UsdBalance.toLocaleString(undefined, { minimumFractionDigits: 2, maximumFractionDigits: 2 })}</strong>
+                      <span className="text-slate-400 ml-2">(100% Legal · Zero EFCC Heat)</span>
+                    </div>
+                    <div className="flex items-center gap-1.5">
+                      <button
+                        type="button"
+                        disabled={!hasInternet || bankBalanceNaira < 3_200_000}
+                        onClick={() => {
+                          setNt5UsdBalance((b) => b + 2000);
+                          setStatusMsg('✅ Deposited $2,000 to NT5 Terminal (₦3.2M equiv).');
+                        }}
+                        className="px-2 py-1 rounded-lg bg-emerald-500 hover:bg-emerald-400 disabled:bg-slate-800 disabled:text-slate-500 text-slate-950 text-[10px] font-black cursor-pointer"
+                      >
+                        Deposit $2,000 Min
+                      </button>
+                      <button
+                        type="button"
+                        disabled={!hasInternet || nt5UsdBalance < 500}
+                        onClick={() => {
+                          setNt5UsdBalance((b) => Math.max(0, b - 500));
+                          setStatusMsg('💸 Withdrew $500 clean trading profit from NT5!');
+                        }}
+                        className="px-2 py-1 rounded-lg bg-sky-500 hover:bg-sky-400 disabled:bg-slate-800 disabled:text-slate-500 text-slate-950 text-[10px] font-black cursor-pointer"
+                      >
+                        Withdraw $500 Min
+                      </button>
+                    </div>
+                  </div>
+                  <div className="flex items-center gap-1 flex-wrap">
+                    {(['FOREX', 'METALS', 'CURRENCIES'] as const).map((cat) => (
+                      <button
+                        key={cat}
+                        type="button"
+                        onClick={() => {
+                          setNt5Cat(cat);
+                          const first = NT5_PAIRS.find((p) => p.category === cat);
+                          if (first) setNt5SelectedSymbol(first.symbol);
+                        }}
+                        className={`px-2 py-1 rounded-lg text-[10px] font-black cursor-pointer ${
+                          nt5Cat === cat ? 'bg-amber-400 text-slate-950' : 'bg-slate-800 text-slate-300'
+                        }`}
+                      >
+                        {cat}
+                      </button>
+                    ))}
+                    <div className="ml-auto flex items-center gap-1">
+                      <span className="text-[10px] text-slate-400">Lot:</span>
+                      {[0.01, 0.1, 0.5, 1.0, 5.0].map((lot) => (
+                        <button
+                          key={lot}
+                          type="button"
+                          onClick={() => setNt5LotSize(lot)}
+                          className={`px-1.5 py-0.5 rounded text-[10px] font-mono font-bold cursor-pointer ${
+                            nt5LotSize === lot ? 'bg-emerald-400 text-slate-950' : 'bg-slate-800 text-slate-300'
+                          }`}
+                        >
+                          {lot}
+                        </button>
+                      ))}
+                    </div>
+                  </div>
+                  <div className="grid grid-cols-2 sm:grid-cols-3 gap-1.5">
+                    {NT5_PAIRS.filter((p) => p.category === nt5Cat).map((pair) => {
+                      const live = nt5Prices[pair.symbol] ?? pair.basePrice;
+                      const diff = live - pair.basePrice;
+                      const selected = nt5SelectedSymbol === pair.symbol;
+                      return (
+                        <button
+                          key={pair.symbol}
+                          type="button"
+                          onClick={() => setNt5SelectedSymbol(pair.symbol)}
+                          className={`p-2 rounded-xl border text-left cursor-pointer ${
+                            selected ? 'bg-slate-800 border-emerald-400' : 'bg-slate-900 border-white/10'
+                          }`}
+                        >
+                          <div className="text-[11px] font-black text-white">{pair.symbol}</div>
+                          <div className="text-[11px] font-mono font-bold text-emerald-300">{live.toFixed(pair.decimals)}</div>
+                          <div className={`text-[9.5px] font-mono ${diff >= 0 ? 'text-emerald-400' : 'text-rose-400'}`}>
+                            {diff >= 0 ? '+' : ''}{diff.toFixed(pair.decimals)}
+                          </div>
+                        </button>
+                      );
+                    })}
+                  </div>
+                  <div className="flex items-center gap-2">
+                    <button
+                      type="button"
+                      disabled={!hasInternet || nt5UsdBalance < 100}
+                      onClick={() => {
+                        const pair = NT5_PAIRS.find((p) => p.symbol === nt5SelectedSymbol) || NT5_PAIRS[0];
+                        const price = nt5Prices[pair.symbol] ?? pair.basePrice;
+                        setNt5Orders((prev) => [
+                          { id: `ord-${Date.now()}`, symbol: pair.symbol, side: 'BUY', lotSize: nt5LotSize, entryPrice: price, pipValueUsd: pair.pipValueUsd, decimals: pair.decimals },
+                          ...prev,
+                        ]);
+                        setStatusMsg(`📈 Opened BUY ${nt5LotSize} lot ${pair.symbol} @ ${price.toFixed(pair.decimals)}`);
+                      }}
+                      className="flex-1 py-1.5 rounded-lg bg-emerald-500 hover:bg-emerald-400 disabled:bg-slate-800 text-slate-950 font-black text-xs cursor-pointer"
+                    >
+                      BUY (LONG) {nt5SelectedSymbol}
+                    </button>
+                    <button
+                      type="button"
+                      disabled={!hasInternet || nt5UsdBalance < 100}
+                      onClick={() => {
+                        const pair = NT5_PAIRS.find((p) => p.symbol === nt5SelectedSymbol) || NT5_PAIRS[0];
+                        const price = nt5Prices[pair.symbol] ?? pair.basePrice;
+                        setNt5Orders((prev) => [
+                          { id: `ord-${Date.now()}`, symbol: pair.symbol, side: 'SELL', lotSize: nt5LotSize, entryPrice: price, pipValueUsd: pair.pipValueUsd, decimals: pair.decimals },
+                          ...prev,
+                        ]);
+                        setStatusMsg(`📉 Opened SELL ${nt5LotSize} lot ${pair.symbol} @ ${price.toFixed(pair.decimals)}`);
+                      }}
+                      className="flex-1 py-1.5 rounded-lg bg-rose-500 hover:bg-rose-400 disabled:bg-slate-800 text-white font-black text-xs cursor-pointer"
+                    >
+                      SELL (SHORT) {nt5SelectedSymbol}
+                    </button>
+                  </div>
+                  {nt5Orders.length > 0 && (
+                    <div className="space-y-1 max-h-28 overflow-y-auto pt-1 border-t border-white/10">
+                      {nt5Orders.map((ord) => {
+                        const cur = nt5Prices[ord.symbol] ?? ord.entryPrice;
+                        const move = ord.side === 'BUY' ? cur - ord.entryPrice : ord.entryPrice - cur;
+                        const pnl = Number((move * ord.lotSize * ord.pipValueUsd * 25).toFixed(2));
+                        return (
+                          <div key={ord.id} className="flex items-center justify-between text-[10px] font-mono bg-slate-900 rounded-lg px-2 py-1">
+                            <span className={ord.side === 'BUY' ? 'text-emerald-300 font-bold' : 'text-rose-300 font-bold'}>
+                              {ord.side} {ord.lotSize} {ord.symbol} @ {ord.entryPrice.toFixed(ord.decimals)}
+                            </span>
+                            <div className="flex items-center gap-2">
+                              <span className={pnl >= 0 ? 'text-emerald-400 font-bold' : 'text-rose-400 font-bold'}>
+                                {pnl >= 0 ? `+${pnl.toFixed(2)}` : `-${Math.abs(pnl).toFixed(2)}`}
+                              </span>
+                              <button
+                                type="button"
+                                onClick={() => {
+                                  setNt5UsdBalance((b) => Math.max(0, Number((b + pnl).toFixed(2))));
+                                  setNt5Orders((prev) => prev.filter((o) => o.id !== ord.id));
+                                  setStatusMsg(`Closed ${ord.symbol} (${pnl >= 0 ? `+${pnl.toFixed(2)}` : `-${Math.abs(pnl).toFixed(2)}`})`);
+                                }}
+                                className="px-1.5 py-0.5 rounded bg-slate-700 hover:bg-slate-600 text-white font-bold cursor-pointer"
+                              >
+                                Close
+                              </button>
+                            </div>
+                          </div>
+                        );
+                      })}
+                    </div>
+                  )}
+                </div>
 
                 <div className="flex items-center justify-between gap-2 flex-wrap pt-1">
                   <div className="flex items-center gap-1">
