@@ -307,6 +307,8 @@ interface PhoneModalProps {
   isUberRegistered?: boolean;
   uberTripsCompleted?: number;
   uberEarningsTotal?: number;
+  outdriveWalletNaira?: number;
+  onWithdrawOutdriveWallet?: (amount: number) => void;
   hiredOutBus?: HiredBusContract | null;
   hiredVehicles?: HiredBusContract[];
   readMessageIds?: string[];
@@ -842,6 +844,8 @@ export const PhoneModal: React.FC<PhoneModalProps> = ({
   isUberRegistered = false,
   uberTripsCompleted = 0,
   uberEarningsTotal = 0,
+  outdriveWalletNaira = 0,
+  onWithdrawOutdriveWallet,
   hiredOutBus = null,
   hiredVehicles = [],
   readMessageIds = [],
@@ -5211,6 +5215,23 @@ export const PhoneModal: React.FC<PhoneModalProps> = ({
                       onTopUp={() => setActiveApp('DATA_SETTINGS')}
                     />
                   )}
+
+                  <div className="p-3 rounded-2xl bg-emerald-50 border border-emerald-200 flex items-center justify-between gap-2">
+                    <div>
+                      <div className="text-[10px] font-bold uppercase text-emerald-700">OutDrive Pro Wallet</div>
+                      <div className="text-base font-black text-emerald-950 tabular-nums">₦{outdriveWalletNaira.toLocaleString()}</div>
+                    </div>
+                    {onWithdrawOutdriveWallet && (
+                      <button
+                        type="button"
+                        disabled={outdriveWalletNaira <= 0}
+                        onClick={() => onWithdrawOutdriveWallet(outdriveWalletNaira)}
+                        className="px-3 py-1.5 rounded-xl bg-emerald-600 hover:bg-emerald-500 disabled:bg-slate-300 text-white text-[11px] font-bold cursor-pointer shrink-0"
+                      >
+                        Withdraw to Bank
+                      </button>
+                    )}
+                  </div>
 
                   <div className="p-3 rounded-2xl bg-white border border-slate-200 space-y-1.5 shadow-xs">
                     <div className="flex items-center justify-between gap-2">

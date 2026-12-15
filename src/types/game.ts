@@ -1356,7 +1356,9 @@ export type StockSymbol =
   | 'BANGOTE_REFINERY'
   | 'LAGOONA_AIR'
   | 'PURPLE_MALLS'
-  | 'MTN_NAIJA';
+  | 'MTN_NAIJA'
+  | 'RAPLE_CORP'
+  | 'KESLA_MOTORS';
 
 export type CryptoSymbol =
   | 'BTC'

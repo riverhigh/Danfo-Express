@@ -8842,6 +8842,21 @@ export default function App() {
     [saveData.supplierTrust, saveData.kushGrams, saveData.drugInventory, saveData.homeStorageBoxes, saveData.dayNumber, saveData.financeLogs, walletNaira, gameState.dayNumber, updateSave, addFeedMessage]
   );
 
+  const handleWithdrawOutdriveWallet = useCallback(
+    (amount: number) => {
+      const avail = saveData.outdriveWalletNaira ?? 0;
+      const take = Math.max(0, Math.min(avail, Math.round(amount || 0)));
+      if (take <= 0) return;
+      const nextBank = bankBalanceNaira + take;
+      const nextOut = avail - take;
+      updateSave({ outdriveWalletNaira: nextOut, bankBalanceNaira: nextBank });
+      setGameState((prev) => ({ ...prev, bankBalanceNaira: nextBank }));
+      soundEngine.playCoin();
+      addFeedMessage(`💸 Withdrew ₦${take.toLocaleString()} from OutDrive Pro Wallet to Bank!`);
+    },
+    [saveData.outdriveWalletNaira, bankBalanceNaira, updateSave, addFeedMessage]
+  );
+
   const handleIssueDebitCard = useCallback(
     (bankName: string, network: WalletDebitCard['network'], colorHex: string): { ok: boolean; msg: string } => {
       const existing = saveData.walletDebitCards || [];
@@ -20007,6 +20022,8 @@ export default function App() {
               isUberRegistered={Boolean(saveData.isUberRegistered)}
               uberTripsCompleted={saveData.uberTripsCompleted ?? 0}
               uberEarningsTotal={saveData.uberEarningsTotal ?? 0}
+            outdriveWalletNaira={saveData.outdriveWalletNaira ?? 0}
+            onWithdrawOutdriveWallet={handleWithdrawOutdriveWallet}
               hiredOutBus={saveData.hiredOutBus ?? null}
               hiredVehicles={hiredContracts}
               readMessageIds={saveData.readMessageIds || []}
@@ -22386,6 +22403,8 @@ export default function App() {
             isUberRegistered={Boolean(saveData.isUberRegistered)}
             uberTripsCompleted={saveData.uberTripsCompleted ?? 0}
             uberEarningsTotal={saveData.uberEarningsTotal ?? 0}
+            outdriveWalletNaira={saveData.outdriveWalletNaira ?? 0}
+            onWithdrawOutdriveWallet={handleWithdrawOutdriveWallet}
             hiredOutBus={saveData.hiredOutBus ?? null}
             hiredVehicles={hiredContracts}
             readMessageIds={saveData.readMessageIds || []}
