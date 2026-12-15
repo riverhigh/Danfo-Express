@@ -2488,13 +2488,14 @@ export const CommercialInterior2D: React.FC<CommercialInterior2DProps> = ({
                                   {onWithdrawCompanyBank && (
                                     <button
                                       type="button"
+                                      disabled={comp.companyBankBalanceNaira <= 0}
                                       onClick={() => {
-                                        const res = onWithdrawCompanyBank(comp.id, amt);
+                                        const res = onWithdrawCompanyBank(comp.id, comp.companyBankBalanceNaira);
                                         setFeedback(res.msg);
                                       }}
-                                      className="flex-1 py-1.5 rounded-lg bg-sky-500/20 hover:bg-sky-500/35 border border-sky-400/40 text-sky-200 text-[11px] font-bold cursor-pointer"
+                                      className="flex-1 py-1.5 rounded-lg bg-sky-500/20 hover:bg-sky-500/35 disabled:opacity-40 border border-sky-400/40 text-sky-200 text-[11px] font-bold cursor-pointer"
                                     >
-                                      Withdraw
+                                      Withdraw All
                                     </button>
                                   )}
                                 </div>

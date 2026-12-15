@@ -1,5 +1,6 @@
 import React, { useState } from 'react';
 import {
+  Award,
   Car,
   CheckCircle2,
   CreditCard,
@@ -7,9 +8,11 @@ import {
   IdCard,
   Lock,
   Plus,
+  Shield,
   ShieldCheck,
   Trash2,
   Unlock,
+  UserCheck,
   Wallet as WalletIcon,
   X,
 } from 'lucide-react';
@@ -17,7 +20,7 @@ import { CivilRegistryState, VehicleMaintenanceState, WalletDebitCard } from '..
 import { DEALERSHIP_VEHICLE_MAP } from '../game/dealershipData';
 import { soundEngine } from '../audio/soundEngine';
 
-type WalletPocketId = 'IDS' | 'CARDS' | 'CAR_DOCS';
+type WalletPocketId = 'IDS' | 'CARDS' | 'CAR_DOCS' | 'USD_CARD' | 'DUTY' | 'RECORDS' | 'KARMA' | 'BADGES';
 
 const BANK_CARD_OPTIONS: Array<{
   bankName: string;
@@ -31,6 +34,39 @@ const BANK_CARD_OPTIONS: Array<{
 ];
 
 export const MAX_WALLET_DEBIT_CARDS = 2;
+
+export const THIRTY_BADGES: Array<{ id: string; icon: string; name: string; goal: string }> = [
+  { id: 'first_fare', icon: '🚌', name: 'First Fare', goal: 'Complete your first passenger drop-off' },
+  { id: 'first_1m_ngn', icon: '💰', name: 'First ₦1M', goal: 'Reach ₦1,000,000 total wealth' },
+  { id: 'first_10m_ngn', icon: '💵', name: '₦10M Hustler', goal: 'Reach ₦10,000,000 net worth' },
+  { id: 'first_100m_ngn', icon: '🏦', name: '₦100M Oga', goal: 'Reach ₦100,000,000 net worth' },
+  { id: 'first_1b_ngn', icon: '💎', name: 'Naira Billionaire', goal: 'Reach ₦1 Billion net worth' },
+  { id: 'first_10b_ipo', icon: '📈', name: 'IPO Ready', goal: 'Reach ₦10B company valuation' },
+  { id: 'first_50b_bangote', icon: '👑', name: 'Bangote Peer', goal: 'Reach ₦50B clean bank wealth' },
+  { id: 'first_1k_usd', icon: '💲', name: 'First $1K', goal: 'Hold $1,000+ USD/crypto value' },
+  { id: 'first_100k_usd', icon: '💵', name: '$100K Trader', goal: 'Trade $100,000+ volume' },
+  { id: 'first_1m_usd', icon: '🌐', name: 'First $1M', goal: 'Reach $1,000,000 total net worth' },
+  { id: 'nin_verified', icon: '🪪', name: 'NIN Verified', goal: 'Enroll your NIMC National ID' },
+  { id: 'licensed_driver', icon: '🚦', name: 'FRSC Licensed', goal: 'Obtain your Driver License' },
+  { id: 'bank_card_holder', icon: '💳', name: 'Carded', goal: 'Hold a bank debit card in Wallet' },
+  { id: 'dual_banker', icon: '🏛️', name: 'Dual Banker', goal: 'Hold max 2 bank debit cards' },
+  { id: 'fleet_owner', icon: '🚐', name: 'Fleet Starter', goal: 'Own 2+ vehicles in Lagos' },
+  { id: 'auto_mogul', icon: '🏎️', name: 'Car Collector', goal: 'Own 5+ vehicles' },
+  { id: 'island_cross', icon: '🌉', name: 'Lagoon Crosser', goal: 'Cross Third Mainland Bridge' },
+  { id: 'street_cred_50', icon: '⭐', name: 'Street Known', goal: 'Reach 50 Street Cred' },
+  { id: 'street_cred_200', icon: '🔥', name: 'Lagos Legend', goal: 'Reach 200 Street Cred' },
+  { id: 'clean_citizen', icon: '🕊️', name: 'Model Citizen', goal: 'Reach +60 Civic Karma' },
+  { id: 'home_owner', icon: '🏠', name: 'Keyholder', goal: 'Upgrade beyond starter room' },
+  { id: 'solar_king', icon: '☀️', name: 'No NEPA Needed', goal: 'Install Solar & Inverter power' },
+  { id: 'moonlink_boss', icon: '🛰️', name: 'Moonlink Boss', goal: 'Install Moonlink satellite dish' },
+  { id: 'gym_rat', icon: '💪', name: 'IronForge Regular', goal: 'Hit 50+ Max Energy at the gym' },
+  { id: 'nt5_trader', icon: '📊', name: 'NT5 Operator', goal: 'Open your first NT5 Forex/Metals trade' },
+  { id: 'wire_20k', icon: '🕶️', name: 'Cole Associate', goal: 'Hit $20k Wire Cole deal milestone' },
+  { id: 'btc_miner', icon: '⛏️', name: 'BTC Miner', goal: 'Unlock crypto mining rig setup' },
+  { id: 'creator_plus', icon: '🎥', name: 'Creator+', goal: 'Post your first YTube stream' },
+  { id: 'duty_officer', icon: '🛡️', name: 'Public Servant', goal: 'Go on LASTMA or Police duty' },
+  { id: 'forbii_ranked', icon: '🏆', name: 'Forbii Ranked', goal: 'Enter the Forbii Richest List' },
+];
 
 function makePlateNumber(vehicleId: string, idx: number): string {
   let h = 2166136261;
@@ -56,6 +92,9 @@ export interface WalletModalProps {
   ownedVehicles: string[];
   selectedVehicleId: string;
   vehicleMaintenance?: Record<string, VehicleMaintenanceState>;
+  karmaScore?: number;
+  bankStanding?: 'CLEAN' | 'UNDER_REVIEW' | 'FLAGGED_OR_FROZEN';
+  dutyRole?: 'NONE' | 'LASTMA' | 'POLICE';
   onIssueDebitCard?: (bankName: string, network: WalletDebitCard['network'], colorHex: string) => { ok: boolean; msg: string };
   onToggleFreezeCard?: (cardId: string) => void;
   onRemoveDebitCard?: (cardId: string) => void;
@@ -74,6 +113,9 @@ export const WalletModal: React.FC<WalletModalProps> = ({
   ownedVehicles,
   selectedVehicleId,
   vehicleMaintenance = {},
+  karmaScore = 10,
+  bankStanding = 'CLEAN',
+  dutyRole = 'NONE',
   onIssueDebitCard,
   onToggleFreezeCard,
   onRemoveDebitCard,
@@ -89,7 +131,44 @@ export const WalletModal: React.FC<WalletModalProps> = ({
   const islandPass = civilRegistry?.islandWorkPass || null;
 
   const uniqueOwned = Array.from(new Set(ownedVehicles.length > 0 ? ownedVehicles : [selectedVehicleId]));
-  const docCount = (nin ? 1 : 0) + (driverLicense ? 1 : 0) + (islandPass ? 1 : 0);
+  const totalWorth = walletNaira + bankBalanceNaira;
+  const residAge = 21 + Math.floor(dayNumber / 365);
+
+  const unlockedBadgeIds = new Set<string>();
+  if (totalWorth >= 1_000_000) unlockedBadgeIds.add('first_1m_ngn');
+  if (totalWorth >= 10_000_000) unlockedBadgeIds.add('first_10m_ngn');
+  if (totalWorth >= 100_000_000) unlockedBadgeIds.add('first_100m_ngn');
+  if (totalWorth >= 1_000_000_000) unlockedBadgeIds.add('first_1b_ngn');
+  if (totalWorth >= 10_000_000_000) unlockedBadgeIds.add('first_10b_ipo');
+  if (totalWorth >= 50_000_000_000) unlockedBadgeIds.add('first_50b_bangote');
+  if (totalWorth >= 1_600_000) unlockedBadgeIds.add('first_1k_usd');
+  if (totalWorth >= 1_600_000_000) unlockedBadgeIds.add('first_1m_usd');
+  if (nin) unlockedBadgeIds.add('nin_verified');
+  if (driverLicense) unlockedBadgeIds.add('licensed_driver');
+  if (debitCards.length >= 1) unlockedBadgeIds.add('bank_card_holder');
+  if (debitCards.length >= 2) unlockedBadgeIds.add('dual_banker');
+  if (uniqueOwned.length >= 2) unlockedBadgeIds.add('fleet_owner');
+  if (uniqueOwned.length >= 5) unlockedBadgeIds.add('auto_mogul');
+  if (karmaScore >= 60) unlockedBadgeIds.add('clean_citizen');
+  if (dutyRole !== 'NONE') unlockedBadgeIds.add('duty_officer');
+
+  const pockets: Array<{ id: WalletPocketId; label: string; icon: React.ReactNode }> = [
+    { id: 'IDS', label: '1. IDs', icon: <IdCard className="w-3.5 h-3.5" /> },
+    { id: 'CARDS', label: `2. Cards (${debitCards.length}/2)`, icon: <CreditCard className="w-3.5 h-3.5" /> },
+    { id: 'CAR_DOCS', label: '3. Car Docs', icon: <FileText className="w-3.5 h-3.5" /> },
+    { id: 'USD_CARD', label: '4. USD Card', icon: <CreditCard className="w-3.5 h-3.5" /> },
+    { id: 'DUTY', label: '5. Duty ID', icon: <Shield className="w-3.5 h-3.5" /> },
+    { id: 'RECORDS', label: '6. Records', icon: <UserCheck className="w-3.5 h-3.5" /> },
+    { id: 'KARMA', label: '7. Karma', icon: <ShieldCheck className="w-3.5 h-3.5" /> },
+    { id: 'BADGES', label: `8. Badges (${unlockedBadgeIds.size}/30)`, icon: <Award className="w-3.5 h-3.5" /> },
+  ];
+
+  const karmaLabel =
+    karmaScore >= 60
+      ? 'Respected Lagos Tycoon / Model Citizen'
+      : karmaScore <= -40
+      ? 'Notorious Street Kingpin'
+      : 'Everyday Lagos Hustler';
 
   return (
     <div className="fixed inset-0 z-[130] bg-black/80 backdrop-blur-md flex items-center justify-center p-2.5 sm:p-4">
@@ -102,10 +181,10 @@ export const WalletModal: React.FC<WalletModalProps> = ({
             </div>
             <div className="min-w-0">
               <h2 className="text-sm sm:text-base font-black tracking-wide text-white truncate">
-                DRIVER LEATHER WALLET
+                NAIJAID &amp; 8-POCKET WALLET
               </h2>
               <p className="text-[11px] font-mono text-stone-400 truncate">
-                Cash ₦{walletNaira.toLocaleString()} · Bank ₦{bankBalanceNaira.toLocaleString()} · Cards {debitCards.length}/{MAX_WALLET_DEBIT_CARDS}
+                {playerName} · Age {residAge} (Day {dayNumber}) · Cash ₦{walletNaira.toLocaleString()} · Bank ₦{bankBalanceNaira.toLocaleString()}
               </p>
             </div>
           </div>
@@ -119,53 +198,26 @@ export const WalletModal: React.FC<WalletModalProps> = ({
           </button>
         </div>
 
-        {/* Pocket Tabs (Just like the Bag) */}
-        <div className="px-3 py-2 bg-stone-900/70 border-b border-white/10 grid grid-cols-3 gap-1.5">
-          <button
-            type="button"
-            onClick={() => {
-              setActivePocket('IDS');
-              setFeedback(null);
-            }}
-            className={`py-2 px-2 rounded-xl text-[11px] font-black flex items-center justify-center gap-1.5 transition cursor-pointer ${
-              activePocket === 'IDS'
-                ? 'bg-amber-400 text-stone-950 shadow'
-                : 'bg-stone-900 text-stone-300 hover:bg-stone-800 border border-white/5'
-            }`}
-          >
-            <IdCard className="w-3.5 h-3.5 shrink-0" />
-            <span>IDs &amp; License ({docCount})</span>
-          </button>
-          <button
-            type="button"
-            onClick={() => {
-              setActivePocket('CARDS');
-              setFeedback(null);
-            }}
-            className={`py-2 px-2 rounded-xl text-[11px] font-black flex items-center justify-center gap-1.5 transition cursor-pointer ${
-              activePocket === 'CARDS'
-                ? 'bg-emerald-400 text-stone-950 shadow'
-                : 'bg-stone-900 text-stone-300 hover:bg-stone-800 border border-white/5'
-            }`}
-          >
-            <CreditCard className="w-3.5 h-3.5 shrink-0" />
-            <span>Debit Cards ({debitCards.length}/{MAX_WALLET_DEBIT_CARDS})</span>
-          </button>
-          <button
-            type="button"
-            onClick={() => {
-              setActivePocket('CAR_DOCS');
-              setFeedback(null);
-            }}
-            className={`py-2 px-2 rounded-xl text-[11px] font-black flex items-center justify-center gap-1.5 transition cursor-pointer ${
-              activePocket === 'CAR_DOCS'
-                ? 'bg-sky-400 text-stone-950 shadow'
-                : 'bg-stone-900 text-stone-300 hover:bg-stone-800 border border-white/5'
-            }`}
-          >
-            <FileText className="w-3.5 h-3.5 shrink-0" />
-            <span>Car Docs ({uniqueOwned.length})</span>
-          </button>
+        {/* 8 Compartment Tabs */}
+        <div className="px-3 py-2 bg-stone-900/70 border-b border-white/10 grid grid-cols-4 gap-1.5">
+          {pockets.map((p) => (
+            <button
+              key={p.id}
+              type="button"
+              onClick={() => {
+                setActivePocket(p.id);
+                setFeedback(null);
+              }}
+              className={`py-1.5 px-1.5 rounded-xl text-[10px] font-black flex items-center justify-center gap-1 transition cursor-pointer truncate ${
+                activePocket === p.id
+                  ? 'bg-amber-400 text-stone-950 shadow'
+                  : 'bg-stone-900 text-stone-300 hover:bg-stone-800 border border-white/5'
+              }`}
+            >
+              {p.icon}
+              <span className="truncate">{p.label}</span>
+            </button>
+          ))}
         </div>
 
         {/* Content */}
@@ -176,61 +228,31 @@ export const WalletModal: React.FC<WalletModalProps> = ({
             </div>
           )}
 
-          {/* POCKET 1: NIN & DRIVER'S LICENSE */}
+          {/* 1. NIN & DRIVER'S LICENSE */}
           {activePocket === 'IDS' && (
             <div className="space-y-3">
-              {/* NIN Card */}
               <div className="rounded-2xl border border-emerald-400/35 bg-gradient-to-br from-emerald-950/60 via-stone-900 to-stone-950 p-3.5 space-y-2">
                 <div className="flex items-center justify-between gap-2">
                   <div className="flex items-center gap-2">
                     <ShieldCheck className="w-4 h-4 text-emerald-400" />
-                    <span className="text-xs font-black tracking-wide text-emerald-300 uppercase">
-                      NIMC National ID (NIN)
-                    </span>
+                    <span className="text-xs font-black tracking-wide text-emerald-300 uppercase">NIMC / LASRRA Smart ID (NIN)</span>
                   </div>
-                  <span
-                    className={`px-2 py-0.5 rounded-full text-[10px] font-mono font-bold ${
-                      nin
-                        ? 'bg-emerald-500/20 text-emerald-300 border border-emerald-400/40'
-                        : 'bg-rose-500/20 text-rose-300 border border-rose-400/40'
-                    }`}
-                  >
+                  <span className={`px-2 py-0.5 rounded-full text-[10px] font-mono font-bold ${nin ? 'bg-emerald-500/20 text-emerald-300 border border-emerald-400/40' : 'bg-rose-500/20 text-rose-300 border border-rose-400/40'}`}>
                     {nin ? 'VERIFIED' : 'NOT ENROLLED'}
                   </span>
                 </div>
                 {nin ? (
                   <div className="grid grid-cols-2 gap-2 text-xs font-mono pt-1">
-                    <div>
-                      <div className="text-[10px] text-stone-400">HOLDER</div>
-                      <div className="font-bold text-white">{nin.holderName || playerName}</div>
-                    </div>
-                    <div>
-                      <div className="text-[10px] text-stone-400">NIN NUMBER</div>
-                      <div className="font-bold text-emerald-300">{nin.docNumber}</div>
-                    </div>
-                    <div>
-                      <div className="text-[10px] text-stone-400">ISSUED</div>
-                      <div className="text-stone-200">Day {nin.issuedDay}</div>
-                    </div>
-                    <div>
-                      <div className="text-[10px] text-stone-400">STATUS</div>
-                      <div className="text-emerald-300">Lifetime Valid</div>
-                    </div>
+                    <div><div className="text-[10px] text-stone-400">HOLDER</div><div className="font-bold text-white">{nin.holderName || playerName}</div></div>
+                    <div><div className="text-[10px] text-stone-400">NIN NUMBER</div><div className="font-bold text-emerald-300">{nin.docNumber}</div></div>
+                    <div><div className="text-[10px] text-stone-400">ISSUED</div><div className="text-stone-200">Day {nin.issuedDay}</div></div>
+                    <div><div className="text-[10px] text-stone-400">STATUS</div><div className="text-emerald-300">Lifetime Valid</div></div>
                   </div>
                 ) : (
                   <div className="flex items-center justify-between gap-2 pt-1">
-                    <p className="text-xs text-stone-300">
-                      Enroll your NIN at the Civil Registry to unlock banking, loans &amp; corporate registration.
-                    </p>
+                    <p className="text-xs text-stone-300">Enroll your NIN at Civil Registry for banking &amp; corporate registration.</p>
                     {onOpenCivilRegistry && (
-                      <button
-                        type="button"
-                        onClick={() => {
-                          onClose();
-                          onOpenCivilRegistry();
-                        }}
-                        className="px-2.5 py-1.5 rounded-xl bg-emerald-400 hover:bg-emerald-300 text-stone-950 font-black text-[11px] shrink-0 cursor-pointer"
-                      >
+                      <button type="button" onClick={() => { onClose(); onOpenCivilRegistry(); }} className="px-2.5 py-1.5 rounded-xl bg-emerald-400 text-stone-950 font-black text-[11px] shrink-0 cursor-pointer">
                         Go to Registry
                       </button>
                     )}
@@ -238,70 +260,25 @@ export const WalletModal: React.FC<WalletModalProps> = ({
                 )}
               </div>
 
-              {/* Driver's License Card */}
               <div className="rounded-2xl border border-amber-400/35 bg-gradient-to-br from-amber-950/50 via-stone-900 to-stone-950 p-3.5 space-y-2">
                 <div className="flex items-center justify-between gap-2">
                   <div className="flex items-center gap-2">
                     <IdCard className="w-4 h-4 text-amber-400" />
-                    <span className="text-xs font-black tracking-wide text-amber-300 uppercase">
-                      FRSC Driver&apos;s License
-                    </span>
+                    <span className="text-xs font-black tracking-wide text-amber-300 uppercase">FRSC Driver&apos;s License</span>
                   </div>
-                  <span
-                    className={`px-2 py-0.5 rounded-full text-[10px] font-mono font-bold ${
-                      driverLicense
-                        ? driverLicense.expiresDay !== null && driverLicense.expiresDay < dayNumber
-                          ? 'bg-rose-500/20 text-rose-300 border border-rose-400/40'
-                          : 'bg-amber-500/20 text-amber-300 border border-amber-400/40'
-                        : 'bg-rose-500/20 text-rose-300 border border-rose-400/40'
-                    }`}
-                  >
-                    {driverLicense
-                      ? driverLicense.expiresDay !== null && driverLicense.expiresDay < dayNumber
-                        ? 'EXPIRED'
-                        : 'ACTIVE'
-                      : 'MISSING'}
+                  <span className={`px-2 py-0.5 rounded-full text-[10px] font-mono font-bold ${driverLicense ? 'bg-amber-500/20 text-amber-300 border border-amber-400/40' : 'bg-rose-500/20 text-rose-300 border border-rose-400/40'}`}>
+                    {driverLicense ? 'ACTIVE' : 'MISSING'}
                   </span>
                 </div>
                 {driverLicense ? (
                   <div className="grid grid-cols-2 gap-2 text-xs font-mono pt-1">
-                    <div>
-                      <div className="text-[10px] text-stone-400">DRIVER</div>
-                      <div className="font-bold text-white">{driverLicense.holderName || playerName}</div>
-                    </div>
-                    <div>
-                      <div className="text-[10px] text-stone-400">LICENSE NO.</div>
-                      <div className="font-bold text-amber-300">{driverLicense.docNumber}</div>
-                    </div>
-                    <div>
-                      <div className="text-[10px] text-stone-400">CLASS</div>
-                      <div className="text-stone-200">{driverLicense.classOrCategory || 'CLASS D (COMMERCIAL)'}</div>
-                    </div>
-                    <div>
-                      <div className="text-[10px] text-stone-400">EXPIRES</div>
-                      <div className="text-stone-200">
-                        {driverLicense.expiresDay ? `Day ${driverLicense.expiresDay}` : 'Permanent'}
-                      </div>
-                    </div>
+                    <div><div className="text-[10px] text-stone-400">DRIVER</div><div className="font-bold text-white">{driverLicense.holderName || playerName}</div></div>
+                    <div><div className="text-[10px] text-stone-400">LICENSE NO.</div><div className="font-bold text-amber-300">{driverLicense.docNumber}</div></div>
+                    <div><div className="text-[10px] text-stone-400">CLASS</div><div className="text-stone-200">{driverLicense.classOrCategory || 'CLASS D (COMMERCIAL)'}</div></div>
+                    <div><div className="text-[10px] text-stone-400">EXPIRES</div><div className="text-stone-200">{driverLicense.expiresDay ? `Day ${driverLicense.expiresDay}` : 'Permanent'}</div></div>
                   </div>
                 ) : (
-                  <div className="flex items-center justify-between gap-2 pt-1">
-                    <p className="text-xs text-stone-300">
-                      Get your FRSC Driver&apos;s License at Civil Registry to avoid LASTMA/Police impound fines!
-                    </p>
-                    {onOpenCivilRegistry && (
-                      <button
-                        type="button"
-                        onClick={() => {
-                          onClose();
-                          onOpenCivilRegistry();
-                        }}
-                        className="px-2.5 py-1.5 rounded-xl bg-amber-400 hover:bg-amber-300 text-stone-950 font-black text-[11px] shrink-0 cursor-pointer"
-                      >
-                        Get License
-                      </button>
-                    )}
-                  </div>
+                  <p className="text-xs text-stone-300 pt-1">Get your FRSC Driver&apos;s License at Civil Registry to avoid LASTMA/Police fines.</p>
                 )}
               </div>
 
@@ -309,9 +286,7 @@ export const WalletModal: React.FC<WalletModalProps> = ({
                 <div className="rounded-2xl border border-sky-400/30 bg-sky-950/30 p-3 flex items-center justify-between text-xs font-mono">
                   <div>
                     <div className="font-black text-sky-300">ISLAND COMMERCIAL WORK PASS</div>
-                    <div className="text-stone-300 text-[11px]">
-                      {islandPass.docNumber} · Expires Day {islandPass.expiresDay ?? 'Never'}
-                    </div>
+                    <div className="text-stone-300 text-[11px]">{islandPass.docNumber} · Expires Day {islandPass.expiresDay ?? 'Never'}</div>
                   </div>
                   <CheckCircle2 className="w-4 h-4 text-sky-400 shrink-0" />
                 </div>
@@ -319,110 +294,55 @@ export const WalletModal: React.FC<WalletModalProps> = ({
             </div>
           )}
 
-          {/* POCKET 2: BANK DEBIT CARDS (MAX 2) */}
+          {/* 2. BANK DEBIT CARDS (MAX 2) */}
           {activePocket === 'CARDS' && (
             <div className="space-y-3">
               <div className="flex items-center justify-between text-xs font-mono text-stone-300 bg-stone-900/80 border border-white/10 rounded-xl px-3 py-2">
                 <span>Linked Bank Debit Cards</span>
-                <span className="font-black text-emerald-300">
-                  {debitCards.length} / {MAX_WALLET_DEBIT_CARDS} SLOTS USED
-                </span>
+                <span className="font-black text-emerald-300">{debitCards.length} / {MAX_WALLET_DEBIT_CARDS} SLOTS USED</span>
               </div>
-
               {debitCards.length === 0 ? (
                 <div className="rounded-2xl border border-dashed border-stone-700 bg-stone-900/40 p-4 text-center text-xs text-stone-400">
-                  No bank debit cards in your wallet yet. Issue up to 2 bank cards below to pay at POS terminals &amp; ATMs.
+                  No bank debit cards in your wallet yet. Issue up to 2 cards below.
                 </div>
               ) : (
                 <div className="grid grid-cols-1 sm:grid-cols-2 gap-3">
                   {debitCards.map((card) => (
-                    <div
-                      key={card.id}
-                      style={{ background: `linear-gradient(135deg, ${card.colorHex}dd, #09090b)` }}
-                      className="rounded-2xl border border-white/20 p-3.5 shadow-xl flex flex-col justify-between min-h-[145px] relative overflow-hidden"
-                    >
+                    <div key={card.id} style={{ background: `linear-gradient(135deg, ${card.colorHex}dd, #09090b)` }} className="rounded-2xl border border-white/20 p-3.5 shadow-xl flex flex-col justify-between min-h-[140px]">
                       <div className="flex items-center justify-between gap-2">
-                        <span className="text-xs font-black tracking-wide text-white uppercase">
-                          {card.bankName}
-                        </span>
-                        <span className="px-2 py-0.5 rounded bg-black/35 text-[10px] font-mono font-bold text-amber-200">
-                          {card.network}
-                        </span>
+                        <span className="text-xs font-black text-white uppercase">{card.bankName}</span>
+                        <span className="px-2 py-0.5 rounded bg-black/35 text-[10px] font-mono font-bold text-amber-200">{card.network}</span>
                       </div>
-                      <div className="my-2 font-mono text-sm tracking-widest font-bold text-white">
-                        •••• •••• •••• {card.last4}
-                      </div>
+                      <div className="my-2 font-mono text-sm tracking-widest font-bold text-white">•••• •••• •••• {card.last4}</div>
                       <div className="flex items-end justify-between gap-2 text-[10px] font-mono text-stone-200">
-                        <div>
-                          <div className="text-stone-300/70">CARDHOLDER</div>
-                          <div className="font-bold uppercase truncate max-w-[115px]">{card.holderName}</div>
-                        </div>
-                        <div>
-                          <div className="text-stone-300/70">EXP</div>
-                          <div className="font-bold">{card.expiryLabel}</div>
-                        </div>
+                        <div><div className="text-stone-300/70">HOLDER</div><div className="font-bold uppercase truncate max-w-[110px]">{card.holderName}</div></div>
+                        <div><div className="text-stone-300/70">EXP</div><div className="font-bold">{card.expiryLabel}</div></div>
                         <div className="flex items-center gap-1">
                           {onToggleFreezeCard && (
-                            <button
-                              type="button"
-                              onClick={() => onToggleFreezeCard(card.id)}
-                              className="p-1.5 rounded-lg bg-black/40 hover:bg-black/65 text-white cursor-pointer"
-                              title={card.frozen ? 'Unfreeze Card' : 'Freeze Card'}
-                            >
+                            <button type="button" onClick={() => onToggleFreezeCard(card.id)} className="p-1.5 rounded-lg bg-black/40 text-white cursor-pointer">
                               {card.frozen ? <Lock className="w-3.5 h-3.5 text-rose-300" /> : <Unlock className="w-3.5 h-3.5 text-emerald-300" />}
                             </button>
                           )}
                           {onRemoveDebitCard && (
-                            <button
-                              type="button"
-                              onClick={() => onRemoveDebitCard(card.id)}
-                              className="p-1.5 rounded-lg bg-black/40 hover:bg-rose-600/80 text-white cursor-pointer"
-                              title="Remove Card from Wallet"
-                            >
+                            <button type="button" onClick={() => onRemoveDebitCard(card.id)} className="p-1.5 rounded-lg bg-black/40 hover:bg-rose-600/80 text-white cursor-pointer">
                               <Trash2 className="w-3.5 h-3.5" />
                             </button>
                           )}
                         </div>
                       </div>
-                      {card.frozen && (
-                        <div className="mt-1.5 text-[10px] font-mono font-bold text-rose-200 bg-rose-950/80 rounded px-2 py-0.5 text-center">
-                          CARD FROZEN
-                        </div>
-                      )}
                     </div>
                   ))}
                 </div>
               )}
-
-              {/* Issue New Debit Card (up to 2 max) */}
               {debitCards.length < MAX_WALLET_DEBIT_CARDS && onIssueDebitCard && (
                 <div className="rounded-2xl border border-emerald-400/25 bg-stone-900/70 p-3 space-y-2">
-                  <div className="text-[11px] font-black text-emerald-300 uppercase">
-                    Issue New Bank Debit Card (₦1,500 Card Fee · Max 2)
-                  </div>
+                  <div className="text-[11px] font-black text-emerald-300 uppercase">Issue Bank Debit Card (₦1,500 Fee · Max 2)</div>
                   <div className="grid grid-cols-1 sm:grid-cols-2 gap-2">
                     {BANK_CARD_OPTIONS.map((opt) => {
-                      const alreadyHasBank = debitCards.some((c) => c.bankName === opt.bankName);
+                      const alreadyHas = debitCards.some((c) => c.bankName === opt.bankName);
                       return (
-                        <button
-                          key={opt.bankName}
-                          type="button"
-                          disabled={alreadyHasBank}
-                          onClick={() => {
-                            const res = onIssueDebitCard(opt.bankName, opt.network, opt.colorHex);
-                            setFeedback(res.msg);
-                            if (res.ok) soundEngine.playCoin();
-                          }}
-                          className={`px-3 py-2 rounded-xl border text-left flex items-center justify-between gap-2 text-xs font-bold transition ${
-                            alreadyHasBank
-                              ? 'bg-stone-900/40 border-stone-800 text-stone-500 cursor-not-allowed'
-                              : 'bg-stone-950 hover:bg-stone-800 border-white/10 text-white cursor-pointer'
-                          }`}
-                        >
-                          <div className="min-w-0">
-                            <div className="truncate">{opt.bankName}</div>
-                            <div className="text-[10px] font-mono text-stone-400">{opt.network} Debit</div>
-                          </div>
+                        <button key={opt.bankName} type="button" disabled={alreadyHas} onClick={() => { const res = onIssueDebitCard(opt.bankName, opt.network, opt.colorHex); setFeedback(res.msg); if (res.ok) soundEngine.playCoin(); }} className={`px-3 py-2 rounded-xl border text-left flex items-center justify-between gap-2 text-xs font-bold ${alreadyHas ? 'bg-stone-900/40 border-stone-800 text-stone-500 cursor-not-allowed' : 'bg-stone-950 hover:bg-stone-800 border-white/10 text-white cursor-pointer'}`}>
+                          <div><div>{opt.bankName}</div><div className="text-[10px] font-mono text-stone-400">{opt.network} Debit</div></div>
                           <Plus className="w-4 h-4 text-emerald-400 shrink-0" />
                         </button>
                       );
@@ -433,56 +353,108 @@ export const WalletModal: React.FC<WalletModalProps> = ({
             </div>
           )}
 
-          {/* POCKET 3: CAR DOCUMENTS */}
+          {/* 3. CAR DOCUMENTS */}
           {activePocket === 'CAR_DOCS' && (
             <div className="space-y-2.5">
               {uniqueOwned.map((vehId, idx) => {
                 const spec = DEALERSHIP_VEHICLE_MAP[vehId];
                 const maint = vehicleMaintenance[vehId];
                 const plate = makePlateNumber(vehId, idx);
-                const isEquipped = vehId === selectedVehicleId;
-                const isKnocked = Boolean(maint?.engineKnocked);
                 return (
-                  <div
-                    key={vehId}
-                    className={`rounded-2xl border p-3.5 space-y-2 ${
-                      isEquipped
-                        ? 'border-sky-400/50 bg-sky-950/25'
-                        : 'border-white/10 bg-stone-900/60'
-                    }`}
-                  >
+                  <div key={vehId} className={`rounded-2xl border p-3.5 space-y-2 ${vehId === selectedVehicleId ? 'border-sky-400/50 bg-sky-950/25' : 'border-white/10 bg-stone-900/60'}`}>
                     <div className="flex items-center justify-between gap-2">
                       <div className="flex items-center gap-2 min-w-0">
                         <Car className="w-4 h-4 text-sky-400 shrink-0" />
-                        <span className="text-xs font-black text-white truncate">
-                          {spec?.name || vehId}
-                        </span>
-                        {isEquipped && (
-                          <span className="px-1.5 py-0.5 rounded bg-sky-500/20 border border-sky-400/40 text-[9px] font-mono font-bold text-sky-300">
-                            DRIVING
-                          </span>
-                        )}
+                        <span className="text-xs font-black text-white truncate">{spec?.name || vehId}</span>
                       </div>
-                      <span className="px-2 py-0.5 rounded bg-white text-stone-950 font-mono font-black text-[10px] border border-blue-600 shrink-0">
-                        {plate}
-                      </span>
+                      <span className="px-2 py-0.5 rounded bg-white text-stone-950 font-mono font-black text-[10px] border border-blue-600 shrink-0">{plate}</span>
                     </div>
-                    <div className="grid grid-cols-2 sm:grid-cols-3 gap-2 text-[11px] font-mono">
-                      <div>
-                        <div className="text-[9.5px] text-stone-400">PROOF OF OWNERSHIP</div>
-                        <div className="text-emerald-300 font-bold truncate">{playerName}</div>
-                      </div>
-                      <div>
-                        <div className="text-[9.5px] text-stone-400">ROAD WORTHINESS</div>
-                        <div className={isKnocked ? 'text-rose-400 font-bold' : 'text-emerald-300 font-bold'}>
-                          {isKnocked ? 'FAILED (ENGINE)' : 'CERTIFIED OK'}
-                        </div>
-                      </div>
-                      <div>
-                        <div className="text-[9.5px] text-stone-400">INSURANCE / HACKNEY</div>
-                        <div className="text-sky-300 font-bold">Valid · Day {dayNumber + 30}</div>
-                      </div>
+                    <div className="grid grid-cols-3 gap-2 text-[10.5px] font-mono">
+                      <div><div className="text-stone-400">OWNER</div><div className="text-emerald-300 font-bold truncate">{playerName}</div></div>
+                      <div><div className="text-stone-400">ROADWORTHY</div><div className={maint?.engineKnocked ? 'text-rose-400 font-bold' : 'text-emerald-300 font-bold'}>{maint?.engineKnocked ? 'FAILED' : 'OK'}</div></div>
+                      <div><div className="text-stone-400">INSURANCE</div><div className="text-sky-300 font-bold">Day {dayNumber + 30}</div></div>
                     </div>
+                  </div>
+                );
+              })}
+            </div>
+          )}
+
+          {/* 4. USD VIRTUAL CARD */}
+          {activePocket === 'USD_CARD' && (
+            <div className="rounded-2xl border border-indigo-400/40 bg-gradient-to-br from-indigo-950 via-slate-900 to-stone-950 p-4 space-y-2">
+              <div className="flex items-center justify-between">
+                <span className="text-xs font-black text-indigo-300 uppercase">NT5 / Ramazon USD Virtual Card</span>
+                <span className="px-2 py-0.5 rounded bg-indigo-500/20 text-indigo-200 text-[10px] font-mono font-bold">VISA USD</span>
+              </div>
+              <div className="font-mono text-base font-bold tracking-widest text-white">4111 •••• •••• 9042</div>
+              <div className="text-xs font-mono text-stone-300">Linked to EyePed Pro NT5 Trading Terminal &amp; Ramazon Orders.</div>
+            </div>
+          )}
+
+          {/* 5. DUTY WARRANT CARD */}
+          {activePocket === 'DUTY' && (
+            <div className="rounded-2xl border border-cyan-400/35 bg-stone-900/80 p-4 space-y-2 text-xs font-mono">
+              <div className="flex items-center gap-2 text-cyan-300 font-black uppercase">
+                <Shield className="w-4 h-4" />
+                <span>Public Service Duty Warrant</span>
+              </div>
+              <div className="text-stone-200">
+                Current Role: <strong className="text-white">{dutyRole === 'NONE' ? 'Civilian Driver' : dutyRole === 'LASTMA' ? '[LASTMA] Traffic Officer' : '[POLICE] Checkpoint Officer'}</strong>
+              </div>
+              <div className="text-stone-400">Sign on duty at Zone 2 Police / LASTMA HQ to activate your official warrant badge.</div>
+            </div>
+          )}
+
+          {/* 6. OFFICIAL RECORDS */}
+          {activePocket === 'RECORDS' && (
+            <div className="space-y-2 text-xs font-mono">
+              <div className="p-3 rounded-xl bg-stone-900 border border-white/10">
+                <div className="text-amber-300 font-black">ORIGIN STATUS</div>
+                <div className="text-stone-300">Ex-Convict (Sentence Served — Starting Fresh)</div>
+              </div>
+              <div className="p-3 rounded-xl bg-stone-900 border border-white/10 flex items-center justify-between">
+                <div>
+                  <div className="text-emerald-300 font-black">BANK COMPLIANCE STANDING</div>
+                  <div className="text-stone-300">Required CLEAN for ₦50B Bangote unlock</div>
+                </div>
+                <span className={`px-2 py-0.5 rounded font-black text-[10px] ${bankStanding === 'CLEAN' ? 'bg-emerald-500/20 text-emerald-300' : 'bg-rose-500/20 text-rose-300'}`}>
+                  {bankStanding}
+                </span>
+              </div>
+            </div>
+          )}
+
+          {/* 7. KARMA METER */}
+          {activePocket === 'KARMA' && (
+            <div className="rounded-2xl border border-white/10 bg-stone-900/80 p-4 space-y-3">
+              <div className="flex items-center justify-between text-xs font-mono">
+                <span className="text-stone-400">CIVIC KARMA (-100 to +100)</span>
+                <span className="font-black text-amber-300">{karmaScore >= 0 ? `+${karmaScore}` : karmaScore}</span>
+              </div>
+              <div className="w-full h-3 rounded-full bg-stone-800 overflow-hidden relative">
+                <div
+                  className={`h-full transition-all ${karmaScore >= 0 ? 'bg-emerald-400' : 'bg-rose-500'}`}
+                  style={{ width: `${Math.max(4, Math.min(100, (karmaScore + 100) / 2))}%` }}
+                />
+              </div>
+              <div className="text-sm font-black text-white text-center">{karmaLabel}</div>
+            </div>
+          )}
+
+          {/* 8. 30 EARNABLE BADGES */}
+          {activePocket === 'BADGES' && (
+            <div className="grid grid-cols-2 sm:grid-cols-3 gap-2">
+              {THIRTY_BADGES.map((b) => {
+                const earned = unlockedBadgeIds.has(b.id);
+                return (
+                  <div key={b.id} className={`p-2.5 rounded-xl border text-left ${earned ? 'bg-amber-950/35 border-amber-400/50' : 'bg-stone-900/50 border-white/5 opacity-60'}`}>
+                    <div className="flex items-center justify-between">
+                      <span className="text-base">{b.icon}</span>
+                      {earned && <CheckCircle2 className="w-3.5 h-3.5 text-amber-400" />}
+                    </div>
+                    <div className="text-[11px] font-black text-white mt-1 truncate">{b.name}</div>
+                    <div className="text-[9.5px] text-stone-400 leading-tight mt-0.5">{b.goal}</div>
                   </div>
                 );
               })}

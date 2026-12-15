@@ -16553,6 +16553,11 @@ export default function App() {
       }
 
       const currentDay = saveData.dayNumber || gameState.dayNumber || 1;
+      const curYear = Math.floor((currentDay - 1) / 365);
+      const voyagesThisYear = existingVoyages.filter((v) => Math.floor(((v.dispatchedDay || 1) - 1) / 365) === curYear).length;
+      if (voyagesThisYear >= 2) {
+        return { ok: false, msg: 'Annual shipping quota reached: max 2 ship voyages per year (6 months per trip)!' };
+      }
       const nextWallet = params.payFrom === 'WALLET' ? walletNaira - totalDebit : walletNaira;
       const nextBank = params.payFrom === 'BANK' ? bankBalanceNaira - totalDebit : bankBalanceNaira;
       const voyage: FreightVoyageOrder = {
@@ -16567,7 +16572,7 @@ export default function App() {
         portFeePaidNaira,
         expectedRevenueNaira,
         dispatchedDay: currentDay,
-        arrivalDay: currentDay + (spec?.transitDays || 1),
+        arrivalDay: currentDay + 180,
         claimed: false,
       };
       const logEntry: FinanceLogEntry = {
@@ -18626,7 +18631,7 @@ export default function App() {
       setActiveOutDriveJob(null);
       useDanfoStore.getState().clearActiveGpsTarget();
       const payout = acWasOn ? fareNaira : Math.round(fareNaira * 0.45);
-      const nextWallet = walletNaira + payout;
+      const nextWallet = walletNaira;
       const currentDay = saveData.dayNumber || gameStateRef.current.dayNumber || 1;
       const logEntry: FinanceLogEntry = {
         id: `fin-outdrive-earn-${Date.now()}`,
@@ -18639,7 +18644,7 @@ export default function App() {
       };
       const nextLogs = [logEntry, ...(saveData.financeLogs || gameStateRef.current.financeLogs || [])].slice(0, 40);
       updateSave({
-        walletNaira: nextWallet,
+        outdriveWalletNaira: (saveData.outdriveWalletNaira ?? 0) + payout,
         uberTripsCompleted: (saveData.uberTripsCompleted ?? 0) + 1,
         uberEarningsTotal: (saveData.uberEarningsTotal ?? 0) + payout,
         financeLogs: nextLogs,
@@ -18664,6 +18669,7 @@ export default function App() {
       saveData.financeLogs,
       saveData.uberTripsCompleted,
       saveData.uberEarningsTotal,
+      saveData.outdriveWalletNaira,
       updateSave,
       addFeedMessage,
     ]

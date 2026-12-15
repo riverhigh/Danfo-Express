@@ -159,6 +159,8 @@ export interface SaveData {
   isUberRegistered?: boolean;
   uberTripsCompleted?: number;
   uberEarningsTotal?: number;
+  outdriveWalletNaira?: number;
+  fleetWalletNaira?: number;
   hiredOutBus?: HiredBusContract | null;
   hiredVehicles?: HiredBusContract[];
   readMessageIds?: string[];
