@@ -99,6 +99,7 @@ interface InventoryModalProps {
   laptopInBag?: boolean;
   onToggleLaptopInBag?: () => { ok: boolean; msg: string };
   onPinComputerVillage?: () => void;
+  onEquipAndLaunchDrone?: (droneName: string) => void;
   fridgeItems?: StoredItemRecord[];
   cupboardItems?: StoredItemRecord[];
   fridgeCapacity?: number;
@@ -142,6 +143,7 @@ export const InventoryModal: React.FC<InventoryModalProps> = ({
   laptopInBag = false,
   onToggleLaptopInBag,
   onPinComputerVillage,
+  onEquipAndLaunchDrone,
   fridgeItems = [],
   cupboardItems = [],
   fridgeCapacity = 15,
@@ -225,6 +227,14 @@ export const InventoryModal: React.FC<InventoryModalProps> = ({
 
   // Use / Consume item
   const handleUseItem = (item: InventoryItem, requestedPieces = 1) => {
+    if (item.id.toLowerCase().includes('drone') || item.name.toLowerCase().includes('drone')) {
+      soundEngine.playCoin();
+      onUpdateSave?.({ ownedMjiDroneId: item.name });
+      onClose();
+      onEquipAndLaunchDrone?.(item.name);
+      addFeedMessage(`🚁 Equipped & launched ${item.name}! Use Drone Controls to fly.`);
+      return;
+    }
     if (item.category === 'MEAL' || item.category === 'GROCERY') {
       const freshness = getFoodFreshnessInfo(item, effectiveDay);
       if (freshness.isCooked && freshness.expired) {
@@ -471,6 +481,8 @@ export const InventoryModal: React.FC<InventoryModalProps> = ({
                 ? 'TOOLKIT'
                 : item.category === 'SPARE_PART'
                 ? 'USE'
+                : item.id.toLowerCase().includes('drone') || item.name.toLowerCase().includes('drone')
+                ? '🚁 FLY DRONE'
                 : 'INSPECT'}
             </button>
           </div>

@@ -2887,8 +2887,8 @@ export const PhoneModal: React.FC<PhoneModalProps> = ({
               {/* Bottom App Dock (Only shows installed quick-access apps; hidden for new users until installed) */}
               {(() => {
                 const dockCandidates: Array<{
-                  id: 'TOW' | 'CHOWDECK' | 'BANK' | 'OUT_DRIVE';
-                  marketId: DownloadableAppId;
+                  id: 'TOW' | 'CHOWDECK' | 'BANK' | 'OUT_DRIVE' | 'MJI_DRONE';
+                  marketId: DownloadableAppId | 'mji_drone';
                   label: string;
                   bg: string;
                   icon: React.ReactNode;
@@ -2930,7 +2930,7 @@ export const PhoneModal: React.FC<PhoneModalProps> = ({
                   },
                 ];
                 const installedDockApps = dockCandidates.filter(
-                  (d) => downloadedSet.has(d.marketId) && !uninstalledHomeSet.has(d.id)
+                  (d) => (d.id === 'MJI_DRONE' || downloadedSet.has(d.marketId as DownloadableAppId)) && !uninstalledHomeSet.has(d.id)
                 );
                 if (installedDockApps.length === 0) {
                   return (
