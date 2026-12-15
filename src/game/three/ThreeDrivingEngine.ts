@@ -3,6 +3,7 @@ import { RoomEnvironment } from 'three/examples/jsm/environments/RoomEnvironment
 import { CameraViewMode, WalkCameraMode, BusUpgrades, JunctionStop, DoorState, GasStationBay, RoadsideShop, DeliveryJob, GraphicsQualityPreset, ApartmentUnitType } from '../../types/game';
 import type { CoopConductorSpot, CoopPassengerSeatState, CoopRivalCrewState, MultiplayerPlayerState } from '../../types/multiplayer';
 import { soundEngine } from '../../audio/soundEngine';
+import { LAGOS_9_GAS_STATIONS, LAGOS_6_ATMS } from '../expansionSystems';
 import { 
   createAsphaltTexture, 
   createCurbTexture, 
@@ -36571,6 +36572,43 @@ export class ThreeDrivingEngine {
       const minApronX = Math.min(loc.apronX - 6.0, loc.doorX - 2.0);
       const maxApronX = Math.max(loc.apronX + 6.0, loc.doorX + 2.0);
       group.visible = loc.tierIndex === this.activeHomeTierIndex || is2004;
+      if (is2004) {
+        const luxColors = [0xfacc15, 0x0f172a, 0xf8fafc, 0x94a3b8];
+        [-14.5, -8.5, 8.5, 14.5].forEach((cz, idx) => {
+          const carGrp = new THREE.Group();
+          carGrp.position.set(apronLocalX + roadFaceSign * 1.4, 0.04, cz);
+          const body = new THREE.Mesh(
+            new THREE.BoxGeometry(1.95, 0.72, 4.4),
+            new THREE.MeshStandardMaterial({ color: luxColors[idx], roughness: 0.25, metalness: 0.65 })
+          );
+          body.position.y = 0.56;
+          const cabin = new THREE.Mesh(
+            new THREE.BoxGeometry(1.75, 0.55, 2.3),
+            new THREE.MeshStandardMaterial({ color: 0x020617, roughness: 0.15, metalness: 0.85 })
+          );
+          cabin.position.set(0, 1.15, -0.15);
+          carGrp.add(body, cabin);
+          group.add(carGrp);
+        });
+      }
+      if (loc.tierIndex >= 4) {
+        const guardHouse = new THREE.Mesh(
+          new THREE.BoxGeometry(2.1, 2.5, 2.1),
+          new THREE.MeshStandardMaterial({ color: 0xf8fafc, roughness: 0.6 })
+        );
+        guardHouse.position.set(gateFenceX + roadFaceSign * 1.2, 1.28, -5.8);
+        const guardBody = new THREE.Mesh(
+          new THREE.BoxGeometry(0.55, 1.35, 0.38),
+          new THREE.MeshStandardMaterial({ color: 0x1e3a8a, roughness: 0.75 })
+        );
+        guardBody.position.set(gateFenceX + roadFaceSign * 0.4, 0.78, -4.4);
+        const guardHead = new THREE.Mesh(
+          new THREE.SphereGeometry(0.22, 8, 8),
+          new THREE.MeshStandardMaterial({ color: 0x3f2414, roughness: 0.8 })
+        );
+        guardHead.position.set(gateFenceX + roadFaceSign * 0.4, 1.65, -4.4);
+        group.add(guardHouse, guardBody, guardHead);
+      }
       this.playerHouseZones.push({
         loc,
         group,
@@ -36593,6 +36631,41 @@ export class ThreeDrivingEngine {
         windowGlassMat: houseWindowMat,
         parkingSlots,
       });
+    });
+
+    // Spawn 9 Canonical Gas Stations (5 Mainland + 4 Island)
+    const canopyMat = new THREE.MeshStandardMaterial({ color: 0xea580c, roughness: 0.35, metalness: 0.3 });
+    const pumpMat = new THREE.MeshStandardMaterial({ color: 0xf8fafc, roughness: 0.45 });
+    const stationPillarMat = new THREE.MeshStandardMaterial({ color: 0x334155, roughness: 0.5 });
+    LAGOS_9_GAS_STATIONS.forEach((gs) => {
+      const g = new THREE.Group();
+      g.position.set(gs.x, 0, gs.z);
+      const canopy = new THREE.Mesh(new THREE.BoxGeometry(9.5, 0.6, 13.0), canopyMat);
+      canopy.position.y = 4.6;
+      const p1 = new THREE.Mesh(new THREE.BoxGeometry(0.5, 4.5, 0.5), stationPillarMat);
+      p1.position.set(-3.2, 2.25, -4.5);
+      const p2 = p1.clone();
+      p2.position.set(3.2, 2.25, 4.5);
+      const pump1 = new THREE.Mesh(new THREE.BoxGeometry(0.8, 1.6, 0.8), pumpMat);
+      pump1.position.set(0, 0.8, -2.2);
+      const pump2 = pump1.clone();
+      pump2.position.set(0, 0.8, 2.2);
+      g.add(canopy, p1, p2, pump1, pump2);
+      this.scene.add(g);
+    });
+
+    // Spawn 6 Shared ATM Kiosks across Lagos
+    const atmBodyMat = new THREE.MeshStandardMaterial({ color: 0x1e293b, roughness: 0.4, metalness: 0.5 });
+    const atmScreenMat = new THREE.MeshBasicMaterial({ color: 0x22d3ee });
+    LAGOS_6_ATMS.forEach((atm) => {
+      const a = new THREE.Group();
+      a.position.set(atm.x, 0, atm.z);
+      const body = new THREE.Mesh(new THREE.BoxGeometry(1.4, 2.4, 1.4), atmBodyMat);
+      body.position.y = 1.2;
+      const scr = new THREE.Mesh(new THREE.PlaneGeometry(0.8, 0.55), atmScreenMat);
+      scr.position.set(0, 1.45, 0.72);
+      a.add(body, scr);
+      this.scene.add(a);
     });
   }
 

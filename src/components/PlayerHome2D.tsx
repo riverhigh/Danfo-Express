@@ -793,6 +793,21 @@ export const PlayerHome2D: React.FC<PlayerHome2DProps> = ({
   const [houseViewMode, setHouseViewMode] = useState<HouseViewMode>('NO_ROOF');
   const [activeRoom, setActiveRoom] = useState<RoomId>('bedroom_minor');
   const [statusToast, setStatusToast] = useState<string>('');
+  const [simActionProgress, setSimActionProgress] = useState<{ label: string; pct: number } | null>(null);
+  const run5SecSimAction = (label: string, onDone: () => void) => {
+    setSimActionProgress({ label, pct: 20 });
+    let step = 1;
+    const iv = window.setInterval(() => {
+      step += 1;
+      const nextPct = Math.min(100, step * 20);
+      setSimActionProgress({ label, pct: nextPct });
+      if (step >= 5) {
+        window.clearInterval(iv);
+        setSimActionProgress(null);
+        onDone();
+      }
+    }, 1000);
+  };
   const [showToastChip, setShowToastChip] = useState<boolean>(false);
   const firstToastMountRef = useRef<boolean>(true);
   const [drawerTab, setDrawerTab] = useState<'NONE' | 'UPGRADE' | 'FURNITURE' | 'WARDROBE' | 'POWER' | 'PAINT'>('NONE');
@@ -7688,6 +7703,22 @@ export const PlayerHome2D: React.FC<PlayerHome2DProps> = ({
       {/* SLIM BOTTOM DOCK: FLOATING TOAST + EXPANDABLE ACTIONS SHEET + ROOM/EXIT + QUICK STRIP + NAV */}
       <div className="absolute bottom-2 pb-safe inset-x-2.5 sm:inset-x-3 z-40 pointer-events-none flex flex-col items-center gap-1.5 max-w-5xl mx-auto">
         {/* Auto-fading Toast Whisper (only appears briefly when triggered) */}
+      {isGenPowered && homeGenModel === 'BETTER_PASS' && (
+        <div className="mb-1 px-2.5 py-1 rounded-full bg-stone-900/85 border border-stone-600 text-[10px] font-mono text-stone-300 animate-pulse">
+          💨 I Better Pass My Neighbor Smoking
+        </div>
+      )}
+      {simActionProgress && (
+        <div className="fixed inset-0 z-[130] bg-slate-950/70 backdrop-blur-xs flex items-center justify-center p-4">
+          <div className="w-full max-w-xs rounded-2xl bg-slate-900 border border-amber-400/50 p-4 space-y-2.5 text-center text-white shadow-2xl">
+            <div className="text-xs font-black text-amber-300">{simActionProgress.label}</div>
+            <div className="w-full h-2.5 rounded-full bg-slate-800 overflow-hidden">
+              <div className="h-full bg-amber-400 transition-all duration-300" style={{ width: `${simActionProgress.pct}%` }} />
+            </div>
+            <div className="text-[10px] font-mono text-slate-400">{simActionProgress.pct}%</div>
+          </div>
+        </div>
+      )}
         {showToastChip && statusToast && (
           <div className="pointer-events-auto max-w-md rounded-xl bg-[#111836]/95 backdrop-blur-md border border-sky-400/35 px-3 py-1.5 shadow-xl flex items-center gap-2 text-[11px] text-sky-100">
             <span className="truncate flex-1">{statusToast}</span>
@@ -8608,6 +8639,9 @@ export const PlayerHome2D: React.FC<PlayerHome2DProps> = ({
         cupboardCapacity={getCupboardCapacity(unlockedTierIndex)}
         hasUpgradedKitchen={canCookHere}
         onCookAtStove={(recipeId, destination) => {
+          run5SecSimAction('Cooking Meal (5s)...', () => {
+            setStatusToast('🍳 Meal cooked & ready!');
+          });
           const res = onCookAtStove
             ? onCookAtStove(recipeId, destination)
             : { ok: false, msg: 'Stove cooking unavailable here.' };
