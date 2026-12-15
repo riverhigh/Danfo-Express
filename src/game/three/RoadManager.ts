@@ -178,18 +178,18 @@ export class RoadManager {
       'tmb-oworo-entry',
       '3rd Mainland Bridge Entry (Oworonshoki)',
       1994,
-      11,
+      40,
       3,
-      15,
+      10,
       { roadCenterX: 0, roadWidth: 48, junctionKind: 'T_JUNCTION', turnSide: 'LEFT' }
     );
     this.trafficLights.registerJunction(
       'tmb-adeniji-island-exit',
       '3rd Mainland Bridge Island End (Adeniji / Obalende)',
       5624,
-      11,
+      40,
       3,
-      15,
+      10,
       { roadCenterX: 115, roadWidth: 94, junctionKind: 'INTERSECTION', turnSide: 'BOTH' }
     );
 
@@ -210,8 +210,8 @@ export class RoadManager {
       { id: 'ml-uturn-costain', name: 'Surulere / Costain U-Turn Signal', z: 4520, kind: 'UTURN', turnSide: 'BOTH' },
     ];
     persistentMainlandSignals.forEach((sig, idx) => {
-      const gDur = sig.kind === 'UTURN' ? 10 + (idx % 3) * 2 : 12 + (idx % 4) * 2;
-      const rDur = 12 + ((idx + 2) % 4) * 2;
+      const gDur = 40;
+      const rDur = 10;
       this.trafficLights.registerJunction(sig.id, sig.name, sig.z, gDur, 3, rDur, {
         roadCenterX: 0,
         roadWidth: 48,
@@ -242,8 +242,8 @@ export class RoadManager {
       { id: 'isl-uturn-11050', name: 'Epe / Bangote U-Turn Signal', z: 11050, kind: 'UTURN', turnSide: 'BOTH' },
     ];
     persistentIslandSignals.forEach((sig, idx) => {
-      const gDur = sig.kind === 'INTERSECTION' ? 14 + (idx % 3) * 2 : sig.kind === 'UTURN' ? 10 + (idx % 4) : 12 + (idx % 3) * 2;
-      const rDur = 12 + ((idx + 1) % 4) * 2;
+      const gDur = 40;
+      const rDur = 10;
       this.trafficLights.registerJunction(sig.id, sig.name, sig.z, gDur, 3, rDur, {
         roadCenterX: 88,
         roadWidth: sig.z >= 5975 && sig.z <= 6337 ? 44 : 76,
@@ -1209,7 +1209,7 @@ export class RoadManager {
           ),
         });
         // Register with active 3D Traffic Light System (Street Turn)
-        this.trafficLights.registerJunction(key, streetName, worldZ, 11, 3, 15, {
+        this.trafficLights.registerJunction(key, streetName, worldZ, 40, 3, 10, {
           roadCenterX: 0,
           roadWidth: 48,
           junctionKind: 'STREET_TURN',
@@ -1227,7 +1227,7 @@ export class RoadManager {
       } else if (type === 'FOUR_WAY_INTERSECTION') {
         const isLagoonEast = worldZ >= 1980;
         // Register with active 3D Traffic Light System
-        this.trafficLights.registerJunction(key, streetName, worldZ, 11, 3, 15, {
+        this.trafficLights.registerJunction(key, streetName, worldZ, 40, 3, 10, {
           roadCenterX: 0,
           roadWidth: 48,
           junctionKind: 'INTERSECTION',
@@ -1496,7 +1496,7 @@ export class RoadManager {
         // ==========================================================
         // 🌉 MAJOR EXPRESSWAY FLYOVER INTERCHANGE PREFAB
         // ==========================================================
-        this.trafficLights.registerJunction(key, streetName, worldZ, 11, 3, 15);
+        this.trafficLights.registerJunction(key, streetName, worldZ, 40, 3, 10);
 
         // 1. Reinforced Concrete Support Piers Outside Service Lanes (x = -24.8m & +24.8m, or +14.8m on Lagoon edge)
         const isLagoonEastFlyover = worldZ >= 1980;

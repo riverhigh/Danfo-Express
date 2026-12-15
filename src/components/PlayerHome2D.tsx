@@ -1019,6 +1019,8 @@ export const PlayerHome2D: React.FC<PlayerHome2DProps> = ({
   ]);
 
   const playerTargetRef = useRef<{ x: number; z: number }>({ x: -7.1, z: 6.0 });
+  const [doorsOpen, setDoorsOpen] = useState<boolean>(true);
+  const doorsOpenRef = useRef<boolean>(true);
   const playerPosRef = useRef<{ x: number; z: number; yaw: number }>({ x: -7.1, z: 6.0, yaw: 0 });
   const playerPoseRef = useRef<{ arrivePose: AvatarPoseMode; yaw?: number; seatY?: number; bedTopY?: number }>({
     arrivePose: 'STAND',
@@ -4605,8 +4607,21 @@ export const PlayerHome2D: React.FC<PlayerHome2DProps> = ({
       if (dist > 0.08) {
         const speed = 5.5;
         const step = Math.min(dist, speed * dt);
-        pos.x += (dx / dist) * step;
-        pos.z += (dz / dist) * step;
+        const nextX = pos.x + (dx / dist) * step;
+        const nextZ = pos.z + (dz / dist) * step;
+        // Solid interior wall & closed-door check; allow exterior generator lawn (x: -15.5..-10.8, z: 1.8..9.2)
+        const inLawnCorridor = nextX <= -10.8 && nextX >= -15.5 && nextZ >= 1.8 && nextZ <= 9.2;
+        const inHouseBounds = nextX >= -10.75 && nextX <= 10.75 && nextZ >= -9.25 && nextZ <= 9.25;
+        const hitsClosedWestDoor = !doorsOpenRef.current && ((pos.x < -6.0 && nextX >= -6.0) || (pos.x > -6.0 && nextX <= -6.0));
+        const hitsClosedEastDoor = !doorsOpenRef.current && ((pos.x < 6.5 && nextX >= 6.5) || (pos.x > 6.5 && nextX <= 6.5));
+        const hitsWestPartition = Math.abs(nextX - (-6.0)) < 0.25 && !(nextZ >= 3.2 && nextZ <= 6.8 && doorsOpenRef.current);
+        const hitsEastPartition = Math.abs(nextX - 6.5) < 0.25 && !(nextZ >= 2.2 && nextZ <= 5.8 && doorsOpenRef.current);
+        if ((inHouseBounds || inLawnCorridor) && !hitsClosedWestDoor && !hitsClosedEastDoor && !hitsWestPartition && !hitsEastPartition) {
+          pos.x = nextX;
+          pos.z = nextZ;
+        } else {
+          playerTargetRef.current = { x: pos.x, z: pos.z };
+        }
         pos.yaw = Math.atan2(dx, dz);
         avatarGroup.position.x = pos.x;
         avatarGroup.position.z = pos.z;
@@ -8422,6 +8437,30 @@ export const PlayerHome2D: React.FC<PlayerHome2DProps> = ({
                 </div>
               )}
 
+              <div className="pointer-events-auto flex items-center gap-1.5">
+                <button
+                  type="button"
+                  onClick={() => {
+                    const next = !doorsOpenRef.current;
+                    doorsOpenRef.current = next;
+                    setDoorsOpen(next);
+                    setStatusToast(next ? '🚪 Interior & Lawn Doors OPENED!' : '🚪 Interior Doors CLOSED!');
+                  }}
+                  className="px-2.5 py-1 rounded-lg bg-slate-900/90 hover:bg-slate-800 border border-white/15 text-[11px] font-bold text-white cursor-pointer"
+                >
+                  {doorsOpen ? '🚪 Doors: Open' : '🚪 Doors: Closed'}
+                </button>
+                <button
+                  type="button"
+                  onClick={() => {
+                    playerTargetRef.current = { x: -12.6, z: 5.8 };
+                    setStatusToast('⚡ Walking out to the Generator Lawn!');
+                  }}
+                  className="px-2.5 py-1 rounded-lg bg-amber-500/25 hover:bg-amber-500/35 border border-amber-400/40 text-[11px] font-bold text-amber-200 cursor-pointer"
+                >
+                  ⚡ Gen Lawn
+                </button>
+              </div>
               {/* Room Tabs + Exit House (single clean row) */}
               <div className="pointer-events-auto w-full flex items-center justify-between gap-1.5">
                 {visibleRooms.length > 0 ? (

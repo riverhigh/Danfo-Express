@@ -1261,6 +1261,14 @@ export const MainMap: React.FC<MainMapProps> = ({
     });
   };
 
+  const handleZoomToPlayer = () => {
+    setCamera({
+      centerX: playerX,
+      centerZ: Math.max(40, Math.min(11450, playerZ)),
+      zoom: 1.15,
+    });
+  };
+
   const handleResetOverview = () => {
     setCamera({
       centerX: 60,
@@ -1625,6 +1633,16 @@ export const MainMap: React.FC<MainMapProps> = ({
             <Car className="w-5 h-5" />
           </button>
         )}
+
+        <button
+          type="button"
+          onClick={handleZoomToPlayer}
+          aria-label="Zoom to your exact marker"
+          title="Zoom to your exact marker"
+          className="px-2.5 h-12 rounded-full bg-emerald-500/90 hover:bg-emerald-400 text-slate-950 font-black text-[11px] flex items-center justify-center shadow-xl cursor-pointer active:scale-95"
+        >
+          📍 Me
+        </button>
 
         <button
           type="button"

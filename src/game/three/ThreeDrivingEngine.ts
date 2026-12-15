@@ -282,6 +282,7 @@ export class ThreeDrivingEngine {
   private tollGateBoomPivots: THREE.Group[] = [];
   public lekkiTollPaidForPass: boolean = false;
   private parkedNeighborCarBoxes: Array<{ minX: number; maxX: number; minZ: number; maxZ: number }> = [];
+  private businessWallBoxes: Array<{ minX: number; maxX: number; minZ: number; maxZ: number; label: string }> = [];
   private droneState = { active: false, x: 0, y: 18, z: 0, yaw: 0 };
   private droneInput = { forward: 0, right: 0, up: 0, yawRate: 0 };
   private droneMesh: THREE.Group | null = null;
@@ -3587,11 +3588,16 @@ export class ThreeDrivingEngine {
             isHardHit = false;
             collisionMsg = '🍽️ Twin Towers entrance gate pillar — drive through the open center gate!';
           }
-          if (Math.abs(newZ - MUILOX_CLUB_LOCATION.z) <= 21 && newX >= 110.2 && newX <= 113.0 && (newZ <= MUILOX_CLUB_LOCATION.z - 9.2 || newZ >= MUILOX_CLUB_LOCATION.z + 9.2)) {
-            newX = this.lastBusPosX <= 111.6 ? 110.1 : 113.1;
+          if (Math.abs(newZ - MUILOX_CLUB_LOCATION.z) <= 21 && newX >= 126.8 && newX <= 129.6 && (newZ <= MUILOX_CLUB_LOCATION.z - 9.2 || newZ >= MUILOX_CLUB_LOCATION.z + 9.2)) {
+            newX = this.lastBusPosX <= 128.2 ? 126.7 : 129.7;
             collided = true;
             isHardHit = false;
             collisionMsg = '🪩 Club Muilox VIP entrance gate pillar — use the open center valet entry!';
+          }
+          if (!this.muiloxGateOpen && Math.abs(newZ - MUILOX_CLUB_LOCATION.z) < 9.5 && newX >= 126.8 && newX <= 129.2) {
+            newX = this.lastBusPosX < 127.8 ? 126.7 : 129.3;
+            collided = true;
+            collisionMsg = '📯 Club Muilox gate is CLOSED! Honk your horn (H / Horn) to slide open!';
           }
           const atIslandShopOrBank =
             Math.abs(newZ - 6420) <= 24 ||
@@ -3922,6 +3928,25 @@ export class ThreeDrivingEngine {
         }
       }
     }
+    }
+
+    // Solid collision against business buildings (stores, supermarkets, restaurants, gyms)
+    for (let i = 0; i < this.businessWallBoxes.length; i++) {
+      const box = this.businessWallBoxes[i];
+      if (newX > box.minX - 1.35 && newX < box.maxX + 1.35 && newZ > box.minZ - 2.4 && newZ < box.maxZ + 2.4) {
+        const dxLeft = Math.abs(newX - (box.minX - 1.35));
+        const dxRight = Math.abs((box.maxX + 1.35) - newX);
+        const dzBack = Math.abs(newZ - (box.minZ - 2.4));
+        const dzFront = Math.abs((box.maxZ + 2.4) - newZ);
+        const m = Math.min(dxLeft, dxRight, dzBack, dzFront);
+        if (m === dxLeft) newX = box.minX - 1.35;
+        else if (m === dxRight) newX = box.maxX + 1.35;
+        else if (m === dzBack) newZ = box.minZ - 2.4;
+        else newZ = box.maxZ + 2.4;
+        collided = true;
+        isHardHit = speedMps > 6.0;
+        collisionMsg = `🧱 Solid building wall (${box.label})! Park outside and step out to enter.`;
+      }
     }
 
     // Solid collision against parked neighborhood cars
@@ -9389,30 +9414,30 @@ export class ThreeDrivingEngine {
       '#0369a1'
     );
     const lekkiCanopy = new THREE.Mesh(
-      new THREE.BoxGeometry(46, 1.4, 7.5),
+      new THREE.BoxGeometry(78, 1.4, 7.5),
       new THREE.MeshStandardMaterial({ color: 0x0f172a, roughness: 0.35 })
     );
     lekkiCanopy.position.set(88, 7.2, 7350);
     const lekkiTollBoard = new THREE.Mesh(
-      new THREE.BoxGeometry(42, 2.2, 0.4),
+      new THREE.BoxGeometry(72, 2.2, 0.4),
       new THREE.MeshStandardMaterial({ map: lekkiTollTex, roughness: 0.25 })
     );
     lekkiTollBoard.position.set(88, 7.45, 7346);
     tmb.add(lekkiCanopy, lekkiTollBoard);
 
-    // Tollgate Booth Islands & Animated Boom Barriers (z = 7350)
+    // Tollgate Booth Islands & Animated Boom Barriers spanning full 76m road (x = 50..126)
     const tollBoothMat = new THREE.MeshStandardMaterial({ color: 0xe2e8f0, roughness: 0.5 });
     const tollRoofMat = new THREE.MeshStandardMaterial({ color: 0x0369a1, roughness: 0.4 });
     const boomRedMat = new THREE.MeshStandardMaterial({ color: 0xef4444, roughness: 0.35 });
     const boomWhiteMat = new THREE.MeshStandardMaterial({ color: 0xf8fafc, roughness: 0.35 });
-    [76, 100].forEach((bx) => {
+    [60, 79, 97, 116].forEach((bx) => {
       const booth = new THREE.Mesh(new THREE.BoxGeometry(2.4, 3.2, 5.5), tollBoothMat);
       booth.position.set(bx, 1.6, 7350);
       const boothRoof = new THREE.Mesh(new THREE.BoxGeometry(3.0, 0.35, 6.2), tollRoofMat);
       boothRoof.position.set(bx, 3.35, 7350);
       tmb.add(booth, boothRoof);
     });
-    [67.5, 89.5].forEach((px) => {
+    [50.5, 69.5, 88.5, 107.5].forEach((px) => {
       const post = new THREE.Mesh(new THREE.BoxGeometry(0.45, 1.6, 0.45), tollRoofMat);
       post.position.set(px, 0.8, 7349.5);
       tmb.add(post);
@@ -9430,9 +9455,9 @@ export class ThreeDrivingEngine {
       this.tollGateBoomPivots.push(pivot);
     });
 
-    // Tall Side Toll Booth Pillars extending up to support the Tall Full-Span Skyboard Crown
-    [66.6, 109.4].forEach((px) => {
-      const tp = new THREE.Mesh(new THREE.BoxGeometry(1.25, 25.8, 4.4), concreteMat);
+    // Tall Side Toll Booth Pillars spanning full 76m road
+    [49.5, 126.5].forEach((px) => {
+      const tp = new THREE.Mesh(new THREE.BoxGeometry(1.4, 25.8, 4.4), concreteMat);
       tp.position.set(px, 12.9, 7350);
       tmb.add(tp);
     });
@@ -11530,6 +11555,14 @@ export class ThreeDrivingEngine {
         { x: gym.x + facingSign * 13.0, y: 10.0, z: gym.z + 9.5 }
       );
 
+      this.businessWallBoxes.push({
+        minX: gym.x - 8.4,
+        maxX: gym.x + 8.4,
+        minZ: gym.z - 10.3,
+        maxZ: gym.z + 10.3,
+        label: gym.shortName,
+      });
+
       // Walkable Gym Interior Floor (top y = 0.16 matching getWalkSurfaceHeightAt)
       const floor = new THREE.Mesh(new THREE.BoxGeometry(16.8, 0.32, 20.6), rubberFloorMat);
       floor.position.set(0, 0.0, 0);
@@ -13170,7 +13203,7 @@ export class ThreeDrivingEngine {
 
     const sideSign = parkCfg.side === 'RIGHT' ? -1 : 1;
     const dirSign = parkCfg.exitDir;
-    const parkExt = Math.abs(parkCfg.roadCenterX - 88) < 1 ? 8.0 : 9.8;
+    const parkExt = Math.abs(parkCfg.roadCenterX - 88) < 1 ? (parkCfg.anchorZ >= 6338 ? 25.5 : 9.5) : 9.8;
     const toWorldX = (lx: number) => parkCfg.roadCenterX + -sideSign * (lx - parkExt);
     const toWorldZ = (lz: number) => parkCfg.anchorZ + dirSign * lz;
     const parkedRotY = (absAngle: number) => {
@@ -17591,9 +17624,9 @@ export class ThreeDrivingEngine {
 
     const brtTerminals = [
       {
-        id: 'oshodi-brt-1',
-        name: 'OSHODI BRT TERMINAL 1 (TERMINAL 3 HUB)',
-        subtitle: 'CABLE-STAYED SKYBRIDGE • OSHODI ➔ IKEJA • YABA • TBS / CMS',
+        id: 'ikeja-rail-station',
+        name: 'IKEJA ELEVATED RAILWAY STATION',
+        subtitle: 'CLIMB PEDESTRIAN SKYBRIDGE TO BOARD UPPER RAIL PLATFORM • GROUND CONCOURSE',
         centerZ: 96,
         lengthZ: 88,
         isDualTerminalInterchange: false,
@@ -18396,6 +18429,12 @@ export class ThreeDrivingEngine {
 
         buildOshodiStationStair(group, -34.2, -22.0, -1, 1);
         buildOshodiStationStair(group, 25.8, -49.0, 1, -1);
+        // Elevated Upper-Deck Railway Platform linked to Pedestrian Skybridge (y = 8.45m)
+        const upperRailDeck = new THREE.Mesh(new THREE.BoxGeometry(6.5, 0.45, 76), platformConcreteMat);
+        upperRailDeck.position.set(-29.0, 8.2, 0);
+        const upperRailRoof = new THREE.Mesh(new THREE.BoxGeometry(7.2, 0.25, 78), canopyGlassMat);
+        upperRailRoof.position.set(-29.0, 12.2, 0);
+        group.add(upperRailDeck, upperRailRoof);
 
         [-22, 2, 26].forEach((bz, bIdx) => {
           const pidsTex = createSignboardTexture(
@@ -18638,7 +18677,7 @@ export class ThreeDrivingEngine {
         new THREE.Vector3(-34.0, -1.0, term.centerZ - halfL),
         new THREE.Vector3(term.isDualTerminalInterchange ? 24.0 : -12.5, 9.0, term.centerZ + halfL)
       );
-      this.oshodiBrtStationZones.push({
+      if (term.id !== 'ikeja-rail-station') this.oshodiBrtStationZones.push({
         id: term.id,
         name: term.name,
         subtitle: term.subtitle,
@@ -24618,7 +24657,7 @@ export class ThreeDrivingEngine {
 
       const passengers: THREE.Group[] = [];
 
-      const islShift = Math.abs((junc.xOffsetMeters || 0) - 88) < 1 ? 8.0 : 0.0;
+      const islShift = Math.abs((junc.xOffsetMeters || 0) - 88) < 1 ? (junc.distanceMarkerMeters >= 6338 ? 25.5 : 9.5) : 0.0;
       const mainlandShift = !junc.isOffCorridor && Math.abs(junc.xOffsetMeters || 0) < 1 ? 9.8 : 0.0;
       const jShift = Math.max(islShift, mainlandShift);
 
@@ -28473,6 +28512,10 @@ export class ThreeDrivingEngine {
         );
       }
     }
+    if (this.muiloxSlideGateGroup) {
+      const targetSlideZ = this.muiloxGateOpen ? 16.5 : 0;
+      this.muiloxSlideGateGroup.position.z = THREE.MathUtils.lerp(this.muiloxSlideGateGroup.position.z, targetSlideZ, Math.min(1, dt * 4));
+    }
 
     this.smoothedSteerNorm = THREE.MathUtils.lerp(
       this.smoothedSteerNorm,
@@ -29528,7 +29571,7 @@ export class ThreeDrivingEngine {
           const saddleOffZ = 0.02;
           this.driverCharacterGroup.position.set(
             this.driverWalkPos.x + Math.sin(hYaw) * saddleOffZ,
-            walkGroundY + 0.74 + saddleRideBob,
+            walkGroundY + 0.84 + saddleRideBob,
             this.driverWalkPos.z + Math.cos(hYaw) * saddleOffZ
           );
           this.driverCharacterGroup.rotation.y = hYaw;
@@ -29536,11 +29579,11 @@ export class ThreeDrivingEngine {
           // Negative Z spreads left (-X) leg outward; positive Z spreads right (+X) leg outward outside the 0.62m horse barrel
           if (leftLeg) {
             leftLeg.rotation.x = -0.46;
-            leftLeg.rotation.z = -0.44;
+            leftLeg.rotation.z = 0.56;
           }
           if (rightLeg) {
             rightLeg.rotation.x = -0.46;
-            rightLeg.rotation.z = 0.44;
+            rightLeg.rotation.z = -0.56;
           }
           if (leftKnee) leftKnee.rotation.x = 0.76;
           if (rightKnee) rightKnee.rotation.x = 0.76;
@@ -35916,6 +35959,17 @@ export class ThreeDrivingEngine {
     const muiloxBoomN = new THREE.Mesh(new THREE.BoxGeometry(0.14, 0.16, 3.8), goldMat);
     muiloxBoomN.position.set(-17.5, 3.0, 8.3);
     muiloxBoomN.rotation.x = -Math.PI * 0.36;
+    const slideGate = new THREE.Group();
+    slideGate.position.set(-17.5, 0, 0);
+    const gateFrame = new THREE.Mesh(new THREE.BoxGeometry(0.28, 2.35, 19.2), goldMat);
+    gateFrame.position.y = 1.25;
+    const gateSign = new THREE.Mesh(
+      new THREE.BoxGeometry(0.35, 0.7, 9.0),
+      new THREE.MeshStandardMaterial({ map: createSignboardTexture('🪩 VIP SLIDING GATE', 'HONK HORN TO OPEN', '#701a75') })
+    );
+    gateSign.position.y = 1.6;
+    slideGate.add(gateFrame, gateSign);
+    this.muiloxSlideGateGroup = slideGate;
     group.add(
       muiloxGateHouse,
       muiloxGateRoof,
@@ -35926,7 +35980,8 @@ export class ThreeDrivingEngine {
       muiloxGateArch,
       muiloxGateArchSign,
       muiloxBoomS,
-      muiloxBoomN
+      muiloxBoomN,
+      slideGate
     );
 
     // 2. Main Club Muilox Obsidian & Gold Multi-Tiered Building
@@ -36940,38 +36995,7 @@ export class ThreeDrivingEngine {
       this.scene.add(courtGrp);
     }
 
-    // ⛪ CMS Cathedral Church (Island Civic Corridor, x=148, z=5940 — cleanly off road)
-    {
-      const churchGrp = new THREE.Group();
-      churchGrp.position.set(148, 0, 5940);
-      const stoneMat = new THREE.MeshStandardMaterial({ color: 0xf1f5f9, roughness: 0.65 });
-      const roofMat = new THREE.MeshStandardMaterial({ color: 0x7c2d12, roughness: 0.55 });
-      const goldMat = new THREE.MeshStandardMaterial({ color: 0xfacc15, roughness: 0.25, metalness: 0.8 });
-      const glassMat = new THREE.MeshBasicMaterial({ color: 0x38bdf8 });
-      const nave = new THREE.Mesh(new THREE.BoxGeometry(18, 10, 26), stoneMat);
-      nave.position.y = 5;
-      const steeple = new THREE.Mesh(new THREE.BoxGeometry(5.5, 16, 5.5), stoneMat);
-      steeple.position.set(-6, 13, 0);
-      const spire = new THREE.Mesh(new THREE.ConeGeometry(3.8, 7.5, 4), roofMat);
-      spire.position.set(-6, 24.5, 0);
-      spire.rotation.y = Math.PI * 0.25;
-      const crossV = new THREE.Mesh(new THREE.BoxGeometry(0.35, 3.2, 0.35), goldMat);
-      crossV.position.set(-6, 29.5, 0);
-      const crossH = new THREE.Mesh(new THREE.BoxGeometry(0.35, 0.35, 2.0), goldMat);
-      crossH.position.set(-6, 30.2, 0);
-      const roseWindow = new THREE.Mesh(new THREE.CircleGeometry(2.2, 16), glassMat);
-      roseWindow.position.set(-9.05, 6.8, 0);
-      roseWindow.rotation.y = -Math.PI / 2;
-      const churchSign = new THREE.Mesh(
-        new THREE.BoxGeometry(0.45, 2.2, 18),
-        new THREE.MeshStandardMaterial({
-          map: createSignboardTexture('⛪ CMS CATHEDRAL CHURCH • ISLAND', 'SUNDAY SERVICE • PRAYER • CHARITY & KARMA', '#312e81'),
-        })
-      );
-      churchSign.position.set(-9.3, 10.6, 0);
-      churchGrp.add(nave, steeple, spire, crossV, crossH, roseWindow, churchSign);
-      this.scene.add(churchGrp);
-    }
+    // (Real CMS Cathedral Church of Christ is built via CmsCathedral.ts at x=166..212, z=5844..5938)
 
     // Spawn 6 Shared ATM Kiosks across Lagos
     const atmBodyMat = new THREE.MeshStandardMaterial({ color: 0x1e293b, roughness: 0.4, metalness: 0.5 });
@@ -37843,6 +37867,13 @@ export class ThreeDrivingEngine {
 
       const group = new THREE.Group();
       group.position.set(baseX, 0, baseZ);
+      this.businessWallBoxes.push({
+        minX: baseX - 5.2,
+        maxX: baseX + 5.2,
+        minZ: baseZ - 11.5,
+        maxZ: baseZ + 11.5,
+        label: shop.name,
+      });
 
       // 1. Paved Off-Highway Drive-In Car Park Slab connecting Expressway Edge cleanly to Storefront
       const carParkWidth = isIsland ? 19.6 : 21.6;
@@ -38731,21 +38762,36 @@ export class ThreeDrivingEngine {
     if (busId === 'HIGH_RISER_COASTER' || busId === 'OSHODI_BEAST') {
       return this.createProceduralBRTLongBus(playerName);
     }
+    const upperId = busId.toUpperCase();
+    if (upperId === 'POLICE_CAR') {
+      return this.createProceduralPoliceCar();
+    }
     if (
-      busId === 'TOYOTA_FORTUNER' ||
-      busId === 'ARMY_JEEP' ||
-      busId === 'KIA_CARNIVAL' ||
-      busId === 'TOKUNBO_CRV'
+      upperId.includes('FORTUNER') ||
+      upperId.includes('JEEP') ||
+      upperId.includes('CARNIVAL') ||
+      upperId.includes('CRV') ||
+      upperId.includes('URUS') ||
+      upperId.includes('WAGON') ||
+      upperId.includes('PRADO') ||
+      upperId.includes('RANGE') ||
+      upperId.includes('LEXUS') ||
+      upperId.includes('SUV') ||
+      upperId.includes('CYBER')
     ) {
       return this.createProceduralLuxurySUV(safeColor);
     }
-    if (busId === 'HONDA_CIVIC' || busId === 'BENZ_E' || busId === 'COROLLA_2007') {
-      return this.createProceduralLuxuryCar(safeColor);
+    if (
+      upperId.includes('DANFO') ||
+      upperId.includes('RUSTIC') ||
+      upperId.includes('SPRINTER') ||
+      upperId.includes('COASTER') ||
+      upperId.includes('BUS') ||
+      upperId.includes('MOLUE')
+    ) {
+      return this.createProceduralDanfo(safeColor, playerName);
     }
-    if (busId === 'POLICE_CAR') {
-      return this.createProceduralPoliceCar();
-    }
-    return this.createProceduralDanfo(safeColor, playerName);
+    return this.createProceduralLuxuryCar(safeColor);
   }
 
   private updateRemoteLabelCanvas(

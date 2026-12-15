@@ -313,6 +313,13 @@ interface PhoneModalProps {
   fleetWalletNaira?: number;
   onWithdrawFleetWallet?: (amount: number) => void;
   onOpenMyAdsCustomer?: () => void;
+  ownedMjiDroneId?: string | null;
+  onBuyMjiDrone?: (droneId: string, priceNaira: number) => { ok: boolean; msg: string };
+  onLaunchMjiDrone?: () => void;
+  hasPortableSolarPanel?: boolean;
+  portableSolarGenCharges?: number;
+  onBuyPortableSolarGear?: (kind: 'PANEL' | 'GEN') => { ok: boolean; msg: string };
+  onRechargePortableSolarGenAtHome?: () => { ok: boolean; msg: string };
   onOpenHouseStaff?: () => void;
   hiredOutBus?: HiredBusContract | null;
   hiredVehicles?: HiredBusContract[];
@@ -713,6 +720,7 @@ export type PhoneApp =
   | 'RARE_BNB'
   | 'NAIJA_VEST'
   | 'STREET_PLUG'
+  | 'MJI_DRONE'
   | 'DARKWEB'
   | 'YTUBE'
   | 'FLEET_HIRE'
@@ -854,6 +862,13 @@ export const PhoneModal: React.FC<PhoneModalProps> = ({
   fleetWalletNaira = 0,
   onWithdrawFleetWallet,
   onOpenMyAdsCustomer,
+  ownedMjiDroneId = null,
+  onBuyMjiDrone,
+  onLaunchMjiDrone,
+  hasPortableSolarPanel = false,
+  portableSolarGenCharges = 0,
+  onBuyPortableSolarGear,
+  onRechargePortableSolarGenAtHome,
   onOpenHouseStaff,
   hiredOutBus = null,
   hiredVehicles = [],
@@ -2710,7 +2725,7 @@ export const PhoneModal: React.FC<PhoneModalProps> = ({
                         setIsReorderingApps((v) => !v);
                         setSelectedMoveAppId(null);
                       }}
-                      className={`h-7 px-2.5 rounded-lg border text-[10px] font-bold flex items-center gap-1 transition-colors cursor-pointer shadow-xs ${
+                      className={`mr-20 h-7 px-2.5 rounded-lg border text-[10px] font-bold flex items-center gap-1 transition-colors cursor-pointer shadow-xs ${
                         isReorderingApps
                           ? 'bg-orange-500 border-orange-500 text-white'
                           : 'bg-white hover:bg-slate-50 border-slate-200 text-slate-700'
@@ -2876,6 +2891,13 @@ export const PhoneModal: React.FC<PhoneModalProps> = ({
                     label: 'Tow',
                     bg: 'from-orange-500 to-rose-500',
                     icon: <Truck className="w-6 h-6 text-white" />,
+                  },
+                  {
+                    id: 'MJI_DRONE',
+                    marketId: 'mji_drone',
+                    label: 'MJI Drone',
+                    bg: 'from-cyan-500 to-blue-700',
+                    icon: <span className="text-xl leading-none">🚁</span>,
                   },
                   {
                     id: 'CHOWDECK',
@@ -3852,6 +3874,97 @@ export const PhoneModal: React.FC<PhoneModalProps> = ({
           {/* ======================================================== */}
           {/* APP: TOW SERVICE (ROADSIDE ASSIST TO NEAREST GAS / MECHANIC) */}
           {/* ======================================================== */}
+          {activeApp === 'MJI_DRONE' && (
+            <div className="flex-1 overflow-y-auto p-3.5 pt-14 space-y-3 bg-slate-950 text-white">
+              <div className="flex items-center justify-between">
+                <div>
+                  <div className="text-sm font-black text-cyan-300">🚁 MJI Drone &amp; Solar Store</div>
+                  <div className="text-[10px] text-slate-400">Buy an MJI Drone (₦5M+) to unlock Aerial Drone Flight</div>
+                </div>
+                <button type="button" onClick={() => setActiveApp('HOME')} className="px-2.5 py-1 rounded-lg bg-white/10 text-[10px] font-bold cursor-pointer">Back</button>
+              </div>
+
+              {ownedMjiDroneId && (
+                <button
+                  type="button"
+                  onClick={() => {
+                    onClose();
+                    onLaunchMjiDrone?.();
+                  }}
+                  className="w-full py-2.5 rounded-xl bg-gradient-to-r from-cyan-400 to-sky-500 text-slate-950 font-black text-xs shadow-lg cursor-pointer"
+                >
+                  🚁 Launch {ownedMjiDroneId} Drone Camera
+                </button>
+              )}
+
+              <div className="space-y-2">
+                {[
+                  { id: 'MJI Mini 4K', price: 5_000_000, desc: 'Entry 4K Lagos Aerial Drone (Lowest Tier)' },
+                  { id: 'MJI Air 3S', price: 9_500_000, desc: 'Dual-Camera Long-Range Pro Drone' },
+                  { id: 'MJI Inspire Pro', price: 18_000_000, desc: 'Cinema-Grade Carbon Quadcopter' },
+                ].map((d) => {
+                  const owned = ownedMjiDroneId === d.id;
+                  return (
+                    <div key={d.id} className="p-2.5 rounded-xl bg-slate-900 border border-white/10 flex items-center justify-between gap-2">
+                      <div>
+                        <div className="text-xs font-black text-white">{d.id}</div>
+                        <div className="text-[10px] text-slate-400">{d.desc}</div>
+                      </div>
+                      <button
+                        type="button"
+                        disabled={owned}
+                        onClick={() => {
+                          const res = onBuyMjiDrone?.(d.id, d.price);
+                          if (res) addFeedMessage(res.msg);
+                        }}
+                        className={`px-2.5 py-1.5 rounded-lg text-[10px] font-black shrink-0 cursor-pointer ${owned ? 'bg-emerald-500/20 text-emerald-300' : 'bg-cyan-400 text-slate-950'}`}
+                      >
+                        {owned ? 'Owned' : `₦${(d.price / 1_000_000).toFixed(1)}M`}
+                      </button>
+                    </div>
+                  );
+                })}
+              </div>
+
+              <div className="pt-2 border-t border-white/10 space-y-2">
+                <div className="text-xs font-black text-amber-300">☀️ EV / Solar Car Portable Charging Gear</div>
+                <div className="p-2.5 rounded-xl bg-slate-900 border border-white/10 flex items-center justify-between gap-2">
+                  <div>
+                    <div className="text-xs font-bold">Portable Solar Panel (with Pole)</div>
+                    <div className="text-[10px] text-slate-400">Drop on floor to charge EV/Solar cars in DAYTIME</div>
+                  </div>
+                  <button
+                    type="button"
+                    disabled={hasPortableSolarPanel}
+                    onClick={() => {
+                      const res = onBuyPortableSolarGear?.('PANEL');
+                      if (res) addFeedMessage(res.msg);
+                    }}
+                    className={`px-2.5 py-1.5 rounded-lg text-[10px] font-black shrink-0 cursor-pointer ${hasPortableSolarPanel ? 'bg-emerald-500/20 text-emerald-300' : 'bg-amber-400 text-slate-950'}`}
+                  >
+                    {hasPortableSolarPanel ? 'Owned' : '₦450k'}
+                  </button>
+                </div>
+                <div className="p-2.5 rounded-xl bg-slate-900 border border-white/10 flex items-center justify-between gap-2">
+                  <div>
+                    <div className="text-xs font-bold">Portable Solar Generator (4 Charges)</div>
+                    <div className="text-[10px] text-slate-400">Charge at home, store in boot, charges car 4x at NIGHT ({portableSolarGenCharges}/4)</div>
+                  </div>
+                  <button
+                    type="button"
+                    onClick={() => {
+                      const res = hasPortableSolarGen ? onRechargePortableSolarGenAtHome?.() : onBuyPortableSolarGear?.('GEN');
+                      if (res) addFeedMessage(res.msg);
+                    }}
+                    className="px-2.5 py-1.5 rounded-lg bg-emerald-400 text-slate-950 text-[10px] font-black shrink-0 cursor-pointer"
+                  >
+                    {hasPortableSolarGen ? 'Recharge (4/4)' : '₦1.25M'}
+                  </button>
+                </div>
+              </div>
+            </div>
+          )}
+
           {activeApp === 'TOW' && (() => {
             const curZ = currentDistanceMeters ?? gameState.distanceTraveledMeters ?? 0;
             const gasTargets = [
@@ -8129,12 +8242,18 @@ export const PhoneModal: React.FC<PhoneModalProps> = ({
                           <button
                             type="button"
                             onClick={() => {
+                              useDanfoStore.getState().setActiveGpsTarget({
+                                id: 'gps-hotel-' + h.id,
+                                label: h.name,
+                                x: h.x,
+                                z: h.z,
+                              });
+                              addFeedMessage('📍 GPS pinned to ' + h.name + '! Drive or book OutDrive to check in.');
                               onClose();
-                              onEnterBookedHotel?.(h.id);
                             }}
-                            className="w-full py-2.5 rounded-xl bg-emerald-500 hover:bg-emerald-600 text-white font-bold text-xs cursor-pointer"
+                            className="w-full py-2.5 rounded-xl bg-sky-500 hover:bg-sky-600 text-white font-bold text-xs cursor-pointer"
                           >
-                            Check Into My Suite
+                            📍 Pin GPS &amp; Drive / Take OutDrive
                           </button>
                         ) : (
                           <button
@@ -8867,9 +8986,24 @@ export const PhoneModal: React.FC<PhoneModalProps> = ({
                 <div className="flex-1 p-3 overflow-y-auto space-y-2.5">
                   {rareBnbTab === 'MY_UNITS' ? (
                     <>
-                      <div className="p-2.5 rounded-xl bg-rose-50 border border-rose-200 text-xs text-rose-800 flex items-center justify-between font-medium">
+                      <div className="p-2.5 rounded-xl bg-rose-50 border border-rose-200 text-xs text-rose-800 flex items-center justify-between gap-2 font-medium">
                         <span>Active Listings: {activeRareBnbCount}</span>
-                        <span>Nightly &amp; 30-Day Leases</span>
+                        <button
+                          type="button"
+                          onClick={() => {
+                            let listed = 0;
+                            propsList.forEach((p) => {
+                              if (!isPropActive(p) && !p.isListedOnRareBnb && onToggleRareBnbListing) {
+                                onToggleRareBnbListing(p.id);
+                                listed += 1;
+                              }
+                            });
+                            addFeedMessage(listed > 0 ? '👔 HR Auto-Listed ' + listed + ' properties on RareBnb!' : '👔 HR: All spare properties are already listed on RareBnb.');
+                          }}
+                          className="px-2.5 py-1 rounded-lg bg-indigo-600 hover:bg-indigo-500 text-white text-[10px] font-black cursor-pointer"
+                        >
+                          👔 HR Auto-List All
+                        </button>
                       </div>
 
                       {propsList.map((prop) => {
@@ -8879,6 +9013,7 @@ export const PhoneModal: React.FC<PhoneModalProps> = ({
                           billingMode === 'MONTHLY'
                             ? Math.round(prop.rareBnbNightlyRateNaira * 30 * 0.65)
                             : Math.round(prop.rareBnbNightlyRateNaira * 0.65);
+                        const canStopRent = prop.tenure === 'RENTED' && !isLive && Boolean(onSellProperty);
                         const canSellHouse = prop.tenure === 'OWNED' && !isLive && prop.purchasePriceNaira > 0 && Boolean(onSellProperty);
                         const houseSellPrice = Math.round((prop.purchasePriceNaira || 0) * 0.70);
                         return (
@@ -8975,6 +9110,15 @@ export const PhoneModal: React.FC<PhoneModalProps> = ({
                                   : 'List on rareBnB'}
                               </button>
                             </div>
+                            {canStopRent && (
+                              <button
+                                type="button"
+                                onClick={() => onSellProperty?.(prop.id)}
+                                className="w-full py-1.5 rounded-xl bg-rose-100 hover:bg-rose-200 text-rose-800 font-bold text-[11px] cursor-pointer"
+                              >
+                                🛑 Stop Renting This Property
+                              </button>
+                            )}
                             {canSellHouse && (
                               <button
                                 type="button"

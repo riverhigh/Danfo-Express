@@ -529,6 +529,7 @@ interface ThreeDrivingSimulatorProps {
   onOrderMuiloxVipTable?: (table: MuiloxVipTableSpec) => boolean;
   onTalkMuiloxNpc?: (npc: MuiloxLoungeNpc) => void;
   onOpenChurch?: () => void;
+  ownedPoloHorseIds?: string[];
   onWorkSideStreetCorner?: (
     districtId: string,
     districtName: string,
@@ -929,6 +930,7 @@ export const ThreeDrivingSimulator: React.FC<ThreeDrivingSimulatorProps> = ({
   onCompleteDarkwebDelivery,
   isDrugMissionActive = false,
   onOpenChurch,
+  ownedPoloHorseIds = [],
   oshodiCourierRun = null,
   kushGrams = 0,
   cornerDistrictRep = {},
@@ -1404,6 +1406,17 @@ export const ThreeDrivingSimulator: React.FC<ThreeDrivingSimulatorProps> = ({
   const [isBoarding, setIsBoarding] = useState<boolean>(false);
   const [cameraMode, setCameraMode] = useState<CameraViewMode>('THIRD_PERSON');
   const cameraModeRef = useRef<CameraViewMode>('THIRD_PERSON');
+  useEffect(() => {
+    if (requestedDroneLaunchNonce > 0) {
+      if (!ownedMjiDroneId) {
+        addFeedMessage('🚁 Buy an MJI Drone (from ₦5M) in the MJI App on your phone first!');
+        return;
+      }
+      cameraModeRef.current = 'DRONE';
+      setCameraMode('DRONE');
+      addFeedMessage(`🚁 ${ownedMjiDroneId} launched! Use Drone Controls to fly.`);
+    }
+  }, [requestedDroneLaunchNonce, ownedMjiDroneId]);
   const [isDashHidden, setIsDashHidden] = useState<boolean>(false);
   const isDashHiddenRef = useRef<boolean>(false);
 
@@ -2626,6 +2639,28 @@ export const ThreeDrivingSimulator: React.FC<ThreeDrivingSimulatorProps> = ({
   const [impoundReason, setImpoundReason] = useState<string>('');
   const [ridingHorseInfo, setRidingHorseInfo] = useState<{ id: string; name: string; beachName: string } | null>(null);
   const ridingHorseInfoRef = useRef<{ id: string; name: string; beachName: string } | null>(null);
+  useEffect(() => {
+    if (!ridingHorseInfo || ownedPoloHorseIds.length > 0) return;
+    const id = window.setInterval(() => {
+      const snap = gameStateRef.current;
+      const cash = snap.walletNaira || 0;
+      const bank = snap.bankBalanceNaira || 0;
+      if (cash + bank < 2500) {
+        engineRef.current?.dismountBeachHorse();
+        ridingHorseInfoRef.current = null;
+        setRidingHorseInfo(null);
+        addFeedMessage('🐎 Beach Horse rental ended — need ₦2,500/min!');
+        return;
+      }
+      const nextWallet = cash >= 2500 ? cash - 2500 : 0;
+      const nextBank = cash >= 2500 ? bank : Math.max(0, bank - (2500 - cash));
+      gameStateRef.current = { ...snap, walletNaira: nextWallet, bankBalanceNaira: nextBank };
+      onUpdateSaveRef.current?.({ walletNaira: nextWallet, bankBalanceNaira: nextBank });
+      setGameState((prev) => ({ ...prev, walletNaira: nextWallet, bankBalanceNaira: nextBank }));
+      triggerCashToast(-2500, '-₦2,500 Beach Horse (1 min)');
+    }, 60000);
+    return () => window.clearInterval(id);
+  }, [ridingHorseInfo, ownedPoloHorseIds.length, addFeedMessage, triggerCashToast]);
   const [hasRoadClearancePass, setHasRoadClearancePass] = useState<boolean>(false);
   const hasRoadClearancePassRef = useRef<boolean>(false);
   useEffect(() => {
@@ -4517,6 +4552,19 @@ export const ThreeDrivingSimulator: React.FC<ThreeDrivingSimulatorProps> = ({
       addFeedMessage('🏠 Your vehicle is parked inside a garage! Walk up to the garage door to drive it out.');
       return;
     }
+    if (simRef.current.isSteppedDown) {
+      const walkPos = engineRef.current?.getWalkPosition();
+      if (walkPos) {
+        const distFromVeh = Math.hypot(
+          walkPos.x - simRef.current.laneOffset,
+          walkPos.z - simRef.current.distanceTraveled
+        );
+        if (distFromVeh > 25) {
+          addFeedMessage(`🚶 Too far from your vehicle (${Math.round(distFromVeh)}m)! Walk within 25m or call OutDrive / Tow.`);
+          return;
+        }
+      }
+    }
     if (simRef.current.isSteppedDown && engineRef.current?.isRidingBeachHorse()) {
       engineRef.current.dismountBeachHorse();
       ridingHorseInfoRef.current = null;
@@ -5829,6 +5877,7 @@ export const ThreeDrivingSimulator: React.FC<ThreeDrivingSimulatorProps> = ({
       inventory: nextInv,
     };
     soundEngine.playCoin();
+    triggerCashToast(-item.price, `-₦${item.price.toLocaleString()} ${item.name}`);
     onUpdateSave?.({
       walletNaira: nextWallet,
       bankBalanceNaira: nextBank,
@@ -7650,9 +7699,10 @@ export const ThreeDrivingSimulator: React.FC<ThreeDrivingSimulatorProps> = ({
         setNearLekkiTollGate(isAtToll);
       }
       const isAtChurch =
-        sim.laneOffset >= 110 &&
-        sim.laneOffset <= 168 &&
-        Math.abs(sim.distanceTraveled - 5940) <= 30 &&
+        sim.laneOffset >= 112 &&
+        sim.laneOffset <= 216 &&
+        sim.distanceTraveled >= 5835 &&
+        sim.distanceTraveled <= 5945 &&
         sim.speed < 10;
       if (isAtChurch !== nearCmsChurchRef.current) {
         nearCmsChurchRef.current = isAtChurch;
@@ -12876,6 +12926,53 @@ export const ThreeDrivingSimulator: React.FC<ThreeDrivingSimulatorProps> = ({
               >
                 Enter Hotel
               </button>
+            </div>
+          )}
+
+          {/* Portable Solar Panel (Day) & Solar Generator (Night 4-charge) EV Quick Charge */}
+          {!isSteppedDown && isElectricVehicleId(gameState.bus.id) && gameState.bus.fuelPercent < 90 && (hasPortableSolarPanel || hasPortableSolarGen) && (
+            <div className="w-full pointer-events-auto bg-stone-950/92 border border-amber-400/60 rounded-xl px-2.5 py-1.5 shadow-lg flex items-center justify-between gap-2">
+              <span className="text-[10px] font-bold text-amber-200 truncate">⚡ Portable EV Charge ({Math.round(gameState.bus.fuelPercent)}%)</span>
+              <div className="flex items-center gap-1 shrink-0">
+                {hasPortableSolarPanel && (
+                  <button
+                    type="button"
+                    onClick={() => {
+                      const mins = worldMinutesRef.current ?? 480;
+                      const isDay = mins >= 360 && mins <= 1110;
+                      if (!isDay) {
+                        addFeedMessage('🌙 Too dark for Solar Panel! Use your Portable Solar Generator at night.');
+                        return;
+                      }
+                      simRef.current.fuel = Math.min(100, simRef.current.fuel + 35);
+                      setGameState((prev) => ({ ...prev, bus: { ...prev.bus, fuelPercent: Math.min(100, prev.bus.fuelPercent + 35) } }));
+                      addFeedMessage('☀️ Dropped Solar Panel + pole on ground — charged EV +35%!');
+                    }}
+                    className="px-2 py-1 rounded-lg bg-amber-400 text-stone-950 font-black text-[9px] cursor-pointer"
+                  >
+                    ☀️ Panel (Day)
+                  </button>
+                )}
+                {hasPortableSolarGen && (
+                  <button
+                    type="button"
+                    onClick={() => {
+                      if (portableSolarGenCharges <= 0) {
+                        addFeedMessage('🔋 Portable Solar Generator empty (0/4)! Recharge it at home.');
+                        return;
+                      }
+                      if (onConsumePortableSolarGenCharge?.()) {
+                        simRef.current.fuel = Math.min(100, simRef.current.fuel + 45);
+                        setGameState((prev) => ({ ...prev, bus: { ...prev.bus, fuelPercent: Math.min(100, prev.bus.fuelPercent + 45) } }));
+                        addFeedMessage(`🔋 Solar Gen charged car +45% (${Math.max(0, portableSolarGenCharges - 1)}/4 charges left)!`);
+                      }
+                    }}
+                    className="px-2 py-1 rounded-lg bg-emerald-400 text-stone-950 font-black text-[9px] cursor-pointer"
+                  >
+                    🔋 Gen ({portableSolarGenCharges}/4)
+                  </button>
+                )}
+              </div>
             </div>
           )}
 

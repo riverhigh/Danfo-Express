@@ -20,7 +20,7 @@ export interface LeaderboardModalProps {
   netWorthBreakdown?: NetWorthBreakdown;
 }
 
-type ForbiiCategory = 'ALL' | 'WORLD' | 'AFRICA';
+type ForbeesCategory = 'ALL' | 'WORLD' | 'AFRICA';
 
 interface RichListEntry {
   id: string;
@@ -34,7 +34,7 @@ interface RichListEntry {
   region: 'WORLD' | 'AFRICA';
 }
 
-const FORBII_EXTRA_LEGENDS: Omit<RichListEntry, 'isPlayer'>[] = [
+const FORBEES_EXTRA_LEGENDS: Omit<RichListEntry, 'isPlayer'>[] = [
   { id: 'forbii-blon-tusk', name: 'Blon Tusk', title: '#1 World · $1 Trillion', avatar: '🚀', sector: 'Kesla Motors • SpaceX-NG • AI Robotics', hqLocation: 'Global / Starbase', netWorthNaira: 1_600_000_000_000_000, region: 'WORLD' },
   { id: 'forbii-davida', name: 'Davida', title: '#60bg #o8o', avatar: '🎤', sector: 'Afrobeats Mogul • 30BG Empire', hqLocation: 'Lekki Phase 1, Lagos', netWorthNaira: 145_000_000_000, region: 'AFRICA' },
   { id: 'forbii-stuna-boy', name: 'Stuna Boy', title: '#giant4africa', avatar: '🦍', sector: 'Spaceship Records • Global Tours', hqLocation: 'Ikoyi / Port Harcourt', netWorthNaira: 138_000_000_000, region: 'AFRICA' },
@@ -46,6 +46,26 @@ const FORBII_EXTRA_LEGENDS: Omit<RichListEntry, 'isPlayer'>[] = [
   { id: 'forbii-oramide', name: 'Oramide', title: 'YBNL Boss', avatar: '🔥', sector: 'YBNL Nation • Talent Empire', hqLocation: 'Bariga / Lekki, Lagos', netWorthNaira: 68_000_000_000, region: 'AFRICA' },
   { id: 'forbii-omahray', name: 'Omahray', title: 'Afro-Fusion Icon', avatar: '🎧', sector: 'KeyQaad / Global Streaming', hqLocation: 'Port Harcourt / Lagos', netWorthNaira: 46_000_000_000, region: 'AFRICA' },
   { id: 'forbii-white-bonez', name: 'White Bonez', title: 'Street Anthem King', avatar: '💎', sector: 'Independent Label & Merch', hqLocation: 'Mainland, Lagos', netWorthNaira: 38_000_000_000, region: 'AFRICA' },
+  { id: 'forbees-bangote-africa', name: 'Aliko Bangote', title: '#1 Africa Tycoon · ₦100B', avatar: '🏭', sector: 'Cement, Sugar & Lagos Refinery', hqLocation: 'Ikoyi, Lagos', netWorthNaira: 100_000_000_000, region: 'AFRICA' },
+  { id: 'forbees-bangote-world', name: 'Aliko Bangote', title: 'Global Industrialist · $50M', avatar: '🛢️', sector: 'Bangote Global Commodities', hqLocation: 'Lagos / London', netWorthNaira: 80_000_000_000, region: 'WORLD' },
+  ...Array.from({ length: 50 }, (_, idx) => ({
+    id: 'forbees-world-' + (idx + 1),
+    name: [
+      'Jeff Bezoz', 'Bernard Arnaut', 'Mark Zukaberg', 'Larry Elison', 'Warren Bufet', 'Bill Gatez', 'Sergey Brinn', 'Larry Paje',
+      'Steve Balmer', 'Jensen Huan', 'Michael Del', 'Mukesh Ambani', 'Gautam Adani', 'Carlos Slimm', 'Amancio Orteg', 'Francoise Betten',
+      'Jim Walton', 'Rob Walton', 'Alice Walton', 'Julia Koch', 'Zhong Shanshan', 'Ma Huateng', 'Zhang Yiming', 'Colin Huang',
+      'Jack Ma', 'Ken Griffin', 'Ray Dalio', 'Carl Icahn', 'Masayoshi Son', 'Tadashi Yanai', 'Dieter Schwarz', 'Klaus Kuhne',
+      'Giovanni Ferrero', 'Alain Wertheimer', 'Gerard Wertheimer', 'Len Blavatnik', 'Phil Knight', 'MacKenzie Scot', 'Miriam Adelson', 'Abigail Johnson',
+      'Rupert Murdok', 'Sam Altman', 'Satya Nadela', 'Sundar Piche', 'Tim Cookz', 'Reed Hasting', 'Brian Chesky', 'Daniel Ek',
+      'Vitalik Buterin', 'CZ Binancez',
+    ][idx],
+    title: 'Global Business Mogul #' + (idx + 2),
+    avatar: idx % 3 === 0 ? '💼' : idx % 3 === 1 ? '🏦' : '🌐',
+    sector: idx % 2 === 0 ? 'Global Tech & Cloud' : 'Finance, Retail & Energy',
+    hqLocation: idx % 2 === 0 ? 'Silicon Valley / NY' : 'London / Zurich / Tokyo',
+    netWorthNaira: Math.max(120_000_000_000, (520 - idx * 8) * 1_600_000_000),
+    region: 'WORLD' as const,
+  })),
 ];
 
 function formatCompactNaira(amount: number): string {
@@ -76,7 +96,7 @@ export const LeaderboardModal: React.FC<LeaderboardModalProps> = ({
   playerStreetCred,
   netWorthBreakdown,
 }) => {
-  const [category, setCategory] = useState<ForbiiCategory>('ALL');
+  const [category, setCategory] = useState<ForbeesCategory>('ALL');
   const cleanPlayerWorth = Math.max(0, Math.round(playerNetWorthNaira || 0));
 
   const rankedEntries = useMemo(() => {
@@ -91,7 +111,7 @@ export const LeaderboardModal: React.FC<LeaderboardModalProps> = ({
       isPlayer: false,
       region: 'AFRICA' as const,
     }));
-    const forbiiExtras: RichListEntry[] = FORBII_EXTRA_LEGENDS.map((x) => ({
+    const forbiiExtras: RichListEntry[] = FORBEES_EXTRA_LEGENDS.map((x) => ({
       ...x,
       isPlayer: false,
     }));
@@ -155,7 +175,7 @@ export const LeaderboardModal: React.FC<LeaderboardModalProps> = ({
             </div>
             <div className="min-w-0">
               <h2 className="font-black text-base sm:text-xl text-amber-400 font-['Bungee'] leading-tight truncate">
-                FORBII RICHEST LIST
+                FORBEES RICHEST LIST
               </h2>
               <p className="text-[11px] font-mono text-stone-400 truncate">
                 World (#1 Blon Tusk $1T) &amp; Africa Moguls &amp; Icons
@@ -173,7 +193,7 @@ export const LeaderboardModal: React.FC<LeaderboardModalProps> = ({
           </button>
         </div>
 
-        {/* Forbii Category Filter: All | World Richest | Africa Richest */}
+        {/* Forbees Category Filter: All | World Richest | Africa Richest */}
         <div className="px-4 sm:px-6 py-2 bg-stone-950/90 border-b border-stone-800 flex items-center gap-2 shrink-0">
           {([
             { id: 'ALL', label: '🌍 All' },
@@ -201,7 +221,7 @@ export const LeaderboardModal: React.FC<LeaderboardModalProps> = ({
             <div className="min-w-0">
               <div className="text-[10px] font-mono font-bold text-amber-300 uppercase flex items-center gap-1">
                 <Crown className="w-3.5 h-3.5 text-amber-400 shrink-0" />
-                <span>#1 on Forbii List</span>
+                <span>#1 on Forbees List</span>
               </div>
               <div className="text-xs sm:text-sm font-black text-white truncate mt-0.5">
                 {topMogul.avatar} {topMogul.name}

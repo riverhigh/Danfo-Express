@@ -187,6 +187,28 @@ export function buildStylizedHuman(opts: StylizedHumanOptions = {}): THREE.Group
   );
   pelvisMesh.position.set(0, isRobe ? -0.26 : -0.26, 0);
   torsoGroup.add(pelvisMesh);
+  if (isWoman) {
+    const bustGeo = cachedGeo('female_bust_curve', () => {
+      const g = new THREE.SphereGeometry(0.068, 10, 8);
+      g.scale(1.05, 0.92, 0.88);
+      return g;
+    });
+    [-0.056, 0.056].forEach((bx) => {
+      const b = new THREE.Mesh(bustGeo, topMat);
+      b.position.set(bx, 0.08, 0.082);
+      torsoGroup.add(b);
+    });
+    const hipGeo = cachedGeo('female_hip_curve', () => {
+      const g = new THREE.SphereGeometry(0.095, 10, 8);
+      g.scale(1.22, 0.95, 1.15);
+      return g;
+    });
+    [-0.052, 0.052].forEach((hx) => {
+      const h = new THREE.Mesh(hipGeo, isRobe ? topMat : pantsMat);
+      h.position.set(hx, -0.25, -0.045);
+      torsoGroup.add(h);
+    });
+  }
 
   // Shirt V-neck / blazer lapel / accent stripe / tie / gold chain
   if (isBlazer) {

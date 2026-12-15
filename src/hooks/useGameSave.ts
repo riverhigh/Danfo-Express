@@ -114,6 +114,13 @@ export interface SaveData {
   karmaScore?: number;
   lastChurchPrayDay?: number;
   lastCharityDonateDay?: number;
+  ownedMjiDroneId?: string | null;
+  hasPortableSolarPanel?: boolean;
+  hasPortableSolarGen?: boolean;
+  portableSolarGenCharges?: number;
+  gymMainlandExpiryDay?: number;
+  gymIslandExpiryDay?: number;
+  ownedPoloHorseIds?: string[];
   needsEndOfDayDeposit: boolean;
   hasDepositedToBank?: boolean;
   lastPlayedAt: string;
@@ -482,6 +489,13 @@ export const DEFAULT_SAVE: SaveData = {
   karmaScore: 10,
   lastChurchPrayDay: 0,
   lastCharityDonateDay: 0,
+  ownedMjiDroneId: null,
+  hasPortableSolarPanel: false,
+  hasPortableSolarGen: false,
+  portableSolarGenCharges: 0,
+  gymMainlandExpiryDay: 0,
+  gymIslandExpiryDay: 0,
+  ownedPoloHorseIds: [],
   needsEndOfDayDeposit: false,
   hasDepositedToBank: false,
   lastPlayedAt: new Date().toISOString(),
@@ -839,6 +853,22 @@ function normalizeSave(raw: any): SaveData {
       typeof parsed.lastCharityDonateDay === 'number' && Number.isFinite(parsed.lastCharityDonateDay)
         ? Math.max(0, Math.round(parsed.lastCharityDonateDay))
         : 0,
+    ownedMjiDroneId: typeof parsed.ownedMjiDroneId === 'string' ? parsed.ownedMjiDroneId : null,
+    hasPortableSolarPanel: Boolean(parsed.hasPortableSolarPanel),
+    hasPortableSolarGen: Boolean(parsed.hasPortableSolarGen),
+    portableSolarGenCharges:
+      typeof parsed.portableSolarGenCharges === 'number' && Number.isFinite(parsed.portableSolarGenCharges)
+        ? Math.max(0, Math.min(4, Math.round(parsed.portableSolarGenCharges)))
+        : 0,
+    gymMainlandExpiryDay:
+      typeof parsed.gymMainlandExpiryDay === 'number' && Number.isFinite(parsed.gymMainlandExpiryDay)
+        ? Math.max(0, Math.round(parsed.gymMainlandExpiryDay))
+        : 0,
+    gymIslandExpiryDay:
+      typeof parsed.gymIslandExpiryDay === 'number' && Number.isFinite(parsed.gymIslandExpiryDay)
+        ? Math.max(0, Math.round(parsed.gymIslandExpiryDay))
+        : 0,
+    ownedPoloHorseIds: Array.isArray(parsed.ownedPoloHorseIds) ? parsed.ownedPoloHorseIds.filter((x): x is string => typeof x === 'string') : [],
     needsEndOfDayDeposit: Boolean(parsed.needsEndOfDayDeposit),
     lastPlayedAt: typeof parsed.lastPlayedAt === 'string' && parsed.lastPlayedAt ? parsed.lastPlayedAt : new Date().toISOString(),
     worldMinutes:

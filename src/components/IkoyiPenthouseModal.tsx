@@ -135,6 +135,30 @@ export const IkoyiPenthouseModal: React.FC<IkoyiPenthouseModalProps> = ({
             </div>
           )}
 
+          {onBuyPoloHorse && (
+            <div className="p-3 rounded-xl bg-slate-900 border border-amber-400/25 space-y-2">
+              <div className="text-xs font-black text-amber-300">🐎 Ikoyi Polo Club Stables (Buy Personal Horse — Free Beach Rides!)</div>
+              <div className="space-y-1.5">
+                {POLO_HORSES.map((h) => {
+                  const owned = ownedPoloHorseIds.includes(h.id);
+                  return (
+                    <div key={h.id} className="flex items-center justify-between gap-2 text-[11px] bg-black/30 p-2 rounded-lg">
+                      <span className="font-bold text-slate-200">{h.name}</span>
+                      <button
+                        type="button"
+                        disabled={owned || bankBalanceNaira < h.priceNaira}
+                        onClick={() => onBuyPoloHorse(h.id, h.priceNaira, h.name)}
+                        className={'px-2.5 py-1 rounded-lg font-black text-[10px] shrink-0 cursor-pointer ' + (owned ? 'bg-emerald-500/20 text-emerald-300' : 'bg-amber-400 text-slate-950')}
+                      >
+                        {owned ? 'Owned' : '₦' + (h.priceNaira / 1_000_000).toFixed(1) + 'M'}
+                      </button>
+                    </div>
+                  );
+                })}
+              </div>
+            </div>
+          )}
+
           {/* Jopperman House Domestic Staff + Cook Grocery Shopping */}
           <div className="p-3.5 rounded-xl bg-slate-950 border border-emerald-400/30 space-y-2.5">
             <div className="text-xs font-black text-emerald-300 flex items-center gap-1.5">

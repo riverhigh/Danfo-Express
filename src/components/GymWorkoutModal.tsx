@@ -11,6 +11,10 @@ export interface GymWorkoutModalProps {
   gymDaysThisWeek: number[];
   gymLastQualifiedDay: number;
   onCompleteQualifyingSession: (newMaxCap: number, weekKey: number, daysThisWeek: number[]) => void;
+  bankBalanceNaira?: number;
+  gymMainlandExpiryDay?: number;
+  gymIslandExpiryDay?: number;
+  onBuyGymMembership?: (tier: 'MAINLAND' | 'ISLAND', costNaira: number) => { ok: boolean; msg: string };
 }
 
 type ExerciseId = 'bench_press' | 'heavy_bag' | 'kettlebell_squats';
@@ -30,6 +34,10 @@ export const GymWorkoutModal: React.FC<GymWorkoutModalProps> = ({
   gymDaysThisWeek,
   gymLastQualifiedDay,
   onCompleteQualifyingSession,
+  bankBalanceNaira = 0,
+  gymMainlandExpiryDay = 0,
+  gymIslandExpiryDay = 0,
+  onBuyGymMembership,
 }) => {
   const [selectedExercise, setSelectedExercise] = useState<ExerciseId>('bench_press');
   const [setsCompleted, setSetsCompleted] = useState(0);
@@ -47,20 +55,17 @@ export const GymWorkoutModal: React.FC<GymWorkoutModalProps> = ({
     setSetsCompleted(0);
     setAwardedToday(false);
     setFeedback('');
-    const id = window.setInterval(() => {
-      setCursor((prev) => {
-        let next = prev + dirRef.current * 4.2;
-        if (next >= 100) {
-          next = 100;
-          dirRef.current = -1;
-        } else if (next <= 0) {
-          next = 0;
-          dirRef.current = 1;
-        }
-        return next;
-      });
-    }, 35);
-    return () => window.clearInterval(id);
+    const startMs = performance.now();
+    let rafId = 0;
+    const tick = (now: number) => {
+      const t = (now - startMs) / 1000;
+      // Natural smooth sinusoidal rep cadence instead of robotic linear bounce
+      setCursor(50 + 48 * Math.sin(t * 2.8));
+      rafId = requestAnimationFrame(tick);
+    };
+    rafId = requestAnimationFrame(tick);
+    return () => cancelAnimationFrame(rafId);
+    // animationFrame cleanup handled above
   }, [isOpen]);
 
   if (!isOpen) return null;
@@ -112,6 +117,39 @@ export const GymWorkoutModal: React.FC<GymWorkoutModalProps> = ({
         </div>
 
         <div className="p-4 space-y-4">
+          {onBuyGymMembership && (
+            <div className="p-2.5 rounded-xl bg-slate-800/80 border border-white/10 space-y-2">
+              <div className="text-[11px] font-black text-amber-300 uppercase">🏋️ Monthly Gym Memberships</div>
+              <div className="grid grid-cols-2 gap-2 text-[10px]">
+                <button
+                  type="button"
+                  disabled={gymMainlandExpiryDay >= dayNumber || bankBalanceNaira < 80000}
+                  onClick={() => {
+                    const r = onBuyGymMembership('MAINLAND', 80000);
+                    setFeedback(r.msg);
+                  }}
+                  className={'p-2 rounded-lg font-bold border text-left cursor-pointer ' + (gymMainlandExpiryDay >= dayNumber ? 'bg-emerald-500/20 border-emerald-400/40 text-emerald-200' : bankBalanceNaira < 80000 ? 'bg-slate-900 border-white/5 text-slate-500' : 'bg-slate-900 hover:bg-slate-700 border-amber-400/35 text-white')}
+                >
+                  <div>Mainland Pass</div>
+                  <div className="text-amber-300 font-black">₦80,000 / mo</div>
+                  {gymMainlandExpiryDay >= dayNumber && <div className="text-[9px] text-emerald-300">Active (until Day {gymMainlandExpiryDay})</div>}
+                </button>
+                <button
+                  type="button"
+                  disabled={gymIslandExpiryDay >= dayNumber || bankBalanceNaira < 200000}
+                  onClick={() => {
+                    const r = onBuyGymMembership('ISLAND', 200000);
+                    setFeedback(r.msg);
+                  }}
+                  className={'p-2 rounded-lg font-bold border text-left cursor-pointer ' + (gymIslandExpiryDay >= dayNumber ? 'bg-emerald-500/20 border-emerald-400/40 text-emerald-200' : bankBalanceNaira < 200000 ? 'bg-slate-900 border-white/5 text-slate-500' : 'bg-slate-900 hover:bg-slate-700 border-fuchsia-400/35 text-white')}
+                >
+                  <div>Island VIP (+Sauna)</div>
+                  <div className="text-fuchsia-300 font-black">₦200,000 / mo</div>
+                  {gymIslandExpiryDay >= dayNumber && <div className="text-[9px] text-emerald-300">Active (until Day {gymIslandExpiryDay})</div>}
+                </button>
+              </div>
+            </div>
+          )}
           <div className="grid grid-cols-3 gap-2 text-center">
             <div className="p-2.5 rounded-xl bg-slate-800/80 border border-white/10">
               <div className="text-[10px] text-slate-400 uppercase font-bold">Energy Cap</div>

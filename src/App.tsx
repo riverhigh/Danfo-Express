@@ -1527,6 +1527,7 @@ export default function App() {
   const [isIkoyiModalOpen, setIsIkoyiModalOpen] = useState<boolean>(false);
   const [isChurchOpen, setIsChurchOpen] = useState<boolean>(false);
   const [isCharityOpen, setIsCharityOpen] = useState<boolean>(false);
+  const [droneLaunchNonce, setDroneLaunchNonce] = useState<number>(0);
   const [lagosTitleTapCount, setLagosTitleTapCount] = useState<number>(0);
   const [isMapOpen, setIsMapOpen] = useState<boolean>(false);
   const [isKoloOpen, setIsKoloOpen] = useState<boolean>(false);
@@ -1739,12 +1740,21 @@ export default function App() {
   const handleUpdateNeeds = useCallback(
     (updates: Partial<GameState['needs']>) => {
       setGameState((prev) => {
-        const nextNeeds = { ...prev.needs, ...updates };
+        let nextNeeds = { ...prev.needs, ...updates };
+        if (nextNeeds.hunger <= 0 || nextNeeds.energy <= 0) {
+          const hospBill = Math.min(15000, prev.walletNaira + (prev.bankBalanceNaira ?? 0));
+          const nextW = prev.walletNaira >= hospBill ? prev.walletNaira - hospBill : 0;
+          const nextB = prev.walletNaira >= hospBill ? (prev.bankBalanceNaira ?? 0) : Math.max(0, (prev.bankBalanceNaira ?? 0) - (hospBill - prev.walletNaira));
+          nextNeeds = { ...nextNeeds, hunger: Math.max(45, nextNeeds.hunger), energy: Math.max(45, nextNeeds.energy) };
+          updateSave({ needs: nextNeeds, walletNaira: nextW, bankBalanceNaira: nextB });
+          addFeedMessage(`🏥 EMERGENCY COLLAPSE! Exhausted / starving — rushed to Lagos General Hospital (-₦${hospBill.toLocaleString()}).`);
+          return { ...prev, needs: nextNeeds, walletNaira: nextW, bankBalanceNaira: nextB };
+        }
         updateSave({ needs: nextNeeds });
         return { ...prev, needs: nextNeeds };
       });
     },
-    [updateSave]
+    [updateSave, addFeedMessage]
   );
 
   const handleConsumeNoodlesFromHome = useCallback(
@@ -20134,6 +20144,38 @@ export default function App() {
             fleetWalletNaira={saveData.fleetWalletNaira ?? 0}
             onWithdrawFleetWallet={handleWithdrawFleetWallet}
             onOpenMyAdsCustomer={() => setIsMyAdsCustomerOpen(true)}
+            ownedMjiDroneId={saveData.ownedMjiDroneId ?? null}
+            onBuyMjiDrone={(droneId, priceNaira) => {
+              if (bankBalanceNaira < priceNaira) {
+                return { ok: false, msg: `Need ₦${priceNaira.toLocaleString()} in bank for ${droneId}.` };
+              }
+              const nextBank = bankBalanceNaira - priceNaira;
+              updateSave({ bankBalanceNaira: nextBank, ownedMjiDroneId: droneId });
+              setGameState((prev) => ({ ...prev, bankBalanceNaira: nextBank }));
+              return { ok: true, msg: `🚁 Purchased ${droneId} for ₦${priceNaira.toLocaleString()}! Tap Launch to fly.` };
+            }}
+            onLaunchMjiDrone={() => setDroneLaunchNonce((n) => n + 1)}
+            hasPortableSolarPanel={Boolean(saveData.hasPortableSolarPanel)}
+            hasPortableSolarGen={Boolean(saveData.hasPortableSolarGen)}
+            portableSolarGenCharges={saveData.portableSolarGenCharges ?? 0}
+            onBuyPortableSolarGear={(kind) => {
+              const cost = kind === 'PANEL' ? 450_000 : 1_250_000;
+              if (bankBalanceNaira < cost) {
+                return { ok: false, msg: `Need ₦${cost.toLocaleString()} in bank.` };
+              }
+              const nextBank = bankBalanceNaira - cost;
+              if (kind === 'PANEL') {
+                updateSave({ bankBalanceNaira: nextBank, hasPortableSolarPanel: true });
+              } else {
+                updateSave({ bankBalanceNaira: nextBank, hasPortableSolarGen: true, portableSolarGenCharges: 4 });
+              }
+              setGameState((prev) => ({ ...prev, bankBalanceNaira: nextBank }));
+              return { ok: true, msg: kind === 'PANEL' ? '☀️ Bought Portable Solar Panel + Pole!' : '🔋 Bought 4-Charge Portable Solar Generator!' };
+            }}
+            onRechargePortableSolarGenAtHome={() => {
+              updateSave({ portableSolarGenCharges: 4 });
+              return { ok: true, msg: '🔋 Portable Solar Generator recharged to 4/4 charges!' };
+            }}
             onOpenHouseStaff={() => setIsIkoyiModalOpen(true)}
               hiredOutBus={saveData.hiredOutBus ?? null}
               hiredVehicles={hiredContracts}
@@ -21973,6 +22015,18 @@ export default function App() {
             onRetrieveSupplierDrop={handleRetrieveSupplierDrop}
             onCompleteDarkwebDelivery={handleCompleteDarkwebDelivery}
             onOpenChurch={() => setIsChurchOpen(true)}
+            ownedMjiDroneId={saveData.ownedMjiDroneId ?? null}
+            requestedDroneLaunchNonce={droneLaunchNonce}
+            hasPortableSolarPanel={Boolean(saveData.hasPortableSolarPanel)}
+            hasPortableSolarGen={Boolean(saveData.hasPortableSolarGen)}
+            portableSolarGenCharges={saveData.portableSolarGenCharges ?? 0}
+            ownedPoloHorseIds={saveData.ownedPoloHorseIds || []}
+            onConsumePortableSolarGenCharge={() => {
+              const cur = saveData.portableSolarGenCharges ?? 0;
+              if (cur <= 0) return false;
+              updateSave({ portableSolarGenCharges: cur - 1 });
+              return true;
+            }}
             isDrugMissionActive={isDrugMissionActive}
             oshodiCourierRun={saveData.oshodiCourierRun ?? null}
             kushGrams={saveData.kushGrams ?? 0}
@@ -22532,6 +22586,38 @@ export default function App() {
             fleetWalletNaira={saveData.fleetWalletNaira ?? 0}
             onWithdrawFleetWallet={handleWithdrawFleetWallet}
             onOpenMyAdsCustomer={() => setIsMyAdsCustomerOpen(true)}
+            ownedMjiDroneId={saveData.ownedMjiDroneId ?? null}
+            onBuyMjiDrone={(droneId, priceNaira) => {
+              if (bankBalanceNaira < priceNaira) {
+                return { ok: false, msg: `Need ₦${priceNaira.toLocaleString()} in bank for ${droneId}.` };
+              }
+              const nextBank = bankBalanceNaira - priceNaira;
+              updateSave({ bankBalanceNaira: nextBank, ownedMjiDroneId: droneId });
+              setGameState((prev) => ({ ...prev, bankBalanceNaira: nextBank }));
+              return { ok: true, msg: `🚁 Purchased ${droneId} for ₦${priceNaira.toLocaleString()}! Tap Launch to fly.` };
+            }}
+            onLaunchMjiDrone={() => setDroneLaunchNonce((n) => n + 1)}
+            hasPortableSolarPanel={Boolean(saveData.hasPortableSolarPanel)}
+            hasPortableSolarGen={Boolean(saveData.hasPortableSolarGen)}
+            portableSolarGenCharges={saveData.portableSolarGenCharges ?? 0}
+            onBuyPortableSolarGear={(kind) => {
+              const cost = kind === 'PANEL' ? 450_000 : 1_250_000;
+              if (bankBalanceNaira < cost) {
+                return { ok: false, msg: `Need ₦${cost.toLocaleString()} in bank.` };
+              }
+              const nextBank = bankBalanceNaira - cost;
+              if (kind === 'PANEL') {
+                updateSave({ bankBalanceNaira: nextBank, hasPortableSolarPanel: true });
+              } else {
+                updateSave({ bankBalanceNaira: nextBank, hasPortableSolarGen: true, portableSolarGenCharges: 4 });
+              }
+              setGameState((prev) => ({ ...prev, bankBalanceNaira: nextBank }));
+              return { ok: true, msg: kind === 'PANEL' ? '☀️ Bought Portable Solar Panel + Pole!' : '🔋 Bought 4-Charge Portable Solar Generator!' };
+            }}
+            onRechargePortableSolarGenAtHome={() => {
+              updateSave({ portableSolarGenCharges: 4 });
+              return { ok: true, msg: '🔋 Portable Solar Generator recharged to 4/4 charges!' };
+            }}
             onOpenHouseStaff={() => setIsIkoyiModalOpen(true)}
             hiredOutBus={saveData.hiredOutBus ?? null}
             hiredVehicles={hiredContracts}
@@ -23272,7 +23358,11 @@ export default function App() {
               setIsMapOpen(true);
             }}
             onExitToStreet={() => {
+              const hSpec = LAGOS_HOTELS.find((h) => h.id === isHotel2DOpen);
               setIsHotel2DOpen(null);
+              if (hSpec) {
+                useDanfoStore.getState().setPlayerPosition(hSpec.x, hSpec.z);
+              }
               if (gameState.screen !== 'SHIFT_ACTIVE') {
                 handleStartShift(false);
               }
@@ -23518,6 +23608,24 @@ export default function App() {
       {isGymModalOpen && (
         <Suspense fallback={null}>
           <GymWorkoutModal
+            bankBalanceNaira={bankBalanceNaira}
+            gymMainlandExpiryDay={saveData.gymMainlandExpiryDay ?? 0}
+            gymIslandExpiryDay={saveData.gymIslandExpiryDay ?? 0}
+            onBuyGymMembership={(tier, costNaira) => {
+              if (bankBalanceNaira < costNaira) {
+                return { ok: false, msg: `Need ₦${costNaira.toLocaleString()} in bank for ${tier} gym membership.` };
+              }
+              const curDay = saveData.dayNumber || gameState.dayNumber || 1;
+              const nextBank = bankBalanceNaira - costNaira;
+              const expDay = curDay + 30;
+              if (tier === 'MAINLAND') {
+                updateSave({ bankBalanceNaira: nextBank, gymMainlandExpiryDay: expDay });
+              } else {
+                updateSave({ bankBalanceNaira: nextBank, gymIslandExpiryDay: expDay, maxEnergyCap: Math.min(100, (saveData.maxEnergyCap ?? 30) + 2) });
+              }
+              setGameState((prev) => ({ ...prev, bankBalanceNaira: nextBank }));
+              return { ok: true, msg: `🏋️ ${tier} Monthly Gym Pass active until Day ${expDay}!` };
+            }}
             isOpen={isGymModalOpen}
             onClose={() => setIsGymModalOpen(false)}
             dayNumber={saveData.dayNumber || gameState.dayNumber || 1}
@@ -23821,6 +23929,18 @@ export default function App() {
       {isIkoyiModalOpen && (
         <Suspense fallback={null}>
           <IkoyiPenthouseModal
+            ownedPoloHorseIds={saveData.ownedPoloHorseIds || []}
+            onBuyPoloHorse={(horseId, priceNaira, name) => {
+              if (bankBalanceNaira < priceNaira) {
+                addFeedMessage(`❌ Need ₦${priceNaira.toLocaleString()} in bank for ${name}.`);
+                return;
+              }
+              const nextBank = bankBalanceNaira - priceNaira;
+              const nextHorses = Array.from(new Set([...(saveData.ownedPoloHorseIds || []), horseId]));
+              updateSave({ bankBalanceNaira: nextBank, ownedPoloHorseIds: nextHorses });
+              setGameState((prev) => ({ ...prev, bankBalanceNaira: nextBank }));
+              addFeedMessage(`🐎 Bought ${name} from Ikoyi Polo Club! Beach horse rides are now FREE.`);
+            }}
             isOpen={isIkoyiModalOpen}
             onClose={() => setIsIkoyiModalOpen(false)}
             ikoyiUnlocked={Boolean(saveData.ikoyiUnlocked || (bankBalanceNaira >= 50_000_000_000 && (saveData.bankStanding || 'CLEAN') === 'CLEAN'))}
