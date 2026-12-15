@@ -379,6 +379,7 @@ export const CommercialInterior2D: React.FC<CommercialInterior2DProps> = ({
   const [payFrom, setPayFrom] = useState<'BANK' | 'WALLET'>('BANK');
   const [filterCategory, setFilterCategory] = useState<'ALL' | 'EDIBLE' | 'BAG_GEAR'>('ALL');
   const [feedback, setFeedback] = useState<string | null>(null);
+  const [officeAcHp, setOfficeAcHp] = useState<0 | 1 | 2 | 5>(0);
   const [activeHint, setActiveHint] = useState<string>('Tap any desk, chair, employee, or the 3D CEO PC');
   const [avatarPoseLabel, setAvatarPoseLabel] = useState<string>('Standing');
 
@@ -2310,6 +2311,42 @@ export const CommercialInterior2D: React.FC<CommercialInterior2DProps> = ({
                                 <div className={`font-bold ${svc.isDue ? 'text-rose-400' : 'text-sky-300'}`}>
                                   {svc.isDue ? 'DUE NOW!' : `${svc.daysUntilService}d left`}
                                 </div>
+                              </div>
+                            </div>
+                            <div className="p-2.5 rounded-xl bg-slate-900/80 border border-cyan-400/25 flex flex-wrap items-center justify-between gap-2 text-xs">
+                              <div>
+                                <span className="font-bold text-cyan-300">Office Desk &amp; AC ({officeAcHp > 0 ? `${officeAcHp}HP AC Active (+1 clean/+1 dirty/mo)` : 'No AC'})</span>
+                              </div>
+                              <div className="flex flex-wrap gap-1.5">
+                                <button
+                                  type="button"
+                                  onClick={() => {
+                                    soundEngine.playCoin();
+                                    setFeedback('🔋 Charged Phone & EyePed Tablet to 100% at Office Desk!');
+                                  }}
+                                  className="px-2.5 py-1 rounded-lg bg-emerald-500/20 border border-emerald-400/40 text-emerald-200 text-[10px] font-bold cursor-pointer"
+                                >
+                                  Charge Phone &amp; Tablet
+                                </button>
+                                {officeAcHp === 0 && [
+                                  { hp: 1 as const, cost: 400_000, label: '1HP AC (₦400k)' },
+                                  { hp: 2 as const, cost: 1_200_000, label: '2HP AC (₦1.2M)' },
+                                  { hp: 5 as const, cost: 3_000_000, label: '5HP Standing AC (₦3M)' },
+                                ].map((ac) => (
+                                  <button
+                                    key={ac.hp}
+                                    type="button"
+                                    disabled={bankBalanceNaira < ac.cost}
+                                    onClick={() => {
+                                      soundEngine.playCoin();
+                                      setOfficeAcHp(ac.hp);
+                                      setFeedback(`❄️ Installed ${ac.label} — Worker efficiency boosted (+1 clean / +1 dirty/mo)!`);
+                                    }}
+                                    className="px-2.5 py-1 rounded-lg bg-cyan-500/20 hover:bg-cyan-500/30 disabled:opacity-40 border border-cyan-400/40 text-cyan-200 text-[10px] font-bold cursor-pointer"
+                                  >
+                                    {ac.label}
+                                  </button>
+                                ))}
                               </div>
                             </div>
                             <div className="flex flex-wrap gap-2">

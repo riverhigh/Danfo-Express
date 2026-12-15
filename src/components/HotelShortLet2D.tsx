@@ -396,8 +396,10 @@ export const HotelShortLet2D: React.FC<HotelShortLet2DProps> = ({
   const hasLaptopAvailableHere = Boolean(laptopOwned && (laptopInBag || isLaptopPlacedOnTable));
 
   // Lodge / short-let apartments automatically power & light up once the guest pays/checks in
+  const isPremiumSolarHotel = hotel.nightlyRateNaira >= 45_000;
+  const hotelLightHours = isPremiumSolarHotel ? 24 : hotel.nightlyRateNaira >= 25_000 ? 36 : 19;
   const activePowerSource: 'CENTRAL' | 'STANDBY' = isBookedHere ? 'CENTRAL' : 'STANDBY';
-  const effectivePowerOnline = isBookedHere;
+  const effectivePowerOnline = isBookedHere && (isPremiumSolarHotel || (curDay % 3 !== 0 || hotelLightHours >= 24));
 
   useEffect(() => {
     if (!isOpen) return;
@@ -2275,6 +2277,20 @@ export const HotelShortLet2D: React.FC<HotelShortLet2DProps> = ({
                   className="px-2.5 py-2 rounded-xl bg-stone-900 hover:bg-stone-800 border border-stone-700 text-purple-200 font-mono text-[11px] cursor-pointer"
                 >
                   {isLaptopPlacedOnTable ? 'Pack Laptop' : 'Place on Table'}
+                </button>
+              )}
+
+              {effectivePowerOnline && (
+                <button
+                  type="button"
+                  onClick={() => {
+                    soundEngine.playCoin();
+                    addFeedMessage(`🔋 Charged Phone & Tablet to 100% using ${isPremiumSolarHotel ? '24/7 Hotel Solar' : `${hotelLightHours}hr Lodge Power`}!`);
+                  }}
+                  className="px-3 py-2 rounded-xl bg-emerald-600/25 hover:bg-emerald-600/35 border border-emerald-400/50 text-emerald-200 font-bold text-xs flex items-center gap-1.5 cursor-pointer"
+                >
+                  <Zap className="w-3.5 h-3.5" />
+                  <span>Charge Phone &amp; Tablet</span>
                 </button>
               )}
 

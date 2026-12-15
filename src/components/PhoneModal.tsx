@@ -9849,6 +9849,7 @@ export const PhoneModal: React.FC<PhoneModalProps> = ({
                     />
                   )}
                   {activeApp === 'DATA_SETTINGS' && (
+                    <>
                     <DataSettingsView
                       myPhoneNumber={phoneNumber7Digit}
                       mobileCarrierId={mobileCarrierId}
@@ -9878,6 +9879,37 @@ export const PhoneModal: React.FC<PhoneModalProps> = ({
                           : { ok: false, error: 'Broadband unavailable.' }
                       }
                     />
+                    <div className="mt-3 p-3.5 rounded-2xl bg-slate-900 text-white border border-slate-700 space-y-2">
+                      <div className="flex items-center justify-between">
+                        <div className="text-xs font-black text-sky-300">Raple Hardware &amp; Phone Trade-In</div>
+                        <span className="px-2 py-0.5 rounded bg-sky-500/20 text-sky-200 text-[10px] font-mono">
+                          Gen {1 + Math.floor((gameState.dayNumber || 1) / (365 * 5))} (5-Yr Cycle)
+                        </span>
+                      </div>
+                      <p className="text-[11px] text-slate-300">
+                        Every 5 in-game years Raple drops a new Eyefon &amp; Sacbook upgrade. Swap/trade in your current phone for +25% battery life &amp; faster chip.
+                      </p>
+                      <button
+                        type="button"
+                        disabled={(gameState.bankBalanceNaira || 0) < 350_000}
+                        onClick={() => {
+                          const swapCost = 350_000;
+                          if ((gameState.bankBalanceNaira || 0) < swapCost) return;
+                          const nextBank = (gameState.bankBalanceNaira || 0) - swapCost;
+                          soundEngine.playCoin();
+                          onUpdateBalances?.(
+                            gameState.walletNaira,
+                            nextBank,
+                            '📱 Traded in current phone for Raple Eyefon Gen Upgrade (₦350,000 via Bank)!'
+                          );
+                          setGameState((prev) => ({ ...prev, bankBalanceNaira: nextBank }));
+                        }}
+                        className="w-full py-2 rounded-xl bg-sky-500 hover:bg-sky-400 disabled:bg-slate-700 text-slate-950 font-black text-xs cursor-pointer"
+                      >
+                        Trade-In &amp; Swap Phone (₦350,000 Bank)
+                      </button>
+                    </div>
+                    </>
                   )}
                   {activeApp === 'HOTSPOT' && (
                     <div className="space-y-3 text-slate-900 pb-4">
