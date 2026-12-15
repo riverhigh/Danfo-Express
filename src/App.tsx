@@ -19546,6 +19546,7 @@ export default function App() {
     onClaimRamazonShipment: handleClaimRamazonShipment,
     onPinApapaPort: handlePinApapaPort,
     onSendRamazonToHomeStorage: handleSendRamazonToHomeStorage,
+    onSendRamazonToOfficeStock: handleSendRamazonToOfficeStock,
     onSellRamazonAtOwnOffice: handleSellRamazonAtOwnOffice,
     onNavigateToRamazonBuyer: handleNavigateToRamazonBuyer,
     onNavigateToAlabaBuyer: handleNavigateToAlabaBuyer,

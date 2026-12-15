@@ -178,6 +178,11 @@ interface LaptopOSModalProps {
     itemId: RamazonItemId,
     qty: number
   ) => { ok: boolean; msg: string };
+  onSendRamazonToOfficeStock?: (
+    source: 'VEHICLE' | 'BAG',
+    itemId: RamazonItemId,
+    qty: number
+  ) => { ok: boolean; msg: string };
   bagInventory?: InventoryItem[];
   homeStorageBoxes?: HomeStorageBox[];
   laptopTier?: LaptopTier;
@@ -299,6 +304,7 @@ export const LaptopOSModal: React.FC<LaptopOSModalProps> = ({
   onNavigateToRamazonBuyer,
   onPinApapaPort,
   onSendRamazonToHomeStorage,
+  onSendRamazonToOfficeStock,
   bagInventory = [],
   homeStorageBoxes = [],
   laptopTier = 'STANDARD',
@@ -2082,6 +2088,7 @@ export const LaptopOSModal: React.FC<LaptopOSModalProps> = ({
                       onClose();
                     }}
                     onSendToHomeStorage={onSendRamazonToHomeStorage}
+                    onSendToOfficeStock={onSendRamazonToOfficeStock}
                     onNavigateToBuyer={(hubId) => {
                       onNavigateToRamazonBuyer?.(hubId);
                       onClose();

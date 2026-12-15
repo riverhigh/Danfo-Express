@@ -189,6 +189,8 @@ export interface SaveData {
   encryptedUsbUsdLoaded?: number;
   btcMinerOwned?: boolean;
   btcMinerLastClaimDay?: number;
+  officeRamazonStock?: Record<string, number>;
+  powerBankCapacityMah?: 10000 | 20000 | 40000;
   hiredOutBus?: HiredBusContract | null;
   hiredVehicles?: HiredBusContract[];
   readMessageIds?: string[];

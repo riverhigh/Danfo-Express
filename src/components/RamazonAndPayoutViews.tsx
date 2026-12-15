@@ -147,6 +147,7 @@ export interface RamazonStoreViewProps {
   onClaimShipment?: (shipmentId: string, destination?: 'VEHICLE' | 'BAG') => { ok: boolean; msg: string };
   onPinApapaPort?: () => void;
   onSendToHomeStorage?: (source: 'VEHICLE' | 'BAG', itemId: RamazonItemId, qty: number) => { ok: boolean; msg: string };
+  onSendToOfficeStock?: (source: 'VEHICLE' | 'BAG', itemId: RamazonItemId, qty: number) => { ok: boolean; msg: string };
   onNavigateToBuyer?: (hubId: RamazonBuyerHubId) => void;
   onOpenDataTopUp?: () => void;
   hasImportLicense?: boolean;
@@ -170,6 +171,7 @@ export const RamazonStoreView: React.FC<RamazonStoreViewProps> = ({
   onClaimShipment,
   onPinApapaPort,
   onSendToHomeStorage,
+  onSendToOfficeStock,
   onNavigateToBuyer,
   onOpenDataTopUp,
   hasImportLicense = false,
@@ -456,6 +458,18 @@ export const RamazonStoreView: React.FC<RamazonStoreViewProps> = ({
                         📦 → Home Box
                       </button>
                     )}
+                    {onSendToOfficeStock && (
+                      <button
+                        type="button"
+                        onClick={() => {
+                          const r = onSendToOfficeStock('VEHICLE', itemId, qty);
+                          setNotice({ text: r.msg, ok: r.ok });
+                        }}
+                        className="flex-1 px-2 py-1.5 rounded-lg bg-indigo-500/25 hover:bg-indigo-500/40 border border-indigo-400/40 text-indigo-200 text-[10px] font-black cursor-pointer"
+                      >
+                        🏢 → Office Stock
+                      </button>
+                    )}
                     {onNavigateToBuyer && (
                       <button
                         type="button"
@@ -502,6 +516,18 @@ export const RamazonStoreView: React.FC<RamazonStoreViewProps> = ({
                         className="flex-1 px-2 py-1.5 rounded-lg bg-amber-400/20 hover:bg-amber-400/35 border border-amber-400/40 text-amber-200 text-[10px] font-black cursor-pointer"
                       >
                         📦 → Home Box
+                      </button>
+                    )}
+                    {onSendToOfficeStock && (
+                      <button
+                        type="button"
+                        onClick={() => {
+                          const r = onSendToOfficeStock('BAG', itemId, qty);
+                          setNotice({ text: r.msg, ok: r.ok });
+                        }}
+                        className="flex-1 px-2 py-1.5 rounded-lg bg-indigo-500/25 hover:bg-indigo-500/40 border border-indigo-400/40 text-indigo-200 text-[10px] font-black cursor-pointer"
+                      >
+                        🏢 → Office Stock
                       </button>
                     )}
                     {onNavigateToBuyer && (

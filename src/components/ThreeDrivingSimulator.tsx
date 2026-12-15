@@ -7927,7 +7927,7 @@ export const ThreeDrivingSimulator: React.FC<ThreeDrivingSimulatorProps> = ({
       // 3B-9. Active Crime Drop / Supplier Errand / Darkweb Buyer Proximity while Driving/Parked
       const ct = activeCrimeTargetRef.current;
       const hitCrimeDrop =
-        ct && !sim.isSteppedDown && sim.speed < 25 && Math.hypot(sim.laneOffset - ct.x, sim.distanceTraveled - ct.z) < 34
+        ct && !sim.isSteppedDown && sim.speed < 28 && Math.abs(sim.distanceTraveled - ct.z) < 42 && Math.abs(sim.laneOffset - ct.x) < 68
           ? ct
           : null;
       const nextCrimeKey = hitCrimeDrop ? `${hitCrimeDrop.kind}|${hitCrimeDrop.id}` : '';

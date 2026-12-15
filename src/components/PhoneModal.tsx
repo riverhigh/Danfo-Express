@@ -9909,6 +9909,62 @@ export const PhoneModal: React.FC<PhoneModalProps> = ({
                         Trade-In &amp; Swap Phone (₦350,000 Bank)
                       </button>
                     </div>
+                    <div className="mt-3 p-3.5 rounded-2xl bg-slate-900 text-white border border-amber-400/35 space-y-2">
+                      <div className="flex items-center justify-between">
+                        <div className="text-xs font-black text-amber-300">Ikeja Electronics — Powerbanks</div>
+                        <span className="px-2 py-0.5 rounded bg-amber-500/20 text-amber-200 text-[10px] font-mono">
+                          {gameState.hasPowerBank ? `${gameState.powerBankPercent ?? 0}% Charge` : 'Not Owned'}
+                        </span>
+                      </div>
+                      <p className="text-[11px] text-slate-300">
+                        10k mAh (1× charge · ₦9.5k) · 20k mAh (2× charges · ₦16.5k) · 40k mAh (3× charges · ₦28k).
+                      </p>
+                      <div className="grid grid-cols-3 gap-1.5">
+                        {[
+                          { mah: 10000 as const, label: '10k (1×)', cost: 9500, cap: 100 },
+                          { mah: 20000 as const, label: '20k (2×)', cost: 16500, cap: 200 },
+                          { mah: 40000 as const, label: '40k (3×)', cost: 28000, cap: 300 },
+                        ].map((pb) => (
+                          <button
+                            key={pb.mah}
+                            type="button"
+                            disabled={(gameState.bankBalanceNaira || 0) < pb.cost}
+                            onClick={() => {
+                              const nextBank = (gameState.bankBalanceNaira || 0) - pb.cost;
+                              soundEngine.playCoin();
+                              onUpdateBalances?.(
+                                gameState.walletNaira,
+                                nextBank,
+                                `🔋 Bought ${pb.label} Powerbank (₦${pb.cost.toLocaleString()}) from Ikeja Electronics!`
+                              );
+                              setGameState((prev) => ({
+                                ...prev,
+                                bankBalanceNaira: nextBank,
+                                hasPowerBank: true,
+                                powerBankPercent: pb.cap,
+                              }));
+                            }}
+                            className="py-1.5 px-2 rounded-xl bg-amber-500/20 hover:bg-amber-500/35 disabled:opacity-40 border border-amber-400/40 text-amber-200 font-bold text-[10px] cursor-pointer"
+                          >
+                            {pb.label} · ₦{(pb.cost / 1000).toFixed(1)}k
+                          </button>
+                        ))}
+                      </div>
+                      {gameState.hasPowerBank && (
+                        <button
+                          type="button"
+                          disabled={!computedPowerSummary.effectivePowerOn}
+                          onClick={() => {
+                            soundEngine.playCoin();
+                            setGameState((prev) => ({ ...prev, powerBankPercent: Math.max(prev.powerBankPercent || 0, 200) }));
+                            addFeedMessage('⚡ Powerbank recharged to full capacity from active outlet!');
+                          }}
+                          className="w-full py-1.5 rounded-xl bg-emerald-500 hover:bg-emerald-400 disabled:bg-slate-700 text-slate-950 font-black text-[11px] cursor-pointer"
+                        >
+                          {computedPowerSummary.effectivePowerOn ? '⚡ Recharge Powerbank Now' : 'Need Power ON to Recharge Powerbank'}
+                        </button>
+                      )}
+                    </div>
                     </>
                   )}
                   {activeApp === 'HOTSPOT' && (
