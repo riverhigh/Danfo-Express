@@ -191,6 +191,10 @@ export interface SaveData {
   btcMinerLastClaimDay?: number;
   officeRamazonStock?: Record<string, number>;
   powerBankCapacityMah?: 10000 | 20000 | 40000;
+  ikoyiUnlocked?: boolean;
+  ikoyiPenthouseOwned?: boolean;
+  hiredDomesticStaff?: string[];
+  submittedAds?: any[];
   hiredOutBus?: HiredBusContract | null;
   hiredVehicles?: HiredBusContract[];
   readMessageIds?: string[];

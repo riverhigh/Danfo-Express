@@ -312,6 +312,8 @@ interface PhoneModalProps {
   onWithdrawOutdriveWallet?: (amount: number) => void;
   fleetWalletNaira?: number;
   onWithdrawFleetWallet?: (amount: number) => void;
+  onOpenMyAdsCustomer?: () => void;
+  onOpenHouseStaff?: () => void;
   hiredOutBus?: HiredBusContract | null;
   hiredVehicles?: HiredBusContract[];
   readMessageIds?: string[];
@@ -851,6 +853,8 @@ export const PhoneModal: React.FC<PhoneModalProps> = ({
   onWithdrawOutdriveWallet,
   fleetWalletNaira = 0,
   onWithdrawFleetWallet,
+  onOpenMyAdsCustomer,
+  onOpenHouseStaff,
   hiredOutBus = null,
   hiredVehicles = [],
   readMessageIds = [],
@@ -2090,12 +2094,14 @@ export const PhoneModal: React.FC<PhoneModalProps> = ({
                     break;
                   case 'MY_ADS':
                     if (isBatteryLow) {
-                      addFeedMessage('🪫 Phone battery <= 5%! Charge your phone before managing My Ads.');
+                      addFeedMessage('🪫 Phone battery <= 5%! Charge your phone before using My Ads.');
                       return;
                     }
                     soundEngine.playCoin();
                     onDrainPhoneBattery?.(4);
-                    setShowBillboardAdmin(true);
+                    if (onOpenMyAdsCustomer) {
+                      onOpenMyAdsCustomer();
+                    }
                     break;
                   case 'FLEET_HIRE':
                     soundEngine.playCoin();
@@ -10404,7 +10410,19 @@ export const PhoneModal: React.FC<PhoneModalProps> = ({
                 >
                   <ArrowLeft className="w-4 h-4" />
                 </button>
-                <span className="text-xs font-black text-emerald-700">Joppermann · Verified Staff Hiring</span>
+                <span className="text-xs font-black text-emerald-700 flex-1">Joppermann · Verified Staff Hiring</span>
+                {onOpenHouseStaff && (
+                  <button
+                    type="button"
+                    onClick={() => {
+                      onClose();
+                      onOpenHouseStaff();
+                    }}
+                    className="px-2 py-1 rounded-lg bg-amber-500 text-slate-950 font-bold text-[10px] cursor-pointer"
+                  >
+                    House Staff &amp; Cook
+                  </button>
+                )}
               </div>
               <div className="flex-1 overflow-y-auto p-3.5">
                 <JoppermannAppView

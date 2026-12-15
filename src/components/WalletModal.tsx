@@ -106,6 +106,7 @@ export interface WalletModalProps {
   onOpenAtmOs?: () => void;
   onOpenPhoneRepair?: () => void;
   onOpenSupremeCourt?: () => void;
+  onOpenIkoyiPenthouse?: () => void;
 }
 
 export const WalletModal: React.FC<WalletModalProps> = ({
@@ -133,6 +134,7 @@ export const WalletModal: React.FC<WalletModalProps> = ({
   onOpenAtmOs,
   onOpenPhoneRepair,
   onOpenSupremeCourt,
+  onOpenIkoyiPenthouse,
 }) => {
   const [activePocket, setActivePocket] = useState<WalletPocketId>('IDS');
   const [feedback, setFeedback] = useState<string | null>(null);
@@ -516,6 +518,9 @@ export const WalletModal: React.FC<WalletModalProps> = ({
           )}
           {onOpenSupremeCourt && (
             <button type="button" onClick={() => { onClose(); onOpenSupremeCourt(); }} className="px-2.5 py-1.5 rounded-lg bg-amber-600/25 hover:bg-amber-600/40 border border-amber-400/40 text-amber-200 text-[10px] font-bold cursor-pointer">⚖️ Supreme Court</button>
+          )}
+          {onOpenIkoyiPenthouse && (
+            <button type="button" onClick={() => { onClose(); onOpenIkoyiPenthouse(); }} className="px-2.5 py-1.5 rounded-lg bg-purple-600/25 hover:bg-purple-600/40 border border-purple-400/40 text-purple-200 text-[10px] font-bold cursor-pointer">🏰 Ikoyi &amp; House Staff</button>
           )}
         </div>
       </div>

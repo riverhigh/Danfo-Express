@@ -363,6 +363,9 @@ const EnforcementDutyModal = lazyNamed(() => import('./components/EnforcementDut
 const AtmOsModal = lazyNamed(() => import('./components/AtmOsModal'), 'AtmOsModal');
 const PhoneRepairShopModal = lazyNamed(() => import('./components/PhoneRepairShopModal'), 'PhoneRepairShopModal');
 const SupremeCourtModal = lazyNamed(() => import('./components/SupremeCourtModal'), 'SupremeCourtModal');
+const DeveloperModeModal = lazyNamed(() => import('./components/DeveloperModeModal'), 'DeveloperModeModal');
+const MyAdsCustomerModal = lazyNamed(() => import('./components/MyAdsCustomerModal'), 'MyAdsCustomerModal');
+const IkoyiPenthouseModal = lazyNamed(() => import('./components/IkoyiPenthouseModal'), 'IkoyiPenthouseModal');
 const MainMap = lazyNamed(() => import('./components/MainMap'), 'MainMap');
 const AjoApp = lazyNamed(() => import('./components/SavingsSystems'), 'AjoApp');
 const KoloSystem = lazyNamed(() => import('./components/SavingsSystems'), 'KoloSystem');
@@ -1517,6 +1520,10 @@ export default function App() {
   const [isAtmOsOpen, setIsAtmOsOpen] = useState<boolean>(false);
   const [isPhoneRepairOpen, setIsPhoneRepairOpen] = useState<boolean>(false);
   const [isSupremeCourtOpen, setIsSupremeCourtOpen] = useState<boolean>(false);
+  const [isDeveloperModeOpen, setIsDeveloperModeOpen] = useState<boolean>(false);
+  const [isMyAdsCustomerOpen, setIsMyAdsCustomerOpen] = useState<boolean>(false);
+  const [isIkoyiModalOpen, setIsIkoyiModalOpen] = useState<boolean>(false);
+  const [lagosTitleTapCount, setLagosTitleTapCount] = useState<number>(0);
   const [isMapOpen, setIsMapOpen] = useState<boolean>(false);
   const [isKoloOpen, setIsKoloOpen] = useState<boolean>(false);
   const [isAjoOpen, setIsAjoOpen] = useState<boolean>(false);
@@ -20119,6 +20126,8 @@ export default function App() {
             onWithdrawOutdriveWallet={handleWithdrawOutdriveWallet}
             fleetWalletNaira={saveData.fleetWalletNaira ?? 0}
             onWithdrawFleetWallet={handleWithdrawFleetWallet}
+            onOpenMyAdsCustomer={() => setIsMyAdsCustomerOpen(true)}
+            onOpenHouseStaff={() => setIsIkoyiModalOpen(true)}
               hiredOutBus={saveData.hiredOutBus ?? null}
               hiredVehicles={hiredContracts}
               readMessageIds={saveData.readMessageIds || []}
@@ -20585,7 +20594,19 @@ export default function App() {
             🚌
           </div>
           <div>
-            <h1 className="font-black text-sm sm:text-lg tracking-wide text-amber-400 font-['Bungee'] leading-none whitespace-nowrap">
+            <h1
+              onClick={() => {
+                const next = lagosTitleTapCount + 1;
+                if (next >= 10) {
+                  setLagosTitleTapCount(0);
+                  setIsDeveloperModeOpen(true);
+                  soundEngine.playUpgradeChime();
+                } else {
+                  setLagosTitleTapCount(next);
+                }
+              }}
+              className="font-black text-sm sm:text-lg tracking-wide text-amber-400 font-['Bungee'] leading-none whitespace-nowrap cursor-pointer select-none"
+            >
               LAGOS EXPRESS
             </h1>
             <div className="text-[10px] sm:text-[11px] font-mono text-stone-400 mt-0.5 tabular-nums">
@@ -22502,6 +22523,8 @@ export default function App() {
             onWithdrawOutdriveWallet={handleWithdrawOutdriveWallet}
             fleetWalletNaira={saveData.fleetWalletNaira ?? 0}
             onWithdrawFleetWallet={handleWithdrawFleetWallet}
+            onOpenMyAdsCustomer={() => setIsMyAdsCustomerOpen(true)}
+            onOpenHouseStaff={() => setIsIkoyiModalOpen(true)}
             hiredOutBus={saveData.hiredOutBus ?? null}
             hiredVehicles={hiredContracts}
             readMessageIds={saveData.readMessageIds || []}
@@ -22810,6 +22833,7 @@ export default function App() {
               onOpenAtmOs={() => setIsAtmOsOpen(true)}
               onOpenPhoneRepair={() => setIsPhoneRepairOpen(true)}
               onOpenSupremeCourt={() => setIsSupremeCourtOpen(true)}
+              onOpenIkoyiPenthouse={() => setIsIkoyiModalOpen(true)}
             />
           </Suspense>
         </ErrorBoundary>
@@ -23656,6 +23680,97 @@ export default function App() {
               }
               addFeedMessage('👑 SUPREME COURT DECREE: Wrongful Age-17 conviction officially EXONERATED!');
               return { ok: true, msg: 'Official Exoneration Decree granted — record cleared!' };
+            }}
+          />
+        </Suspense>
+      )}
+
+      {/* DEVELOPER MODE ADMIN MODAL (10-Tap LAGOS EXPRESS Easter Egg) */}
+      {isDeveloperModeOpen && (
+        <Suspense fallback={null}>
+          <DeveloperModeModal
+            isOpen={isDeveloperModeOpen}
+            onClose={() => setIsDeveloperModeOpen(false)}
+            playerName={saveData.playerName || 'Lagos Driver'}
+            walletNaira={walletNaira}
+            bankBalanceNaira={bankBalanceNaira}
+            usdBalance={saveData.usdBalance ?? 0}
+            onlinePlayers={((mpRoomSnapshot?.players || []) as Array<{ id: string; name: string; placeName?: string }>)}
+            submittedAds={saveData.submittedAds || []}
+            onVerifyAd={(adId, approve) => {
+              const nextAds = (saveData.submittedAds || []).map((a: any) =>
+                a.id === adId ? { ...a, status: approve ? 'APPROVED_LIVE' : 'REJECTED' } : a
+              );
+              updateSave({ submittedAds: nextAds });
+              addFeedMessage(approve ? '✅ Admin approved Paystack ad — now live!' : '❌ Admin rejected submitted ad.');
+            }}
+            onAdjustPlayerFunds={(deltaBank, deltaUsd) => {
+              const nextBank = Math.max(0, bankBalanceNaira + deltaBank);
+              const nextUsd = Math.max(0, (saveData.usdBalance ?? 0) + deltaUsd);
+              updateSave({ bankBalanceNaira: nextBank, usdBalance: nextUsd });
+              setGameState((prev) => ({ ...prev, bankBalanceNaira: nextBank }));
+            }}
+            onUnlockIkoyiInviteDev={() => {
+              updateSave({ ikoyiUnlocked: true });
+              addFeedMessage('🏰 Developer Mode: Bangote Ikoyi Mansion Invite unlocked!');
+            }}
+          />
+        </Suspense>
+      )}
+
+      {/* CUSTOMER MY ADS PAYSTACK MODAL */}
+      {isMyAdsCustomerOpen && (
+        <Suspense fallback={null}>
+          <MyAdsCustomerModal
+            isOpen={isMyAdsCustomerOpen}
+            onClose={() => setIsMyAdsCustomerOpen(false)}
+            playerName={saveData.playerName || 'Lagos Driver'}
+            bankBalanceNaira={bankBalanceNaira}
+            submittedAds={saveData.submittedAds || []}
+            onSubmitPaystackAd={(ad) => {
+              const nextBank = Math.max(0, bankBalanceNaira - ad.priceNaira);
+              const nextAds = [ad, ...(saveData.submittedAds || [])];
+              updateSave({ bankBalanceNaira: nextBank, submittedAds: nextAds });
+              setGameState((prev) => ({ ...prev, bankBalanceNaira: nextBank }));
+              addFeedMessage(`📢 Submitted ${ad.placementName} ad (${ad.paystackRef}) — pending Admin verification.`);
+            }}
+          />
+        </Suspense>
+      )}
+
+      {/* LOCKED IKOYI MAP, $10M PENTHOUSE & JOPPERMAN HOUSE STAFF MODAL */}
+      {isIkoyiModalOpen && (
+        <Suspense fallback={null}>
+          <IkoyiPenthouseModal
+            isOpen={isIkoyiModalOpen}
+            onClose={() => setIsIkoyiModalOpen(false)}
+            ikoyiUnlocked={Boolean(saveData.ikoyiUnlocked || (bankBalanceNaira >= 50_000_000_000 && (saveData.bankStanding || 'CLEAN') === 'CLEAN'))}
+            penthouseOwned={Boolean(saveData.ikoyiPenthouseOwned)}
+            usdBalance={saveData.usdBalance ?? 0}
+            bankBalanceNaira={bankBalanceNaira}
+            hiredDomesticStaff={saveData.hiredDomesticStaff || []}
+            onBuyPenthouse={() => {
+              const costUsd = 10_000_000;
+              const curUsd = saveData.usdBalance ?? 0;
+              if (curUsd < costUsd || saveData.ikoyiPenthouseOwned) return;
+              updateSave({ usdBalance: curUsd - costUsd, ikoyiPenthouseOwned: true, ikoyiUnlocked: true });
+              addFeedMessage('🏰 Purchased $10,000,000 Ikoyi Waterfront Penthouse Duplex (Elevator & Rooftop Pool)!');
+            }}
+            onHireDomesticStaff={(staffId, salaryNaira) => {
+              if (bankBalanceNaira < salaryNaira) return;
+              const cur = saveData.hiredDomesticStaff || [];
+              if (cur.includes(staffId)) return;
+              const nextBank = bankBalanceNaira - salaryNaira;
+              updateSave({ bankBalanceNaira: nextBank, hiredDomesticStaff: [...cur, staffId] });
+              setGameState((prev) => ({ ...prev, bankBalanceNaira: nextBank }));
+              addFeedMessage(`🏡 Hired domestic staff (${staffId}) via Jopperman!`);
+            }}
+            onSendCookShopping={(selectedIds, totalNaira) => {
+              if (bankBalanceNaira < totalNaira) return;
+              const nextBank = bankBalanceNaira - totalNaira;
+              updateSave({ bankBalanceNaira: nextBank });
+              setGameState((prev) => ({ ...prev, bankBalanceNaira: nextBank }));
+              addFeedMessage(`🛒 Chef Folake stocked ${selectedIds.length} grocery items at home (-₦${totalNaira.toLocaleString()})!`);
             }}
           />
         </Suspense>
