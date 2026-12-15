@@ -1324,6 +1324,12 @@ export const PhoneModal: React.FC<PhoneModalProps> = ({
   const setCompetitionMode = useMultiplayerStore((s) => s.setCompetitionMode);
   const startRace = useMultiplayerStore((s) => s.startRace);
   const sendInteraction = useMultiplayerStore((s) => s.sendInteraction);
+  const lookupPlayerByPhone = useMultiplayerStore((s) => s.lookupPlayerByPhone);
+  const [whatspapTab, setWhatspapTab] = useState<'INBOX' | 'LIVE'>('INBOX');
+  const [whatspapInput, setWhatspapInput] = useState<string>('');
+  const [simSearchInput, setSimSearchInput] = useState<string>('');
+  const [simLookupStatus, setSimLookupStatus] = useState<string | null>(null);
+  const [offlineEchoMsgs, setOfflineEchoMsgs] = useState<Array<{ id: string; sender: string; text: string; ts: string }>>([]);
 
   useEffect(() => {
     if (isOpen && activeApp === 'SERVER_CONNECT' && hasInternetGlobal) {
@@ -3633,10 +3639,108 @@ export const PhoneModal: React.FC<PhoneModalProps> = ({
                 >
                   <ArrowLeft className="w-4 h-4" />
                 </button>
-                <h2 className="font-black text-sm text-slate-900">Messages</h2>
+                <h2 className="font-black text-sm text-slate-900 flex-1">WhatsPap</h2>
+                <div className="flex items-center gap-1 bg-slate-100 p-0.5 rounded-xl text-[10px] font-bold">
+                  <button
+                    type="button"
+                    onClick={() => setWhatspapTab('INBOX')}
+                    className={`px-2 py-1 rounded-lg cursor-pointer ${whatspapTab === 'INBOX' ? 'bg-white text-slate-900 shadow-xs' : 'text-slate-500'}`}
+                  >
+                    Inbox
+                  </button>
+                  <button
+                    type="button"
+                    onClick={() => {
+                      setWhatspapTab('LIVE');
+                      if (!mpConnected && hasInternetGlobal) mpConnect(true);
+                    }}
+                    className={`px-2 py-1 rounded-lg cursor-pointer ${whatspapTab === 'LIVE' ? 'bg-emerald-500 text-white shadow-xs' : 'text-slate-500'}`}
+                  >
+                    Live SIM Chat
+                  </button>
+                </div>
               </div>
+              {whatspapTab === 'LIVE' && (
+                <div className="flex-1 flex flex-col p-3 gap-2.5 overflow-hidden">
+                  <div className="p-2.5 rounded-xl bg-emerald-50 border border-emerald-200 text-[11px] space-y-1.5">
+                    <div className="flex items-center justify-between font-bold text-emerald-900">
+                      <span>Your SIM: {phoneNumber7Digit}</span>
+                      <span className={mpConnected ? 'text-emerald-600' : 'text-amber-600'}>
+                        {mpConnected ? 'Socket.IO Live' : 'Offline Fallback'}
+                      </span>
+                    </div>
+                    <div className="flex gap-1.5">
+                      <input
+                        type="text"
+                        maxLength={10}
+                        value={simSearchInput}
+                        onChange={(e) => setSimSearchInput(e.target.value)}
+                        placeholder="Find 7-digit SIM (e.g. 482-9104)"
+                        className="flex-1 px-2.5 py-1 rounded-lg bg-white border border-emerald-200 text-[11px] text-slate-900"
+                      />
+                      <button
+                        type="button"
+                        onClick={async () => {
+                          const q = simSearchInput.trim();
+                          if (!q) return;
+                          if (!mpConnected) {
+                            setSimLookupStatus(`Offline: queued contact ${q} locally.`);
+                            return;
+                          }
+                          const res = await lookupPlayerByPhone(q);
+                          setSimLookupStatus(res?.found ? `Found ${res.player?.name || q} online!` : `SIM ${q} not currently online.`);
+                        }}
+                        className="px-2.5 py-1 rounded-lg bg-emerald-600 text-white font-bold text-[10px] cursor-pointer"
+                      >
+                        Ping SIM
+                      </button>
+                    </div>
+                    {simLookupStatus && <div className="text-[10px] text-emerald-800 font-semibold">{simLookupStatus}</div>}
+                  </div>
+                  <div className="flex-1 overflow-y-auto space-y-1.5 bg-white border border-slate-200 rounded-xl p-2.5">
+                    {[...mpChatMessages.map((m) => ({ id: m.id, sender: m.senderName, text: m.text, ts: '' })), ...offlineEchoMsgs].length === 0 ? (
+                      <div className="text-center text-[11px] text-slate-400 py-8">
+                        Send a live message using your SIM ({phoneNumber7Digit}) to chat with online players!
+                      </div>
+                    ) : (
+                      [...mpChatMessages.map((m) => ({ id: m.id, sender: m.senderName, text: m.text, ts: '' })), ...offlineEchoMsgs].map((m) => (
+                        <div key={m.id} className="p-2 rounded-lg bg-slate-100 text-xs">
+                          <div className="font-bold text-[10px] text-emerald-700">{m.sender}</div>
+                          <div className="text-slate-800">{m.text}</div>
+                        </div>
+                      ))
+                    )}
+                  </div>
+                  <div className="flex gap-1.5 shrink-0">
+                    <input
+                      type="text"
+                      value={whatspapInput}
+                      onChange={(e) => setWhatspapInput(e.target.value)}
+                      placeholder="Type WhatsPap message..."
+                      className="flex-1 px-3 py-2 rounded-xl bg-white border border-slate-200 text-xs text-slate-900"
+                    />
+                    <button
+                      type="button"
+                      onClick={() => {
+                        const txt = whatspapInput.trim();
+                        if (!txt) return;
+                        if (mpConnected) {
+                          sendMpChat(`[SIM ${phoneNumber7Digit}] ${txt}`);
+                        } else {
+                          setOfflineEchoMsgs((prev) => [...prev, { id: `off-${Date.now()}`, sender: `You (${phoneNumber7Digit})`, text: txt, ts: 'Now' }]);
+                        }
+                        setWhatspapInput('');
+                        soundEngine.playCoin();
+                      }}
+                      className="px-3.5 py-2 rounded-xl bg-emerald-600 hover:bg-emerald-500 text-white font-bold text-xs cursor-pointer"
+                    >
+                      Send
+                    </button>
+                  </div>
+                </div>
+              )}
 
-              {selectedMessage ? (
+              {whatspapTab === 'INBOX' && (selectedMessage ? (
                 <div className="flex-1 p-4 overflow-y-auto space-y-4">
                   <div className="flex items-center gap-2.5 border-b border-slate-200 pb-3">
                     <span className="text-2xl">{selectedMessage.avatar}</span>
@@ -3735,7 +3839,7 @@ export const PhoneModal: React.FC<PhoneModalProps> = ({
                     );
                   })}
                 </div>
-              )}
+              ))}
             </div>
           )}
 

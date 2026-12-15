@@ -19,6 +19,7 @@ import {
 import { CivilRegistryState, VehicleMaintenanceState, WalletDebitCard } from '../types/game';
 import { DEALERSHIP_VEHICLE_MAP } from '../game/dealershipData';
 import { soundEngine } from '../audio/soundEngine';
+import { STORY_20_NPCS, evaluateActProgress } from '../game/storyline5Acts';
 
 type WalletPocketId = 'IDS' | 'CARDS' | 'CAR_DOCS' | 'USD_CARD' | 'DUTY' | 'RECORDS' | 'KARMA' | 'BADGES';
 
@@ -142,7 +143,16 @@ export const WalletModal: React.FC<WalletModalProps> = ({
 
   const uniqueOwned = Array.from(new Set(ownedVehicles.length > 0 ? ownedVehicles : [selectedVehicleId]));
   const totalWorth = walletNaira + bankBalanceNaira;
-  const residAge = 21 + Math.floor(dayNumber / 365);
+  const residAge = 25 + Math.floor(dayNumber / 365);
+  const actSummary = evaluateActProgress({
+    bankBalanceNaira,
+    ownedVehiclesCount: uniqueOwned.length,
+    hasDanfoOrHigher: uniqueOwned.some((v) => v !== 'KEKE_NAPEP'),
+    nt5TabletOwned: true,
+    ownedBusinessesCount: 0,
+    bangoteStocksValueNaira: bankBalanceNaira,
+    bankStanding,
+  });
 
   const unlockedBadgeIds = new Set<string>();
   if (totalWorth >= 1_000_000) unlockedBadgeIds.add('first_1m_ngn');
@@ -420,8 +430,23 @@ export const WalletModal: React.FC<WalletModalProps> = ({
           {activePocket === 'RECORDS' && (
             <div className="space-y-2 text-xs font-mono">
               <div className="p-3 rounded-xl bg-stone-900 border border-white/10">
-                <div className="text-amber-300 font-black">ORIGIN STATUS</div>
-                <div className="text-stone-300">Ex-Convict (Sentence Served — Starting Fresh)</div>
+                <div className="text-amber-300 font-black">ORIGIN STATUS · ACT {actSummary.currentAct}/5</div>
+                <div className={actSummary.exonerated ? 'text-emerald-300 font-bold' : 'text-stone-300'}>
+                  {actSummary.exonerated
+                    ? 'EXONERATED CITIZEN — Record Cleared (₦50B Bangote + Clean Bank Endgame ✓)'
+                    : 'Ex-Convict (Wrongly Arrested at 17 · Released at Age 25)'}
+                </div>
+              </div>
+              <div className="p-3 rounded-xl bg-stone-900 border border-white/10 space-y-1.5">
+                <div className="text-sky-300 font-black">5-ACT LAGOS PROGRESSION (20 NAMED NPCS)</div>
+                <div className="max-h-40 overflow-y-auto space-y-1 pr-1">
+                  {STORY_20_NPCS.map((n) => (
+                    <div key={n.number} className={`flex items-center justify-between gap-2 text-[10.5px] px-2 py-1 rounded ${n.act <= actSummary.currentAct ? 'bg-emerald-950/50 text-emerald-200' : 'bg-stone-950/60 text-stone-400'}`}>
+                      <span className="truncate font-bold">Act {n.act} · #{n.number} {n.name}</span>
+                      <span className="text-[9.5px] opacity-80 shrink-0">{n.role}</span>
+                    </div>
+                  ))}
+                </div>
               </div>
               <div className="p-3 rounded-xl bg-stone-900 border border-white/10 flex items-center justify-between">
                 <div>
