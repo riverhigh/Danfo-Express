@@ -470,10 +470,10 @@ export const COMPUTER_VILLAGE_PLAZA = {
   id: 'landmark-computer-village-ikeja',
   name: 'Computer Village Tech Plaza (Ikeja)',
   shortLabel: 'Computer Village',
-  district: 'Ikeja / Airport Corridor (z: 1235m, +X)',
-  x: 45.0,
+  district: 'Kodesoh / Otigba St, Ikeja (via Flyover Loop, z: 1235m, +X)',
+  x: 84.0,
   z: 1235,
-  entryX: 14,
+  entryX: 52,
 };
 
 export const EXPORT_MIN_LICENSE_NGN = 50_000_000;

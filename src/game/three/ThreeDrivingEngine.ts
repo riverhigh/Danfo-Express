@@ -1783,9 +1783,14 @@ export class ThreeDrivingEngine {
       if (x >= 41.0 && Math.abs(z - NAHCO_EXPORT_TERMINAL.z) <= 19) return 0.04;
       return 0.025;
     }
-    // 4b3. Computer Village Tech Plaza (Ikeja / Airport Corridor z=1235 +X)
-    if (x >= 13.0 && Math.abs(z - COMPUTER_VILLAGE_PLAZA.z) <= 34) {
-      if (x >= 42.5 && Math.abs(z - COMPUTER_VILLAGE_PLAZA.z) <= 25) return 0.04;
+    // 4b3. Computer Village Tech Plaza (Inland Kodesoh St z=1235 +X) & Looping Flyover Bridge
+    if (Math.abs(z - COMPUTER_VILLAGE_PLAZA.z) <= 8.5 && x >= -34.0 && x <= 52.0) {
+      // Smooth arch peaking at 10.2m over expressway/rail (x=-10..+24), descending onto Computer Village
+      const t = THREE.MathUtils.clamp((x + 34.0) / 86.0, 0, 1);
+      return Math.sin(t * Math.PI) * 10.2;
+    }
+    if (x >= 50.0 && Math.abs(z - COMPUTER_VILLAGE_PLAZA.z) <= 34) {
+      if (x >= 79.5 && Math.abs(z - COMPUTER_VILLAGE_PLAZA.z) <= 25) return 0.04;
       return 0.025;
     }
     // 4c. Alaba Custom Danfo & Signwriter Compound & Car Park (Y = 0.025)
@@ -2879,9 +2884,12 @@ export class ThreeDrivingEngine {
     if (z >= NAHCO_EXPORT_TERMINAL.z - 28 && z <= NAHCO_EXPORT_TERMINAL.z + 28) {
       maxX = Math.max(maxX, 39.5);
     }
-    // 12c. Computer Village Tech Plaza (Ikeja, z = 1200..1270 on Left +X)
-    if (z >= COMPUTER_VILLAGE_PLAZA.z - 35 && z <= COMPUTER_VILLAGE_PLAZA.z + 35) {
-      maxX = Math.max(maxX, 42.5);
+    // 12c. Computer Village Tech Plaza (Inland +X) & 180° Opposite-Side Looping Flyover Bridge
+    if (z >= COMPUTER_VILLAGE_PLAZA.z - 9 && z <= COMPUTER_VILLAGE_PLAZA.z + 9) {
+      minX = Math.min(minX, -35.0);
+      maxX = Math.max(maxX, 79.5);
+    } else if (z >= COMPUTER_VILLAGE_PLAZA.z - 35 && z <= COMPUTER_VILLAGE_PLAZA.z + 35) {
+      maxX = Math.max(maxX, 79.5);
     }
     // 13. Alaba Custom Danfo & Slogan Signwriter Drive-In Car Park (z = 1430..1490 on Left +X side)
     if (z >= 1430 && z <= 1490) {
@@ -19150,7 +19158,7 @@ export class ThreeDrivingEngine {
    */
   private setupComputerVillagePlaza() {
     const plazaZ = COMPUTER_VILLAGE_PLAZA.z;
-    const plazaX = 49.0; // Apron x = 14.3..42.5, Main plaza & stalls x = 42.5..56.5
+    const plazaX = 86.0; // Inland off expressway: Apron x = 51.3..79.5, Plaza & stalls x = 79.5..93.5
     const group = new THREE.Group();
     group.position.set(plazaX, 0, plazaZ);
 
@@ -19174,7 +19182,47 @@ export class ThreeDrivingEngine {
     });
     const stripeMat = new THREE.MeshBasicMaterial({ color: 0x38bdf8 });
 
-    // 1. Paved Drive-In Car Park Apron (world x = 14.3..42.5, z = -32..32)
+    // 0. Looping Ikeja-Computer Village Flyover Bridge (from 180° opposite rail side x=-34 up over expressway down to Kodesoh St x=52)
+    const bridgeDeckMat = new THREE.MeshStandardMaterial({ color: 0x334155, roughness: 0.8 });
+    const bridgePierMat = new THREE.MeshStandardMaterial({ color: 0x94a3b8, roughness: 0.75 });
+    const segCount = 16;
+    for (let i = 0; i < segCount; i++) {
+      const t0 = i / segCount;
+      const t1 = (i + 1) / segCount;
+      const x0 = -34 + t0 * 86;
+      const x1 = -34 + t1 * 86;
+      const y0 = Math.sin(t0 * Math.PI) * 10.2;
+      const y1 = Math.sin(t1 * Math.PI) * 10.2;
+      const midX = (x0 + x1) * 0.5;
+      const midY = (y0 + y1) * 0.5;
+      const segLen = Math.hypot(x1 - x0, y1 - y0);
+      const pitch = Math.atan2(y1 - y0, x1 - x0);
+      const segMesh = new THREE.Mesh(new THREE.BoxGeometry(segLen + 0.35, 0.55, 8.6), bridgeDeckMat);
+      segMesh.position.set(midX - plazaX, midY - 0.25, 0);
+      segMesh.rotation.z = pitch;
+      group.add(segMesh);
+      [-4.1, 4.1].forEach((pz) => {
+        const rail = new THREE.Mesh(new THREE.BoxGeometry(segLen + 0.35, 0.85, 0.32), bridgePierMat);
+        rail.position.set(midX - plazaX, midY + 0.4, pz);
+        rail.rotation.z = pitch;
+        group.add(rail);
+      });
+      if (i % 3 === 1 && midY > 1.2) {
+        const pier = new THREE.Mesh(new THREE.BoxGeometry(1.4, midY, 5.2), bridgePierMat);
+        pier.position.set(midX - plazaX, midY * 0.5 - 0.25, 0);
+        group.add(pier);
+      }
+    }
+    const flyoverSign = new THREE.Mesh(
+      new THREE.BoxGeometry(0.45, 2.2, 9.2),
+      new THREE.MeshStandardMaterial({
+        map: createSignboardTexture('🌉 COMPUTER VILLAGE FLYOVER LOOP', '180° RAILWAY CROSSING ➔ KODESOH / OTIGBA ST', '#0f766e'),
+      })
+    );
+    flyoverSign.position.set(-33 - plazaX, 3.6, 0);
+    group.add(flyoverSign);
+
+    // 1. Paved Drive-In Car Park Apron (inland world x = 51.3..79.5, z = -32..32)
     const apron = new THREE.Mesh(new THREE.PlaneGeometry(28.2, 64), tarmacMat);
     apron.rotation.x = -Math.PI / 2;
     apron.position.set(-20.6, 0.025, 0);
