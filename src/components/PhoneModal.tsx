@@ -1313,22 +1313,10 @@ export const PhoneModal: React.FC<PhoneModalProps> = ({
   }, [activeApp, ytubePlaying]);
 
   useEffect(() => {
-    const isActiveFlight = Boolean(isOpen && activeApp === 'MJI_DRONE' && droneFlying);
-    if (prevDroneFlightRef.current !== isActiveFlight) {
-      prevDroneFlightRef.current = isActiveFlight;
-      try {
-        window.dispatchEvent(new CustomEvent('lagos-mji-drone-mode', { detail: { active: isActiveFlight } }));
-      } catch {}
+    if (!isOpen && droneFlying) {
+      setDroneFlying(false);
     }
-    return () => {
-      if (prevDroneFlightRef.current) {
-        prevDroneFlightRef.current = false;
-        try {
-          window.dispatchEvent(new CustomEvent('lagos-mji-drone-mode', { detail: { active: false } }));
-        } catch {}
-      }
-    };
-  }, [isOpen, activeApp, droneFlying]);
+  }, [isOpen, droneFlying]);
 
   useEffect(() => {
     if (!isOpen || activeApp !== 'MJI_DRONE' || !droneFlying) return;
@@ -1795,7 +1783,6 @@ export const PhoneModal: React.FC<PhoneModalProps> = ({
         onPayDanfoWeekly={onPayDanfoWeekly}
         onBuyMobileDataBundle={onBuyMobileDataBundle}
         onSwitchMobileCarrier={onSwitchMobileCarrier}
-        onBuyEyefon15={onBuyEyefon15}
         addFeedMessage={addFeedMessage}
       />
     );
@@ -1805,14 +1792,10 @@ export const PhoneModal: React.FC<PhoneModalProps> = ({
     <div
       onPointerDown={(e) => e.stopPropagation()}
       onPointerMove={(e) => e.stopPropagation()}
-      className={activeApp === 'MJI_DRONE' && droneFlying
-        ? 'fixed inset-x-0 bottom-0 z-[110] pointer-events-none flex items-end justify-center p-3'
-        : 'fixed inset-0 z-[110] bg-slate-900/70 backdrop-blur-xs flex items-center justify-center p-3'}
+      className="fixed inset-0 z-[110] bg-slate-900/70 backdrop-blur-xs flex items-center justify-center p-3"
     >
       {/* PHONE CONTAINER */}
-      <div className={activeApp === 'MJI_DRONE' && droneFlying
-        ? 'pointer-events-auto relative w-[360px] sm:w-[410px] h-[250px] bg-slate-950/95 border-2 border-cyan-400/60 rounded-3xl shadow-2xl flex flex-col overflow-hidden'
-        : 'relative w-[360px] sm:w-[390px] h-[720px] max-h-[94vh] bg-slate-900 border-[6px] border-slate-800 rounded-[48px] shadow-[0_25px_60px_rgba(15,23,42,0.55)] flex flex-col overflow-hidden ring-2 ring-white/20'}>
+      <div className="relative w-[360px] sm:w-[390px] h-[720px] max-h-[94vh] bg-slate-900 border-[6px] border-slate-800 rounded-[48px] shadow-[0_25px_60px_rgba(15,23,42,0.55)] flex flex-col overflow-hidden ring-2 ring-white/20">
         
         {/* Dynamic Island Pill */}
         <div className="absolute top-3 left-1/2 -translate-x-1/2 z-50 w-28 h-7 bg-slate-900 rounded-full flex items-center justify-between px-2.5 shadow-md">
@@ -3992,15 +3975,17 @@ export const PhoneModal: React.FC<PhoneModalProps> = ({
                       <button
                         type="button"
                         onClick={() => {
-                          if (!droneFlying && safeDroneBattery <= 0) {
+                          if (safeDroneBattery <= 0) {
                             addFeedMessage('🪫 Drone battery is 0%! Tap 🔌 Charge first.');
                             return;
                           }
-                          setDroneFlying((v) => !v);
+                          setDroneFlying(false);
+                          onLaunchMjiDrone?.();
+                          onClose();
                         }}
-                        className={'px-2.5 py-1 rounded-lg font-black text-[10px] cursor-pointer ' + (droneFlying ? 'bg-rose-500 text-white' : 'bg-cyan-400 text-slate-950')}
+                        className="px-2.5 py-1 rounded-lg font-black text-[10px] cursor-pointer bg-cyan-400 hover:bg-cyan-300 text-slate-950"
                       >
-                        {droneFlying ? 'Land Drone' : '🚁 Take Off'}
+                        🚁 Take Off
                       </button>
                     </div>
                   </div>

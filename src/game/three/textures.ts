@@ -312,22 +312,31 @@ export function createSignboardTexture(text: string, subtext: string, bgColor: s
   const { canvas, ctx } = getScratchCanvas(w, h);
   ctx.setTransform(w / 512, 0, 0, h / 160, 0, 0);
 
+  const isWhiteBg = bgColor.trim().toLowerCase() === '#ffffff' || bgColor.trim().toLowerCase() === '#fff';
   ctx.fillStyle = bgColor;
   ctx.fillRect(0, 0, 512, 160);
 
   // Border
-  ctx.strokeStyle = '#ffffff';
+  ctx.strokeStyle = isWhiteBg ? '#dc2626' : '#ffffff';
   ctx.lineWidth = 8;
   ctx.strokeRect(8, 8, 496, 144);
 
   // Text
-  ctx.fillStyle = '#ffffff';
-  ctx.font = '900 32px sans-serif';
+  ctx.fillStyle = isWhiteBg ? '#dc2626' : '#ffffff';
   ctx.textAlign = 'center';
-  ctx.fillText(text, 256, 75, 480);
+  if (isWhiteBg) {
+    ctx.font = '900 28px "Arial Black", Impact, sans-serif';
+    ctx.fillText(text, 256, 48, 480);
 
-  ctx.font = '600 20px sans-serif';
-  ctx.fillText(subtext, 256, 120, 480);
+    ctx.font = '900 62px Impact, "Arial Black", sans-serif';
+    ctx.fillText(subtext, 256, 126, 480);
+  } else {
+    ctx.font = '900 32px sans-serif';
+    ctx.fillText(text, 256, 75, 480);
+
+    ctx.font = '600 20px sans-serif';
+    ctx.fillText(subtext, 256, 120, 480);
+  }
 
   const texture = registerSharedTexture(finalizeCanvasToTexture(canvas, ctx, { srgb: true }));
   signboardTextureCache.set(cacheKey, texture);

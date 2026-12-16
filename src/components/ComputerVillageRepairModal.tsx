@@ -53,6 +53,8 @@ interface ComputerVillageRepairModalProps {
   onDiyRepairLaptop?: () => { ok: boolean; msg: string };
   onTechRepairPhonePart?: (part: PhoneHardwarePartKey, payFrom?: 'WALLET' | 'BANK') => { ok: boolean; msg: string };
   onBuyTablet?: (payFrom?: 'WALLET' | 'BANK') => { ok: boolean; msg: string };
+  phoneModel?: 'BONKIA_3310' | 'EYEFON_15';
+  onBuyEyefon15?: (payFrom?: 'WALLET' | 'BANK') => { ok: boolean; msg: string };
 }
 
 type DeskTab = 'BENCH' | 'TRAINING' | 'SUPPLIES';
@@ -80,6 +82,8 @@ export const ComputerVillageRepairModal: React.FC<ComputerVillageRepairModalProp
   onDiyRepairLaptop,
   onTechRepairPhonePart,
   onBuyTablet,
+  phoneModel = 'BONKIA_3310',
+  onBuyEyefon15,
 }) => {
   const [payFrom, setPayFrom] = useState<'BANK' | 'WALLET'>('WALLET');
   const [activeTab, setActiveTab] = useState<DeskTab>('BENCH');
@@ -213,7 +217,7 @@ export const ComputerVillageRepairModal: React.FC<ComputerVillageRepairModalProp
               [
                 { id: 'BENCH', label: 'Repair Bench', icon: <Wrench className="w-3.5 h-3.5" /> },
                 { id: 'TRAINING', label: 'NPC Training', icon: <GraduationCap className="w-3.5 h-3.5" /> },
-                { id: 'SUPPLIES', label: 'Kits & Tablet', icon: <ShoppingBag className="w-3.5 h-3.5" /> },
+                { id: 'SUPPLIES', label: 'Phones & Kits', icon: <ShoppingBag className="w-3.5 h-3.5" /> },
               ] as const
             ).map((t) => (
               <button
@@ -265,6 +269,22 @@ export const ComputerVillageRepairModal: React.FC<ComputerVillageRepairModalProp
                     </span>
                   )}
                 </div>
+
+                {phoneModel === 'BONKIA_3310' && (
+                  <div className="rounded-xl bg-gradient-to-r from-cyan-950/70 to-indigo-950/70 border border-cyan-400/40 p-2.5 flex items-center justify-between gap-2">
+                    <div className="min-w-0">
+                      <div className="text-[11px] font-black text-cyan-200">📱 Upgrade Bonkia 3310 → EyeFon 15</div>
+                      <div className="text-[10px] text-slate-300">Unlock OutDrive, WhatsPap, NaijaVest, NT5, Ramazon &amp; MJI Drone</div>
+                    </div>
+                    <button
+                      type="button"
+                      onClick={() => handleAction(() => onBuyEyefon15?.(payFrom) ?? { ok: false, msg: 'Phone counter closed.' })}
+                      className="px-2.5 py-1.5 rounded-lg bg-cyan-400 hover:bg-cyan-300 text-slate-950 font-black text-[10px] shrink-0 cursor-pointer"
+                    >
+                      Buy (₦400,000)
+                    </button>
+                  </div>
+                )}
 
                 {phoneLeftAtHome && (
                   <div className="rounded-xl bg-amber-950/50 border border-amber-500/35 px-2.5 py-2 text-[11px] text-amber-200">
@@ -504,6 +524,35 @@ export const ComputerVillageRepairModal: React.FC<ComputerVillageRepairModalProp
 
           {activeTab === 'SUPPLIES' && (
             <div className="space-y-3">
+              {/* Featured EyeFon 15 Smartphone */}
+              <div className="rounded-2xl bg-gradient-to-br from-cyan-950/70 to-slate-900 border border-cyan-400/40 p-3.5 space-y-2">
+                <div className="flex items-center justify-between gap-2">
+                  <div className="flex items-center gap-2 text-xs font-black text-cyan-200">
+                    <Smartphone className="w-4 h-4 text-cyan-300" />
+                    <span>EyeFon 15 Smartphone</span>
+                  </div>
+                  <span className="text-xs font-mono font-black text-amber-300">
+                    ₦400,000
+                  </span>
+                </div>
+                <p className="text-[11px] text-slate-300 leading-relaxed">
+                  Upgrade from your 2G Bonkia 3310 button phone to unlock OutDrive, WhatsPap, NaijaVest, NT5 Trading, Ramazon, Bank App &amp; MJI Drone control.
+                </p>
+                {phoneModel === 'EYEFON_15' ? (
+                  <div className="inline-flex items-center gap-1.5 px-3 py-1.5 rounded-xl bg-emerald-500/20 border border-emerald-400/40 text-emerald-300 text-xs font-black">
+                    <CheckCircle2 className="w-4 h-4" /> Owned — EyeFon 15 Active
+                  </div>
+                ) : (
+                  <button
+                    type="button"
+                    onClick={() => handleAction(() => onBuyEyefon15?.(payFrom) ?? { ok: false, msg: 'Phone counter closed.' })}
+                    className="w-full py-2 rounded-xl bg-cyan-400 hover:bg-cyan-300 text-slate-950 font-black text-xs cursor-pointer"
+                  >
+                    Buy EyeFon 15 (₦400,000)
+                  </button>
+                )}
+              </div>
+
               {/* Featured EyePed Pro Tablet */}
               <div className="rounded-2xl bg-gradient-to-br from-indigo-950/70 to-slate-900 border border-indigo-400/40 p-3.5 space-y-2">
                 <div className="flex items-center justify-between gap-2">

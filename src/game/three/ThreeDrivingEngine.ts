@@ -297,6 +297,91 @@ export class ThreeDrivingEngine {
       yawRate: input.yawRate ?? 0,
     };
   }
+  private updateDroneCamera(
+    dt: number,
+    modeJustChanged: boolean,
+    isSteppedDown: boolean,
+    portraitFovBoost: number
+  ): void {
+    this.camera.rotation.order = 'XYZ';
+    this.camera.up.set(0, 1, 0);
+    if (!this.droneState.active || modeJustChanged) {
+      this.droneState.active = true;
+      if (isSteppedDown) {
+        const yaw = this.driverFacingYaw || 0;
+        this.droneState.x = this.driverWalkPos.x - Math.sin(yaw) * 2.5;
+        this.droneState.y = Math.max(10, this.driverWalkPos.y + 12);
+        this.droneState.z = this.driverWalkPos.z - Math.cos(yaw) * 2.5;
+        this.droneState.yaw = yaw;
+      } else {
+        this.droneState.x = this.busRoot.position.x - Math.sin(this.busHeadingYaw) * 4;
+        this.droneState.y = Math.max(12, this.busRoot.position.y + 14);
+        this.droneState.z = this.busRoot.position.z - Math.cos(this.busHeadingYaw) * 4;
+        this.droneState.yaw = this.busHeadingYaw;
+      }
+    }
+    if (!this.droneMesh) {
+      const dg = new THREE.Group();
+      const core = new THREE.Mesh(
+        new THREE.BoxGeometry(0.6, 0.18, 0.85),
+        new THREE.MeshStandardMaterial({ color: 0x1e293b, roughness: 0.3, metalness: 0.7 })
+      );
+      dg.add(core);
+      const armMat = new THREE.MeshStandardMaterial({ color: 0x475569, roughness: 0.5 });
+      const rotorMat = new THREE.MeshBasicMaterial({ color: 0x38bdf8, transparent: true, opacity: 0.75 });
+      [[-0.55, 0.55], [0.55, 0.55], [-0.55, -0.55], [0.55, -0.55]].forEach(([ax, az], idx) => {
+        const arm = new THREE.Mesh(new THREE.BoxGeometry(0.1, 0.06, 0.85), armMat);
+        arm.position.set(ax * 0.5, 0, az * 0.5);
+        arm.rotation.y = ax * az > 0 ? Math.PI / 4 : -Math.PI / 4;
+        const rotor = new THREE.Mesh(new THREE.CylinderGeometry(0.32, 0.32, 0.03, 12), rotorMat);
+        rotor.position.set(ax, 0.1, az);
+        const led = new THREE.Mesh(
+          new THREE.SphereGeometry(0.06, 6, 6),
+          new THREE.MeshBasicMaterial({ color: idx < 2 ? 0x22c55e : 0xef4444 })
+        );
+        led.position.set(ax, -0.05, az);
+        dg.add(arm, rotor, led);
+        this.droneRotors.push(rotor);
+      });
+      this.scene.add(dg);
+      this.droneMesh = dg;
+    }
+    this.droneMesh.visible = true;
+    this.droneState.yaw += this.droneInput.yawRate * dt * 2.2;
+    const fwdX = Math.sin(this.droneState.yaw);
+    const fwdZ = Math.cos(this.droneState.yaw);
+    const rightX = -Math.cos(this.droneState.yaw);
+    const rightZ = Math.sin(this.droneState.yaw);
+    const moveSpeed = 34 * dt;
+    this.droneState.x = Math.max(
+      -260,
+      Math.min(420, this.droneState.x + (fwdX * this.droneInput.forward + rightX * this.droneInput.right) * moveSpeed)
+    );
+    this.droneState.z = Math.max(
+      -180,
+      Math.min(11000, this.droneState.z + (fwdZ * this.droneInput.forward + rightZ * this.droneInput.right) * moveSpeed)
+    );
+    this.droneState.y = Math.max(3, Math.min(115, this.droneState.y + this.droneInput.up * 16 * dt));
+    this.droneMesh.position.set(this.droneState.x, this.droneState.y, this.droneState.z);
+    this.droneMesh.rotation.y = this.droneState.yaw;
+    for (let r = 0; r < this.droneRotors.length; r++) {
+      this.droneRotors[r].rotation.y += dt * 36;
+    }
+    this._tmpVecA.set(
+      this.droneState.x - fwdX * 5.8,
+      this.droneState.y + 2.0,
+      this.droneState.z - fwdZ * 5.8
+    );
+    if (modeJustChanged) {
+      this.camera.position.copy(this._tmpVecA);
+    } else {
+      this.camera.position.lerp(this._tmpVecA, Math.min(1.0, 1 - Math.exp(-14.0 * dt)));
+    }
+    this._tmpVecB.set(this.droneState.x + fwdX * 4.5, this.droneState.y - 0.6, this.droneState.z + fwdZ * 4.5);
+    this.camera.lookAt(this._tmpVecB);
+    this.camera.fov = 68 + portraitFovBoost * 0.6;
+    this.updateCameraProjectionIfNeeded();
+  }
   public payLekkiToll(): void {
     this.lekkiTollPaidForPass = true;
   }
@@ -29105,7 +29190,7 @@ export class ThreeDrivingEngine {
     // ========================================================
     const walkCam: WalkCameraMode =
       params.walkCameraMode || (params.walkThirdPerson === false ? 'EYES' : 'THIRD_PERSON');
-    const modeKey = isSteppedDown ? `WALK_${walkCam}` : params.cameraMode;
+    const modeKey = params.cameraMode === 'DRONE' ? 'DRONE' : isSteppedDown ? `WALK_${walkCam}` : params.cameraMode;
     const modeJustChanged = modeKey !== this.lastCameraModeKey;
     this.lastCameraModeKey = modeKey;
 
@@ -29861,6 +29946,13 @@ export class ThreeDrivingEngine {
       );
       const rideCamBoost = activeHorse ? 0.92 + saddleRideBob : 0;
 
+      if (params.cameraMode === 'DRONE') {
+        this.updateDroneCamera(dt, modeJustChanged, true, portraitFovBoost);
+      } else {
+        if (this.droneState.active) {
+          this.droneState.active = false;
+          if (this.droneMesh) this.droneMesh.visible = false;
+        }
       if (activeGymZone && this.activeGymWorkout?.mode === 'TREADMILL') {
         const tp = activeGymZone.treadmillWorldPos;
         this.camera.position.set(tp.x + activeGymZone.facingSign * 2.55, tp.y + 1.52, tp.z + 2.15);
@@ -29906,6 +29998,7 @@ export class ThreeDrivingEngine {
         this.camera.fov = (insideCozyVenue ? 62 : 66 + runMix * (activeHorse ? 6.5 : 3)) + portraitFovBoost;
       }
       this.updateCameraProjectionIfNeeded();
+      }
     } else {
       if (this.mountedBeachHorse) {
         this.dismountBeachHorse();
@@ -30052,65 +30145,7 @@ export class ThreeDrivingEngine {
         this.camera.fov = 78 + portraitFovBoost * 0.5;
         this.updateCameraProjectionIfNeeded();
       } else if (params.cameraMode === 'DRONE') {
-        this.camera.up.set(0, 1, 0);
-        if (!this.droneState.active || modeJustChanged) {
-          this.droneState.active = true;
-          this.droneState.x = this.busRoot.position.x;
-          this.droneState.y = Math.max(12, this.busRoot.position.y + 14);
-          this.droneState.z = this.busRoot.position.z - 6;
-          this.droneState.yaw = this.busHeadingYaw;
-        }
-        if (!this.droneMesh) {
-          const dg = new THREE.Group();
-          const core = new THREE.Mesh(
-            new THREE.BoxGeometry(0.6, 0.18, 0.85),
-            new THREE.MeshStandardMaterial({ color: 0x1e293b, roughness: 0.3, metalness: 0.7 })
-          );
-          dg.add(core);
-          const armMat = new THREE.MeshStandardMaterial({ color: 0x475569, roughness: 0.5 });
-          const rotorMat = new THREE.MeshBasicMaterial({ color: 0x38bdf8, transparent: true, opacity: 0.75 });
-          [[-0.55, 0.55], [0.55, 0.55], [-0.55, -0.55], [0.55, -0.55]].forEach(([ax, az], idx) => {
-            const arm = new THREE.Mesh(new THREE.BoxGeometry(0.1, 0.06, 0.85), armMat);
-            arm.position.set(ax * 0.5, 0, az * 0.5);
-            arm.rotation.y = ax * az > 0 ? Math.PI / 4 : -Math.PI / 4;
-            const rotor = new THREE.Mesh(new THREE.CylinderGeometry(0.32, 0.32, 0.03, 12), rotorMat);
-            rotor.position.set(ax, 0.1, az);
-            const led = new THREE.Mesh(
-              new THREE.SphereGeometry(0.06, 6, 6),
-              new THREE.MeshBasicMaterial({ color: idx < 2 ? 0x22c55e : 0xef4444 })
-            );
-            led.position.set(ax, -0.05, az);
-            dg.add(arm, rotor, led);
-            this.droneRotors.push(rotor);
-          });
-          this.scene.add(dg);
-          this.droneMesh = dg;
-        }
-        this.droneMesh.visible = true;
-        this.droneState.yaw += this.droneInput.yawRate * dt * 2.1;
-        const fwdX = Math.sin(this.droneState.yaw);
-        const fwdZ = Math.cos(this.droneState.yaw);
-        const rightX = Math.cos(this.droneState.yaw);
-        const rightZ = -Math.sin(this.droneState.yaw);
-        const moveSpeed = 28 * dt;
-        this.droneState.x = Math.max(-220, Math.min(360, this.droneState.x + (fwdX * this.droneInput.forward + rightX * this.droneInput.right) * moveSpeed));
-        this.droneState.z = Math.max(-120, Math.min(10800, this.droneState.z + (fwdZ * this.droneInput.forward + rightZ * this.droneInput.right) * moveSpeed));
-        this.droneState.y = Math.max(4, Math.min(95, this.droneState.y + this.droneInput.up * 14 * dt));
-        this.droneMesh.position.set(this.droneState.x, this.droneState.y, this.droneState.z);
-        this.droneMesh.rotation.y = this.droneState.yaw;
-        for (let r = 0; r < this.droneRotors.length; r++) {
-          this.droneRotors[r].rotation.y += dt * 32;
-        }
-        this._tmpVecA.set(
-          this.droneState.x - fwdX * 5.8,
-          this.droneState.y + 2.0,
-          this.droneState.z - fwdZ * 5.8
-        );
-        this.camera.position.lerp(this._tmpVecA, expAlpha(12.0));
-        this._tmpVecB.set(this.droneState.x + fwdX * 4.5, this.droneState.y - 0.6, this.droneState.z + fwdZ * 4.5);
-        this.camera.lookAt(this._tmpVecB);
-        this.camera.fov = 68 + portraitFovBoost * 0.6;
-        this.updateCameraProjectionIfNeeded();
+        this.updateDroneCamera(dt, modeJustChanged, false, portraitFovBoost);
       } else if (params.cameraMode === 'ORBIT') {
         this.droneState.active = false;
         if (this.droneMesh) this.droneMesh.visible = false;

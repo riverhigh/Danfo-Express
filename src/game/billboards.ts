@@ -38,21 +38,21 @@ export const DEFAULT_BILLBOARDS: BillboardAd[] = [
     id: 'ad-wa-1',
     slot: 'HIGHWAY',
     brandName: 'ADVERTISE WITH US',
-    tagline: 'DM ON WHATSAPP 08114247388 • HIGHWAY LED BILLBOARDS',
-    bgColor: '#065f46',
-    textColor: '#ffffff',
-    accentColor: '#facc15',
+    tagline: 'DM ON WHATSAPP 08114247388',
+    bgColor: '#ffffff',
+    textColor: '#dc2626',
+    accentColor: '#dc2626',
     distanceMarkerMeters: 450,
     showLights: true,
   },
   {
     id: 'ad-wa-2',
     slot: 'HIGHWAY',
-    brandName: 'PROMOTE YOUR BRAND HERE',
-    tagline: 'DM ON WHATSAPP 08114247388 • REACH MILLIONS IN LAGOS',
-    bgColor: '#0f172a',
-    textColor: '#ffffff',
-    accentColor: '#4ade80',
+    brandName: 'ADVERTISE WITH US',
+    tagline: 'DM ON WHATSAPP 08114247388',
+    bgColor: '#ffffff',
+    textColor: '#dc2626',
+    accentColor: '#dc2626',
     distanceMarkerMeters: 1100,
     showLights: true,
   },
@@ -60,21 +60,21 @@ export const DEFAULT_BILLBOARDS: BillboardAd[] = [
     id: 'ad-wa-3',
     slot: 'HIGHWAY',
     brandName: 'ADVERTISE WITH US',
-    tagline: 'WHATSAPP 08114247388 • PRIME EXPRESSWAY PLACEMENT',
-    bgColor: '#1e1b4b',
-    textColor: '#ffffff',
-    accentColor: '#38bdf8',
+    tagline: 'DM ON WHATSAPP 08114247388',
+    bgColor: '#ffffff',
+    textColor: '#dc2626',
+    accentColor: '#dc2626',
     distanceMarkerMeters: 1900,
     showLights: true,
   },
   {
     id: 'ad-wa-4',
     slot: 'HIGHWAY',
-    brandName: 'YOUR AD BELONGS HERE',
-    tagline: 'DM ON WHATSAPP 08114247388 • INSTANT 7-DAY CAMPAIGNS',
-    bgColor: '#7c2d12',
-    textColor: '#ffffff',
-    accentColor: '#facc15',
+    brandName: 'ADVERTISE WITH US',
+    tagline: 'DM ON WHATSAPP 08114247388',
+    bgColor: '#ffffff',
+    textColor: '#dc2626',
+    accentColor: '#dc2626',
     distanceMarkerMeters: 2500,
     showLights: true,
   },
@@ -85,21 +85,21 @@ export const DEFAULT_TOLL_GATE_ADS: BillboardAd[] = [
     id: 'toll-ad-wa-1',
     slot: 'TOLL_GATE',
     brandName: 'ADVERTISE WITH US',
-    tagline: 'DM ON WHATSAPP 08114247388 • LEKKI TOLL PLAZA GANTRY',
-    bgColor: '#064e3b',
-    textColor: '#ffffff',
-    accentColor: '#facc15',
+    tagline: 'DM ON WHATSAPP 08114247388',
+    bgColor: '#ffffff',
+    textColor: '#dc2626',
+    accentColor: '#dc2626',
     distanceMarkerMeters: 7350,
     showLights: true,
   },
   {
     id: 'toll-ad-wa-2',
     slot: 'TOLL_GATE',
-    brandName: 'BOOK THIS TOLL BILLBOARD',
-    tagline: 'WHATSAPP 08114247388 • HIGH-VISIBILITY ISLAND TRAFFIC',
-    bgColor: '#1e1b4b',
-    textColor: '#ffffff',
-    accentColor: '#4ade80',
+    brandName: 'ADVERTISE WITH US',
+    tagline: 'DM ON WHATSAPP 08114247388',
+    bgColor: '#ffffff',
+    textColor: '#dc2626',
+    accentColor: '#dc2626',
     distanceMarkerMeters: 7350,
     showLights: true,
   },
@@ -107,22 +107,22 @@ export const DEFAULT_TOLL_GATE_ADS: BillboardAd[] = [
     id: 'toll-ad-wa-3',
     slot: 'TOLL_GATE',
     brandName: 'ADVERTISE WITH US',
-    tagline: 'DM ON WHATSAPP 08114247388 • CHEVRON 2ND TOLL GATE',
-    bgColor: '#0f172a',
-    textColor: '#ffffff',
-    accentColor: '#38bdf8',
+    tagline: 'DM ON WHATSAPP 08114247388',
+    bgColor: '#ffffff',
+    textColor: '#dc2626',
+    accentColor: '#dc2626',
     distanceMarkerMeters: 9235,
     showLights: true,
   },
 ];
 
 const BRIDGE_WATER_BRAND_PRESETS: Array<Omit<BillboardAd, 'id' | 'slot' | 'distanceMarkerMeters'>> = [
-  { brandName: 'ADVERTISE WITH US', tagline: 'DM on WhatsApp 08114247388 • Third Mainland Lagoon LED', bgColor: '#065f46', textColor: '#ffffff', accentColor: '#facc15', showLights: true },
-  { brandName: 'YOUR BRAND ON 3MB', tagline: 'DM on WhatsApp 08114247388 • Prime Bridge Visibility', bgColor: '#0f172a', textColor: '#ffffff', accentColor: '#4ade80', showLights: true },
-  { brandName: 'ADVERTISE WITH US', tagline: 'WhatsApp 08114247388 • Book Daily & Weekly Slots', bgColor: '#1e3a8a', textColor: '#ffffff', accentColor: '#fde047', showLights: true },
-  { brandName: 'REACH LAGOS COMMUTERS', tagline: 'DM on WhatsApp 08114247388 • Mainland to Island Route', bgColor: '#312e81', textColor: '#ffffff', accentColor: '#38bdf8', showLights: true },
-  { brandName: 'ADVERTISE WITH US', tagline: 'DM on WhatsApp 08114247388 • Call or Chat for Rates', bgColor: '#14532d', textColor: '#ffffff', accentColor: '#facc15', showLights: true },
-  { brandName: 'PROMOTE YOUR BUSINESS', tagline: 'DM on WhatsApp 08114247388 • 24/7 Illuminated Boards', bgColor: '#7c2d12', textColor: '#ffffff', accentColor: '#fde047', showLights: true },
+  { brandName: 'ADVERTISE WITH US', tagline: 'DM ON WHATSAPP 08114247388', bgColor: '#ffffff', textColor: '#dc2626', accentColor: '#dc2626', showLights: true },
+  { brandName: 'ADVERTISE WITH US', tagline: 'DM ON WHATSAPP 08114247388', bgColor: '#ffffff', textColor: '#dc2626', accentColor: '#dc2626', showLights: true },
+  { brandName: 'ADVERTISE WITH US', tagline: 'DM ON WHATSAPP 08114247388', bgColor: '#ffffff', textColor: '#dc2626', accentColor: '#dc2626', showLights: true },
+  { brandName: 'ADVERTISE WITH US', tagline: 'DM ON WHATSAPP 08114247388', bgColor: '#ffffff', textColor: '#dc2626', accentColor: '#dc2626', showLights: true },
+  { brandName: 'ADVERTISE WITH US', tagline: 'DM ON WHATSAPP 08114247388', bgColor: '#ffffff', textColor: '#dc2626', accentColor: '#dc2626', showLights: true },
+  { brandName: 'ADVERTISE WITH US', tagline: 'DM ON WHATSAPP 08114247388', bgColor: '#ffffff', textColor: '#dc2626', accentColor: '#dc2626', showLights: true },
 ];
 
 // 15 spacious illuminated billboards mounted on deep water pillars along the left (+X) Lagoon side of 3rd Mainland Bridge (~215m apart)
@@ -138,21 +138,21 @@ export const DEFAULT_BRT_ADS: BillboardAd[] = [
     id: 'brt-ad-wa-1',
     slot: 'BRT',
     brandName: 'ADVERTISE WITH US',
-    tagline: 'DM on WhatsApp 08114247388 • BRT Transit Coach Wraps',
-    bgColor: '#065f46',
-    textColor: '#ffffff',
-    accentColor: '#facc15',
+    tagline: 'DM ON WHATSAPP 08114247388',
+    bgColor: '#ffffff',
+    textColor: '#dc2626',
+    accentColor: '#dc2626',
     distanceMarkerMeters: 0,
     showLights: true,
   },
   {
     id: 'brt-ad-wa-2',
     slot: 'BRT',
-    brandName: 'BOOK BRT BANNER SPACE',
-    tagline: 'DM on WhatsApp 08114247388 • Ikeja • Oshodi • CMS • Lekki',
-    bgColor: '#0f172a',
-    textColor: '#ffffff',
-    accentColor: '#4ade80',
+    brandName: 'ADVERTISE WITH US',
+    tagline: 'DM ON WHATSAPP 08114247388',
+    bgColor: '#ffffff',
+    textColor: '#dc2626',
+    accentColor: '#dc2626',
     distanceMarkerMeters: 0,
     showLights: true,
   },
@@ -160,10 +160,10 @@ export const DEFAULT_BRT_ADS: BillboardAd[] = [
     id: 'brt-ad-wa-3',
     slot: 'BRT',
     brandName: 'ADVERTISE WITH US',
-    tagline: 'WhatsApp 08114247388 • Moving Billboards Across Lagos',
-    bgColor: '#1e3a8a',
-    textColor: '#ffffff',
-    accentColor: '#38bdf8',
+    tagline: 'DM ON WHATSAPP 08114247388',
+    bgColor: '#ffffff',
+    textColor: '#dc2626',
+    accentColor: '#dc2626',
     distanceMarkerMeters: 0,
     showLights: true,
   },
@@ -174,21 +174,21 @@ export const DEFAULT_BUS_STOP_ADS: BillboardAd[] = [
     id: 'busstop-ad-wa-1',
     slot: 'BUS_STOP',
     brandName: 'ADVERTISE WITH US',
-    tagline: 'DM on WhatsApp 08114247388 • Bus Shelter Digital Panels',
-    bgColor: '#064e3b',
-    textColor: '#ffffff',
-    accentColor: '#facc15',
+    tagline: 'DM ON WHATSAPP 08114247388',
+    bgColor: '#ffffff',
+    textColor: '#dc2626',
+    accentColor: '#dc2626',
     distanceMarkerMeters: 0,
     showLights: true,
   },
   {
     id: 'busstop-ad-wa-2',
     slot: 'BUS_STOP',
-    brandName: 'YOUR BANNER HERE',
-    tagline: 'DM on WhatsApp 08114247388 • Reach Daily Commuters',
-    bgColor: '#18181b',
-    textColor: '#ffffff',
-    accentColor: '#4ade80',
+    brandName: 'ADVERTISE WITH US',
+    tagline: 'DM ON WHATSAPP 08114247388',
+    bgColor: '#ffffff',
+    textColor: '#dc2626',
+    accentColor: '#dc2626',
     distanceMarkerMeters: 0,
     showLights: true,
   },
@@ -196,10 +196,10 @@ export const DEFAULT_BUS_STOP_ADS: BillboardAd[] = [
     id: 'busstop-ad-wa-3',
     slot: 'BUS_STOP',
     brandName: 'ADVERTISE WITH US',
-    tagline: 'WhatsApp 08114247388 • Mainland & Island Shelters',
-    bgColor: '#0c4a6e',
-    textColor: '#ffffff',
-    accentColor: '#facc15',
+    tagline: 'DM ON WHATSAPP 08114247388',
+    bgColor: '#ffffff',
+    textColor: '#dc2626',
+    accentColor: '#dc2626',
     distanceMarkerMeters: 0,
     showLights: true,
   },
@@ -210,10 +210,10 @@ export const DEFAULT_MALL_NETWORK_ADS: BillboardAd[] = [
     id: 'mall-ad-wa-1',
     slot: 'MALL_NETWORK',
     brandName: 'ADVERTISE WITH US',
-    tagline: 'DM on WhatsApp 08114247388 • Purple Maryland & Mall LED Screens',
-    bgColor: '#064e3b',
-    textColor: '#ffffff',
-    accentColor: '#facc15',
+    tagline: 'DM ON WHATSAPP 08114247388',
+    bgColor: '#ffffff',
+    textColor: '#dc2626',
+    accentColor: '#dc2626',
     distanceMarkerMeters: 2708,
     showLights: true,
     durationDays: AD_CAMPAIGN_DURATION_DAYS,
@@ -223,11 +223,11 @@ export const DEFAULT_MALL_NETWORK_ADS: BillboardAd[] = [
   {
     id: 'mall-ad-wa-2',
     slot: 'MALL_NETWORK',
-    brandName: 'BOOK MALL LED BANNERS',
-    tagline: 'DM on WhatsApp 08114247388 • Ikeja • Maryland • Lekki Malls',
-    bgColor: '#0f172a',
-    textColor: '#ffffff',
-    accentColor: '#4ade80',
+    brandName: 'ADVERTISE WITH US',
+    tagline: 'DM ON WHATSAPP 08114247388',
+    bgColor: '#ffffff',
+    textColor: '#dc2626',
+    accentColor: '#dc2626',
     distanceMarkerMeters: 2708,
     showLights: true,
     durationDays: AD_CAMPAIGN_DURATION_DAYS,
@@ -238,10 +238,10 @@ export const DEFAULT_MALL_NETWORK_ADS: BillboardAd[] = [
     id: 'mall-ad-wa-3',
     slot: 'MALL_NETWORK',
     brandName: 'ADVERTISE WITH US',
-    tagline: 'WhatsApp 08114247388 • Showcase Your Brand to Lagos Shoppers',
-    bgColor: '#1e1b4b',
-    textColor: '#ffffff',
-    accentColor: '#38bdf8',
+    tagline: 'DM ON WHATSAPP 08114247388',
+    bgColor: '#ffffff',
+    textColor: '#dc2626',
+    accentColor: '#dc2626',
     distanceMarkerMeters: 2708,
     showLights: true,
     durationDays: AD_CAMPAIGN_DURATION_DAYS,
@@ -251,11 +251,11 @@ export const DEFAULT_MALL_NETWORK_ADS: BillboardAd[] = [
   {
     id: 'mall-ad-wa-4',
     slot: 'MALL_NETWORK',
-    brandName: 'DM ON WHATSAPP 08114247388',
-    tagline: 'Advertise With Us • Prime Lagos Digital Billboard Network',
-    bgColor: '#7c2d12',
-    textColor: '#ffffff',
-    accentColor: '#facc15',
+    brandName: 'ADVERTISE WITH US',
+    tagline: 'DM ON WHATSAPP 08114247388',
+    bgColor: '#ffffff',
+    textColor: '#dc2626',
+    accentColor: '#dc2626',
     distanceMarkerMeters: 2708,
     showLights: true,
     durationDays: AD_CAMPAIGN_DURATION_DAYS,
@@ -511,7 +511,7 @@ export function subscribeBillboardCacheReady(listener: () => void): () => void {
   return () => window.removeEventListener(BILLBOARD_CACHE_READY_EVENT, handler);
 }
 
-const BILLBOARDS_WA_MIGRATION_KEY = 'danfo_billboards_wa_08114247388_v1';
+const BILLBOARDS_WA_MIGRATION_KEY = 'danfo_billboards_wa_08114247388_v2';
 
 function readAdsList(storageKey: string, defaults: BillboardAd[], currentDay: number = 1): BillboardAd[] {
   purgeLegacyAdsDb();
@@ -828,6 +828,44 @@ function drawFallbackBillboard(
   ctx.imageSmoothingEnabled = true;
   ctx.imageSmoothingQuality = 'high';
   const isPanoramic = w / Math.max(1, h) >= 2.8;
+  const isWhiteRedAdBanner =
+    !ad.isPlayerCampaign ||
+    (ad.bgColor || '').toLowerCase() === '#ffffff' ||
+    (ad.brandName || '').toUpperCase().includes('ADVERTISE WITH US') ||
+    (ad.tagline || '').includes('08114247388');
+
+  if (isWhiteRedAdBanner) {
+    ctx.fillStyle = '#ffffff';
+    ctx.fillRect(0, 0, w, h);
+
+    const borderW = Math.max(8, Math.round(Math.min(w, h) * 0.028));
+    ctx.strokeStyle = '#dc2626';
+    ctx.lineWidth = borderW;
+    ctx.strokeRect(borderW * 0.5, borderW * 0.5, w - borderW, h - borderW);
+
+    const padX = Math.max(28, Math.round(w * 0.04));
+    const maxTextW = w - padX * 2;
+    ctx.shadowBlur = 0;
+    ctx.shadowOffsetX = 0;
+    ctx.shadowOffsetY = 0;
+    ctx.fillStyle = '#dc2626';
+    ctx.textAlign = 'center';
+    ctx.textBaseline = 'middle';
+
+    const topLabel = 'ADVERTISE WITH US';
+    const topFontSize = isPanoramic ? Math.max(36, Math.round(h * 0.21)) : Math.max(40, Math.round(h * 0.13));
+    ctx.font = `900 ${topFontSize}px "Bungee", Impact, "Arial Black", sans-serif`;
+    ctx.fillText(topLabel, w * 0.5, Math.round(h * (isPanoramic ? 0.23 : 0.24)), maxTextW);
+
+    const phoneSize = isPanoramic ? Math.max(76, Math.round(h * 0.44)) : Math.max(84, Math.round(h * 0.34));
+    ctx.font = `900 ${phoneSize}px Impact, "Arial Black", "Plus Jakarta Sans", sans-serif`;
+    ctx.fillText('08114247388', w * 0.5, Math.round(h * (isPanoramic ? 0.58 : 0.56)), maxTextW);
+
+    const subFontSize = isPanoramic ? Math.max(24, Math.round(h * 0.14)) : Math.max(28, Math.round(h * 0.095));
+    ctx.font = `900 ${subFontSize}px "Plus Jakarta Sans", "Arial Black", sans-serif`;
+    ctx.fillText('DM ON WHATSAPP', w * 0.5, Math.round(h * (isPanoramic ? 0.85 : 0.82)), maxTextW);
+    return;
+  }
 
   const grad = ctx.createLinearGradient(0, 0, w, h);
   grad.addColorStop(0, ad.bgColor || '#1e1b4b');

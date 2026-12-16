@@ -60,7 +60,7 @@ const MENU_ITEMS: Array<{ id: BonkiaScreen; label: string }> = [
   { id: 'BANK_SMS', label: '4. Bank SMS (*901#)' },
   { id: 'SIM_DATA', label: '5. SIM & Data (*312#)' },
   { id: 'SNAKE', label: '6. Snake II' },
-  { id: 'UPGRADE', label: '7. Buy EyeFon 15' },
+  { id: 'UPGRADE', label: '7. Smartphone Info' },
 ];
 
 const CONTACTS_LIST = [
@@ -286,11 +286,7 @@ export const Bonkia3310Phone: React.FC<Bonkia3310PhoneProps> = ({
       return;
     }
     if (screen === 'UPGRADE') {
-      if (onBuyEyefon15) {
-        const r = onBuyEyefon15();
-        addFeedMessage(r.msg);
-        showToast(r.ok ? 'Upgraded!' : 'Need ₦400,000');
-      }
+      showToast('Go to Computer Village!');
     }
   }, [
     screen,
@@ -755,23 +751,14 @@ export const Bonkia3310Phone: React.FC<Bonkia3310PhoneProps> = ({
               {screen === 'UPGRADE' && (
                 <div className="space-y-1.5">
                   <div className="text-[9.5px] font-black uppercase border-b border-[#0f380f]/25 pb-0.5">
-                    UPGRADE TO SMARTPHONE
+                    SMARTPHONE UPGRADE
                   </div>
                   <div className="text-[9.5px] leading-snug">
                     Bonkia 3310 is a 2G button phone (Calls, SMS, USSD, Snake). No OutDrive, WhatsPap, NaijaVest, NT5, Ramazon, or MJI Drone.
                   </div>
-                  <button
-                    type="button"
-                    onClick={() => {
-                      if (!onBuyEyefon15) return;
-                      const r = onBuyEyefon15();
-                      addFeedMessage(r.msg);
-                      showToast(r.ok ? 'Upgraded!' : 'Need ₦400,000');
-                    }}
-                    className="w-full py-1.5 bg-[#0f380f] text-[#9bbc0f] text-[10px] font-black rounded cursor-pointer"
-                  >
-                    Buy EyeFon 15 (₦400,000)
-                  </button>
+                  <div className="p-1.5 rounded border border-[#0f380f]/40 bg-[#8bac0f]/60 text-[9px] font-bold leading-snug">
+                    📍 Visit Computer Village (Otigba St, Ikeja) to buy EyeFon 15 (₦400,000)!
+                  </div>
                 </div>
               )}
             </div>

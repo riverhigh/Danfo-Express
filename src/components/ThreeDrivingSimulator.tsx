@@ -808,6 +808,8 @@ interface ThreeDrivingSimulatorProps {
   onDiyRepairLaptop?: () => { ok: boolean; msg: string };
   onTechRepairPhonePart?: (part: PhoneHardwarePartKey, payFrom?: 'WALLET' | 'BANK') => { ok: boolean; msg: string };
   onBuyTablet?: (payFrom?: 'WALLET' | 'BANK') => { ok: boolean; msg: string };
+  phoneModel?: 'BONKIA_3310' | 'EYEFON_15';
+  onBuyEyefon15?: (payFrom?: 'WALLET' | 'BANK') => { ok: boolean; msg: string };
   onToggleTabletInBag?: () => { ok: boolean; inBag: boolean; msg: string };
   onOpenLaptop?: () => void;
   onOpenTablet?: () => void;
@@ -1101,6 +1103,8 @@ export const ThreeDrivingSimulator: React.FC<ThreeDrivingSimulatorProps> = ({
   onDiyRepairLaptop,
   onTechRepairPhonePart,
   onBuyTablet,
+  phoneModel = 'BONKIA_3310',
+  onBuyEyefon15,
   onToggleTabletInBag: _onToggleTabletInBag,
   onOpenLaptop,
   onOpenTablet,
@@ -1422,6 +1426,48 @@ export const ThreeDrivingSimulator: React.FC<ThreeDrivingSimulatorProps> = ({
   const [isBoarding, setIsBoarding] = useState<boolean>(false);
   const [cameraMode, setCameraMode] = useState<CameraViewMode>('THIRD_PERSON');
   const cameraModeRef = useRef<CameraViewMode>('THIRD_PERSON');
+  const droneKeysRef = useRef<{
+    fwd: boolean;
+    back: boolean;
+    yawL: boolean;
+    yawR: boolean;
+    up: boolean;
+    down: boolean;
+    strafeL: boolean;
+    strafeR: boolean;
+  }>({
+    fwd: false,
+    back: false,
+    yawL: false,
+    yawR: false,
+    up: false,
+    down: false,
+    strafeL: false,
+    strafeR: false,
+  });
+  const syncDroneInputFromKeys = useCallback(() => {
+    const k = droneKeysRef.current;
+    engineRef.current?.setDroneControlInput({
+      forward: (k.fwd ? 1 : 0) - (k.back ? 1 : 0),
+      right: (k.strafeR ? 1 : 0) - (k.strafeL ? 1 : 0),
+      up: (k.up ? 1 : 0) - (k.down ? 1 : 0),
+      yawRate: (k.yawL ? 1 : 0) - (k.yawR ? 1 : 0),
+    });
+  }, []);
+  const resetDroneControls = useCallback(() => {
+    droneKeysRef.current = {
+      fwd: false,
+      back: false,
+      yawL: false,
+      yawR: false,
+      up: false,
+      down: false,
+      strafeL: false,
+      strafeR: false,
+    };
+    engineRef.current?.setDroneControlInput({ forward: 0, right: 0, up: 0, yawRate: 0 });
+  }, []);
+
   useEffect(() => {
     const onPhoneDroneMode = (ev: Event) => {
       const active = Boolean((ev as CustomEvent<{ active?: boolean }>).detail?.active);
@@ -1431,7 +1477,7 @@ export const ThreeDrivingSimulator: React.FC<ThreeDrivingSimulatorProps> = ({
       } else if (cameraModeRef.current === 'DRONE') {
         cameraModeRef.current = 'THIRD_PERSON';
         setCameraMode('THIRD_PERSON');
-        engineRef.current?.setDroneControlInput({ forward: 0, right: 0, up: 0, yawRate: 0 });
+        resetDroneControls();
       }
     };
     const onPhoneDroneInput = (ev: Event) => {
@@ -1444,7 +1490,7 @@ export const ThreeDrivingSimulator: React.FC<ThreeDrivingSimulatorProps> = ({
       window.removeEventListener('lagos-mji-drone-mode', onPhoneDroneMode);
       window.removeEventListener('lagos-mji-drone-input', onPhoneDroneInput);
     };
-  }, []);
+  }, [resetDroneControls]);
 
   useEffect(() => {
     if (requestedDroneLaunchNonce > 0) {
@@ -1452,11 +1498,12 @@ export const ThreeDrivingSimulator: React.FC<ThreeDrivingSimulatorProps> = ({
         addFeedMessage('🚁 Buy an MJI Drone (from ₦5M) in the MJI App on your phone first!');
         return;
       }
+      resetDroneControls();
       cameraModeRef.current = 'DRONE';
       setCameraMode('DRONE');
-      addFeedMessage(`🚁 ${ownedMjiDroneId} launched! Use Drone Controls to fly.`);
+      addFeedMessage(`🚁 ${ownedMjiDroneId} launched! Use Drone HUD or WASD/Arrows + E/Q to fly.`);
     }
-  }, [requestedDroneLaunchNonce, ownedMjiDroneId]);
+  }, [requestedDroneLaunchNonce, ownedMjiDroneId, resetDroneControls, addFeedMessage]);
   const [isDashHidden, setIsDashHidden] = useState<boolean>(false);
   const isDashHiddenRef = useRef<boolean>(false);
 
@@ -4526,6 +4573,14 @@ export const ThreeDrivingSimulator: React.FC<ThreeDrivingSimulatorProps> = ({
       setIsLookingBack(false);
     }
 
+    if (cameraModeRef.current === 'DRONE') {
+      resetDroneControls();
+      cameraModeRef.current = 'THIRD_PERSON';
+      setCameraMode('THIRD_PERSON');
+      addFeedMessage('📷 CAMERA VIEW: Landed / Exited Drone Cam');
+      return;
+    }
+
     if (simRef.current.isSteppedDown) {
       const order: WalkCameraMode[] = ['THIRD_PERSON', 'ABOVE', 'EYES'];
       const cur = walkCameraModeRef.current;
@@ -6353,6 +6408,51 @@ export const ThreeDrivingSimulator: React.FC<ThreeDrivingSimulatorProps> = ({
         return;
       }
 
+      if (cameraModeRef.current === 'DRONE') {
+        const keyLower = e.key.toLowerCase();
+        if (keyLower === 'w' || e.key === 'ArrowUp') {
+          e.preventDefault();
+          droneKeysRef.current.fwd = true;
+          syncDroneInputFromKeys();
+          return;
+        }
+        if (keyLower === 's' || e.key === 'ArrowDown') {
+          e.preventDefault();
+          droneKeysRef.current.back = true;
+          syncDroneInputFromKeys();
+          return;
+        }
+        if (keyLower === 'a' || e.key === 'ArrowLeft') {
+          e.preventDefault();
+          droneKeysRef.current.yawL = true;
+          syncDroneInputFromKeys();
+          return;
+        }
+        if (keyLower === 'd' || e.key === 'ArrowRight') {
+          e.preventDefault();
+          droneKeysRef.current.yawR = true;
+          syncDroneInputFromKeys();
+          return;
+        }
+        if (keyLower === 'e' || e.key === ' ') {
+          e.preventDefault();
+          droneKeysRef.current.up = true;
+          syncDroneInputFromKeys();
+          return;
+        }
+        if (keyLower === 'q' || keyLower === 'c') {
+          e.preventDefault();
+          droneKeysRef.current.down = true;
+          syncDroneInputFromKeys();
+          return;
+        }
+        if (keyLower === 'v' || e.key === 'Escape') {
+          e.preventDefault();
+          cycleCameraMode();
+          return;
+        }
+      }
+
       // ON-FOOT WALKING KEYBOARD CONTROLS (WASD / Arrow Keys)
       if (simRef.current.isSteppedDown) {
         if (e.key === 'ArrowUp' || e.key === 'w' || e.key === 'W') {
@@ -6526,6 +6626,17 @@ export const ThreeDrivingSimulator: React.FC<ThreeDrivingSimulatorProps> = ({
     };
 
     const onKeyUp = (e: KeyboardEvent) => {
+      if (cameraModeRef.current === 'DRONE') {
+        const keyLower = e.key.toLowerCase();
+        let droneChanged = false;
+        if (keyLower === 'w' || e.key === 'ArrowUp') { droneKeysRef.current.fwd = false; droneChanged = true; }
+        if (keyLower === 's' || e.key === 'ArrowDown') { droneKeysRef.current.back = false; droneChanged = true; }
+        if (keyLower === 'a' || e.key === 'ArrowLeft') { droneKeysRef.current.yawL = false; droneChanged = true; }
+        if (keyLower === 'd' || e.key === 'ArrowRight') { droneKeysRef.current.yawR = false; droneChanged = true; }
+        if (keyLower === 'e' || e.key === ' ') { droneKeysRef.current.up = false; droneChanged = true; }
+        if (keyLower === 'q' || keyLower === 'c') { droneKeysRef.current.down = false; droneChanged = true; }
+        if (droneChanged) syncDroneInputFromKeys();
+      }
       if (e.key === 'ArrowUp' || e.key === 'w' || e.key === 'W') {
         inputsRef.current.gas = false;
         setIsGasPressed(false);
@@ -13069,38 +13180,56 @@ export const ThreeDrivingSimulator: React.FC<ThreeDrivingSimulatorProps> = ({
           })()}
 
           {/* Player-Controlled Drone Flight HUD */}
-          {cameraMode === 'DRONE' && !isSteppedDown && (
+          {cameraMode === 'DRONE' && (
             <div className="w-full pointer-events-auto bg-stone-950/92 border border-cyan-400/80 rounded-xl px-2.5 py-2 shadow-xl flex flex-col gap-1.5">
               <div className="flex items-center justify-between">
-                <span className="text-[10px] font-mono font-black text-cyan-300 uppercase">🚁 DRONE CAM • FREE FLIGHT</span>
+                <span className="text-[10px] font-mono font-black text-cyan-300 uppercase">🚁 DRONE CAM • FREE FLIGHT (WASD / E-Q)</span>
                 <button
                   type="button"
                   onClick={() => {
                     cameraModeRef.current = 'THIRD_PERSON';
                     setCameraMode('THIRD_PERSON');
-                    engineRef.current?.setDroneControlInput({ forward: 0, right: 0, up: 0, yawRate: 0 });
+                    resetDroneControls();
                   }}
                   className="px-2 py-0.5 rounded bg-rose-500/80 hover:bg-rose-400 text-white text-[9px] font-black cursor-pointer"
                 >
                   Exit Drone
                 </button>
               </div>
-              <div className="grid grid-cols-6 gap-1 text-[10px] font-black">
+              <div className="grid grid-cols-4 gap-1 text-[10px] font-black">
                 {[
-                  { label: '▲ Up', inp: { up: 1 } },
-                  { label: '▼ Dn', inp: { up: -1 } },
-                  { label: '↑ Fwd', inp: { forward: 1 } },
-                  { label: '↓ Back', inp: { forward: -1 } },
-                  { label: '↺ Left', inp: { yawRate: 1 } },
-                  { label: '↻ Right', inp: { yawRate: -1 } },
+                  { label: '▲ Up', key: 'up' as const },
+                  { label: '↑ Fwd', key: 'fwd' as const },
+                  { label: '▼ Dn', key: 'down' as const },
+                  { label: '◁ Strafe', key: 'strafeL' as const },
+                  { label: '↺ Left', key: 'yawL' as const },
+                  { label: '↓ Back', key: 'back' as const },
+                  { label: '↻ Right', key: 'yawR' as const },
+                  { label: '▷ Strafe', key: 'strafeR' as const },
                 ].map((btn) => (
                   <button
                     key={btn.label}
                     type="button"
-                    onPointerDown={() => engineRef.current?.setDroneControlInput(btn.inp)}
-                    onPointerUp={() => engineRef.current?.setDroneControlInput({ forward: 0, right: 0, up: 0, yawRate: 0 })}
-                    onPointerLeave={() => engineRef.current?.setDroneControlInput({ forward: 0, right: 0, up: 0, yawRate: 0 })}
-                    className="py-1.5 rounded-lg bg-slate-800 hover:bg-cyan-500/30 border border-cyan-400/35 text-cyan-100 active:scale-95 cursor-pointer select-none"
+                    onPointerDown={(ev) => {
+                      ev.preventDefault();
+                      droneKeysRef.current[btn.key] = true;
+                      syncDroneInputFromKeys();
+                    }}
+                    onPointerUp={() => {
+                      droneKeysRef.current[btn.key] = false;
+                      syncDroneInputFromKeys();
+                    }}
+                    onPointerCancel={() => {
+                      droneKeysRef.current[btn.key] = false;
+                      syncDroneInputFromKeys();
+                    }}
+                    onPointerLeave={() => {
+                      if (droneKeysRef.current[btn.key]) {
+                        droneKeysRef.current[btn.key] = false;
+                        syncDroneInputFromKeys();
+                      }
+                    }}
+                    className="py-2 rounded-lg bg-slate-800 hover:bg-cyan-500/30 border border-cyan-400/35 text-cyan-100 active:bg-cyan-400 active:text-slate-950 active:scale-95 cursor-pointer select-none touch-none"
                   >
                     {btn.label}
                   </button>
@@ -16696,6 +16825,8 @@ export const ThreeDrivingSimulator: React.FC<ThreeDrivingSimulatorProps> = ({
           onDiyRepairLaptop={onDiyRepairLaptop}
           onTechRepairPhonePart={onTechRepairPhonePart}
           onBuyTablet={onBuyTablet}
+          phoneModel={phoneModel}
+          onBuyEyefon15={onBuyEyefon15}
         />
       </ErrorBoundary>
 

@@ -1373,8 +1373,8 @@ export class RoadManager {
         group.add(flagRibbon);
 
         // 5. Compact Overhead Advertising Billboard Pylon
-        const billboardTex = this.getCachedTexture('billboard-wa-08114247388', () =>
-          createSignboardTexture('ADVERTISE WITH US', 'DM ON WHATSAPP 08114247388', '#065f46')
+        const billboardTex = this.getCachedTexture('billboard-wa-08114247388-v2', () =>
+          createSignboardTexture('ADVERTISE WITH US', '08114247388', '#ffffff')
         );
         const billboardPanel = new THREE.Mesh(
           new THREE.BoxGeometry(0.12, 1.5, 3.0),

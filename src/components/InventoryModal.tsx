@@ -100,6 +100,11 @@ interface InventoryModalProps {
   onToggleLaptopInBag?: () => { ok: boolean; msg: string };
   onPinComputerVillage?: () => void;
   onEquipAndLaunchDrone?: (droneName: string) => void;
+  bronzeCrossOwned?: boolean;
+  bronzeCrossEquipped?: boolean;
+  onToggleBronzeCross?: () => void;
+  donKulioBottleOwned?: boolean;
+  onSellDonKulioBottle?: () => void;
   fridgeItems?: StoredItemRecord[];
   cupboardItems?: StoredItemRecord[];
   fridgeCapacity?: number;
@@ -144,6 +149,11 @@ export const InventoryModal: React.FC<InventoryModalProps> = ({
   onToggleLaptopInBag,
   onPinComputerVillage,
   onEquipAndLaunchDrone,
+  bronzeCrossOwned = false,
+  bronzeCrossEquipped = false,
+  onToggleBronzeCross,
+  donKulioBottleOwned = false,
+  onSellDonKulioBottle,
   fridgeItems = [],
   cupboardItems = [],
   fridgeCapacity = 15,

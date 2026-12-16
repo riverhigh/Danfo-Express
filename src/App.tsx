@@ -14282,6 +14282,52 @@ export default function App() {
     [saveData.tabletOwned, saveData.dayNumber, saveData.financeLogs, walletNaira, bankBalanceNaira, gameState.dayNumber, updateSave, addFeedMessage]
   );
 
+  const handleBuyEyefon15 = useCallback(
+    (payFrom: 'WALLET' | 'BANK' = 'WALLET'): { ok: boolean; msg: string } => {
+      if (saveData.phoneModel === 'EYEFON_15') {
+        return { ok: false, msg: 'You already own the EyeFon 15 smartphone!' };
+      }
+      const EYEFON_PRICE = 400_000;
+      const avail = payFrom === 'BANK' ? bankBalanceNaira : walletNaira;
+      if (avail < EYEFON_PRICE) {
+        return {
+          ok: false,
+          msg: `Need ₦${EYEFON_PRICE.toLocaleString()} in ${payFrom === 'BANK' ? 'Bank' : 'Cash Wallet'} to buy EyeFon 15.`,
+        };
+      }
+      const nextWallet = payFrom === 'WALLET' ? walletNaira - EYEFON_PRICE : walletNaira;
+      const nextBank = payFrom === 'BANK' ? bankBalanceNaira - EYEFON_PRICE : bankBalanceNaira;
+      const currentDay = saveData.dayNumber || gameState.dayNumber || 1;
+      const logEntry: FinanceLogEntry = {
+        id: `fin-eyefon15-${Date.now()}`,
+        title: 'EyeFon 15 Smartphone (Computer Village)',
+        amount: EYEFON_PRICE,
+        kind: 'DEBIT',
+        category: 'SHOP',
+        time: gameStateRef.current.shiftClockDisplay || '08:00 AM',
+        dayNumber: currentDay,
+      };
+      const nextLogs = [logEntry, ...(saveData.financeLogs || gameStateRef.current.financeLogs || [])].slice(0, 40);
+      updateSave({
+        walletNaira: nextWallet,
+        bankBalanceNaira: nextBank,
+        phoneModel: 'EYEFON_15',
+        financeLogs: nextLogs,
+      });
+      setGameState((prev) => ({
+        ...prev,
+        walletNaira: nextWallet,
+        bankBalanceNaira: nextBank,
+        financeLogs: nextLogs,
+      }));
+      soundEngine.playUpgradeChime();
+      const msg = 'Bought EyeFon 15 (₦400,000) at Computer Village! Full smartphone apps unlocked.';
+      addFeedMessage(`📱✨ ${msg}`);
+      return { ok: true, msg };
+    },
+    [saveData.phoneModel, saveData.dayNumber, saveData.financeLogs, walletNaira, bankBalanceNaira, gameState.dayNumber, updateSave, addFeedMessage]
+  );
+
   const handleToggleTabletInBag = useCallback((): { ok: boolean; inBag: boolean; msg: string } => {
     if (!saveData.tabletOwned) {
       return { ok: false, inBag: false, msg: 'Buy an EyePed Pro Tablet at Computer Village first.' };
@@ -20274,7 +20320,15 @@ export default function App() {
               setGameState((prev) => ({ ...prev, bankBalanceNaira: nextBank }));
               return { ok: true, msg: `🚁 Purchased ${droneId} for ₦${priceNaira.toLocaleString()}! Tap Launch to fly.` };
             }}
-            onLaunchMjiDrone={() => setDroneLaunchNonce((n) => n + 1)}
+            onLaunchMjiDrone={() => {
+              setIsPhoneOpen(false);
+              setPhoneInitialApp(undefined);
+              setIsHome2DOpen(false);
+              if (gameState.screen !== 'SHIFT_ACTIVE') {
+                handleStartShift(false);
+              }
+              setDroneLaunchNonce((n) => n + 1);
+            }}
             phoneModel={saveData.phoneModel || 'BONKIA_3310'}
             onBuyEyefon15={() => {
               if (saveData.phoneModel === 'EYEFON_15') return { ok: false, msg: 'You already own Eyefon 15!' };
@@ -22430,6 +22484,8 @@ export default function App() {
             onDiyRepairLaptop={handleDiyRepairLaptop}
             onTechRepairPhonePart={handleTechRepairPhonePart}
             onBuyTablet={handleBuyTablet}
+            phoneModel={saveData.phoneModel || 'BONKIA_3310'}
+            onBuyEyefon15={handleBuyEyefon15}
             onToggleTabletInBag={handleToggleTabletInBag}
             onOpenLaptop={() => setIsLaptopOpen(true)}
             onOpenTablet={() => setIsTabletOpen(true)}
@@ -22873,7 +22929,15 @@ export default function App() {
               setGameState((prev) => ({ ...prev, bankBalanceNaira: nextBank }));
               return { ok: true, msg: `🚁 Purchased ${droneId} for ₦${priceNaira.toLocaleString()}! Tap Launch to fly.` };
             }}
-            onLaunchMjiDrone={() => setDroneLaunchNonce((n) => n + 1)}
+            onLaunchMjiDrone={() => {
+              setIsPhoneOpen(false);
+              setPhoneInitialApp(undefined);
+              setIsHome2DOpen(false);
+              if (gameState.screen !== 'SHIFT_ACTIVE') {
+                handleStartShift(false);
+              }
+              setDroneLaunchNonce((n) => n + 1);
+            }}
             phoneModel={saveData.phoneModel || 'BONKIA_3310'}
             onBuyEyefon15={() => {
               if (saveData.phoneModel === 'EYEFON_15') return { ok: false, msg: 'You already own Eyefon 15!' };
@@ -23347,6 +23411,26 @@ export default function App() {
             onUpdateSave={updateSave}
             addFeedMessage={addFeedMessage}
             onPourJerrycan={handlePourJerrycanFromInventory}
+            bronzeCrossOwned={Boolean(saveData.bronzeCrossOwned)}
+            bronzeCrossEquipped={Boolean(saveData.bronzeCrossEquipped)}
+            onToggleBronzeCross={() => {
+              const next = !saveData.bronzeCrossEquipped;
+              updateSave({ bronzeCrossEquipped: next });
+              addFeedMessage(next ? '✝️ Equipped Father Josh Bronze Cross (×1.12 drop-offs & waybills)!' : '✝️ Unequipped Bronze Cross.');
+            }}
+            donKulioBottleOwned={Boolean(saveData.donKulioBottleOwned)}
+            onSellDonKulioBottle={() => {
+              if (!saveData.donKulioBottleOwned) return;
+              const nextW = walletNaira + 500_000;
+              updateSave({ donKulioBottleOwned: false, walletNaira: nextW });
+              setGameState((prev) => ({ ...prev, walletNaira: nextW }));
+              addFeedMessage('🍾 Sold Don Kulio Gold Bottle for +₦500,000!');
+            }}
+            onEquipAndLaunchDrone={(droneName) => {
+              updateSave({ ownedMjiDroneId: droneName });
+              setIsInventoryOpen(false);
+              setDroneLaunchNonce((n) => n + 1);
+            }}
             onInstallAcCompressor={() => {
               const busId = saveData.selectedBusId || gameStateRef.current.bus.id || 'KEKE_NAPEP';
               const spec = DEALERSHIP_VEHICLE_MAP[busId];
