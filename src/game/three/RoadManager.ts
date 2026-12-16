@@ -146,6 +146,19 @@ export class RoadManager {
   private cachedSharedGeos: Set<THREE.BufferGeometry> | null = null;
   private cachedSharedMats: Set<THREE.Material> | null = null;
   private isNightMode: boolean = false;
+  private lastTileSyncZ: number = -99999;
+  private lastTileSyncX: number = -99999;
+  private lastTileBuildPending: boolean = true;
+  private lastTurnScanZ: number = -99999;
+  private lastTurnScanX: number = -99999;
+  private cachedTurnDirection: StreetNavigationTelemetry['upcomingTurnDirection'] = 'STRAIGHT';
+  private cachedTurnLabel: string = 'Expressway Clear Ahead';
+  private cachedTurnDistanceM: number = 150;
+  private keysToDeleteScratch: string[] = [];
+  private sharedTileGeos: Map<string, THREE.BufferGeometry> = new Map();
+  private sharedTileGeoSet: Set<THREE.BufferGeometry> = new Set();
+  private sharedTileMats: Map<string, THREE.Material> = new Map();
+  private sharedTileMatSet: Set<THREE.Material> = new Set();
 
   private currentCorridor: StreetCorridor = 'MAIN_EXPRESSWAY';
   private despawnedTilesTotal: number = 0;
@@ -475,6 +488,24 @@ export class RoadManager {
     return tex;
   }
 
+  private getSharedGeo<T extends THREE.BufferGeometry>(key: string, factory: () => T): T {
+    const existing = this.sharedTileGeos.get(key);
+    if (existing) return existing as T;
+    const geo = factory();
+    this.sharedTileGeos.set(key, geo);
+    this.sharedTileGeoSet.add(geo);
+    return geo;
+  }
+
+  private getSharedMat<T extends THREE.Material>(key: string, factory: () => T): T {
+    const existing = this.sharedTileMats.get(key);
+    if (existing) return existing as T;
+    const mat = factory();
+    this.sharedTileMats.set(key, mat);
+    this.sharedTileMatSet.add(mat);
+    return mat;
+  }
+
   private static isSpecialCompoundStatic(z: number, side: 'R' | 'L'): boolean {
     const pad = 28;
     // Never spawn a side-street overlapping any SmallStreetDistrict
@@ -778,65 +809,87 @@ export class RoadManager {
     const minGridZ = Math.floor((playerZ - this.mirrorBufferDist) / RoadManager.TILE_SIZE);
     const maxGridZ = Math.ceil((playerZ + this.frontSpawnDist) / RoadManager.TILE_SIZE);
 
-    // 1. Spawn tiles ahead & within the mirror buffer (Mainland Expressway terminates cleanly at 5380m before Lagoon)
-    const maxBuildsThisFrame = this.updateTick <= 2 ? 999 : this.lowQualityMode ? 1 : 2;
+    // 1. Spawn tiles ahead & within the mirror buffer only when player moved or builds are pending
+    const maxBuildsThisFrame = this.updateTick <= 2 ? 999 : 1;
     let builtThisFrame = 0;
+    const needsTilePass =
+      this.lastTileBuildPending ||
+      this.tiles.size === 0 ||
+      Math.abs(playerZ - this.lastTileSyncZ) >= 10 ||
+      Math.abs(playerX - this.lastTileSyncX) >= 6;
 
-    for (let gz = minGridZ; gz <= maxGridZ; gz++) {
-      const centerZ = gz * RoadManager.TILE_SIZE;
-      if (centerZ > 5380) continue;
-
-      // Always maintain Main Corridor tile (gridX = 0)
-      if (!this.tiles.has(`0:${gz}`)) {
-        if (builtThisFrame >= maxBuildsThisFrame) continue;
-        this.ensureTile(0, gz);
-        builtThisFrame++;
-      }
-
-      // Spawn Right Market Side-Street tiles (-1) and Left Market Side-Street tiles (+1)
-      // strictly on non-compound road land (no side-street tiles inside Motor Park, Gas Stations, Districts, or Lagoon)
-      const mainSpec = this.getTileSpec(0, gz);
-      const inRightDistrict = SMALL_STREET_DISTRICTS.some(
-        (d) => (d.roadCenterX ?? 0) === 0 && d.side === 'RIGHT' && centerZ >= d.minZ - 35 && centerZ <= d.maxZ + 35
-      );
-      const inLeftDistrict = SMALL_STREET_DISTRICTS.some(
-        (d) => (d.roadCenterX ?? 0) === 0 && d.side === 'LEFT' && centerZ >= d.minZ - 35 && centerZ <= d.maxZ + 35
-      );
-      const blockedRightCompound = this.isSpecialCompoundZ(centerZ, 'R');
-      const blockedLeftCompound = this.isSpecialCompoundZ(centerZ, 'L');
-
+    if (needsTilePass) {
+      this.lastTileSyncZ = playerZ;
+      this.lastTileSyncX = playerX;
+      let anyPending = false;
       const nearMainland = Math.abs(playerX) <= 44;
-      const onRightCorridor =
-        nearMainland &&
-        !inRightDistrict &&
-        !blockedRightCompound &&
-        ((playerX < -24.5 && !this.isSpecialCompoundZ(playerZ, 'R')) ||
-          this.currentCorridor === 'RIGHT_MARKET_STREET' ||
-          mainSpec.type === 'T_JUNCTION_RIGHT' ||
-          mainSpec.type === 'FOUR_WAY_INTERSECTION' ||
-          mainSpec.type === 'ROUNDABOUT' ||
-          mainSpec.type === 'EXPRESSWAY_INTERCHANGE');
 
-      const onLeftCorridor =
-        nearMainland &&
-        centerZ < 1975 &&
-        !inLeftDistrict &&
-        !blockedLeftCompound &&
-        ((playerX > 24.5 && !this.isSpecialCompoundZ(playerZ, 'L')) ||
-          this.currentCorridor === 'LEFT_MARKET_STREET' ||
-          mainSpec.type === 'T_JUNCTION_LEFT' ||
-          mainSpec.type === 'FOUR_WAY_INTERSECTION' ||
-          mainSpec.type === 'ROUNDABOUT' ||
-          mainSpec.type === 'EXPRESSWAY_INTERCHANGE');
+      for (let gz = minGridZ; gz <= maxGridZ; gz++) {
+        const centerZ = gz * RoadManager.TILE_SIZE;
+        if (centerZ > 5380) continue;
 
-      if (onRightCorridor && !this.tiles.has(`-1:${gz}`) && builtThisFrame < maxBuildsThisFrame) {
-        this.ensureTile(-1, gz);
-        builtThisFrame++;
+        // Always maintain Main Corridor tile (gridX = 0)
+        if (!this.tiles.has(`0:${gz}`)) {
+          if (builtThisFrame >= maxBuildsThisFrame) {
+            anyPending = true;
+            continue;
+          }
+          this.ensureTile(0, gz);
+          builtThisFrame++;
+        }
+
+        // Spawn Right Market Side-Street tiles (-1) and Left Market Side-Street tiles (+1)
+        const mainSpec = this.getTileSpec(0, gz);
+        const inRightDistrict = SMALL_STREET_DISTRICTS.some(
+          (d) => (d.roadCenterX ?? 0) === 0 && d.side === 'RIGHT' && centerZ >= d.minZ - 35 && centerZ <= d.maxZ + 35
+        );
+        const inLeftDistrict = SMALL_STREET_DISTRICTS.some(
+          (d) => (d.roadCenterX ?? 0) === 0 && d.side === 'LEFT' && centerZ >= d.minZ - 35 && centerZ <= d.maxZ + 35
+        );
+        const blockedRightCompound = this.isSpecialCompoundZ(centerZ, 'R');
+        const blockedLeftCompound = this.isSpecialCompoundZ(centerZ, 'L');
+
+        const onRightCorridor =
+          nearMainland &&
+          !inRightDistrict &&
+          !blockedRightCompound &&
+          ((playerX < -24.5 && !this.isSpecialCompoundZ(playerZ, 'R')) ||
+            this.currentCorridor === 'RIGHT_MARKET_STREET' ||
+            mainSpec.type === 'T_JUNCTION_RIGHT' ||
+            mainSpec.type === 'FOUR_WAY_INTERSECTION' ||
+            mainSpec.type === 'ROUNDABOUT' ||
+            mainSpec.type === 'EXPRESSWAY_INTERCHANGE');
+
+        const onLeftCorridor =
+          nearMainland &&
+          centerZ < 1975 &&
+          !inLeftDistrict &&
+          !blockedLeftCompound &&
+          ((playerX > 24.5 && !this.isSpecialCompoundZ(playerZ, 'L')) ||
+            this.currentCorridor === 'LEFT_MARKET_STREET' ||
+            mainSpec.type === 'T_JUNCTION_LEFT' ||
+            mainSpec.type === 'FOUR_WAY_INTERSECTION' ||
+            mainSpec.type === 'ROUNDABOUT' ||
+            mainSpec.type === 'EXPRESSWAY_INTERCHANGE');
+
+        if (onRightCorridor && !this.tiles.has(`-1:${gz}`)) {
+          if (builtThisFrame < maxBuildsThisFrame) {
+            this.ensureTile(-1, gz);
+            builtThisFrame++;
+          } else {
+            anyPending = true;
+          }
+        }
+        if (onLeftCorridor && !this.tiles.has(`1:${gz}`)) {
+          if (builtThisFrame < maxBuildsThisFrame) {
+            this.ensureTile(1, gz);
+            builtThisFrame++;
+          } else {
+            anyPending = true;
+          }
+        }
       }
-      if (onLeftCorridor && !this.tiles.has(`1:${gz}`) && builtThisFrame < maxBuildsThisFrame) {
-        this.ensureTile(1, gz);
-        builtThisFrame++;
-      }
+      this.lastTileBuildPending = anyPending;
     }
 
     // 2. Active Driving Zone: Raycasting + Bounding-Box Turnoff Detection
@@ -863,7 +916,7 @@ export class RoadManager {
     // Downward Raycast check from vehicle chassis to active tile road surface (throttled to reduce CPU overhead)
     let raycastHit = this.lastRaycastHit;
     if (activeTile) {
-      const rayStride = this.lowQualityMode ? 10 : this.isAndroid ? 6 : 4;
+      const rayStride = this.lowQualityMode ? 12 : this.isAndroid ? 8 : 6;
       if (this.updateTick % rayStride === 0) {
         this.rayOrigin.set(playerX, 4.0, playerZ);
         this.raycaster.set(this.rayOrigin, this.downVector);
@@ -873,102 +926,120 @@ export class RoadManager {
       }
 
       // Check bounding-box turnoff triggers on current tile
-      this.tmpPlayerPoint.set(playerX, 0.5, playerZ);
-      for (const trigger of activeTile.turnoffBoxes) {
-        if (trigger.box.containsPoint(this.tmpPlayerPoint)) {
-          this.currentCorridor = trigger.targetCorridor;
-          break;
-        }
-      }
-    }
-
-    // 3. Mirror Buffer Tagging & 4. Safe Despawn Beyond Rear Threshold
-    let mirrorBufferCount = 0;
-    const keysToDelete: string[] = [];
-
-    this.tiles.forEach((tile, key) => {
-      const tileFrontEdgeZ = tile.worldZ + RoadManager.TILE_SIZE * 0.5;
-      const distBehindPlayer = playerZ - tileFrontEdgeZ;
-
-      if (distBehindPlayer > this.mirrorBufferDist + 10) {
-        // Passed the Rear Mirror Buffer! Safe to despawn and free RAM.
-        keysToDelete.push(key);
-      } else if (tile.worldZ < playerZ) {
-        tile.inMirrorBuffer = true;
-        mirrorBufferCount++;
-      } else {
-        tile.inMirrorBuffer = false;
-      }
-    });
-
-    for (const key of keysToDelete) {
-      const tile = this.tiles.get(key);
-      if (tile) {
-        this.disposeTileSafely(tile);
-        this.tiles.delete(key);
-        this.despawnedTilesTotal++;
-      }
-    }
-
-    // 5. Compute upcoming intersection / turnoff arrow for Top-Left GPS Minimap
-    let upcomingTurnDirection: StreetNavigationTelemetry['upcomingTurnDirection'] = 'STRAIGHT';
-    let upcomingTurnLabel = 'Expressway Clear Ahead';
-    let upcomingTurnDistanceM = 150;
-
-    if (smallStreetStatus) {
-      upcomingTurnDirection = 'MERGE_MAIN';
-      upcomingTurnDistanceM = smallStreetStatus.distToExitM;
-      upcomingTurnLabel = smallStreetStatus.isDeadEnd
-        ? `⛔ Dead End — Turn around (${smallStreetStatus.distToExitM}m to exit)`
-        : `${smallStreetStatus.streetName} · Exit ${smallStreetStatus.distToExitM}m`;
-    } else if (this.currentCorridor === 'RIGHT_MARKET_STREET' || this.currentCorridor === 'LEFT_MARKET_STREET') {
-      upcomingTurnDirection = 'MERGE_MAIN';
-      upcomingTurnLabel =
-        this.currentCorridor === 'RIGHT_MARKET_STREET'
-          ? 'Merge Left ↩ Rejoin Expressway'
-          : 'Merge Right ↪ Rejoin Expressway';
-      upcomingTurnDistanceM = Math.max(10, Math.round(RoadManager.TILE_SIZE - (playerZ % RoadManager.TILE_SIZE)));
-    } else if (playerZ >= 1910 && playerZ <= 2035 && Math.abs(playerX) <= 24.2) {
-      upcomingTurnDirection = 'LEFT';
-      upcomingTurnDistanceM = Math.max(0, Math.round(2020 - playerZ));
-      upcomingTurnLabel = '↩ Third Mainland Bridge • Lagos Island / Obalende / VI';
-    } else {
-      const nextDistrict = SMALL_STREET_DISTRICTS.find(
-        (d) =>
-          Math.abs((d.roadCenterX ?? 0) - playerX) <= (d.expressHalfW ?? 14.2) + 8 &&
-          d.entryZ - playerZ >= -10 &&
-          d.entryZ - playerZ <= 140
-      );
-      if (nextDistrict) {
-        upcomingTurnDistanceM = Math.max(0, Math.round(nextDistrict.entryZ - playerZ));
-        upcomingTurnDirection = nextDistrict.side === 'RIGHT' ? 'RIGHT' : 'LEFT';
-        upcomingTurnLabel =
-          nextDistrict.side === 'RIGHT'
-            ? `↪ ${nextDistrict.name.split('/')[0].trim()} Street Cut-Off`
-            : `↩ ${nextDistrict.name.split('/')[0].trim()} Street Cut-Off`;
-      } else {
-        for (let lookGz = currentGridZ; lookGz <= currentGridZ + 4; lookGz++) {
-          const spec = this.getTileSpec(0, lookGz);
-          const dist = Math.round(lookGz * RoadManager.TILE_SIZE - playerZ);
-          if (dist >= -10 && spec.type !== 'STRAIGHT_EXPRESSWAY') {
-            upcomingTurnDistanceM = Math.max(0, dist);
-            if (spec.type === 'T_JUNCTION_RIGHT') {
-              upcomingTurnDirection = 'RIGHT';
-              upcomingTurnLabel = 'T-Junction Ahead ↪ Right Turnoff Open';
-            } else if (spec.type === 'T_JUNCTION_LEFT') {
-              upcomingTurnDirection = 'LEFT';
-              upcomingTurnLabel = 'T-Junction Ahead ↩ Left Turnoff Open';
-            } else if (spec.type === 'FOUR_WAY_INTERSECTION') {
-              upcomingTurnDirection = 'BOTH';
-              upcomingTurnLabel = '4-Way Crossroad ☩ Left & Right Side Streets';
-            } else if (spec.type === 'ROUNDABOUT') {
-              upcomingTurnDirection = 'BOTH';
-              upcomingTurnLabel = `${spec.streetName} ⟲`;
-            }
+      if (activeTile.turnoffBoxes.length > 0) {
+        this.tmpPlayerPoint.set(playerX, 0.5, playerZ);
+        for (const trigger of activeTile.turnoffBoxes) {
+          if (trigger.box.containsPoint(this.tmpPlayerPoint)) {
+            this.currentCorridor = trigger.targetCorridor;
             break;
           }
         }
       }
+    }
+
+    // 3. Mirror Buffer Tagging & 4. Safe Despawn Beyond Rear Threshold (runs when tile pass ran or every 10 ticks)
+    let mirrorBufferCount = 0;
+    if (needsTilePass || this.updateTick % 10 === 0) {
+      const keysToDelete = this.keysToDeleteScratch;
+      keysToDelete.length = 0;
+
+      this.tiles.forEach((tile, key) => {
+        const tileFrontEdgeZ = tile.worldZ + RoadManager.TILE_SIZE * 0.5;
+        const distBehindPlayer = playerZ - tileFrontEdgeZ;
+
+        if (distBehindPlayer > this.mirrorBufferDist + 10) {
+          keysToDelete.push(key);
+        } else if (tile.worldZ < playerZ) {
+          tile.inMirrorBuffer = true;
+          mirrorBufferCount++;
+        } else {
+          tile.inMirrorBuffer = false;
+        }
+      });
+
+      for (let ki = 0; ki < keysToDelete.length; ki++) {
+        const key = keysToDelete[ki];
+        const tile = this.tiles.get(key);
+        if (tile) {
+          this.disposeTileSafely(tile);
+          this.tiles.delete(key);
+          this.despawnedTilesTotal++;
+        }
+      }
+    } else {
+      mirrorBufferCount = this.lastTelemetry.mirrorBufferedTilesCount;
+    }
+
+    // 5. Compute upcoming intersection / turnoff arrow for Top-Left GPS Minimap (only when position moves >= 2.5m)
+    if (
+      Math.abs(playerZ - this.lastTurnScanZ) >= 2.5 ||
+      Math.abs(playerX - this.lastTurnScanX) >= 3.0 ||
+      this.updateTick <= 2
+    ) {
+      this.lastTurnScanZ = playerZ;
+      this.lastTurnScanX = playerX;
+      let upcomingTurnDirection: StreetNavigationTelemetry['upcomingTurnDirection'] = 'STRAIGHT';
+      let upcomingTurnLabel = 'Expressway Clear Ahead';
+      let upcomingTurnDistanceM = 150;
+
+      if (smallStreetStatus) {
+        upcomingTurnDirection = 'MERGE_MAIN';
+        upcomingTurnDistanceM = smallStreetStatus.distToExitM;
+        upcomingTurnLabel = smallStreetStatus.isDeadEnd
+          ? `⛔ Dead End — Turn around (${smallStreetStatus.distToExitM}m to exit)`
+          : `${smallStreetStatus.streetName} · Exit ${smallStreetStatus.distToExitM}m`;
+      } else if (this.currentCorridor === 'RIGHT_MARKET_STREET' || this.currentCorridor === 'LEFT_MARKET_STREET') {
+        upcomingTurnDirection = 'MERGE_MAIN';
+        upcomingTurnLabel =
+          this.currentCorridor === 'RIGHT_MARKET_STREET'
+            ? 'Merge Left ↩ Rejoin Expressway'
+            : 'Merge Right ↪ Rejoin Expressway';
+        upcomingTurnDistanceM = Math.max(10, Math.round(RoadManager.TILE_SIZE - (playerZ % RoadManager.TILE_SIZE)));
+      } else if (playerZ >= 1910 && playerZ <= 2035 && Math.abs(playerX) <= 24.2) {
+        upcomingTurnDirection = 'LEFT';
+        upcomingTurnDistanceM = Math.max(0, Math.round(2020 - playerZ));
+        upcomingTurnLabel = '↩ Third Mainland Bridge • Lagos Island / Obalende / VI';
+      } else {
+        const nextDistrict = SMALL_STREET_DISTRICTS.find(
+          (d) =>
+            Math.abs((d.roadCenterX ?? 0) - playerX) <= (d.expressHalfW ?? 14.2) + 8 &&
+            d.entryZ - playerZ >= -10 &&
+            d.entryZ - playerZ <= 140
+        );
+        if (nextDistrict) {
+          upcomingTurnDistanceM = Math.max(0, Math.round(nextDistrict.entryZ - playerZ));
+          upcomingTurnDirection = nextDistrict.side === 'RIGHT' ? 'RIGHT' : 'LEFT';
+          upcomingTurnLabel =
+            nextDistrict.side === 'RIGHT'
+              ? `↪ ${nextDistrict.name.split('/')[0].trim()} Street Cut-Off`
+              : `↩ ${nextDistrict.name.split('/')[0].trim()} Street Cut-Off`;
+        } else {
+          for (let lookGz = currentGridZ; lookGz <= currentGridZ + 4; lookGz++) {
+            const spec = this.getTileSpec(0, lookGz);
+            const dist = Math.round(lookGz * RoadManager.TILE_SIZE - playerZ);
+            if (dist >= -10 && spec.type !== 'STRAIGHT_EXPRESSWAY') {
+              upcomingTurnDistanceM = Math.max(0, dist);
+              if (spec.type === 'T_JUNCTION_RIGHT') {
+                upcomingTurnDirection = 'RIGHT';
+                upcomingTurnLabel = 'T-Junction Ahead ↪ Right Turnoff Open';
+              } else if (spec.type === 'T_JUNCTION_LEFT') {
+                upcomingTurnDirection = 'LEFT';
+                upcomingTurnLabel = 'T-Junction Ahead ↩ Left Turnoff Open';
+              } else if (spec.type === 'FOUR_WAY_INTERSECTION') {
+                upcomingTurnDirection = 'BOTH';
+                upcomingTurnLabel = '4-Way Crossroad ☩ Left & Right Side Streets';
+              } else if (spec.type === 'ROUNDABOUT') {
+                upcomingTurnDirection = 'BOTH';
+                upcomingTurnLabel = `${spec.streetName} ⟲`;
+              }
+              break;
+            }
+          }
+        }
+      }
+      this.cachedTurnDirection = upcomingTurnDirection;
+      this.cachedTurnLabel = upcomingTurnLabel;
+      this.cachedTurnDistanceM = upcomingTurnDistanceM;
     }
 
     const tierInfo = getRoadTierAt(playerX, playerZ);
@@ -986,9 +1057,9 @@ export class RoadManager {
       activeTilesCount: this.tiles.size,
       mirrorBufferedTilesCount: mirrorBufferCount,
       despawnedTilesTotal: this.despawnedTilesTotal,
-      upcomingTurnDirection,
-      upcomingTurnLabel,
-      upcomingTurnDistanceM,
+      upcomingTurnDirection: this.cachedTurnDirection,
+      upcomingTurnLabel: this.cachedTurnLabel,
+      upcomingTurnDistanceM: this.cachedTurnDistanceM,
       raycastGroundHit: activeDistrict ? true : raycastHit,
       roadTier: tierInfo.tier,
       roadTierLabel: tierInfo.tierLabel,
@@ -1171,7 +1242,7 @@ export class RoadManager {
         const dirSign = type === 'T_JUNCTION_RIGHT' ? -1 : 1;
         // Intersecting Side-Street Apron Slab bridging outer Service Lane edge (±23.5..±34.5) out to Market Street
         const connector = new THREE.Mesh(
-          new THREE.PlaneGeometry(11.0, 22),
+          this.getSharedGeo('conn-11-22', () => new THREE.PlaneGeometry(11.0, 22)),
           this.sharedSideStreetMat
         );
         connector.rotation.x = -Math.PI / 2;
@@ -1180,7 +1251,7 @@ export class RoadManager {
 
         // Satellite Mini-Map Layer-1 Turnoff Strip
         const mmConnector = new THREE.Mesh(
-          new THREE.PlaneGeometry(11.0, 6),
+          this.getSharedGeo('mm-conn-11-6', () => new THREE.PlaneGeometry(11.0, 6)),
           this.sharedGreenMMMat
         );
         mmConnector.rotation.x = -Math.PI / 2;
@@ -1190,7 +1261,7 @@ export class RoadManager {
 
         // Glowing Turn Arrows on service lane exit
         const arrowMesh = new THREE.Mesh(
-          new THREE.ConeGeometry(0.85, 2.2, 3),
+          this.getSharedGeo('turn-arrow-cone', () => new THREE.ConeGeometry(0.85, 2.2, 3)),
           this.sharedYellowBasicMat
         );
         arrowMesh.rotation.x = Math.PI / 2;
@@ -1246,7 +1317,7 @@ export class RoadManager {
           group.add(crossArm);
 
           const mmCross = new THREE.Mesh(
-            new THREE.PlaneGeometry(11.0, 6.5),
+            this.getSharedGeo('mm-cross-11-6.5', () => new THREE.PlaneGeometry(11.0, 6.5)),
             this.sharedCyanMMMat
           );
           mmCross.rotation.x = -Math.PI / 2;
@@ -1298,7 +1369,7 @@ export class RoadManager {
 
         // 1. Roundabout Asphalt Apron Slab proportioned cleanly inside 28m road (zero overhang)
         const ringApron = new THREE.Mesh(
-          new THREE.PlaneGeometry(28.0, 36.0),
+          this.getSharedGeo('rb-apron', () => new THREE.PlaneGeometry(28.0, 36.0)),
           this.sharedAsphaltMat
         );
         ringApron.rotation.x = -Math.PI / 2;
@@ -1308,20 +1379,21 @@ export class RoadManager {
         // 2. Proportional Center Green Grass Island (3.1m radius leaves ~11m drivable circulation lane on each side)
         const islandRadius = 3.1;
         const grassIsland = new THREE.Mesh(
-          new THREE.CylinderGeometry(islandRadius, islandRadius + 0.2, 0.34, 24),
+          this.getSharedGeo('rb-grass', () => new THREE.CylinderGeometry(islandRadius, islandRadius + 0.2, 0.34, 24)),
           this.sharedGrassIslandMat
         );
         grassIsland.position.set(0, 0.17, 0);
         group.add(grassIsland);
 
         // 3. Lagos Hazard Curb Ring (Yellow and Black Checkers)
-        const curbTex = this.getCachedTexture('curb-tex', () => createCurbTexture());
-        const curbMat = new THREE.MeshStandardMaterial({
-          map: curbTex,
-          roughness: 0.7,
-        });
+        const curbMat = this.getSharedMat('curb-mat', () =>
+          new THREE.MeshStandardMaterial({
+            map: this.getCachedTexture('curb-tex', () => createCurbTexture()),
+            roughness: 0.7,
+          })
+        );
         const curbCylinder = new THREE.Mesh(
-          new THREE.CylinderGeometry(islandRadius + 0.08, islandRadius + 0.22, 0.36, 24, 1, true),
+          this.getSharedGeo('rb-curb', () => new THREE.CylinderGeometry(islandRadius + 0.08, islandRadius + 0.22, 0.36, 24, 1, true)),
           curbMat
         );
         curbCylinder.position.set(0, 0.18, 0);
@@ -1329,14 +1401,14 @@ export class RoadManager {
 
         // 4. Compact Proportional Central Landmark Monument & Clocktower
         const monumentBase = new THREE.Mesh(
-          new THREE.BoxGeometry(2.0, 0.6, 2.0),
+          this.getSharedGeo('rb-monument-base', () => new THREE.BoxGeometry(2.0, 0.6, 2.0)),
           this.sharedWeatheredWallMat
         );
         monumentBase.position.set(0, 0.52, 0);
         group.add(monumentBase);
 
         const clockTower = new THREE.Mesh(
-          new THREE.BoxGeometry(1.3, 2.8, 1.3),
+          this.getSharedGeo('rb-clock-tower', () => new THREE.BoxGeometry(1.3, 2.8, 1.3)),
           this.sharedClockTowerMat
         );
         clockTower.position.set(0, 2.2, 0);
@@ -1344,14 +1416,15 @@ export class RoadManager {
 
         // Clock Faces on 4 sides
         const clockMat = this.sharedClockGlowMat;
+        const clockFaceGeo = this.getSharedGeo('rb-clock-face', () => new THREE.CircleGeometry(0.36, 14));
         [-0.67, 0.67].forEach((cx) => {
-          const face = new THREE.Mesh(new THREE.CircleGeometry(0.36, 14), clockMat);
+          const face = new THREE.Mesh(clockFaceGeo, clockMat);
           face.position.set(cx, 2.9, 0);
           face.rotation.y = cx > 0 ? Math.PI / 2 : -Math.PI / 2;
           group.add(face);
         });
         [-0.67, 0.67].forEach((cz) => {
-          const face = new THREE.Mesh(new THREE.CircleGeometry(0.36, 14), clockMat);
+          const face = new THREE.Mesh(clockFaceGeo, clockMat);
           face.position.set(0, 2.9, cz);
           face.rotation.y = cz > 0 ? 0 : Math.PI;
           group.add(face);
@@ -1359,26 +1432,29 @@ export class RoadManager {
 
         // Golden Obelisk Spire & Green-White-Green Nigerian Flag Ribbon
         const spire = new THREE.Mesh(
-          new THREE.CylinderGeometry(0.12, 0.5, 2.5, 4),
+          this.getSharedGeo('rb-spire', () => new THREE.CylinderGeometry(0.12, 0.5, 2.5, 4)),
           this.sharedSpireGoldMat
         );
         spire.position.set(0, 5.05, 0);
         group.add(spire);
 
         const flagRibbon = new THREE.Mesh(
-          new THREE.BoxGeometry(1.4, 0.25, 1.4),
+          this.getSharedGeo('rb-flag', () => new THREE.BoxGeometry(1.4, 0.25, 1.4)),
           this.sharedFlagGreenMat
         );
         flagRibbon.position.set(0, 3.7, 0);
         group.add(flagRibbon);
 
         // 5. Compact Overhead Advertising Billboard Pylon
-        const billboardTex = this.getCachedTexture('billboard-wa-08114247388-v2', () =>
-          createSignboardTexture('ADVERTISE WITH US', '08114247388', '#ffffff')
-        );
         const billboardPanel = new THREE.Mesh(
-          new THREE.BoxGeometry(0.12, 1.5, 3.0),
-          new THREE.MeshBasicMaterial({ map: billboardTex })
+          this.getSharedGeo('rb-billboard', () => new THREE.BoxGeometry(0.12, 1.5, 3.0)),
+          this.getSharedMat('rb-billboard-wa-mat', () =>
+            new THREE.MeshBasicMaterial({
+              map: this.getCachedTexture('billboard-wa-08114247388-v2', () =>
+                createSignboardTexture('ADVERTISE WITH US', '08114247388', '#ffffff')
+              ),
+            })
+          )
         );
         billboardPanel.position.set(0, 7.1, 0);
         billboardPanel.rotation.y = Math.PI / 4;
@@ -1386,12 +1462,15 @@ export class RoadManager {
 
         const isLagoonEast = worldZ >= 1980;
         // 6. Roundabout Blue Directional Signposts
-        const rSignTex = this.getCachedTexture(`roundabout-sign:${streetName}`, () =>
-          createRoundaboutSignTexture(streetName)
-        );
         const rSignMesh = new THREE.Mesh(
-          new THREE.BoxGeometry(0.1, 1.8, 3.2),
-          new THREE.MeshBasicMaterial({ map: rSignTex })
+          this.getSharedGeo('rb-rsign', () => new THREE.BoxGeometry(0.1, 1.8, 3.2)),
+          this.getSharedMat(`rb-sign-mat:${streetName}`, () =>
+            new THREE.MeshBasicMaterial({
+              map: this.getCachedTexture(`roundabout-sign:${streetName}`, () =>
+                createRoundaboutSignTexture(streetName)
+              ),
+            })
+          )
         );
         rSignMesh.position.set(isLagoonEast ? -25.2 : 25.2, 2.2, -18.0);
         group.add(rSignMesh);
@@ -1406,28 +1485,22 @@ export class RoadManager {
           { x: 26.4, z: 19.0, colorIdx: 5 },
         ].filter((st) => !isLagoonEast || st.x < 0);
 
+        const rbTableGeo = this.getSharedGeo('rb-stall-table', () => new THREE.BoxGeometry(1.8, 0.8, 2.2));
+        const rbTarpGeo = this.getSharedGeo('rb-stall-tarp', () => new THREE.ConeGeometry(1.8, 0.9, 4));
+        const rbCrateGeo = this.getSharedGeo('rb-stall-crate', () => new THREE.BoxGeometry(0.65, 0.35, 0.8));
         stallOffsets.forEach((st) => {
-          // Table
-          const table = new THREE.Mesh(
-            new THREE.BoxGeometry(1.8, 0.8, 2.2),
-            this.sharedWoodTableMat
-          );
+          const table = new THREE.Mesh(rbTableGeo, this.sharedWoodTableMat);
           table.position.set(st.x, 0.4, st.z);
           group.add(table);
 
-          // Colorful Tarp Canopy
           const tarp = new THREE.Mesh(
-            new THREE.ConeGeometry(1.8, 0.9, 4),
+            rbTarpGeo,
             this.sharedTarpMats[st.colorIdx % this.sharedTarpMats.length]
           );
           tarp.position.set(st.x, 2.1, st.z);
           group.add(tarp);
 
-          // Plantain / fruit crates on table
-          const crate = new THREE.Mesh(
-            new THREE.BoxGeometry(0.65, 0.35, 0.8),
-            this.sharedYellowAccentMat
-          );
+          const crate = new THREE.Mesh(rbCrateGeo, this.sharedYellowAccentMat);
           crate.position.set(st.x, 0.95, st.z);
           group.add(crate);
         });
@@ -1437,12 +1510,12 @@ export class RoadManager {
         kekeGroup.position.set(-25.5, 0, -2.5);
         kekeGroup.rotation.y = -Math.PI / 6;
         const kekeBody = new THREE.Mesh(
-          new THREE.BoxGeometry(1.4, 1.3, 2.4),
+          this.getSharedGeo('rb-keke-body', () => new THREE.BoxGeometry(1.4, 1.3, 2.4)),
           this.sharedYellowAccentMat
         );
         kekeBody.position.y = 0.85;
         const kekeCanopy = new THREE.Mesh(
-          new THREE.BoxGeometry(1.35, 0.2, 2.2),
+          this.getSharedGeo('rb-keke-canopy', () => new THREE.BoxGeometry(1.35, 0.2, 2.2)),
           this.sharedGrillMetalMat
         );
         kekeCanopy.position.y = 1.6;
@@ -1450,24 +1523,20 @@ export class RoadManager {
         group.add(kekeGroup);
 
         // 9. Street Hawkers near outer sidewalk crossings
+        const hawkerBodyGeo = this.getSharedGeo('rb-hawker-body', () => new THREE.CylinderGeometry(0.25, 0.3, 1.4, 8));
+        const hawkerHeadGeo = this.getSharedGeo('rb-hawker-head', () => new THREE.SphereGeometry(0.18, 8, 8));
+        const hawkerTrayGeo = this.getSharedGeo('rb-hawker-tray', () => new THREE.CylinderGeometry(0.48, 0.48, 0.08, 12));
         (isLagoonEast ? [-24.8] : [-24.8, 24.8]).forEach((hx, idx) => {
           const hawker = new THREE.Group();
           hawker.position.set(hx, 0, idx === 0 ? -15 : 15);
           const body = new THREE.Mesh(
-            new THREE.CylinderGeometry(0.25, 0.3, 1.4, 8),
+            hawkerBodyGeo,
             idx === 0 ? this.sharedSpireGoldMat : this.sharedBlueCarMat
           );
           body.position.y = 0.7;
-          const head = new THREE.Mesh(
-            new THREE.SphereGeometry(0.18, 8, 8),
-            this.sharedSkinBrownMat
-          );
+          const head = new THREE.Mesh(hawkerHeadGeo, this.sharedSkinBrownMat);
           head.position.y = 1.5;
-          // Gala Sausage roll & drink tray on head
-          const tray = new THREE.Mesh(
-            new THREE.CylinderGeometry(0.48, 0.48, 0.08, 12),
-            this.sharedSpireGoldMat
-          );
+          const tray = new THREE.Mesh(hawkerTrayGeo, this.sharedSpireGoldMat);
           tray.position.y = 1.72;
           hawker.add(body, head, tray);
           group.add(hawker);
@@ -1500,21 +1569,20 @@ export class RoadManager {
 
         // 1. Reinforced Concrete Support Piers Outside Service Lanes (x = -24.8m & +24.8m, or +14.8m on Lagoon edge)
         const isLagoonEastFlyover = worldZ >= 1980;
+        const pierGeo = this.getSharedGeo('int-pier', () => new THREE.BoxGeometry(1.6, 7.6, 3.4));
+        const pierCurbGeo = this.getSharedGeo('int-pier-curb', () => new THREE.BoxGeometry(1.8, 1.2, 3.6));
+        const pierCurbMat = this.getSharedMat('int-pier-curb-mat', () =>
+          new THREE.MeshStandardMaterial({
+            map: this.getCachedTexture('curb-tex', () => createCurbTexture()),
+            roughness: 0.6,
+          })
+        );
         [-24.8, isLagoonEastFlyover ? 15.2 : 24.8].forEach((px) => {
-          const pier = new THREE.Mesh(
-            new THREE.BoxGeometry(1.6, 7.6, 3.4),
-            this.sharedWeatheredWallMat
-          );
+          const pier = new THREE.Mesh(pierGeo, this.sharedWeatheredWallMat);
           pier.position.set(px, 3.8, 0);
           group.add(pier);
 
-          const pierCurb = new THREE.Mesh(
-            new THREE.BoxGeometry(1.8, 1.2, 3.6),
-            new THREE.MeshStandardMaterial({
-              map: this.getCachedTexture('curb-tex', () => createCurbTexture()),
-              roughness: 0.6,
-            })
-          );
+          const pierCurb = new THREE.Mesh(pierCurbGeo, pierCurbMat);
           pierCurb.position.set(px, 0.6, 0);
           group.add(pierCurb);
         });
@@ -1525,25 +1593,23 @@ export class RoadManager {
         const bridgeHeight = 7.4;
 
         const bridgeSlab = new THREE.Mesh(
-          new THREE.BoxGeometry(bridgeLength, 1.1, bridgeWidth),
+          this.getSharedGeo('int-bridge-slab', () => new THREE.BoxGeometry(bridgeLength, 1.1, bridgeWidth)),
           this.sharedWeatheredWallMat
         );
         bridgeSlab.position.set(0, bridgeHeight, 0);
         group.add(bridgeSlab);
 
         const flyoverTarmac = new THREE.Mesh(
-          new THREE.PlaneGeometry(bridgeLength, bridgeWidth - 0.8),
+          this.getSharedGeo('int-flyover-tarmac', () => new THREE.PlaneGeometry(bridgeLength, bridgeWidth - 0.8)),
           this.sharedAsphaltMat
         );
         flyoverTarmac.rotation.x = -Math.PI / 2;
         flyoverTarmac.position.set(0, bridgeHeight + 0.56, 0);
         group.add(flyoverTarmac);
 
+        const parapetGeo = this.getSharedGeo('int-parapet', () => new THREE.BoxGeometry(bridgeLength, 0.95, 0.35));
         [-bridgeWidth / 2 + 0.2, bridgeWidth / 2 - 0.2].forEach((pz) => {
-          const parapet = new THREE.Mesh(
-            new THREE.BoxGeometry(bridgeLength, 0.95, 0.35),
-            this.sharedConcreteDividerMat
-          );
+          const parapet = new THREE.Mesh(parapetGeo, this.sharedConcreteDividerMat);
           parapet.position.set(0, bridgeHeight + 0.98, pz);
           group.add(parapet);
         });
@@ -1552,12 +1618,12 @@ export class RoadManager {
         const truckGroup = new THREE.Group();
         truckGroup.position.set(-6.0, bridgeHeight + 0.56, -2.5);
         const truckCab = new THREE.Mesh(
-          new THREE.BoxGeometry(2.4, 2.2, 2.0),
+          this.getSharedGeo('int-truck-cab', () => new THREE.BoxGeometry(2.4, 2.2, 2.0)),
           this.sharedRedTruckMat
         );
         truckCab.position.set(-2.0, 1.1, 0);
         const truckTrailer = new THREE.Mesh(
-          new THREE.BoxGeometry(6.5, 2.8, 2.2),
+          this.getSharedGeo('int-truck-trailer', () => new THREE.BoxGeometry(6.5, 2.8, 2.2)),
           this.sharedTrailerMat
         );
         truckTrailer.position.set(2.8, 1.4, 0);
@@ -1565,13 +1631,13 @@ export class RoadManager {
         group.add(truckGroup);
 
         const carMesh = new THREE.Mesh(
-          new THREE.BoxGeometry(3.6, 1.2, 1.6),
+          this.getSharedGeo('int-car', () => new THREE.BoxGeometry(3.6, 1.2, 1.6)),
           this.sharedBlueCarMat
         );
         carMesh.position.set(8.5, bridgeHeight + 1.2, 2.2);
         group.add(carMesh);
 
-        // 4. Ground-Level Curving On-Ramps and Off-Ramps (Connecting outer service lane edge ±23.5..±34.5 to outer roads)
+        // 4. Ground-Level Curving On-Ramps and Off-Ramps
         [-1, 1].forEach((dirSign) => {
           if (worldZ >= 1975 && dirSign > 0) return;
           const rampApron = new THREE.Mesh(
@@ -1593,7 +1659,7 @@ export class RoadManager {
           });
         });
 
-        // 5. Massive Green Lagos State Highway Overhead Gantry (spanning expressway + expanded turnoffs cleanly)
+        // 5. Massive Green Lagos State Highway Overhead Gantry
         const gantryGroup = new THREE.Group();
         gantryGroup.position.set(0, 0, -14.5);
 
@@ -1605,11 +1671,9 @@ export class RoadManager {
             ? 37.2
             : 24.6;
 
+        const gantryPoleGeo = this.getSharedGeo('int-gantry-pole', () => new THREE.CylinderGeometry(0.18, 0.24, 14.0, 10));
         [leftColX, rightColX].forEach((gx) => {
-          const pole = new THREE.Mesh(
-            new THREE.CylinderGeometry(0.18, 0.24, 14.0, 10),
-            this.sharedConcreteDividerMat
-          );
+          const pole = new THREE.Mesh(gantryPoleGeo, this.sharedConcreteDividerMat);
           pole.position.set(gx, 7.0, 0);
           gantryGroup.add(pole);
         });
@@ -1617,23 +1681,26 @@ export class RoadManager {
         const crossbarSpan = Math.abs(rightColX - leftColX) + 1.0;
         const crossbarCenterX = (leftColX + rightColX) * 0.5;
         const crossbar = new THREE.Mesh(
-          new THREE.CylinderGeometry(0.14, 0.14, crossbarSpan, 10),
+          this.getSharedGeo(`int-crossbar:${crossbarSpan.toFixed(1)}`, () => new THREE.CylinderGeometry(0.14, 0.14, crossbarSpan, 10)),
           this.sharedConcreteDividerMat
         );
         crossbar.rotation.z = Math.PI / 2;
         crossbar.position.set(crossbarCenterX, 13.7, 0);
         gantryGroup.add(crossbar);
 
-        const gantrySignTex = this.getCachedTexture('highway-gantry-tmb', () =>
-          createHighwayGantrySignTexture(
-            'THIRD MAINLAND BRIDGE • CMS • VI',
-            'IKORODU / GBAGADA',
-            'AIRPORT ROAD / IKEJA'
-          )
-        );
         const gantrySignBoard = new THREE.Mesh(
-          new THREE.BoxGeometry(24.0, 2.5, 0.14),
-          new THREE.MeshBasicMaterial({ map: gantrySignTex })
+          this.getSharedGeo('int-gantry-board', () => new THREE.BoxGeometry(24.0, 2.5, 0.14)),
+          this.getSharedMat('int-gantry-sign-mat', () =>
+            new THREE.MeshBasicMaterial({
+              map: this.getCachedTexture('highway-gantry-tmb', () =>
+                createHighwayGantrySignTexture(
+                  'THIRD MAINLAND BRIDGE • CMS • VI',
+                  'IKORODU / GBAGADA',
+                  'AIRPORT ROAD / IKEJA'
+                )
+              ),
+            })
+          )
         );
         gantrySignBoard.position.set(0, 12.2, 0);
         gantryGroup.add(gantrySignBoard);
@@ -1642,7 +1709,7 @@ export class RoadManager {
 
         // 6. White Stop Line across the expressway & service lanes
         const stopLine = new THREE.Mesh(
-          new THREE.PlaneGeometry(46.0, 0.8),
+          this.getSharedGeo('int-stop-line', () => new THREE.PlaneGeometry(46.0, 0.8)),
           this.sharedWhiteBasicMat
         );
         stopLine.rotation.x = -Math.PI / 2;
@@ -1766,67 +1833,53 @@ export class RoadManager {
       });
 
       // 4a. Open Concrete Drainage Gutters on Edges of the Side Street (skip inner gutter beside bus stop shelters)
+      const gutterChannelGeo = this.getSharedGeo('ms-gutter-chan', () => new THREE.PlaneGeometry(0.95, tileLen));
+      const gutterLipGeo = this.getSharedGeo('ms-gutter-lip', () => new THREE.BoxGeometry(0.16, 0.26, tileLen));
+      const gutterCrossingGeo = this.getSharedGeo('ms-gutter-cross', () => new THREE.BoxGeometry(1.25, 0.08, 1.8));
       [-4.8, 4.8].forEach((gx) => {
         if (gx === -outerSide * 4.8 && tileStops.length > 0) return;
-        // Dark open gutter channel trench
-        const gutterChannel = new THREE.Mesh(
-          new THREE.PlaneGeometry(0.95, tileLen),
-          this.sharedGutterWaterMat
-        );
+        const gutterChannel = new THREE.Mesh(gutterChannelGeo, this.sharedGutterWaterMat);
         gutterChannel.rotation.x = -Math.PI / 2;
         gutterChannel.position.set(gx, 0.04, 0);
         group.add(gutterChannel);
 
-        // Concrete gutter lip walls
-        const lipLeft = new THREE.Mesh(
-          new THREE.BoxGeometry(0.16, 0.26, tileLen),
-          this.sharedGutterWallMat
-        );
+        const lipLeft = new THREE.Mesh(gutterLipGeo, this.sharedGutterWallMat);
         lipLeft.position.set(gx - 0.45, 0.13, 0);
-        const lipRight = new THREE.Mesh(
-          new THREE.BoxGeometry(0.16, 0.26, tileLen),
-          this.sharedGutterWallMat
-        );
+        const lipRight = new THREE.Mesh(gutterLipGeo, this.sharedGutterWallMat);
         lipRight.position.set(gx + 0.45, 0.13, 0);
         group.add(lipLeft, lipRight);
 
-        // Wooden plank / concrete slab foot-crossings over the open gutter
         for (let sz = -18; sz <= 18; sz += 18) {
-          const crossingSlab = new THREE.Mesh(
-            new THREE.BoxGeometry(1.25, 0.08, 1.8),
-            this.sharedWoodTableMat
-          );
+          const crossingSlab = new THREE.Mesh(gutterCrossingGeo, this.sharedWoodTableMat);
           crossingSlab.position.set(gx, 0.25, sz);
           group.add(crossingSlab);
         }
       });
 
-      // 4b. Dedicated Roadside Car Park Strip + Compact Sidewalk Apron & Compound Wall (cleanly aligned inside worldX ±33.5 corridor)
+      // 4b. Dedicated Roadside Car Park Strip + Compact Sidewalk Apron & Compound Wall
       const streetParkBay = new THREE.Mesh(
-        new THREE.BoxGeometry(2.8, 0.05, tileLen - 2),
+        this.getSharedGeo('ms-park-bay', () => new THREE.BoxGeometry(2.8, 0.05, tileLen - 2)),
         this.sharedAsphaltMat
       );
       streetParkBay.position.set(outerSide * 5.7, 0.025, 0);
       group.add(streetParkBay);
 
+      const stallLineGeo = this.getSharedGeo('ms-stall-line', () => new THREE.BoxGeometry(2.2, 0.018, 0.14));
       [-14, -7, 0, 7, 14].forEach((pz) => {
-        const stallLine = new THREE.Mesh(
-          new THREE.BoxGeometry(2.2, 0.018, 0.14),
-          this.sharedWhiteBasicMat
-        );
+        const stallLine = new THREE.Mesh(stallLineGeo, this.sharedWhiteBasicMat);
         stallLine.position.set(outerSide * 5.7, 0.058, pz);
         group.add(stallLine);
       });
 
       const sidewalkApron = new THREE.Mesh(
-        new THREE.BoxGeometry(3.8, 0.14, tileLen - 1),
+        this.getSharedGeo('ms-sidewalk-apron', () => new THREE.BoxGeometry(3.8, 0.14, tileLen - 1)),
         this.sharedConcreteDividerMat
       );
       sidewalkApron.position.set(outerSide * 8.9, 0.07, 0);
       group.add(sidewalkApron);
 
       const compoundWall = new THREE.Mesh(
-        new THREE.BoxGeometry(0.42, 2.5, tileLen - 2),
+        this.getSharedGeo('ms-compound-wall', () => new THREE.BoxGeometry(0.42, 2.5, tileLen - 2)),
         this.sharedWeatheredWallMat
       );
       compoundWall.position.set(outerSide * 10.9, 1.25, 0);
@@ -1846,6 +1899,18 @@ export class RoadManager {
         ['CHUKWUDI PHONE CHARGE', 'GEN DEY ON • ACCESSORIES'],
       ];
 
+      const abegShopGeo = this.getSharedGeo('ms-abeg-shop', () => new THREE.BoxGeometry(3.0, 2.4, 4.2));
+      const zincRoofGeo = this.getSharedGeo('ms-zinc-roof', () => new THREE.BoxGeometry(3.7, 0.14, 4.8));
+      const signBoardGeo = this.getSharedGeo('ms-abeg-sign', () => new THREE.BoxGeometry(0.1, 0.65, 3.4));
+      const grillDrumGeo = this.getSharedGeo('ms-suya-drum', () => new THREE.CylinderGeometry(0.42, 0.42, 1.6, 12, 1, false, 0, Math.PI));
+      const emberBedGeo = this.getSharedGeo('ms-suya-ember', () => new THREE.BoxGeometry(0.68, 0.08, 1.45));
+      const standLegGeo = this.getSharedGeo('ms-suya-leg', () => new THREE.BoxGeometry(0.62, 0.85, 0.08));
+      const suyaBulbGeo = this.getSharedGeo('ms-suya-bulb', () => new THREE.SphereGeometry(0.11, 8, 8));
+      const tableTopGeo = this.getSharedGeo('ms-table-top', () => new THREE.BoxGeometry(1.4, 0.12, 2.4));
+      const tableSupportGeo = this.getSharedGeo('ms-table-supp', () => new THREE.BoxGeometry(1.1, 0.8, 2.0));
+      const tarpCanopyGeo = this.getSharedGeo('ms-tarp-canopy', () => new THREE.BoxGeometry(2.2, 0.08, 2.9));
+      const bambooPoleGeo = this.getSharedGeo('ms-bamboo-pole', () => new THREE.CylinderGeometry(0.035, 0.04, 1.4, 6));
+
       for (let sz = -17; sz <= 17; sz += 17) {
         if (tileStops.some((j) => Math.abs(worldZ + sz - j.distanceMarkerMeters) <= 17.5 || Math.abs(worldZ + sz + 4.8 - j.distanceMarkerMeters) <= 17.5)) {
           continue;
@@ -1857,15 +1922,12 @@ export class RoadManager {
         const isSuyaStand = Math.round(sz) === 0;
 
         // Roadside "Abeg" Shop Kiosk Body
-        const abegShop = new THREE.Mesh(new THREE.BoxGeometry(3.0, 2.4, 4.2), shopMat);
+        const abegShop = new THREE.Mesh(abegShopGeo, shopMat);
         abegShop.position.set(outerSide * 9.1, 1.32, sz);
         group.add(abegShop);
 
         // Slanted Rusted Corrugated Zinc Roof overhanging the shop
-        const zincRoof = new THREE.Mesh(
-          new THREE.BoxGeometry(3.7, 0.14, 4.8),
-          this.sharedRustedZincMat
-        );
+        const zincRoof = new THREE.Mesh(zincRoofGeo, this.sharedRustedZincMat);
         zincRoof.position.set(outerSide * 8.9, 2.64, sz);
         zincRoof.rotation.z = -outerSide * 0.12;
         group.add(zincRoof);
@@ -1873,80 +1935,56 @@ export class RoadManager {
         // Shopfront Signboard
         const signTitle = isSuyaStand ? 'MALLAM HOT BEEF SUYA' : labelPair[0];
         const signSub = isSuyaStand ? 'SPICY YAJI · ONIONS · COLD MALT' : labelPair[1];
-        const signTex = this.getCachedTexture(`abeg-sign:${signTitle}`, () =>
-          createSignboardTexture(signTitle, signSub, isSuyaStand ? '#991b1b' : '#b45309')
+        const signMat = this.getSharedMat(`abeg-sign-mat:${signTitle}`, () =>
+          new THREE.MeshStandardMaterial({
+            map: this.getCachedTexture(`abeg-sign:${signTitle}`, () =>
+              createSignboardTexture(signTitle, signSub, isSuyaStand ? '#991b1b' : '#b45309')
+            ),
+            roughness: 0.5,
+          })
         );
-        const signBoard = new THREE.Mesh(
-          new THREE.BoxGeometry(0.1, 0.65, 3.4),
-          new THREE.MeshStandardMaterial({ map: signTex, roughness: 0.5 })
-        );
+        const signBoard = new THREE.Mesh(signBoardGeo, signMat);
         signBoard.position.set(outerSide * 7.55, 2.27, sz);
         group.add(signBoard);
 
         if (isSuyaStand) {
-          // Roadside Charcoal Barrel Suya Grill Stand
-          const grillDrum = new THREE.Mesh(
-            new THREE.CylinderGeometry(0.42, 0.42, 1.6, 12, 1, false, 0, Math.PI),
-            this.sharedGrillMetalMat
-          );
+          const grillDrum = new THREE.Mesh(grillDrumGeo, this.sharedGrillMetalMat);
           grillDrum.rotation.z = Math.PI / 2;
           grillDrum.rotation.y = Math.PI / 2;
           grillDrum.position.set(outerSide * 7.8, 0.92, sz + 4.8);
           group.add(grillDrum);
 
-          const emberBed = new THREE.Mesh(
-            new THREE.BoxGeometry(0.68, 0.08, 1.45),
-            this.sharedEmberMat
-          );
+          const emberBed = new THREE.Mesh(emberBedGeo, this.sharedEmberMat);
           emberBed.position.set(outerSide * 7.8, 0.96, sz + 4.8);
           group.add(emberBed);
 
-          // Tripod stand legs under barrel
           [-0.6, 0.6].forEach((lz) => {
-            const standLeg = new THREE.Mesh(
-              new THREE.BoxGeometry(0.62, 0.85, 0.08),
-              this.sharedGrillMetalMat
-            );
+            const standLeg = new THREE.Mesh(standLegGeo, this.sharedGrillMetalMat);
             standLeg.position.set(outerSide * 7.8, 0.48, sz + 4.8 + lz);
             group.add(standLeg);
           });
 
-          // Warm hanging bulb over the Suya stand
-          const suyaBulb = new THREE.Mesh(
-            new THREE.SphereGeometry(0.11, 8, 8),
-            this.sharedLampGlowMat
-          );
+          const suyaBulb = new THREE.Mesh(suyaBulbGeo, this.sharedLampGlowMat);
           suyaBulb.position.set(outerSide * 7.65, 2.02, sz + 4.8);
           group.add(suyaBulb);
         } else {
-          // Wooden Market Stall Table on the shifted shop apron
-          const tableTop = new THREE.Mesh(
-            new THREE.BoxGeometry(1.4, 0.12, 2.4),
-            this.sharedWoodTableMat
-          );
+          const tableTop = new THREE.Mesh(tableTopGeo, this.sharedWoodTableMat);
           tableTop.position.set(outerSide * 7.85, 0.92, sz + 4.8);
           group.add(tableTop);
 
-          const tableSupport = new THREE.Mesh(
-            new THREE.BoxGeometry(1.1, 0.8, 2.0),
-            this.sharedWoodTableMat
-          );
+          const tableSupport = new THREE.Mesh(tableSupportGeo, this.sharedWoodTableMat);
           tableSupport.position.set(outerSide * 7.85, 0.46, sz + 4.8);
           group.add(tableSupport);
         }
 
         // Colored Tarp Canopy pitched over the stall / Suya stand
-        const tarpCanopy = new THREE.Mesh(new THREE.BoxGeometry(2.2, 0.08, 2.9), tarpMat);
+        const tarpCanopy = new THREE.Mesh(tarpCanopyGeo, tarpMat);
         tarpCanopy.position.set(outerSide * 7.85, 2.25, sz + 4.8);
         tarpCanopy.rotation.z = -outerSide * 0.15;
         group.add(tarpCanopy);
 
-        // Bamboo support poles for tarp
         [-1.15, 1.15].forEach((pz) => {
-          const pole = new THREE.Mesh(
-            new THREE.CylinderGeometry(0.035, 0.04, 1.4, 6),
-            this.sharedWoodTableMat
-          );
+          const pole = new THREE.Mesh(bambooPoleGeo, this.sharedWoodTableMat);
           pole.position.set(outerSide * 7.25, 1.55, sz + 4.8 + pz);
           group.add(pole);
         });
@@ -2041,13 +2079,13 @@ export class RoadManager {
 
     tile.group.traverse((obj: any) => {
       if (obj.isMesh) {
-        if (obj.geometry && !sharedGeos.has(obj.geometry)) {
+        if (obj.geometry && !sharedGeos.has(obj.geometry) && !this.sharedTileGeoSet.has(obj.geometry)) {
           obj.geometry.dispose();
         }
         if (obj.material) {
           const mats = Array.isArray(obj.material) ? obj.material : [obj.material];
           for (const m of mats) {
-            if (!sharedMats.has(m)) {
+            if (!sharedMats.has(m) && !this.sharedTileMatSet.has(m)) {
               if (
                 m.map &&
                 !cachedTextures.has(m.map) &&
@@ -2150,5 +2188,11 @@ export class RoadManager {
     this.sharedSkinBrownMat.dispose();
     this.sharedTarpMats.forEach((m) => m.dispose());
     this.sharedAbegShopMats.forEach((m) => m.dispose());
+    this.sharedTileGeos.forEach((g) => g.dispose());
+    this.sharedTileGeos.clear();
+    this.sharedTileGeoSet.clear();
+    this.sharedTileMats.forEach((m) => m.dispose());
+    this.sharedTileMats.clear();
+    this.sharedTileMatSet.clear();
   }
 }

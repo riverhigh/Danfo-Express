@@ -418,7 +418,7 @@ const IS_MOBILE_BILLBOARD =
   typeof navigator !== 'undefined' &&
   (/Android|iPhone|iPad|iPod|Mobile/i.test(navigator.userAgent) ||
     (/Macintosh/i.test(navigator.userAgent) && navigator.maxTouchPoints > 1));
-const MAX_SLIDE_CANVAS_CACHE = IS_MOBILE_BILLBOARD ? 6 : 24;
+const MAX_SLIDE_CANVAS_CACHE = IS_MOBILE_BILLBOARD ? 16 : 64;
 
 const decodedImageCache = new Map<string, HTMLImageElement>();
 const pendingImageLoads = new Map<string, Array<(img: HTMLImageElement) => void>>();
@@ -505,7 +505,6 @@ export function hydrateBillboardImageCache(): Promise<void> {
 export function subscribeBillboardCacheReady(listener: () => void): () => void {
   if (typeof window === 'undefined') return () => {};
   void hydrateBillboardImageCache();
-  queueMicrotask(listener);
   const handler = () => listener();
   window.addEventListener(BILLBOARD_CACHE_READY_EVENT, handler);
   return () => window.removeEventListener(BILLBOARD_CACHE_READY_EVENT, handler);
@@ -825,14 +824,14 @@ function drawFallbackBillboard(
   h: number,
   badgeText: string
 ) {
-  ctx.imageSmoothingEnabled = true;
-  ctx.imageSmoothingQuality = 'high';
   const isPanoramic = w / Math.max(1, h) >= 2.8;
   const isWhiteRedAdBanner =
     !ad.isPlayerCampaign ||
     (ad.bgColor || '').toLowerCase() === '#ffffff' ||
     (ad.brandName || '').toUpperCase().includes('ADVERTISE WITH US') ||
     (ad.tagline || '').includes('08114247388');
+  ctx.imageSmoothingEnabled = true;
+  ctx.imageSmoothingQuality = isWhiteRedAdBanner ? 'low' : 'medium';
 
   if (isWhiteRedAdBanner) {
     ctx.fillStyle = '#ffffff';

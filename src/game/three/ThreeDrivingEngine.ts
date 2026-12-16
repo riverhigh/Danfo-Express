@@ -256,6 +256,132 @@ export interface SceneUpdateParams {
 
 export class ThreeDrivingEngine {
   private static modelCache: Map<string, THREE.Group> = new Map();
+  private static readonly TRAFFIC_OUTBOUND_LANES = [-21.9, -18.7, -15.5, -12.3, -9.1, -5.9, -2.7];
+  private static readonly TRAFFIC_ONCOMING_LANES = [2.7, 5.9, 9.1, 12.3, 15.5, 18.7, 21.9];
+  private static readonly TRAFFIC_BRIDGE_SOUTH_LANES = [50.2, 56.2, 60.4, 64.6, 68.8, 73.0, 77.2, 81.4, 85.4];
+  private static readonly TRAFFIC_BRIDGE_NORTH_LANES = [90.6, 94.6, 98.8, 103.0, 107.2, 111.4, 115.6, 119.8, 125.8];
+  private static readonly TRAFFIC_ISLAND_SOUTH_LANES = [52.4, 56.4, 60.4, 64.4, 68.8, 73.0, 77.2, 81.4, 85.6];
+  private static readonly TRAFFIC_ISLAND_NORTH_LANES = [90.4, 94.6, 98.8, 103.0, 107.2, 111.6, 115.6, 119.6, 123.6];
+  private static readonly TRAFFIC_MARINA_SOUTH_LANES = [127.5, 135.0];
+  private static readonly TRAFFIC_MARINA_NORTH_LANES = [151.0, 158.5];
+  private static readonly TRAFFIC_MAINLAND_UTURN_ZS = [420, 1660, 3260, 4520];
+  private static readonly TRAFFIC_ISLAND_UTURN_ZS = [5955, 6155, 6600, 7050, 7440, 7710, 8060, 8540, 9020, 10450, 11050];
+  private static readonly TRAFFIC_STREET_ELIGIBLE_TYPES = new Set([
+    'LUXURY_CAR',
+    'SUV',
+    'KEKE',
+    'DANFO',
+    'DISPATCH_BIKE',
+    'MILUX_PICKUP',
+    'EV_CAR',
+    'SUPERCAR',
+  ]);
+  private static readonly TRAFFIC_SIDE_STREET_PATHS: Array<{
+    id: string;
+    corridor: 'MAINLAND' | 'ISLAND';
+    side: 'RIGHT' | 'LEFT';
+    dir: 1 | -1;
+    entryZ: number;
+    exitLaneX: number;
+    waypoints: Array<{ x: number; z: number }>;
+  }> = [
+    {
+      id: 'dist-allen',
+      corridor: 'MAINLAND',
+      side: 'RIGHT',
+      dir: 1,
+      entryZ: 342,
+      exitLaneX: -21.9,
+      waypoints: [
+        { x: -21.9, z: 342 },
+        { x: -49, z: 342 },
+        { x: -49, z: 439 },
+        { x: -87, z: 439 },
+        { x: -87, z: 552 },
+        { x: -21.9, z: 552 },
+      ],
+    },
+    {
+      id: 'dist-alausa',
+      corridor: 'MAINLAND',
+      side: 'LEFT',
+      dir: -1,
+      entryZ: 892,
+      exitLaneX: 21.9,
+      waypoints: [
+        { x: 21.9, z: 892 },
+        { x: 89, z: 892 },
+        { x: 89, z: 787 },
+        { x: 53, z: 787 },
+        { x: 53, z: 686 },
+        { x: 21.9, z: 686 },
+      ],
+    },
+    {
+      id: 'dist-ladipo',
+      corridor: 'MAINLAND',
+      side: 'RIGHT',
+      dir: 1,
+      entryZ: 1226,
+      exitLaneX: -21.9,
+      waypoints: [
+        { x: -21.9, z: 1226 },
+        { x: -53, z: 1226 },
+        { x: -53, z: 1331 },
+        { x: -97, z: 1331 },
+        { x: -97, z: 1441 },
+        { x: -57, z: 1441 },
+        { x: -57, z: 1532 },
+        { x: -21.9, z: 1532 },
+      ],
+    },
+    {
+      id: 'dist-surulere',
+      corridor: 'MAINLAND',
+      side: 'RIGHT',
+      dir: 1,
+      entryZ: 2465,
+      exitLaneX: -21.9,
+      waypoints: [
+        { x: -21.9, z: 2465 },
+        { x: -53, z: 2465 },
+        { x: -53, z: 2597 },
+        { x: -97, z: 2597 },
+        { x: -97, z: 2737 },
+        { x: -55, z: 2737 },
+        { x: -55, z: 2875 },
+        { x: -21.9, z: 2875 },
+      ],
+    },
+    {
+      id: 'dist-vi-adeola',
+      corridor: 'ISLAND',
+      side: 'RIGHT',
+      dir: 1,
+      entryZ: 6565,
+      exitLaneX: 68.8,
+      waypoints: [
+        { x: 68.8, z: 6565 },
+        { x: 23.0, z: 6565 },
+        { x: 23.0, z: 6895 },
+        { x: 68.8, z: 6895 },
+      ],
+    },
+    {
+      id: 'dist-vi-kuramo',
+      corridor: 'ISLAND',
+      side: 'LEFT',
+      dir: -1,
+      entryZ: 7085,
+      exitLaneX: 103.0,
+      waypoints: [
+        { x: 103.0, z: 7085 },
+        { x: 158.0, z: 7085 },
+        { x: 158.0, z: 6935 },
+        { x: 103.0, z: 6935 },
+      ],
+    },
+  ];
   private currentBusId: string = 'RUSTIC_VAN';
   private busHeadingYaw: number = 0;
   private lastCameraModeKey: string = 'THIRD_PERSON';
@@ -424,6 +550,13 @@ export class ThreeDrivingEngine {
   private rearMirrorImageData: ImageData | null = null;
   private rearMirrorReadbackDisabled: boolean = false;
   private rearMirrorQualityDisabled: boolean = false;
+  private rearMirrorPbo: WebGLBuffer | null = null;
+  private rearMirrorPboSync: WebGLSync | null = null;
+  private rearMirrorPboPending: boolean = false;
+  private rearMirrorPboW: number = 0;
+  private rearMirrorPboH: number = 0;
+  private rearMirrorPboFailed: boolean = false;
+  private _rearMirrorSrgbLut: Uint8Array | null = null;
   private isOverlayPaused: boolean = false;
   private onContextStatusChange?: (lost: boolean) => void;
   private rearMirrorSlowStrikeCount: number = 0;
@@ -744,6 +877,11 @@ export class ThreeDrivingEngine {
   private readonly onWebglContextLost = (ev: Event) => {
     ev.preventDefault();
     this.isContextLost = true;
+    this.rearMirrorPbo = null;
+    this.rearMirrorPboSync = null;
+    this.rearMirrorPboPending = false;
+    this.rearMirrorPboW = 0;
+    this.rearMirrorPboH = 0;
     try {
       this.onContextStatusChange?.(true);
     } catch {}
@@ -752,9 +890,9 @@ export class ThreeDrivingEngine {
     this.isContextLost = false;
     this.rearMirrorReadbackDisabled = false;
     this.rearMirrorSlowStrikeCount = 0;
+    this.rearMirrorPboFailed = false;
+    this.disposeRearMirrorResources();
     try {
-      this.rearMirrorTarget?.dispose();
-      this.rearMirrorTarget = null;
       this.onResize();
       this.refreshAllBillboardTextures();
       this.refreshBrtAdCarousel(true);
@@ -1317,6 +1455,11 @@ export class ThreeDrivingEngine {
     maxZ: number;
     skipIf?: () => boolean;
   }> = [];
+  private lastZBandCullZ: number = Number.NaN;
+  private lastZBandCullMargin: number = -1;
+  private lastZBandCullLen: number = -1;
+  private _liveJunctionMap: Map<string, JunctionStop> = new Map();
+  private _visibleTrafficScratch: THREE.Group[] = [];
 
   // Dynamic Chase Camera Smooth Spring Damping & Speed FOV
   private currentChaseCamPos: THREE.Vector3 = new THREE.Vector3(0, 3.8, -10.5);
@@ -17478,6 +17621,17 @@ export class ThreeDrivingEngine {
   }
 
   private updateWorldZBandCulling(focusZ: number, margin: number) {
+    if (
+      Number.isFinite(this.lastZBandCullZ) &&
+      Math.abs(focusZ - this.lastZBandCullZ) < 6 &&
+      margin === this.lastZBandCullMargin &&
+      this.zBandCullables.length === this.lastZBandCullLen
+    ) {
+      return;
+    }
+    this.lastZBandCullZ = focusZ;
+    this.lastZBandCullMargin = margin;
+    this.lastZBandCullLen = this.zBandCullables.length;
     const viewMin = focusZ - margin;
     const viewMax = focusZ + margin;
     for (let i = 0; i < this.zBandCullables.length; i++) {
@@ -17490,17 +17644,48 @@ export class ThreeDrivingEngine {
     }
   }
 
+  private disposeRearMirrorResources() {
+    try {
+      const gl = this.renderer?.getContext?.();
+      if (gl && typeof WebGL2RenderingContext !== 'undefined' && gl instanceof WebGL2RenderingContext) {
+        if (this.rearMirrorPboSync) {
+          try {
+            gl.deleteSync(this.rearMirrorPboSync);
+          } catch {}
+        }
+        if (this.rearMirrorPbo) {
+          try {
+            gl.deleteBuffer(this.rearMirrorPbo);
+          } catch {}
+        }
+      }
+    } catch {}
+    this.rearMirrorPboSync = null;
+    this.rearMirrorPbo = null;
+    this.rearMirrorPboPending = false;
+    this.rearMirrorPboW = 0;
+    this.rearMirrorPboH = 0;
+    try {
+      this.rearMirrorTarget?.dispose();
+      if (this.rearMirrorScratchCanvas) {
+        this.rearMirrorScratchCanvas.width = 0;
+        this.rearMirrorScratchCanvas.height = 0;
+      }
+    } catch {}
+    this.rearMirrorTarget = null;
+    this.rearMirrorPixelBuf = null;
+    this.rearMirrorScratchCanvas = null;
+    this.rearMirrorScratchCtx = null;
+    this.rearMirrorImageData = null;
+  }
+
   public setGraphicsQuality(preset: GraphicsQualityPreset) {
     this.graphicsQuality = preset;
     const isLowQuality = preset === 'LOW_24FPS';
     const cfg = GRAPHICS_QUALITY_PRESETS[preset] || GRAPHICS_QUALITY_PRESETS.MEDIUM_30FPS;
     this.rearMirrorQualityDisabled = isLowQuality;
-    if (this.rearMirrorQualityDisabled && this.rearMirrorTarget) {
-      try {
-        this.rearMirrorTarget.dispose();
-      } catch {}
-      this.rearMirrorTarget = null;
-      this.rearMirrorPixelBuf = null;
+    if (this.rearMirrorQualityDisabled) {
+      this.disposeRearMirrorResources();
     }
     this.roadManager?.setDrawDistance(cfg.drawDistanceMeters, isLowQuality);
     const shadowsActive = Boolean(cfg.shadowsEnabled && !this.isSoftwareGl);
@@ -30227,7 +30412,11 @@ export class ThreeDrivingEngine {
           this.roadSegments[si].visible = false;
         }
       } else {
-        this.roadSegments.forEach((seg) => {
+        const safehouseZ = typeof params.tutorialSafehouseZ === 'number' && params.tutorialSafehouseZ > 0
+          ? params.tutorialSafehouseZ
+          : null;
+        for (let si = 0; si < this.roadSegments.length; si++) {
+          const seg = this.roadSegments[si];
           if (seg.position.z < streamZ - 220) {
             const steps = Math.ceil((streamZ - 220 - seg.position.z) / 960);
             seg.position.z += steps * 960;
@@ -30237,297 +30426,306 @@ export class ThreeDrivingEngine {
           }
           const sz = seg.position.z;
           seg.visible = sz <= 5410 && (!isLowQualityMode || Math.abs(sz - streamZ) <= activeDrawDist + 85);
-          if (!seg.visible) return;
-          if (seg.userData?.gantryGroup) {
-        const gantryWorldZ = sz - 24;
-        const gbPrev = this.getAllowedRoadBounds(gantryWorldZ - 4);
-        const gbCurr = this.getAllowedRoadBounds(gantryWorldZ);
-        const gbNext = this.getAllowedRoadBounds(gantryWorldZ + 4);
-        const inWidenedCorridor =
-          Math.min(gbPrev.minX, gbCurr.minX, gbNext.minX) < -24.8 ||
-          Math.max(gbPrev.maxX, gbCurr.maxX, gbNext.maxX) > 24.8;
-        const nearDistrictMouth =
-          getDistrictPropsOcclusion(gantryWorldZ, 'R').hideMouth ||
-          getDistrictPropsOcclusion(gantryWorldZ, 'L').hideMouth;
-        const nearCustomGantry =
-          (gantryWorldZ >= -35 && gantryWorldZ <= 55) ||
-          Math.abs(gantryWorldZ - 584) <= 42 ||
-          Math.abs(gantryWorldZ - 1480) <= 42 ||
-          Math.abs(gantryWorldZ - 1538) <= 40 ||
-          Math.abs(gantryWorldZ - 1582) <= 38 ||
-          Math.abs(gantryWorldZ - 1740) <= 42 ||
-          gantryWorldZ >= 1970 ||
-          inWidenedCorridor ||
-          nearDistrictMouth ||
-          Math.abs(gantryWorldZ - 2520) <= 42 ||
-          (gantryWorldZ >= 2670 && gantryWorldZ <= 3085) ||
-          Math.abs(gantryWorldZ - 3320) <= 35 ||
-          Math.abs(gantryWorldZ - 3620) <= 42 ||
-          Math.abs(gantryWorldZ - 4230) <= 42 ||
-          Math.abs(gantryWorldZ - 4350) <= 45 ||
-          (this.roadManager
-            ? ['ROUNDABOUT', 'EXPRESSWAY_INTERCHANGE', 'FOUR_WAY_INTERSECTION', 'BUS_STOP_BAY', 'T_JUNCTION_RIGHT', 'T_JUNCTION_LEFT'].includes(
-                this.roadManager.getTileTypeAtZ(gantryWorldZ).type
-              )
-            : false);
-        seg.userData.gantryGroup.visible = !nearCustomGantry;
-      }
-      if (seg.userData && seg.userData.rightSideProps) {
-        seg.userData.rightSideProps.visible = true;
-      }
-      if (seg.userData && seg.userData.leftSideProps) {
-        seg.userData.leftSideProps.visible = true;
-      }
-      if (seg.userData && Array.isArray(seg.userData.roadPropsToCull)) {
-        const safehouseZ = typeof params.tutorialSafehouseZ === 'number' && params.tutorialSafehouseZ > 0
-          ? params.tutorialSafehouseZ
-          : null;
-        if (
-          seg.userData.lastCullZ !== sz ||
-          seg.userData.lastHomeTier !== this.activeHomeTierIndex ||
-          seg.userData.lastSafehouseZ !== safehouseZ
-        ) {
-          seg.userData.lastCullZ = sz;
-          seg.userData.lastHomeTier = this.activeHomeTierIndex;
-          seg.userData.lastSafehouseZ = safehouseZ;
-
-          let activeJuncs = DEFAULT_JUNCTIONS;
-          if (this.junctionMeshes.length > 0) {
-            if (this._cachedActiveJuncLen !== this.junctionMeshes.length) {
-              this._cachedActiveJuncs.length = 0;
-              for (let ji = 0; ji < this.junctionMeshes.length; ji++) {
-                this._cachedActiveJuncs.push(this.junctionMeshes[ji].junction);
-              }
-              this._cachedActiveJuncLen = this.junctionMeshes.length;
-            }
-            activeJuncs = this._cachedActiveJuncs;
-          }
-
-          for (const item of seg.userData.roadPropsToCull) {
-            const wz = sz + item.localZ;
-            if (item.kind === 'ASPHALT') {
-              const blockedByMarylandTunnelAsphalt = wz >= 2752 && wz <= 3078;
-              item.obj.visible = !blockedByMarylandTunnelAsphalt && wz < 5375;
-              continue;
-            }
-            if (item.kind === 'SERVICE_R') {
-              const hideSrvR =
-                (wz >= 1715 && wz <= 2145) ||
-                (wz >= 2675 && wz <= 2742) ||
-                wz >= 5375;
-              item.obj.visible = !hideSrvR;
-              continue;
-            }
-            if (item.kind === 'SERVICE_L') {
-              item.obj.visible = wz < 1980;
-              continue;
-            }
-            const occ = getDistrictPropsOcclusion(wz, item.side);
-            const blockedByStation =
-              (item.side === 'R' && wz >= 170 && wz <= 250) ||
-              (item.side === 'L' && ((wz >= 480 && wz <= 560) || (wz >= 1710 && wz <= 1790)));
-            const blockedByMarket = item.side === 'R' && wz >= 1712 && wz <= 2148;
-            const blockedByAirportSpur =
-              item.side === 'R' &&
-              (item.kind === 'BUILDING' ? (wz >= 1530 && wz <= 1735) : (wz >= 1566 && wz <= 1714));
-            const blockedByGarage = LAGOS_GARAGES.some(
-              (g) =>
-                g.roadCenterX === 0 &&
-                ((g.side === 'RIGHT' && item.side === 'R') || (g.side === 'LEFT' && item.side === 'L')) &&
-                Math.abs(wz - g.z) <= 13
-            );
-            const blockedByYabaShortcut = item.side === 'R' && wz >= 3082 && wz <= 3472;
-            const blockedByMarylandMall = item.side === 'R' && wz >= 2675 && wz <= 2742;
-            const blockedByMarylandTunnel = wz >= 2752 && wz <= 3078;
-            const blockedByPark = MOTOR_PARK_SPAWN_LOCATIONS.some(
-              (p) =>
-                p.corridor === 'MAINLAND' &&
-                ((p.side === 'RIGHT' && item.side === 'R') || (p.side === 'LEFT' && item.side === 'L')) &&
-                (wz - p.anchorZ) * p.exitDir >= -35 &&
-                (wz - p.anchorZ) * p.exitDir <= 55
-            );
-            const blockedByJail = item.side === 'L' && wz >= -28 && wz <= 44;
-            const blockedByBrtTerminal =
-              (item.side === 'R' && (Math.abs(wz - 96) <= 48 || Math.abs(wz - 1830) <= 50)) ||
-              (item.side === 'L' && (Math.abs(wz - 1830) <= 50 || (wz >= 46 && wz <= 70)));
-            const blockedByMechanic =
-              (item.side === 'L' && Math.abs(wz - 95) <= 26) ||
-              (item.side === 'R' && Math.abs(wz - 1160) <= 26) ||
-              (item.side === 'R' && Math.abs(wz - 2295) <= 26);
-            const blockedByBank = item.side === 'L' && Math.abs(wz - 950) <= 26;
-            const blockedByCustomShop = item.side === 'L' && Math.abs(wz - 1460) <= 24;
-            const blockedByPoliceLastma = item.side === 'L' && Math.abs(wz - 620) <= 33;
-            const blockedByBridgeRamp =
-              (item.side === 'R' && Math.abs(wz - 600) <= 16) ||
-              (item.side === 'L' && wz >= 2002 && wz <= 2044);
-            const blockedByThirdMainlandLagoon = item.side === 'L' && (item.kind === 'BUILDING' ? wz >= 1880 : wz >= 1980);
-            const blockedByMainlandTerminus = wz >= 5375;
-            const blockedByBoutique =
-              item.side === 'L' && Math.abs(wz - BOUTIQUE_LOCATION_METERS) <= 22;
-            const blockedByLounge =
-              item.side === 'L' && Math.abs(wz - LOUNGE_LOCATION_METERS) <= 21;
-            const blockedByHousingAgency =
-              item.side === 'R' && Math.abs(wz - HOUSING_AGENCY_LOCATION.z) <= 22;
-            const blockedByCivilRegistry =
-              item.side === 'R' && Math.abs(wz - CIVIL_REGISTRY_LOCATION.z) <= 22;
-            const blockedByApapaPort =
-              item.side === 'R' && Math.abs(wz - APAPA_PORT_TERMINAL.z) <= 44;
-            const blockedByHotels =
-              item.side === 'R' &&
-              LAGOS_HOTELS.some((h) => h.corridor === 'MAINLAND' && Math.abs(wz - h.z) <= 24);
-            const blockedByDealerships = DEALERSHIP_SHOWROOMS.some(
-              (d) =>
-                d.z < 5000 &&
-                ((d.x < 0 && item.side === 'R') || (d.x > 0 && item.side === 'L')) &&
-                Math.abs(wz - d.z) <= 20
-            );
-            const blockedByRoadsideShop = DEFAULT_ROADSIDE_SHOPS.some(
-              (s) =>
-                s.distanceMarkerMeters <= 5400 &&
-                (((s.side ?? 'RIGHT') === 'RIGHT' && item.side === 'R') || ((s.side ?? 'RIGHT') === 'LEFT' && item.side === 'L')) &&
-                (item.kind === 'BUILDING'
-                  ? Math.abs(wz - s.distanceMarkerMeters) <= 22
-                  : Math.abs(wz - s.distanceMarkerMeters) <= 15)
-            );
-            const blockedByToilet = MOBILE_TOILET_SPOTS.some(
-              (wc) =>
-                ((wc.side === 'RIGHT' && item.side === 'R') || (wc.side === 'LEFT' && item.side === 'L')) &&
-                Math.abs(wz - wc.distanceMarkerMeters) <= 7
-            );
-            const blockedByPlayerHouses =
-              item.kind === 'BUILDING' &&
-              PLAYER_HOUSE_LOCATIONS.some(
-                (h) =>
-                  h.roadCenterX === 0 &&
-                  h.tierIndex === this.activeHomeTierIndex &&
-                  ((h.side === 'RIGHT' && item.side === 'R') || (h.side === 'LEFT' && item.side === 'L')) &&
-                  Math.abs(wz - h.z) <= 22
-              );
-            const blockedBySafehouse = false;
-
-            const blockedByJunctionCurb =
-              (item.kind === 'CURB' || item.kind === 'DIVIDER_CURB' || item.kind === 'BUILDING') &&
-              activeJuncs.some((j) => {
-                if (j.isOffCorridor) return false;
-                const jSide = j.distanceMarkerMeters >= 1980 ? 'RIGHT' : (j.side || 'BOTH');
-                const sideMatch =
-                  jSide === 'BOTH' ||
-                  (jSide === 'LEFT' && item.side === 'L') ||
-                  (jSide === 'RIGHT' && item.side === 'R');
-                return sideMatch && Math.abs(wz - j.distanceMarkerMeters) <= (item.kind === 'BUILDING' ? 26 : 19);
-              });
-            const blockedByEyeFitnessGym = EYE_FITNESS_GYMS.some(
-              (gym) =>
-                gym.roadCenterX === 0 &&
-                ((gym.side === 'RIGHT' && item.side === 'R') || (gym.side === 'LEFT' && item.side === 'L')) &&
-                (item.kind === 'BUILDING' ? Math.abs(wz - gym.z) <= 20 : Math.abs(wz - gym.z) <= 13)
-            );
-            const blockedBySmallStreetEntry = SMALL_STREET_DISTRICTS.some(
-              (d) =>
-                (d.roadCenterX ?? 0) === 0 &&
-                ((d.side === 'RIGHT' && item.side === 'R') || (d.side === 'LEFT' && item.side === 'L')) &&
-                ((item.kind === 'BUILDING' && wz >= d.minZ - 16 && wz <= d.maxZ + 16) ||
-                  (item.kind !== 'BUILDING' && (Math.abs(wz - d.entryZ) <= 16 || Math.abs(wz - d.exitZ) <= 16)))
-            );
-            const blockedBySideStreet = Boolean(this.roadManager?.hasSideStreetAt(wz, item.side));
-            const extraCompoundBlocked =
-              blockedByCivilRegistry ||
-              blockedByDealerships ||
-              blockedByEyeFitnessGym ||
-              blockedByMarylandMall ||
-              blockedByMarylandTunnel ||
-              blockedBySmallStreetEntry ||
-              blockedBySideStreet;
-
-            let blockedByRoadTile = false;
+          if (!seg.visible) continue;
+          if (seg.userData?.gantryGroup && seg.userData.lastGantryCheckZ !== sz) {
+            seg.userData.lastGantryCheckZ = sz;
+            const gantryWorldZ = sz - 24;
+            const gbPrev = this.getAllowedRoadBounds(gantryWorldZ - 4);
+            const gbCurr = this.getAllowedRoadBounds(gantryWorldZ);
+            const gbNext = this.getAllowedRoadBounds(gantryWorldZ + 4);
+            const inWidenedCorridor =
+              Math.min(gbPrev.minX, gbCurr.minX, gbNext.minX) < -24.8 ||
+              Math.max(gbPrev.maxX, gbCurr.maxX, gbNext.maxX) > 24.8;
+            const nearDistrictMouth =
+              getDistrictPropsOcclusion(gantryWorldZ, 'R').hideMouth ||
+              getDistrictPropsOcclusion(gantryWorldZ, 'L').hideMouth;
+            let nearTileOcclusion = false;
             if (this.roadManager) {
-              const { type, centerZ } = this.roadManager.getTileTypeAtZ(wz);
-              const dz = Math.abs(wz - centerZ);
-              if (item.kind !== 'BUILDING' && type === 'BUS_STOP_BAY' && (wz >= 1980 ? item.side === 'R' : true) && dz <= 25) {
-                blockedByRoadTile = true;
-              } else if (
-                (type === 'T_JUNCTION_RIGHT' && item.side === 'R' && dz <= 13) ||
-                (type === 'T_JUNCTION_LEFT' && item.side === 'L' && wz < 1980 && dz <= 13) ||
-                (type === 'FOUR_WAY_INTERSECTION' && dz <= 13) ||
-                (type === 'EXPRESSWAY_INTERCHANGE' && dz <= 14) ||
-                (type === 'ROUNDABOUT' && dz <= 19)
-              ) {
-                blockedByRoadTile = true;
+              const tType = this.roadManager.getTileTypeAtZ(gantryWorldZ).type;
+              nearTileOcclusion =
+                tType === 'ROUNDABOUT' ||
+                tType === 'EXPRESSWAY_INTERCHANGE' ||
+                tType === 'FOUR_WAY_INTERSECTION' ||
+                tType === 'BUS_STOP_BAY' ||
+                tType === 'T_JUNCTION_RIGHT' ||
+                tType === 'T_JUNCTION_LEFT';
+            }
+            const nearCustomGantry =
+              (gantryWorldZ >= -35 && gantryWorldZ <= 55) ||
+              Math.abs(gantryWorldZ - 584) <= 42 ||
+              Math.abs(gantryWorldZ - 1480) <= 42 ||
+              Math.abs(gantryWorldZ - 1538) <= 40 ||
+              Math.abs(gantryWorldZ - 1582) <= 38 ||
+              Math.abs(gantryWorldZ - 1740) <= 42 ||
+              gantryWorldZ >= 1970 ||
+              inWidenedCorridor ||
+              nearDistrictMouth ||
+              Math.abs(gantryWorldZ - 2520) <= 42 ||
+              (gantryWorldZ >= 2670 && gantryWorldZ <= 3085) ||
+              Math.abs(gantryWorldZ - 3320) <= 35 ||
+              Math.abs(gantryWorldZ - 3620) <= 42 ||
+              Math.abs(gantryWorldZ - 4230) <= 42 ||
+              Math.abs(gantryWorldZ - 4350) <= 45 ||
+              nearTileOcclusion;
+            seg.userData.gantryGroup.visible = !nearCustomGantry;
+          }
+          if (seg.userData && seg.userData.rightSideProps) {
+            seg.userData.rightSideProps.visible = true;
+          }
+          if (seg.userData && seg.userData.leftSideProps) {
+            seg.userData.leftSideProps.visible = true;
+          }
+          if (seg.userData && Array.isArray(seg.userData.roadPropsToCull)) {
+            if (
+              seg.userData.lastCullZ !== sz ||
+              seg.userData.lastHomeTier !== this.activeHomeTierIndex ||
+              seg.userData.lastSafehouseZ !== safehouseZ
+            ) {
+              seg.userData.lastCullZ = sz;
+              seg.userData.lastHomeTier = this.activeHomeTierIndex;
+              seg.userData.lastSafehouseZ = safehouseZ;
+
+              let activeJuncs = DEFAULT_JUNCTIONS;
+              if (this.junctionMeshes.length > 0) {
+                if (this._cachedActiveJuncLen !== this.junctionMeshes.length) {
+                  this._cachedActiveJuncs.length = 0;
+                  for (let ji = 0; ji < this.junctionMeshes.length; ji++) {
+                    this._cachedActiveJuncs.push(this.junctionMeshes[ji].junction);
+                  }
+                  this._cachedActiveJuncLen = this.junctionMeshes.length;
+                }
+                activeJuncs = this._cachedActiveJuncs;
+              }
+
+              const propsToCull = seg.userData.roadPropsToCull;
+              for (let pi = 0; pi < propsToCull.length; pi++) {
+                const item = propsToCull[pi];
+                const wz = sz + item.localZ;
+                if (item.kind === 'ASPHALT') {
+                  const blockedByMarylandTunnelAsphalt = wz >= 2752 && wz <= 3078;
+                  item.obj.visible = !blockedByMarylandTunnelAsphalt && wz < 5375;
+                  continue;
+                }
+                if (item.kind === 'SERVICE_R') {
+                  const hideSrvR =
+                    (wz >= 1715 && wz <= 2145) ||
+                    (wz >= 2675 && wz <= 2742) ||
+                    wz >= 5375;
+                  item.obj.visible = !hideSrvR;
+                  continue;
+                }
+                if (item.kind === 'SERVICE_L') {
+                  item.obj.visible = wz < 1980;
+                  continue;
+                }
+                const occ = getDistrictPropsOcclusion(wz, item.side);
+                const blockedByStation =
+                  (item.side === 'R' && wz >= 170 && wz <= 250) ||
+                  (item.side === 'L' && ((wz >= 480 && wz <= 560) || (wz >= 1710 && wz <= 1790)));
+                const blockedByMarket = item.side === 'R' && wz >= 1712 && wz <= 2148;
+                const blockedByAirportSpur =
+                  item.side === 'R' &&
+                  (item.kind === 'BUILDING' ? (wz >= 1530 && wz <= 1735) : (wz >= 1566 && wz <= 1714));
+                const blockedByGarage = LAGOS_GARAGES.some(
+                  (g) =>
+                    g.roadCenterX === 0 &&
+                    ((g.side === 'RIGHT' && item.side === 'R') || (g.side === 'LEFT' && item.side === 'L')) &&
+                    Math.abs(wz - g.z) <= 13
+                );
+                const blockedByYabaShortcut = item.side === 'R' && wz >= 3082 && wz <= 3472;
+                const blockedByMarylandMall = item.side === 'R' && wz >= 2675 && wz <= 2742;
+                const blockedByMarylandTunnel = wz >= 2752 && wz <= 3078;
+                const blockedByPark = MOTOR_PARK_SPAWN_LOCATIONS.some(
+                  (p) =>
+                    p.corridor === 'MAINLAND' &&
+                    ((p.side === 'RIGHT' && item.side === 'R') || (p.side === 'LEFT' && item.side === 'L')) &&
+                    (wz - p.anchorZ) * p.exitDir >= -35 &&
+                    (wz - p.anchorZ) * p.exitDir <= 55
+                );
+                const blockedByJail = item.side === 'L' && wz >= -28 && wz <= 44;
+                const blockedByBrtTerminal =
+                  (item.side === 'R' && (Math.abs(wz - 96) <= 48 || Math.abs(wz - 1830) <= 50)) ||
+                  (item.side === 'L' && (Math.abs(wz - 1830) <= 50 || (wz >= 46 && wz <= 70)));
+                const blockedByMechanic =
+                  (item.side === 'L' && Math.abs(wz - 95) <= 26) ||
+                  (item.side === 'R' && Math.abs(wz - 1160) <= 26) ||
+                  (item.side === 'R' && Math.abs(wz - 2295) <= 26);
+                const blockedByBank = item.side === 'L' && Math.abs(wz - 950) <= 26;
+                const blockedByCustomShop = item.side === 'L' && Math.abs(wz - 1460) <= 24;
+                const blockedByPoliceLastma = item.side === 'L' && Math.abs(wz - 620) <= 33;
+                const blockedByBridgeRamp =
+                  (item.side === 'R' && Math.abs(wz - 600) <= 16) ||
+                  (item.side === 'L' && wz >= 2002 && wz <= 2044);
+                const blockedByThirdMainlandLagoon = item.side === 'L' && (item.kind === 'BUILDING' ? wz >= 1880 : wz >= 1980);
+                const blockedByMainlandTerminus = wz >= 5375;
+                const blockedByBoutique =
+                  item.side === 'L' && Math.abs(wz - BOUTIQUE_LOCATION_METERS) <= 22;
+                const blockedByLounge =
+                  item.side === 'L' && Math.abs(wz - LOUNGE_LOCATION_METERS) <= 21;
+                const blockedByHousingAgency =
+                  item.side === 'R' && Math.abs(wz - HOUSING_AGENCY_LOCATION.z) <= 22;
+                const blockedByCivilRegistry =
+                  item.side === 'R' && Math.abs(wz - CIVIL_REGISTRY_LOCATION.z) <= 22;
+                const blockedByApapaPort =
+                  item.side === 'R' && Math.abs(wz - APAPA_PORT_TERMINAL.z) <= 44;
+                const blockedByHotels =
+                  item.side === 'R' &&
+                  LAGOS_HOTELS.some((h) => h.corridor === 'MAINLAND' && Math.abs(wz - h.z) <= 24);
+                const blockedByDealerships = DEALERSHIP_SHOWROOMS.some(
+                  (d) =>
+                    d.z < 5000 &&
+                    ((d.x < 0 && item.side === 'R') || (d.x > 0 && item.side === 'L')) &&
+                    Math.abs(wz - d.z) <= 20
+                );
+                const blockedByRoadsideShop = DEFAULT_ROADSIDE_SHOPS.some(
+                  (s) =>
+                    s.distanceMarkerMeters <= 5400 &&
+                    (((s.side ?? 'RIGHT') === 'RIGHT' && item.side === 'R') || ((s.side ?? 'RIGHT') === 'LEFT' && item.side === 'L')) &&
+                    (item.kind === 'BUILDING'
+                      ? Math.abs(wz - s.distanceMarkerMeters) <= 22
+                      : Math.abs(wz - s.distanceMarkerMeters) <= 15)
+                );
+                const blockedByToilet = MOBILE_TOILET_SPOTS.some(
+                  (wc) =>
+                    ((wc.side === 'RIGHT' && item.side === 'R') || (wc.side === 'LEFT' && item.side === 'L')) &&
+                    Math.abs(wz - wc.distanceMarkerMeters) <= 7
+                );
+                const blockedByPlayerHouses =
+                  item.kind === 'BUILDING' &&
+                  PLAYER_HOUSE_LOCATIONS.some(
+                    (h) =>
+                      h.roadCenterX === 0 &&
+                      h.tierIndex === this.activeHomeTierIndex &&
+                      ((h.side === 'RIGHT' && item.side === 'R') || (h.side === 'LEFT' && item.side === 'L')) &&
+                      Math.abs(wz - h.z) <= 22
+                  );
+                const blockedBySafehouse = false;
+
+                const blockedByJunctionCurb =
+                  (item.kind === 'CURB' || item.kind === 'DIVIDER_CURB' || item.kind === 'BUILDING') &&
+                  activeJuncs.some((j) => {
+                    if (j.isOffCorridor) return false;
+                    const jSide = j.distanceMarkerMeters >= 1980 ? 'RIGHT' : (j.side || 'BOTH');
+                    const sideMatch =
+                      jSide === 'BOTH' ||
+                      (jSide === 'LEFT' && item.side === 'L') ||
+                      (jSide === 'RIGHT' && item.side === 'R');
+                    return sideMatch && Math.abs(wz - j.distanceMarkerMeters) <= (item.kind === 'BUILDING' ? 26 : 19);
+                  });
+                const blockedByEyeFitnessGym = EYE_FITNESS_GYMS.some(
+                  (gym) =>
+                    gym.roadCenterX === 0 &&
+                    ((gym.side === 'RIGHT' && item.side === 'R') || (gym.side === 'LEFT' && item.side === 'L')) &&
+                    (item.kind === 'BUILDING' ? Math.abs(wz - gym.z) <= 20 : Math.abs(wz - gym.z) <= 13)
+                );
+                const blockedBySmallStreetEntry = SMALL_STREET_DISTRICTS.some(
+                  (d) =>
+                    (d.roadCenterX ?? 0) === 0 &&
+                    ((d.side === 'RIGHT' && item.side === 'R') || (d.side === 'LEFT' && item.side === 'L')) &&
+                    ((item.kind === 'BUILDING' && wz >= d.minZ - 16 && wz <= d.maxZ + 16) ||
+                      (item.kind !== 'BUILDING' && (Math.abs(wz - d.entryZ) <= 16 || Math.abs(wz - d.exitZ) <= 16)))
+                );
+                const blockedBySideStreet = Boolean(this.roadManager?.hasSideStreetAt(wz, item.side));
+                const extraCompoundBlocked =
+                  blockedByCivilRegistry ||
+                  blockedByDealerships ||
+                  blockedByEyeFitnessGym ||
+                  blockedByMarylandMall ||
+                  blockedByMarylandTunnel ||
+                  blockedBySmallStreetEntry ||
+                  blockedBySideStreet;
+
+                let blockedByRoadTile = false;
+                if (this.roadManager) {
+                  const { type, centerZ } = this.roadManager.getTileTypeAtZ(wz);
+                  const dz = Math.abs(wz - centerZ);
+                  if (item.kind !== 'BUILDING' && type === 'BUS_STOP_BAY' && (wz >= 1980 ? item.side === 'R' : true) && dz <= 25) {
+                    blockedByRoadTile = true;
+                  } else if (
+                    (type === 'T_JUNCTION_RIGHT' && item.side === 'R' && dz <= 13) ||
+                    (type === 'T_JUNCTION_LEFT' && item.side === 'L' && wz < 1980 && dz <= 13) ||
+                    (type === 'FOUR_WAY_INTERSECTION' && dz <= 13) ||
+                    (type === 'EXPRESSWAY_INTERCHANGE' && dz <= 14) ||
+                    (type === 'ROUNDABOUT' && dz <= 19)
+                  ) {
+                    blockedByRoadTile = true;
+                  }
+                }
+
+                const blockedByShortcutMouth =
+                  item.side === 'R' &&
+                  (item.kind === 'CURB' || item.kind === 'DIVIDER_CURB') &&
+                  ThreeDrivingEngine.SHORTCUT_CORRIDORS.some(
+                    (sc) =>
+                      Math.abs(wz - sc.startZ) <= 15 ||
+                      Math.abs(wz - sc.crossroadZ) <= 15 ||
+                      Math.abs(wz - sc.endZ) <= 15
+                  );
+
+                const blockedByDividerMergeBay =
+                  item.kind === 'DIVIDER_CURB' && ((wz % 150) + 150) % 150 < 90;
+
+                const blockedByCompound =
+                  blockedByStation ||
+                  blockedByPark ||
+                  blockedByJail ||
+                  blockedByBrtTerminal ||
+                  blockedByMechanic ||
+                  blockedByBank ||
+                  blockedByCustomShop ||
+                  blockedByPoliceLastma ||
+                  blockedByBridgeRamp ||
+                  blockedByThirdMainlandLagoon ||
+                  blockedByMainlandTerminus ||
+                  blockedByBoutique ||
+                  blockedByLounge ||
+                  blockedByHousingAgency ||
+                  blockedByApapaPort ||
+                  blockedByHotels ||
+                  blockedByRoadsideShop ||
+                  blockedByToilet ||
+                  blockedByPlayerHouses ||
+                  blockedBySafehouse ||
+                  blockedByMarket ||
+                  blockedByAirportSpur ||
+                  blockedByGarage ||
+                  blockedByYabaShortcut ||
+                  blockedByShortcutMouth ||
+                  blockedByRoadTile ||
+                  extraCompoundBlocked;
+
+                const hidden =
+                  blockedByDividerMergeBay ||
+                  blockedByCompound ||
+                  blockedByJunctionCurb ||
+                  (item.kind === 'BUILDING' ? occ.hideBackBuildings : occ.hideMouth);
+                item.obj.visible = !hidden;
               }
             }
-
-            const blockedByShortcutMouth =
-              item.side === 'R' &&
-              (item.kind === 'CURB' || item.kind === 'DIVIDER_CURB') &&
-              ThreeDrivingEngine.SHORTCUT_CORRIDORS.some(
-                (sc) =>
-                  Math.abs(wz - sc.startZ) <= 15 ||
-                  Math.abs(wz - sc.crossroadZ) <= 15 ||
-                  Math.abs(wz - sc.endZ) <= 15
-              );
-
-            const blockedByDividerMergeBay =
-              item.kind === 'DIVIDER_CURB' && ((wz % 150) + 150) % 150 < 90;
-
-            const blockedByCompound =
-              blockedByStation ||
-              blockedByPark ||
-              blockedByJail ||
-              blockedByBrtTerminal ||
-              blockedByMechanic ||
-              blockedByBank ||
-              blockedByCustomShop ||
-              blockedByPoliceLastma ||
-              blockedByBridgeRamp ||
-              blockedByThirdMainlandLagoon ||
-              blockedByMainlandTerminus ||
-              blockedByBoutique ||
-              blockedByLounge ||
-              blockedByHousingAgency ||
-              blockedByApapaPort ||
-              blockedByHotels ||
-              blockedByRoadsideShop ||
-              blockedByToilet ||
-              blockedByPlayerHouses ||
-              blockedBySafehouse ||
-              blockedByMarket ||
-              blockedByAirportSpur ||
-              blockedByGarage ||
-              blockedByYabaShortcut ||
-              blockedByShortcutMouth ||
-              blockedByRoadTile ||
-              extraCompoundBlocked;
-
-            const hidden =
-              blockedByDividerMergeBay ||
-              blockedByCompound ||
-              blockedByJunctionCurb ||
-              (item.kind === 'BUILDING' ? occ.hideBackBuildings : occ.hideMouth);
-            item.obj.visible = !hidden;
           }
         }
-      }
-        });
       }
     }
 
     // 12b. Animate Oshodi BRT Station Shuttle Blue Long Buses & Queuing Commuter NPCs
-    this.brtStationShuttleBuses.forEach((shuttle) => {
+    const frameNowMs = Date.now();
+    for (let sbi = 0; sbi < this.brtStationShuttleBuses.length; sbi++) {
+      const shuttle = this.brtStationShuttleBuses[sbi];
       if (shuttle.aiTransitBoarded) {
         shuttle.group.visible = false;
-        return;
+        continue;
       }
       shuttle.group.getWorldPosition(this._tmpVecC);
       const worldZ = Number.isFinite(this._tmpVecC.z) ? this._tmpVecC.z : shuttle.stopZ;
       const worldX = Number.isFinite(this._tmpVecC.x) ? this._tmpVecC.x : shuttle.laneX;
       const nearShuttle = Math.abs(worldZ - streamZ) <= 360;
       shuttle.group.visible = nearShuttle;
-      if (!nearShuttle || shuttle.speed <= 0.01) return;
+      if (!nearShuttle || shuttle.speed <= 0.01) continue;
       const walkerNearShuttle =
         isSteppedDown &&
         !this.aiTransitRideState?.active &&
         Math.hypot(worldX - this.driverWalkPos.x, worldZ - this.driverWalkPos.z) < 12.5;
-      if (walkerNearShuttle) return;
+      if (walkerNearShuttle) continue;
       if (shuttle.waitTimer > 0) {
         shuttle.waitTimer -= dt;
       } else {
@@ -30540,26 +30738,29 @@ export class ThreeDrivingEngine {
           shuttle.group.position.z = shuttle.minZ;
         }
       }
-    });
+    }
 
     if (streamZ <= 2300 && this.brtStationCommuterSwarms.length > 0) {
-      const brtAnimTime = Date.now() * 0.003;
-      this.brtStationCommuterSwarms.forEach((c) => {
+      const brtAnimTime = frameNowMs * 0.003;
+      for (let ci = 0; ci < this.brtStationCommuterSwarms.length; ci++) {
+        const c = this.brtStationCommuterSwarms[ci];
         c.group.position.x = c.baseX + Math.sin(brtAnimTime + c.phase) * 0.18;
-      });
+      }
     }
 
     // 12c. Animate Moving Traffic Inside Oshodi Central Market Shortcut (Danfos & Keke Napeps creeping slowly through market)
     if (this.oshodiMarketTraffic && this.oshodiMarketTraffic.length > 0) {
       const nearOshodiMarket = streamZ >= 1450 && streamZ <= 2450;
       const isPlayerInMarket = nearOshodiMarket && this.busRoot.position.x < -16.5 && busZ >= 1710 && busZ <= 2150;
-      this.oshodiMarketTraffic.forEach((veh, vIdx) => {
+      const mktTime = frameNowMs * 0.002;
+      for (let vIdx = 0; vIdx < this.oshodiMarketTraffic.length; vIdx++) {
+        const veh = this.oshodiMarketTraffic[vIdx];
         if (veh.aiTransitBoarded) {
           veh.group.visible = false;
-          return;
+          continue;
         }
         veh.group.visible = nearOshodiMarket;
-        if (!nearOshodiMarket) return;
+        if (!nearOshodiMarket) continue;
         const distWalkerMarket =
           isSteppedDown &&
           !this.aiTransitRideState?.active &&
@@ -30569,7 +30770,7 @@ export class ThreeDrivingEngine {
         // Slow down / stop when player hails on foot, otherwise crawl ~3.6 to 4.4 m/s through market
         const moveSpeed = distWalkerMarket < 11.5 ? 0 : distWalkerMarket < 20 ? 1.8 : veh.speed;
         veh.group.position.z += moveSpeed * dt;
-        veh.group.position.x = veh.laneX + Math.sin(Date.now() * 0.002 + vIdx * 1.5) * 0.18;
+        veh.group.position.x = veh.laneX + Math.sin(mktTime + vIdx * 1.5) * 0.18;
         if (veh.group.position.z > veh.maxZ) {
           veh.group.position.z = veh.minZ;
         }
@@ -30587,7 +30788,7 @@ export class ThreeDrivingEngine {
             }
           }
         }
-      });
+      }
     }
 
     // 12d. Animate MMIA Ikeja Airport Radar, Aviation Beacon & Background Takeoff/Landing Planes
@@ -30756,8 +30957,19 @@ export class ThreeDrivingEngine {
     }
 
     // 13. Junction Bus Stops Positioning & Fearful / Boarding Commuter Animation (Curb-Only + Waybill Beacon + 60-Stop Distance Culling)
-    this.junctionMeshes.forEach((jMesh) => {
-      const liveJunc = junctions?.find((j) => j.uid === jMesh.junction.uid);
+    this._liveJunctionMap.clear();
+    if (junctions && junctions.length > 0) {
+      for (let ji = 0; ji < junctions.length; ji++) {
+        this._liveJunctionMap.set(junctions[ji].uid, junctions[ji]);
+      }
+    }
+    const activeDeliveryDestNameLower = params.activeDelivery?.destinationName
+      ? params.activeDelivery.destinationName.toLowerCase()
+      : '';
+    const activeDeliveryDestUid = params.activeDelivery?.destinationJunctionUid || '';
+    for (let jmi = 0; jmi < this.junctionMeshes.length; jmi++) {
+      const jMesh = this.junctionMeshes[jmi];
+      const liveJunc = this._liveJunctionMap.get(jMesh.junction.uid);
       if (liveJunc) {
         jMesh.junction = liveJunc;
       }
@@ -30767,37 +30979,35 @@ export class ThreeDrivingEngine {
       const relZ = jMesh.junction.distanceMarkerMeters - busZ;
       const dist2D = Math.hypot(this.busRoot.position.x - jXOffset, relZ);
 
-      // Cull distant shelters beyond 240m to keep FPS locked at 60 with 62 real-life Lagos stops
-      const isVisibleStop = Math.abs(relZ) <= 240 || dist2D <= 240 || Boolean(
+      const isDeliveryTarget = Boolean(
         params.activeDelivery && (
-          params.activeDelivery.destinationJunctionUid === jMesh.junction.uid ||
-          params.activeDelivery.destinationName.toLowerCase().includes(jMesh.junction.name.toLowerCase())
+          activeDeliveryDestUid === jMesh.junction.uid ||
+          activeDeliveryDestNameLower.includes(jMesh.junction.name.toLowerCase())
         )
       );
+
+      // Cull distant shelters beyond 240m to keep FPS locked at 60 with 62 real-life Lagos stops
+      const isVisibleStop = Math.abs(relZ) <= 240 || dist2D <= 240 || isDeliveryTarget;
       jMesh.group.visible = isVisibleStop;
-      if (!isVisibleStop) return;
+      if (!isVisibleStop) continue;
 
       const isAtThisStop = jMesh.junction.isOffCorridor ? dist2D <= 45 : Math.abs(relZ) <= 45 && Math.abs(this.busRoot.position.x) <= 28;
       const waitingCount = Math.max(0, jMesh.junction.waitingPassengersCount || 0);
       const isCleared = jMesh.junction.cleared || waitingCount <= 0;
 
-      const isDeliveryTarget = params.activeDelivery && (
-        params.activeDelivery.destinationJunctionUid === jMesh.junction.uid ||
-        params.activeDelivery.destinationName.toLowerCase().includes(jMesh.junction.name.toLowerCase())
-      );
       if ((jMesh as any).waybillBeacon) {
         const beacon = (jMesh as any).waybillBeacon as THREE.Group;
-        beacon.visible = !!isDeliveryTarget;
+        beacon.visible = isDeliveryTarget;
         if (beacon.visible) {
           beacon.rotation.y += dt * 3.0;
-          beacon.position.y = 5.8 + Math.sin(Date.now() * 0.005) * 0.4;
+          beacon.position.y = 5.8 + Math.sin(frameNowMs * 0.005) * 0.4;
         }
       }
 
       if (isCleared || params.isStoryMode) {
-        jMesh.passengers.forEach((p) => {
-          p.visible = false;
-        });
+        for (let pi = 0; pi < jMesh.passengers.length; pi++) {
+          jMesh.passengers[pi].visible = false;
+        }
       } else if (
         isCommercialPassengerVehicleId(this.currentBusId) &&
         isAtThisStop &&
@@ -30810,10 +31020,11 @@ export class ThreeDrivingEngine {
         const doorAbsX = isKekeVehicle ? 0.72 : 1.18;
         const doorLocalZOffset = isKekeVehicle ? -0.45 : 0.42;
 
-        jMesh.passengers.forEach((p, idx) => {
+        for (let idx = 0; idx < jMesh.passengers.length; idx++) {
+          const p = jMesh.passengers[idx];
           if (p.userData && p.userData.boarded) {
             p.visible = false;
-            return;
+            continue;
           }
           p.visible = true;
           // Target whichever side of the vehicle faces the waiting commuter so commuters never clip across traffic
@@ -30835,7 +31046,10 @@ export class ThreeDrivingEngine {
 
           if (dist < 1.05) {
             p.visible = false;
-            if (p.userData) p.userData.boarded = true;
+            if (p.userData) {
+              p.userData.boarded = true;
+              p.userData.cachedGroundY = undefined;
+            }
           } else {
             const walkSpeed = 4.4 + (idx % 3) * 0.35;
             const step = Math.min(dist, walkSpeed * dt);
@@ -30848,6 +31062,7 @@ export class ThreeDrivingEngine {
             );
             const stepUp = dist < 1.85 ? THREE.MathUtils.clamp((1.85 - dist) / 0.9, 0, 1) * 0.34 : 0;
             p.position.y = baseGroundY + stepUp;
+            if (p.userData) p.userData.cachedGroundY = undefined;
             const targetRot = Math.atan2(dx, dz);
             const twoPi = Math.PI * 2;
             const rotDiff = (((targetRot - p.rotation.y + Math.PI) % twoPi + twoPi) % twoPi) - Math.PI;
@@ -30865,14 +31080,15 @@ export class ThreeDrivingEngine {
               }
             }
           }
-        });
+        }
       } else {
         // Keep visible commuters synced with live waitingPassengersCount (handles fresh shifts & Conductor Shout +2)
         const targetVisible = Math.min(jMesh.passengers.length, waitingCount);
         let unboardedNow = 0;
-        jMesh.passengers.forEach((p) => {
+        for (let pi = 0; pi < jMesh.passengers.length; pi++) {
+          const p = jMesh.passengers[pi];
           if (p.userData && !p.userData.boarded) unboardedNow++;
-        });
+        }
         if (unboardedNow < targetVisible) {
           for (let i = 0; i < jMesh.passengers.length && unboardedNow < targetVisible; i++) {
             const p = jMesh.passengers[i];
@@ -30880,7 +31096,9 @@ export class ThreeDrivingEngine {
               p.userData.boarded = false;
               const ox = p.userData.origX ?? -14.8;
               const oz = p.userData.origZ ?? 0;
-              p.position.set(ox, this.getWalkSurfaceHeightAt(jXOffset + ox, jMesh.junction.distanceMarkerMeters + oz), oz);
+              const gy = this.getWalkSurfaceHeightAt(jXOffset + ox, jMesh.junction.distanceMarkerMeters + oz);
+              p.userData.cachedGroundY = gy;
+              p.position.set(ox, gy, oz);
               unboardedNow++;
             }
           }
@@ -30895,8 +31113,9 @@ export class ThreeDrivingEngine {
             ? 0.75
             : 0;
         const isStopAngsty = Boolean(params.angstyStopUids?.includes(jMesh.junction.uid));
-        const angstNow = isStopAngsty || isShoutAttracted ? Date.now() * 0.011 : 0;
-        jMesh.passengers.forEach((p, idx) => {
+        const angstNow = isStopAngsty || isShoutAttracted ? frameNowMs * 0.011 : 0;
+        for (let idx = 0; idx < jMesh.passengers.length; idx++) {
+          const p = jMesh.passengers[idx];
           if (p.userData && !p.userData.boarded) {
             const sideSign = p.userData.sideMult ?? (p.userData.isLeft ? 1 : -1);
             const baseX = p.userData.origX ?? 14.8 * sideSign;
@@ -30906,10 +31125,14 @@ export class ThreeDrivingEngine {
             p.position.x = THREE.MathUtils.lerp(p.position.x, safeTargetX, Math.min(1, dt * 6.5));
             p.position.z = THREE.MathUtils.lerp(p.position.z, p.userData.origZ ?? 0, Math.min(1, dt * 5.0));
             const waitStep = Math.hypot(p.position.x - prevPx, p.position.z - prevPz);
-            const standGroundY = this.getWalkSurfaceHeightAt(
-              jXOffset + p.position.x,
-              jMesh.junction.distanceMarkerMeters + p.position.z
-            );
+            let standGroundY = p.userData.cachedGroundY;
+            if (waitStep > 0.004 || typeof standGroundY !== 'number') {
+              standGroundY = this.getWalkSurfaceHeightAt(
+                jXOffset + p.position.x,
+                jMesh.junction.distanceMarkerMeters + p.position.z
+              );
+              p.userData.cachedGroundY = standGroundY;
+            }
             p.position.y = standGroundY;
             p.rotation.y = sideSign < 0 ? Math.PI / 2 : -Math.PI / 2;
             if (waitStep > 0.004) {
@@ -30942,9 +31165,9 @@ export class ThreeDrivingEngine {
             }
             p.visible = true;
           }
-        });
+        }
       }
-    });
+    }
 
     // 13b. Fearful Sidewalk Pedestrian Avoidance & Traffic Fear Updates
     this.updatePedestrianAvoidance(streamZ, speedMps, dt, busZ);
@@ -31302,14 +31525,14 @@ export class ThreeDrivingEngine {
       tr.group.rotation.set(0, yaw, 0);
     }
 
-    const outboundLanes = [-21.9, -18.7, -15.5, -12.3, -9.1, -5.9, -2.7];
-    const oncomingLanes = [2.7, 5.9, 9.1, 12.3, 15.5, 18.7, 21.9];
-    const bridgeSouthLanes = [50.2, 56.2, 60.4, 64.6, 68.8, 73.0, 77.2, 81.4, 85.4];
-    const bridgeNorthLanes = [90.6, 94.6, 98.8, 103.0, 107.2, 111.4, 115.6, 119.8, 125.8];
-    const islandSouthLanes = [52.4, 56.4, 60.4, 64.4, 68.8, 73.0, 77.2, 81.4, 85.6];
-    const islandNorthLanes = [90.4, 94.6, 98.8, 103.0, 107.2, 111.6, 115.6, 119.6, 123.6];
-    const marinaSouthLanes = [127.5, 135.0];
-    const marinaNorthLanes = [151.0, 158.5];
+    const outboundLanes = ThreeDrivingEngine.TRAFFIC_OUTBOUND_LANES;
+    const oncomingLanes = ThreeDrivingEngine.TRAFFIC_ONCOMING_LANES;
+    const bridgeSouthLanes = ThreeDrivingEngine.TRAFFIC_BRIDGE_SOUTH_LANES;
+    const bridgeNorthLanes = ThreeDrivingEngine.TRAFFIC_BRIDGE_NORTH_LANES;
+    const islandSouthLanes = ThreeDrivingEngine.TRAFFIC_ISLAND_SOUTH_LANES;
+    const islandNorthLanes = ThreeDrivingEngine.TRAFFIC_ISLAND_NORTH_LANES;
+    const marinaSouthLanes = ThreeDrivingEngine.TRAFFIC_MARINA_SOUTH_LANES;
+    const marinaNorthLanes = ThreeDrivingEngine.TRAFFIC_MARINA_NORTH_LANES;
     const rushMode = params.rushHourMode || 'NONE';
     const playerFwdZ = Math.cos(this.busHeadingYaw) >= 0 ? 1 : -1;
     const playerHalfW = isKekeVehicle ? 0.72 : isCompactVehicle ? 1.05 : 1.25;
@@ -31328,10 +31551,11 @@ export class ThreeDrivingEngine {
     const isLaneSpotClear = (
       laneX: number,
       targetZ: number,
-      selfIdx: number,
+      selfGroup: THREE.Group,
       clearanceZ: number = 16,
       selfDir?: 1 | -1,
-      selfSpeed: number = 0
+      selfSpeed: number = 0,
+      visibleOnly: boolean = true
     ): boolean => {
       const pDz = selfDir ? selfDir * (this.busRoot.position.z - targetZ) : Math.abs(targetZ - busZ);
       if (Math.abs(laneX - this.busRoot.position.x) < 2.45) {
@@ -31343,10 +31567,10 @@ export class ThreeDrivingEngine {
           return false;
         }
       }
-      for (let k = 0; k < this.trafficMeshes.length; k++) {
-        if (k === selfIdx) continue;
-        const other = this.trafficMeshes[k];
-        if (!other.visible) continue;
+      const list = visibleOnly ? this._visibleTrafficScratch : this.trafficMeshes;
+      for (let k = 0; k < list.length; k++) {
+        const other = list[k];
+        if (other === selfGroup || !other.visible) continue;
         const otherU = other.userData;
         const nearCurX = Math.abs(other.position.x - laneX) < 2.35;
         const nearTargetX = otherU?.targetLaneX !== undefined && Math.abs(otherU.targetLaneX - laneX) < 2.0;
@@ -31385,7 +31609,7 @@ export class ThreeDrivingEngine {
       for (let attempt = 0; attempt < 6; attempt++) {
         const testLane = lanes[(idx + attempt) % lanes.length];
         const testZ = THREE.MathUtils.clamp(spawnZ + playerFwdZ * attempt * 18, minZ, maxZ);
-        if (isLaneSpotClear(testLane, testZ, idx, 18)) {
+        if (isLaneSpotClear(testLane, testZ, t, 18, undefined, 0, false)) {
           chosenLane = testLane;
           spawnZ = testZ;
           break;
@@ -31419,136 +31643,24 @@ export class ThreeDrivingEngine {
       u.collisionRecoveryTimer = 0;
     };
 
-    const sideStreetPaths: Array<{
-      id: string;
-      corridor: 'MAINLAND' | 'ISLAND';
-      side: 'RIGHT' | 'LEFT';
-      dir: 1 | -1;
-      entryZ: number;
-      exitLaneX: number;
-      waypoints: Array<{ x: number; z: number }>;
-    }> = [
-      {
-        id: 'dist-allen',
-        corridor: 'MAINLAND',
-        side: 'RIGHT',
-        dir: 1,
-        entryZ: 342,
-        exitLaneX: -21.9,
-        waypoints: [
-          { x: -21.9, z: 342 },
-          { x: -49, z: 342 },
-          { x: -49, z: 439 },
-          { x: -87, z: 439 },
-          { x: -87, z: 552 },
-          { x: -21.9, z: 552 },
-        ],
-      },
-      {
-        id: 'dist-alausa',
-        corridor: 'MAINLAND',
-        side: 'LEFT',
-        dir: -1,
-        entryZ: 892,
-        exitLaneX: 21.9,
-        waypoints: [
-          { x: 21.9, z: 892 },
-          { x: 89, z: 892 },
-          { x: 89, z: 787 },
-          { x: 53, z: 787 },
-          { x: 53, z: 686 },
-          { x: 21.9, z: 686 },
-        ],
-      },
-      {
-        id: 'dist-ladipo',
-        corridor: 'MAINLAND',
-        side: 'RIGHT',
-        dir: 1,
-        entryZ: 1226,
-        exitLaneX: -21.9,
-        waypoints: [
-          { x: -21.9, z: 1226 },
-          { x: -53, z: 1226 },
-          { x: -53, z: 1331 },
-          { x: -97, z: 1331 },
-          { x: -97, z: 1441 },
-          { x: -57, z: 1441 },
-          { x: -57, z: 1532 },
-          { x: -21.9, z: 1532 },
-        ],
-      },
-      {
-        id: 'dist-surulere',
-        corridor: 'MAINLAND',
-        side: 'RIGHT',
-        dir: 1,
-        entryZ: 2465,
-        exitLaneX: -21.9,
-        waypoints: [
-          { x: -21.9, z: 2465 },
-          { x: -53, z: 2465 },
-          { x: -53, z: 2597 },
-          { x: -97, z: 2597 },
-          { x: -97, z: 2737 },
-          { x: -55, z: 2737 },
-          { x: -55, z: 2875 },
-          { x: -21.9, z: 2875 },
-        ],
-      },
-      {
-        id: 'dist-vi-adeola',
-        corridor: 'ISLAND',
-        side: 'RIGHT',
-        dir: 1,
-        entryZ: 6565,
-        exitLaneX: 68.8,
-        waypoints: [
-          { x: 68.8, z: 6565 },
-          { x: 23.0, z: 6565 },
-          { x: 23.0, z: 6895 },
-          { x: 68.8, z: 6895 },
-        ],
-      },
-      {
-        id: 'dist-vi-kuramo',
-        corridor: 'ISLAND',
-        side: 'LEFT',
-        dir: -1,
-        entryZ: 7085,
-        exitLaneX: 103.0,
-        waypoints: [
-          { x: 103.0, z: 7085 },
-          { x: 158.0, z: 7085 },
-          { x: 158.0, z: 6935 },
-          { x: 103.0, z: 6935 },
-        ],
-      },
-    ];
-    const mainlandUturnZs = [420, 1660, 3260, 4520];
-    const islandUturnZs = [5955, 6155, 6600, 7050, 7440, 7710, 8060, 8540, 9020, 10450, 11050];
-    const streetEligibleTypes = new Set([
-      'LUXURY_CAR',
-      'SUV',
-      'KEKE',
-      'DANFO',
-      'DISPATCH_BIKE',
-      'MILUX_PICKUP',
-      'EV_CAR',
-      'SUPERCAR',
-    ]);
+    const sideStreetPaths = ThreeDrivingEngine.TRAFFIC_SIDE_STREET_PATHS;
+    const mainlandUturnZs = ThreeDrivingEngine.TRAFFIC_MAINLAND_UTURN_ZS;
+    const islandUturnZs = ThreeDrivingEngine.TRAFFIC_ISLAND_UTURN_ZS;
+    const streetEligibleTypes = ThreeDrivingEngine.TRAFFIC_STREET_ELIGIBLE_TYPES;
 
     const isLowTrafficQuality = this.graphicsQuality === 'LOW_24FPS';
     const trafficDrawDist = GRAPHICS_QUALITY_PRESETS[this.graphicsQuality]?.drawDistanceMeters || 210;
     const trafficCullDist = isLowTrafficQuality
       ? Math.max(92, trafficDrawDist - 5)
-      : Math.min(360, Math.max(130, trafficDrawDist + 15));
+      : Math.min(340, Math.max(130, trafficDrawDist + 15));
     const inMainlandTrafficZone = streamZ <= 5650;
     const inBridgeTrafficZone = streamZ >= 1750 && streamZ <= 5850;
     const inMarinaTrafficZone = streamZ >= 5300 && streamZ <= 6700;
     const inIslandTrafficZone = streamZ >= 5450;
     const inIkoyiLinkTrafficZone = streamZ >= 5550 && streamZ <= 7850;
 
+    // Pass 1: Visibility culling + distant horizon recycling, collecting ONLY visible active vehicles
+    this._visibleTrafficScratch.length = 0;
     for (let i = 0; i < this.trafficMeshes.length; i++) {
       const t = this.trafficMeshes[i];
       const u = t.userData;
@@ -31607,7 +31719,6 @@ export class ThreeDrivingEngine {
         continue;
       }
 
-      t.visible = true;
       const lanes = isBridgeVeh
         ? (dir === 1 ? bridgeSouthLanes : bridgeNorthLanes)
         : isMarinaVeh
@@ -31655,6 +31766,32 @@ export class ThreeDrivingEngine {
         continue;
       }
 
+      t.visible = true;
+      u._trafficIdx = i;
+      this._visibleTrafficScratch.push(t);
+    }
+
+    // Pass 2: Simulate ONLY active visible vehicles (reduces O(N^2) leader & collision checks by ~10-30x)
+    const visibleTraffic = this._visibleTrafficScratch;
+    const visibleTrafficLen = visibleTraffic.length;
+    for (let vi = 0; vi < visibleTrafficLen; vi++) {
+      const t = visibleTraffic[vi];
+      const u = t.userData;
+      const i: number = u._trafficIdx ?? vi;
+      const dir: 1 | -1 = u.dir === -1 ? -1 : 1;
+      const isBridgeVeh = Boolean(u.isBridgeTraffic);
+      const isIslandVeh = Boolean(u.isIslandTraffic);
+      const isMarinaVeh = Boolean(u.isMarinaTraffic);
+      const isIkoyiLinkVeh = Boolean(u.isIkoyiLinkTraffic);
+      const lanes = isBridgeVeh
+        ? (dir === 1 ? bridgeSouthLanes : bridgeNorthLanes)
+        : isMarinaVeh
+        ? (dir === 1 ? marinaSouthLanes : marinaNorthLanes)
+        : isIslandVeh
+        ? (dir === 1 ? islandSouthLanes : islandNorthLanes)
+        : (dir === 1 ? outboundLanes : oncomingLanes);
+      const relToStreamFwd = playerFwdZ * (t.position.z - streamZ);
+
       const halfW = u.halfW || 1.15;
       const halfL = u.halfL || 2.4;
 
@@ -31674,10 +31811,9 @@ export class ThreeDrivingEngine {
         if (pProj > 0 && pProj < halfL + playerHalfL + 11.0 && pLat < halfW + playerHalfW + 1.1) {
           linkTargetSpeed = pProj < halfL + playerHalfL + 4.5 ? 0 : Math.min(linkTargetSpeed, 6.5);
         }
-        for (let j = 0; j < this.trafficMeshes.length; j++) {
-          if (i === j) continue;
-          const other = this.trafficMeshes[j];
-          if (!other.visible || !other.userData?.isIkoyiLinkTraffic) continue;
+        for (let j = 0; j < visibleTrafficLen; j++) {
+          const other = visibleTraffic[j];
+          if (other === t || !other.userData?.isIkoyiLinkTraffic) continue;
           if ((other.userData?.dir || 1) !== dir) continue;
           const oDx = other.position.x - t.position.x;
           const oDz = other.position.z - t.position.z;
@@ -31754,7 +31890,14 @@ export class ThreeDrivingEngine {
               const uz = islandUturnZs[ui];
               const appDz = dir * (uz - t.position.z);
               const innerLaneOk = dir === 1 ? (t.position.x >= 77.0 && t.position.x <= 86.8) : (t.position.x >= 89.2 && t.position.x <= 99.0);
-              const boxBusy = this.trafficMeshes.some((m, mi) => mi !== i && m.visible && m.userData?.uturnRoute && Math.abs(m.position.z - uz) < 26);
+              let boxBusy = false;
+              for (let mi = 0; mi < visibleTrafficLen; mi++) {
+                const m = visibleTraffic[mi];
+                if (m !== t && m.userData?.uturnRoute && Math.abs(m.position.z - uz) < 26) {
+                  boxBusy = true;
+                  break;
+                }
+              }
               if (!boxBusy && innerLaneOk && appDz > 6 && appDz < 18) {
                 u.uturnWpIdx = 0;
                 u.uturnTargetDir = dir === 1 ? -1 : 1;
@@ -31780,7 +31923,14 @@ export class ThreeDrivingEngine {
             const uz = mainlandUturnZs[ui];
             const appDz = dir * (uz - t.position.z);
             const innerLaneOk = dir === 1 ? (t.position.x <= -2.0 && t.position.x >= -8.0) : (t.position.x >= 2.0 && t.position.x <= 8.0);
-            const boxBusy = this.trafficMeshes.some((m, mi) => mi !== i && m.visible && m.userData?.uturnRoute && Math.abs(m.position.z - uz) < 22);
+            let boxBusy = false;
+            for (let mi = 0; mi < visibleTrafficLen; mi++) {
+              const m = visibleTraffic[mi];
+              if (m !== t && m.userData?.uturnRoute && Math.abs(m.position.z - uz) < 22) {
+                boxBusy = true;
+                break;
+              }
+            }
             if (!boxBusy && innerLaneOk && appDz > 6 && appDz < 16) {
               u.uturnWpIdx = 0;
               u.uturnTargetDir = dir === 1 ? -1 : 1;
@@ -31824,10 +31974,9 @@ export class ThreeDrivingEngine {
             uSpeed = 0;
           }
         }
-        for (let k = 0; k < this.trafficMeshes.length; k++) {
-          if (k === i) continue;
-          const other = this.trafficMeshes[k];
-          if (!other.visible) continue;
+        for (let k = 0; k < visibleTrafficLen; k++) {
+          const other = visibleTraffic[k];
+          if (other === t) continue;
           const odx = other.position.x - t.position.x;
           const odz = other.position.z - t.position.z;
           if (Math.hypot(odx, odz) < 12) {
@@ -32029,10 +32178,9 @@ export class ThreeDrivingEngine {
             streetSpeed = 0;
           }
         }
-        for (let k = 0; k < this.trafficMeshes.length; k++) {
-          if (k === i) continue;
-          const other = this.trafficMeshes[k];
-          if (!other.visible) continue;
+        for (let k = 0; k < visibleTrafficLen; k++) {
+          const other = visibleTraffic[k];
+          if (other === t) continue;
           const odx = other.position.x - t.position.x;
           const odz = other.position.z - t.position.z;
           const distO = Math.hypot(odx, odz);
@@ -32212,118 +32360,117 @@ export class ThreeDrivingEngine {
             const cIdx = currLaneIdx + offset;
             if (cIdx < 0 || cIdx >= lanes.length) continue;
             const targetCandX = lanes[cIdx];
-            if (isBridgeVeh && !canCrossBridgeServiceCurb(t.position.x, targetCandX, t.position.z)) continue;
-            if (isLaneSpotClear(targetCandX, t.position.z + dir * 2, i, 26, dir, u.currentSpeed || 0)) {
-              u.targetLaneX = targetCandX;
-              u.laneChangeCooldown = 4.6 + (i % 3) * 0.5;
-              break;
-            }
-          }
-        }
-        const playerDirFwd = Math.cos(this.busHeadingYaw) >= 0 ? 1 : -1;
-        const playerVelAlongDir = playerDirFwd === dir ? speedMps : 0;
-        const playerGap = distToPlayerAhead - minSafePlayerGap;
-        if (playerGap <= 0.6) {
-          desiredSpeed = 0;
-        } else {
-          const closingVel = Math.max(0.1, (u.currentSpeed || 0) - playerVelAlongDir);
-          const ttcSec = playerGap / closingVel;
-          const ttcScale = THREE.MathUtils.clamp((ttcSec - 0.6) / 2.2, 0.25, 1.0);
-          const distScale = THREE.MathUtils.clamp(playerGap / 18.0, 0.0, 1.0);
-          const safeFollowSpeed = Math.max(0, playerVelAlongDir * Math.min(1.0, 0.45 + distScale * 0.55) * (playerVelAlongDir > 1 ? 1.0 : ttcScale));
-          desiredSpeed = Math.min(desiredSpeed, playerGap < 8 ? Math.min(safeFollowSpeed, playerGap * 0.72) : Math.max(safeFollowSpeed, playerVelAlongDir * 0.94));
-        }
-      }
-
-      // 3. Check Other Visible NPC Vehicles Ahead in Same Direction
-      let closestLeader: THREE.Group | null = null;
-      let closestLeaderDz = Infinity;
-
-      for (let j = 0; j < this.trafficMeshes.length; j++) {
-        if (i === j) continue;
-        const other = this.trafficMeshes[j];
-        if (!other.visible || Math.abs(other.position.y - t.position.y) >= 2.5) continue;
-        const otherU = other.userData;
-        const dz = dir * (other.position.z - t.position.z);
-        const latGap = Math.abs(t.position.x - other.position.x);
-        const targetLatGap = Math.abs((u.targetLaneX ?? t.position.x) - (otherU?.targetLaneX ?? other.position.x));
-        const combinedHalfW = halfW + (otherU?.halfW || 1.15) + 0.55;
-
-        if (dz > 0 && dz < 62 && (latGap < combinedHalfW || targetLatGap < combinedHalfW)) {
-          if (dz < closestLeaderDz) {
-            closestLeaderDz = dz;
-            closestLeader = other;
-          }
-        }
-      }
-
-      if (closestLeader) {
-        const leaderU = closestLeader.userData;
-        const minSafeGap = halfL + (leaderU?.halfL || 2.4) + 3.8;
-
-        if (leaderU?.isWaitingAtRedLight) {
-          u.isWaitingAtRedLight = true;
-          u.laneChangeCooldown = 4.0;
-          const distToLeader = closestLeaderDz - minSafeGap;
-          if (distToLeader <= 0.8) {
-            desiredSpeed = 0;
-            u.currentSpeed = 0;
-            t.position.z = closestLeader.position.z - dir * minSafeGap;
-          } else {
-            desiredSpeed = Math.min(desiredSpeed, Math.max(0, distToLeader * 0.48));
-          }
-        } else {
-          u.isWaitingAtRedLight = false;
-          if (
-            u.laneChangeCooldown <= 0 &&
-            (u.currentSpeed || 0) >= 3.2 &&
-            closestLeaderDz > minSafeGap + 4.5 &&
-            !(u.isRivalBus && (u.waitTimer || 0) > 0)
-          ) {
-            let currLaneIdx = 0;
-            let bestLaneDiff = Math.abs(lanes[0] - u.targetLaneX);
-            for (let li = 1; li < lanes.length; li++) {
-              const ld = Math.abs(lanes[li] - u.targetLaneX);
-              if (ld < bestLaneDiff) {
-                bestLaneDiff = ld;
-                currLaneIdx = li;
-              }
-            }
-            for (let offset = 1; offset >= -1; offset -= 2) {
-              const cIdx = currLaneIdx + offset;
-              if (cIdx < 0 || cIdx >= lanes.length) continue;
-              const targetCandX = lanes[cIdx];
               if (isBridgeVeh && !canCrossBridgeServiceCurb(t.position.x, targetCandX, t.position.z)) continue;
-              if (isLaneSpotClear(targetCandX, t.position.z + dir * 2, i, 26, dir, u.currentSpeed || 0)) {
+              if (isLaneSpotClear(targetCandX, t.position.z + dir * 2, t, 26, dir, u.currentSpeed || 0)) {
                 u.targetLaneX = targetCandX;
-                u.laneChangeCooldown = 4.8 + (i % 3) * 0.6;
+                u.laneChangeCooldown = 4.6 + (i % 3) * 0.5;
                 break;
               }
             }
           }
+          const playerDirFwd = Math.cos(this.busHeadingYaw) >= 0 ? 1 : -1;
+          const playerVelAlongDir = playerDirFwd === dir ? speedMps : 0;
+          const playerGap = distToPlayerAhead - minSafePlayerGap;
+          if (playerGap <= 0.6) {
+            desiredSpeed = 0;
+          } else {
+            const closingVel = Math.max(0.1, (u.currentSpeed || 0) - playerVelAlongDir);
+            const ttcSec = playerGap / closingVel;
+            const ttcScale = THREE.MathUtils.clamp((ttcSec - 0.6) / 2.2, 0.25, 1.0);
+            const distScale = THREE.MathUtils.clamp(playerGap / 18.0, 0.0, 1.0);
+            const safeFollowSpeed = Math.max(0, playerVelAlongDir * Math.min(1.0, 0.45 + distScale * 0.55) * (playerVelAlongDir > 1 ? 1.0 : ttcScale));
+            desiredSpeed = Math.min(desiredSpeed, playerGap < 8 ? Math.min(safeFollowSpeed, playerGap * 0.72) : Math.max(safeFollowSpeed, playerVelAlongDir * 0.94));
+          }
+        }
 
-          const leaderSpeed = (leaderU?.dir || 1) === dir ? (leaderU?.currentSpeed ?? 12.5) : 0;
-          const gap = closestLeaderDz - minSafeGap;
-          const dynamicBrakeDist = Math.max(16.0, (u.currentSpeed || 12.0) * 1.45);
-          if (gap < dynamicBrakeDist && leaderSpeed < (u.baseSpeed || 18.0) * 0.85 && u.laneChangeCooldown <= 0 && !u.isWaitingAtRedLight) {
-            let curIdx = 0;
-            let bestD = Math.abs(lanes[0] - u.targetLaneX);
-            for (let li = 1; li < lanes.length; li++) {
-              const d = Math.abs(lanes[li] - u.targetLaneX);
-              if (d < bestD) { bestD = d; curIdx = li; }
-            }
-            for (let offset = 1; offset >= -1; offset -= 2) {
-              const cIdx = curIdx + offset;
-              if (cIdx < 0 || cIdx >= lanes.length) continue;
-              const candX = lanes[cIdx];
-              if (isBridgeVeh && !canCrossBridgeServiceCurb(t.position.x, candX, t.position.z)) continue;
-              if (isLaneSpotClear(candX, t.position.z + dir * 4, i, 34, dir, u.currentSpeed || 0)) {
-                u.targetLaneX = candX;
-                u.laneChangeCooldown = 5.0;
-                break;
-              }
+        // 3. Check Other Visible NPC Vehicles Ahead in Same Direction
+        let closestLeader: THREE.Group | null = null;
+        let closestLeaderDz = Infinity;
+
+        for (let j = 0; j < visibleTrafficLen; j++) {
+          const other = visibleTraffic[j];
+          if (other === t || Math.abs(other.position.y - t.position.y) >= 2.5) continue;
+          const otherU = other.userData;
+          const dz = dir * (other.position.z - t.position.z);
+          const latGap = Math.abs(t.position.x - other.position.x);
+          const targetLatGap = Math.abs((u.targetLaneX ?? t.position.x) - (otherU?.targetLaneX ?? other.position.x));
+          const combinedHalfW = halfW + (otherU?.halfW || 1.15) + 0.55;
+
+          if (dz > 0 && dz < 62 && (latGap < combinedHalfW || targetLatGap < combinedHalfW)) {
+            if (dz < closestLeaderDz) {
+              closestLeaderDz = dz;
+              closestLeader = other;
             }
           }
+        }
+
+        if (closestLeader) {
+          const leaderU = closestLeader.userData;
+          const minSafeGap = halfL + (leaderU?.halfL || 2.4) + 3.8;
+
+          if (leaderU?.isWaitingAtRedLight) {
+            u.isWaitingAtRedLight = true;
+            u.laneChangeCooldown = 4.0;
+            const distToLeader = closestLeaderDz - minSafeGap;
+            if (distToLeader <= 0.8) {
+              desiredSpeed = 0;
+              u.currentSpeed = 0;
+              t.position.z = closestLeader.position.z - dir * minSafeGap;
+            } else {
+              desiredSpeed = Math.min(desiredSpeed, Math.max(0, distToLeader * 0.48));
+            }
+          } else {
+            u.isWaitingAtRedLight = false;
+            if (
+              u.laneChangeCooldown <= 0 &&
+              (u.currentSpeed || 0) >= 3.2 &&
+              closestLeaderDz > minSafeGap + 4.5 &&
+              !(u.isRivalBus && (u.waitTimer || 0) > 0)
+            ) {
+              let currLaneIdx = 0;
+              let bestLaneDiff = Math.abs(lanes[0] - u.targetLaneX);
+              for (let li = 1; li < lanes.length; li++) {
+                const ld = Math.abs(lanes[li] - u.targetLaneX);
+                if (ld < bestLaneDiff) {
+                  bestLaneDiff = ld;
+                  currLaneIdx = li;
+                }
+              }
+              for (let offset = 1; offset >= -1; offset -= 2) {
+                const cIdx = currLaneIdx + offset;
+                if (cIdx < 0 || cIdx >= lanes.length) continue;
+                const targetCandX = lanes[cIdx];
+                if (isBridgeVeh && !canCrossBridgeServiceCurb(t.position.x, targetCandX, t.position.z)) continue;
+                if (isLaneSpotClear(targetCandX, t.position.z + dir * 2, t, 26, dir, u.currentSpeed || 0)) {
+                  u.targetLaneX = targetCandX;
+                  u.laneChangeCooldown = 4.8 + (i % 3) * 0.6;
+                  break;
+                }
+              }
+            }
+
+            const leaderSpeed = (leaderU?.dir || 1) === dir ? (leaderU?.currentSpeed ?? 12.5) : 0;
+            const gap = closestLeaderDz - minSafeGap;
+            const dynamicBrakeDist = Math.max(16.0, (u.currentSpeed || 12.0) * 1.45);
+            if (gap < dynamicBrakeDist && leaderSpeed < (u.baseSpeed || 18.0) * 0.85 && u.laneChangeCooldown <= 0 && !u.isWaitingAtRedLight) {
+              let curIdx = 0;
+              let bestD = Math.abs(lanes[0] - u.targetLaneX);
+              for (let li = 1; li < lanes.length; li++) {
+                const d = Math.abs(lanes[li] - u.targetLaneX);
+                if (d < bestD) { bestD = d; curIdx = li; }
+              }
+              for (let offset = 1; offset >= -1; offset -= 2) {
+                const cIdx = curIdx + offset;
+                if (cIdx < 0 || cIdx >= lanes.length) continue;
+                const candX = lanes[cIdx];
+                if (isBridgeVeh && !canCrossBridgeServiceCurb(t.position.x, candX, t.position.z)) continue;
+                if (isLaneSpotClear(candX, t.position.z + dir * 4, t, 34, dir, u.currentSpeed || 0)) {
+                  u.targetLaneX = candX;
+                  u.laneChangeCooldown = 5.0;
+                  break;
+                }
+              }
+            }
           if (gap <= 0.6) {
             desiredSpeed = 0;
           } else if (gap < dynamicBrakeDist) {
@@ -32541,17 +32688,15 @@ export class ThreeDrivingEngine {
       }
     };
 
-    // 15b. Pairwise Solid NPC-vs-NPC Anti-Phasing Separation Pass
-    for (let i = 0; i < this.trafficMeshes.length; i++) {
-      const a = this.trafficMeshes[i];
-      if (!a.visible) continue;
+    // 15b. Pairwise Solid NPC-vs-NPC Anti-Phasing Separation Pass (Visible Only)
+    for (let vi = 0; vi < visibleTrafficLen; vi++) {
+      const a = visibleTraffic[vi];
       const ua = a.userData;
       const aHalfW = ua?.halfW || 1.15;
       const aHalfL = ua?.halfL || 2.4;
 
-      for (let j = i + 1; j < this.trafficMeshes.length; j++) {
-        const b = this.trafficMeshes[j];
-        if (!b.visible) continue;
+      for (let vj = vi + 1; vj < visibleTrafficLen; vj++) {
+        const b = visibleTraffic[vj];
         if (Math.abs(a.position.y - b.position.y) >= 2.5) continue;
         const dz = a.position.z - b.position.z;
         if (Math.abs(dz) > 12) continue;
@@ -32586,10 +32731,9 @@ export class ThreeDrivingEngine {
       }
     }
 
-    // 15c. Solid Player-vs-NPC Anti-Phasing Collision Resolution (direction-safe, never disappears or teleports!)
-    for (let i = 0; i < this.trafficMeshes.length; i++) {
-      const npc = this.trafficMeshes[i];
-      if (!npc.visible) continue;
+    // 15c. Solid Player-vs-NPC Anti-Phasing Collision Resolution (Visible Only, direction-safe)
+    for (let vi = 0; vi < visibleTrafficLen; vi++) {
+      const npc = visibleTraffic[vi];
       if (Math.abs((this.busRoot.position.y - 0.85) - npc.position.y) >= 3.0) continue;
       const un = npc.userData;
       const npcHalfW = un?.halfW || 1.15;
@@ -33007,8 +33151,8 @@ export class ThreeDrivingEngine {
     this.miniMapCamera.up.set(0, 0, 1);
     this.miniMapCamera.lookAt(this.busRoot.position.x, 0, this.busRoot.position.z);
 
-    // 17. THROTTLED OFFSCREEN REAR-VIEW MIRROR PASS (Isolated non-MSAA RenderTarget prevents GPU pipeline stalls)
-    const mirrorMod = 60;
+    // 17. THROTTLED ASYNC OFFSCREEN REAR-VIEW MIRROR PASS (WebGL2 PBO + FenceSync prevents GPU pipeline stalls)
+    const mirrorMod = 120;
     this.mirrorRenderTick = (this.mirrorRenderTick + 1) % mirrorMod;
     const isMirrorCameraActive =
       params.cameraMode !== 'TOP_DOWN' &&
@@ -33035,24 +33179,100 @@ export class ThreeDrivingEngine {
       this.rearMirrorCanvas.offsetParent !== null &&
       this.rearMirrorCanvas.clientWidth > 0
     ) {
+      const rmW = 144;
+      const rmH = 44;
+      const gl = this.renderer.getContext();
+      const isWebGL2 =
+        typeof WebGL2RenderingContext !== 'undefined' &&
+        gl instanceof WebGL2RenderingContext &&
+        !this.rearMirrorPboFailed;
+
+      const flushMirrorPixels = () => {
+        if (!this.rearMirrorPixelBuf || !this.rearMirrorScratchCtx || !this.rearMirrorImageData || !this.rearMirrorScratchCanvas || !this.rearMirrorCanvas) {
+          return;
+        }
+        const src = this.rearMirrorPixelBuf;
+        const dst = this.rearMirrorImageData.data;
+        let lut = this._rearMirrorSrgbLut;
+        if (!lut) {
+          lut = new Uint8Array(256);
+          for (let li = 0; li < 256; li++) {
+            lut[li] = Math.min(255, Math.round(Math.pow(li / 255, 1 / 2.2) * 255 * 1.15));
+          }
+          this._rearMirrorSrgbLut = lut;
+        }
+        for (let y = 0; y < rmH; y++) {
+          const srcRowOffset = y * rmW * 4;
+          const dstRowOffset = (rmH - 1 - y) * rmW * 4;
+          for (let x = 0; x < rmW; x++) {
+            const sIdx = srcRowOffset + x * 4;
+            const dIdx = dstRowOffset + (rmW - 1 - x) * 4;
+            dst[dIdx] = lut[src[sIdx]];
+            dst[dIdx + 1] = lut[src[sIdx + 1]];
+            dst[dIdx + 2] = lut[src[sIdx + 2]];
+            dst[dIdx + 3] = 255;
+          }
+        }
+        this.rearMirrorScratchCtx.putImageData(this.rearMirrorImageData, 0, 0);
+        const ctxRear = this.rearMirrorCtx || this.rearMirrorCanvas.getContext('2d');
+        if (ctxRear && this.rearMirrorCanvas.width > 0 && this.rearMirrorCanvas.height > 0) {
+          this.rearMirrorCtx = ctxRear;
+          ctxRear.drawImage(
+            this.rearMirrorScratchCanvas,
+            0,
+            0,
+            this.rearMirrorCanvas.width,
+            this.rearMirrorCanvas.height
+          );
+        }
+      };
+
+      // Harvest completed async WebGL2 PBO readback without stalling CPU/GPU pipeline
+      if (isWebGL2 && this.rearMirrorPboPending && this.rearMirrorPboSync && this.rearMirrorPbo && this.rearMirrorPixelBuf) {
+        try {
+          const status = gl.clientWaitSync(this.rearMirrorPboSync, 0, 0);
+          if (status === gl.ALREADY_SIGNALED || status === gl.CONDITION_SATISFIED) {
+            gl.deleteSync(this.rearMirrorPboSync);
+            this.rearMirrorPboSync = null;
+            this.rearMirrorPboPending = false;
+            gl.bindBuffer(gl.PIXEL_PACK_BUFFER, this.rearMirrorPbo);
+            gl.getBufferSubData(gl.PIXEL_PACK_BUFFER, 0, this.rearMirrorPixelBuf);
+            gl.bindBuffer(gl.PIXEL_PACK_BUFFER, null);
+            flushMirrorPixels();
+          } else if (status === gl.WAIT_FAILED) {
+            gl.deleteSync(this.rearMirrorPboSync);
+            this.rearMirrorPboSync = null;
+            this.rearMirrorPboPending = false;
+          }
+        } catch {
+          try {
+            gl.bindBuffer(gl.PIXEL_PACK_BUFFER, null);
+          } catch {}
+          this.rearMirrorPboSync = null;
+          this.rearMirrorPboPending = false;
+          this.rearMirrorPboFailed = true;
+        }
+      }
+
       const presetMirrorCadence =
         this.graphicsQuality === 'ULTRA_60FPS'
-          ? 2
+          ? 6
           : this.graphicsQuality === 'HIGH_45FPS'
-            ? 4
-            : 8;
+            ? 10
+            : 14;
       const baseCadence = this.isRealAndroid
-        ? Math.max(16, presetMirrorCadence + 8)
-        : this.isAndroid || this.isSoftwareGl
-          ? Math.max(8, presetMirrorCadence + 2)
-          : presetMirrorCadence;
-      const speedCadence = Math.abs(speedKmH) < 1.0 ? Math.max(12, baseCadence * 2) : baseCadence;
-      const rearCadence = Math.min(30, speedCadence + this.rearMirrorSlowStrikeCount * 3);
-      if (this.mirrorRenderTick % rearCadence === 0) {
-        const rmW = 192;
-        const rmH = 58;
+        ? Math.max(18, presetMirrorCadence + 8)
+        : this.isAndroid
+          ? Math.max(12, presetMirrorCadence + 4)
+          : isWebGL2
+            ? presetMirrorCadence
+            : Math.max(12, presetMirrorCadence + 4);
+      const speedCadence = Math.abs(speedKmH) < 1.0 ? Math.max(18, baseCadence * 2) : baseCadence;
+      const rearCadence = Math.min(40, speedCadence + this.rearMirrorSlowStrikeCount * 4);
 
-        if (!this.rearMirrorTarget) {
+      if (!this.rearMirrorPboPending && this.mirrorRenderTick % rearCadence === 0) {
+        if (!this.rearMirrorTarget || this.rearMirrorPboW !== rmW || this.rearMirrorPboH !== rmH) {
+          this.disposeRearMirrorResources();
           this.rearMirrorTarget = new THREE.WebGLRenderTarget(rmW, rmH, {
             minFilter: THREE.LinearFilter,
             magFilter: THREE.LinearFilter,
@@ -33070,6 +33290,8 @@ export class ThreeDrivingEngine {
           this.rearMirrorImageData = this.rearMirrorScratchCtx
             ? this.rearMirrorScratchCtx.createImageData(rmW, rmH)
             : null;
+          this.rearMirrorPboW = rmW;
+          this.rearMirrorPboH = rmH;
         }
 
         const rearCamY = isKekeVehicle ? 1.78 : isCompactVehicle ? 1.72 : 2.92;
@@ -33090,79 +33312,75 @@ export class ThreeDrivingEngine {
         const prevTarget = this.renderer.getRenderTarget();
         const prevToneMapping = this.renderer.toneMapping;
         const prevBusVisible = this.busBody.visible;
+        const prevShadowsEnabled = this.renderer.shadowMap.enabled;
+        const prevMirrorFar = this.rearMirrorCamera.far;
         try {
           this.busBody.visible = false;
           this.renderer.toneMapping = THREE.NoToneMapping;
+          this.renderer.shadowMap.enabled = false;
+          if (prevMirrorFar > 90) {
+            this.rearMirrorCamera.far = 90;
+            this.rearMirrorCamera.updateProjectionMatrix();
+          }
           this.renderer.setRenderTarget(this.rearMirrorTarget);
           this.renderer.clear();
           this.renderer.render(this.scene, this.rearMirrorCamera);
           this.busBody.visible = prevBusVisible;
           this.renderer.toneMapping = prevToneMapping;
-
-          if (this.rearMirrorPixelBuf && this.rearMirrorScratchCtx && this.rearMirrorImageData && this.rearMirrorScratchCanvas) {
-            this.renderer.readRenderTargetPixels(this.rearMirrorTarget, 0, 0, rmW, rmH, this.rearMirrorPixelBuf);
-            const src = this.rearMirrorPixelBuf;
-            const dst = this.rearMirrorImageData.data;
-            let lut = (this as any)._rearMirrorSrgbLut as Uint8Array | undefined;
-            if (!lut) {
-              lut = new Uint8Array(256);
-              for (let i = 0; i < 256; i++) {
-                lut[i] = Math.min(255, Math.round(Math.pow(i / 255, 1 / 2.2) * 255 * 1.15));
-              }
-              (this as any)._rearMirrorSrgbLut = lut;
-            }
-            for (let y = 0; y < rmH; y++) {
-              const srcRowOffset = y * rmW * 4;
-              const dstRowOffset = (rmH - 1 - y) * rmW * 4;
-              for (let x = 0; x < rmW; x++) {
-                const sIdx = srcRowOffset + x * 4;
-                const dIdx = dstRowOffset + (rmW - 1 - x) * 4;
-                dst[dIdx] = lut[src[sIdx]];
-                dst[dIdx + 1] = lut[src[sIdx + 1]];
-                dst[dIdx + 2] = lut[src[sIdx + 2]];
-                dst[dIdx + 3] = 255;
-              }
-            }
-            this.rearMirrorScratchCtx.putImageData(this.rearMirrorImageData, 0, 0);
-            const ctxRear = this.rearMirrorCtx || this.rearMirrorCanvas.getContext('2d');
-            if (ctxRear && this.rearMirrorCanvas.width > 0 && this.rearMirrorCanvas.height > 0) {
-              this.rearMirrorCtx = ctxRear;
-              ctxRear.drawImage(
-                this.rearMirrorScratchCanvas,
-                0,
-                0,
-                this.rearMirrorCanvas.width,
-                this.rearMirrorCanvas.height
-              );
-            }
+          this.renderer.shadowMap.enabled = prevShadowsEnabled;
+          if (prevMirrorFar > 90) {
+            this.rearMirrorCamera.far = prevMirrorFar;
+            this.rearMirrorCamera.updateProjectionMatrix();
           }
+
+          if (isWebGL2 && this.rearMirrorPixelBuf) {
+            if (!this.rearMirrorPbo) {
+              this.rearMirrorPbo = gl.createBuffer();
+              if (this.rearMirrorPbo) {
+                gl.bindBuffer(gl.PIXEL_PACK_BUFFER, this.rearMirrorPbo);
+                gl.bufferData(gl.PIXEL_PACK_BUFFER, rmW * rmH * 4, gl.STREAM_READ);
+                gl.bindBuffer(gl.PIXEL_PACK_BUFFER, null);
+              }
+            }
+            if (this.rearMirrorPbo) {
+              gl.bindBuffer(gl.PIXEL_PACK_BUFFER, this.rearMirrorPbo);
+              gl.readPixels(0, 0, rmW, rmH, gl.RGBA, gl.UNSIGNED_BYTE, 0);
+              gl.bindBuffer(gl.PIXEL_PACK_BUFFER, null);
+              this.rearMirrorPboSync = gl.fenceSync(gl.SYNC_GPU_COMMANDS_COMPLETE, 0);
+              gl.flush();
+              this.rearMirrorPboPending = Boolean(this.rearMirrorPboSync);
+            }
+          } else if (this.rearMirrorPixelBuf) {
+            this.renderer.readRenderTargetPixels(this.rearMirrorTarget, 0, 0, rmW, rmH, this.rearMirrorPixelBuf);
+            flushMirrorPixels();
+          }
+
           this.renderer.setRenderTarget(prevTarget);
           this.renderer.setViewport(0, 0, fullW, fullH);
           const readElapsed = performance.now() - tReadStart;
-          if (readElapsed > 24) {
+          const strikeLimit = isWebGL2 ? 5 : 2;
+          const slowThresholdMs = isWebGL2 ? 14 : 10;
+          if (readElapsed > slowThresholdMs) {
             this.rearMirrorSlowStrikeCount++;
-            if (this.rearMirrorSlowStrikeCount >= 6) {
+            if (this.rearMirrorSlowStrikeCount >= strikeLimit) {
               this.rearMirrorReadbackDisabled = true;
-              try {
-                this.rearMirrorTarget?.dispose();
-              } catch {}
-              this.rearMirrorTarget = null;
-              this.rearMirrorPixelBuf = null;
+              this.disposeRearMirrorResources();
             }
-          } else if (readElapsed <= 18 && this.rearMirrorSlowStrikeCount > 0) {
+          } else if (readElapsed <= 8 && this.rearMirrorSlowStrikeCount > 0) {
             this.rearMirrorSlowStrikeCount--;
           }
         } catch {
           this.busBody.visible = prevBusVisible;
           this.renderer.toneMapping = prevToneMapping;
+          this.renderer.shadowMap.enabled = prevShadowsEnabled;
+          if (prevMirrorFar > 90) {
+            this.rearMirrorCamera.far = prevMirrorFar;
+            this.rearMirrorCamera.updateProjectionMatrix();
+          }
           this.rearMirrorSlowStrikeCount++;
-          if (this.rearMirrorSlowStrikeCount >= 6) {
+          if (this.rearMirrorSlowStrikeCount >= 3) {
             this.rearMirrorReadbackDisabled = true;
-            try {
-              this.rearMirrorTarget?.dispose();
-            } catch {}
-            this.rearMirrorTarget = null;
-            this.rearMirrorPixelBuf = null;
+            this.disposeRearMirrorResources();
           }
           try {
             this.renderer.setRenderTarget(prevTarget);
@@ -39709,18 +39927,9 @@ export class ThreeDrivingEngine {
     this.rightMirrorCtx = null;
     this.miniMapCanvas = null;
     this.miniMapCtx = null;
-    try {
-      this.rearMirrorTarget?.dispose();
-      if (this.rearMirrorScratchCanvas) {
-        this.rearMirrorScratchCanvas.width = 0;
-        this.rearMirrorScratchCanvas.height = 0;
-      }
-    } catch {}
-    this.rearMirrorTarget = null;
-    this.rearMirrorPixelBuf = null;
-    this.rearMirrorScratchCanvas = null;
-    this.rearMirrorScratchCtx = null;
-    this.rearMirrorImageData = null;
+    this.disposeRearMirrorResources();
+    this._visibleTrafficScratch = [];
+    this._liveJunctionMap.clear();
     for (const p of this.gasStationPylons) {
       try {
         p.tex.dispose();

@@ -64,7 +64,7 @@ export function getDefaultGraphicsQuality(): GraphicsQualityPreset {
       return 'MEDIUM_30FPS';
     }
   }
-  return 'HIGH_45FPS';
+  return 'ULTRA_60FPS';
 }
 
 export function getStoredGraphicsQuality(): GraphicsQualityPreset {

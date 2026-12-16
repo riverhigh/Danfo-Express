@@ -1,6 +1,6 @@
 import React, { useEffect, useRef, useState, useCallback } from 'react';
 import * as THREE from 'three';
-import { ThreeDrivingEngine } from '../game/three/ThreeDrivingEngine';
+import { ThreeDrivingEngine, SceneUpdateParams } from '../game/three/ThreeDrivingEngine';
 import { StreetNavigationTelemetry } from '../game/three/RoadManager';
 import { SmallStreetSpotKind, RoadTier, getRoadTierAt, getSmallStreetStatus } from '../game/three/smallStreets';
 import { evaluateBillboardCampaignsForDay } from '../game/billboards';
@@ -1133,6 +1133,12 @@ export const ThreeDrivingSimulator: React.FC<ThreeDrivingSimulatorProps> = ({
   const engineRef = useRef<ThreeDrivingEngine | null>(null);
   const miniMapCanvasRef = useRef<HTMLCanvasElement | null>(null);
   const rearMirrorCanvasRef = useRef<HTMLCanvasElement | null>(null);
+  const activePassengerDestUidsScratchRef = useRef<string[]>([]);
+  const outDrivePickupScratchRef = useRef<{ x: number; z: number; riderCount?: number; status?: 'PICKING_UP' | 'EN_ROUTE' }>({
+    x: 0,
+    z: 0,
+  });
+  const sceneUpdateParamsScratchRef = useRef<SceneUpdateParams>({} as SceneUpdateParams);
   const [webglInitError, setWebglInitError] = useState<string | null>(null);
   const [engineRetryNonce, setEngineRetryNonce] = useState<number>(0);
   const [isEngineReady, setIsEngineReady] = useState<boolean>(false);
@@ -6691,6 +6697,7 @@ export const ThreeDrivingSimulator: React.FC<ThreeDrivingSimulatorProps> = ({
     let isUnmounted = false;
     let lastTime = performance.now();
     let telemetryAcc = 0;
+    let zoneCheckAcc = 0.15;
     let boardingTimer = 0;
     let reverseBeepTimer = 0;
     const isAndroidDevice = typeof navigator !== 'undefined' && /Android/i.test(navigator.userAgent);
@@ -6706,24 +6713,29 @@ export const ThreeDrivingSimulator: React.FC<ThreeDrivingSimulatorProps> = ({
         animId = requestAnimationFrame(loop);
         return;
       }
-      const targetFps = (GRAPHICS_QUALITY_PRESETS[graphicsQualityRef.current] || GRAPHICS_QUALITY_PRESETS.MEDIUM_30FPS).targetFps;
-      const frameBudgetMs = targetFps > 0 ? 1000 / targetFps : 1000 / 60;
-      if (nextRenderDueMs === 0 || Math.abs(currTime - nextRenderDueMs) > 250) {
-        nextRenderDueMs = currTime;
-      }
-      if (currTime + 2.0 < nextRenderDueMs) {
-        animId = requestAnimationFrame(loop);
-        return;
-      }
-      nextRenderDueMs += frameBudgetMs;
-      if (currTime - nextRenderDueMs > frameBudgetMs * 2) {
-        nextRenderDueMs = currTime + frameBudgetMs;
+      const targetFps = (GRAPHICS_QUALITY_PRESETS[graphicsQualityRef.current] || GRAPHICS_QUALITY_PRESETS.ULTRA_60FPS).targetFps;
+      if (targetFps > 0 && targetFps < 55) {
+        const frameBudgetMs = 1000 / targetFps;
+        if (nextRenderDueMs === 0 || Math.abs(currTime - nextRenderDueMs) > 250) {
+          nextRenderDueMs = currTime;
+        }
+        if (currTime + 0.75 < nextRenderDueMs) {
+          animId = requestAnimationFrame(loop);
+          return;
+        }
+        nextRenderDueMs += frameBudgetMs;
+        if (currTime - nextRenderDueMs > frameBudgetMs * 2) {
+          nextRenderDueMs = currTime + frameBudgetMs;
+        }
+      } else {
+        nextRenderDueMs = 0;
       }
       try {
       const rawDt = (currTime - lastTime) / 1000;
       const dt = Number.isFinite(rawDt) && rawDt > 0 ? Math.min(rawDt, 0.09) : 0.016;
       lastTime = currTime;
       telemetryAcc += dt;
+      zoneCheckAcc += dt;
       if (collisionDamageCooldownRef.current > 0) {
         collisionDamageCooldownRef.current = Math.max(0, collisionDamageCooldownRef.current - dt);
       }
@@ -7340,11 +7352,13 @@ export const ThreeDrivingSimulator: React.FC<ThreeDrivingSimulatorProps> = ({
         }
       }
 
-      // 3. PHYSICAL DRIVE-IN PARKING BAY DETECTION (Drive into forecourt/compound/dealership and slow down)
-      const boxGasZone = engineRef.current ? engineRef.current.getIntersectingGasStationZone() : null;
-      const boxMechZone = engineRef.current ? engineRef.current.getIntersectingMechanicCompoundZone() : null;
-      const boxDealerZone = engineRef.current ? engineRef.current.getIntersectingDealershipZone() : null;
-      const isCompletelyParked = sim.speed < 2.2;
+      // 3. PHYSICAL DRIVE-IN PARKING & PROXIMITY BAY DETECTION (Throttled to ~8.3Hz cleanly)
+      if (zoneCheckAcc >= 0.12) {
+        zoneCheckAcc = 0;
+        const boxGasZone = engineRef.current ? engineRef.current.getIntersectingGasStationZone() : null;
+        const boxMechZone = engineRef.current ? engineRef.current.getIntersectingMechanicCompoundZone() : null;
+        const boxDealerZone = engineRef.current ? engineRef.current.getIntersectingDealershipZone() : null;
+        const isCompletelyParked = sim.speed < 2.2;
 
       if (boxGasZone && isCompletelyParked && !sim.isSteppedDown) {
         if (!parkedBayRef.current || parkedBayRef.current.id !== boxGasZone.id) {
@@ -8226,6 +8240,7 @@ export const ThreeDrivingSimulator: React.FC<ThreeDrivingSimulatorProps> = ({
       } else if (activePoliceCompoundRef.current) {
         activePoliceCompoundRef.current = null;
         setActivePoliceCompound(null);
+      }
       }
 
       // Reverse Safety Beep & Mechanical Engine Sound (Only beeps while reversing, not while sitting stationary)
@@ -9983,82 +9998,89 @@ export const ThreeDrivingSimulator: React.FC<ThreeDrivingSimulatorProps> = ({
 
       if (engineRef.current) {
         try {
-          engineRef.current.update(
-            {
-              speedKmH: sim.speed,
-              steeringWheelAngleDeg: sim.steeringAngle,
-              laneOffsetMeters: sim.laneOffset,
-              headingYaw: sim.headingYaw,
-              walkThirdPerson: walkCameraModeRef.current !== 'EYES',
-              walkCameraMode: walkCameraModeRef.current,
-              playerGender,
-              equippedOutfitId: previewOutfitIdRef.current || equippedOutfitId,
-              angstyStopUids: angstyStopUidsRef.current,
-              gear: inp.gear,
-              isBraking: inp.brake,
-              cameraMode: cameraModeRef.current,
-              cameraLookYaw: lookRef.current.yaw,
-              cameraLookPitch: lookRef.current.pitch,
-              turnSignal: inp.turnSignal,
-              hazardLights: inp.hazardLights,
-              wipersActive: inp.wipersActive,
-              isEngineRunning: inp.isEngineRunning,
-              isCranking: performance.now() < crankUntilRef.current,
-              upgrades: sim.busUpgrades,
-              isNightTrip: currentGameState.isNightTrip,
-              roadDistanceTraveled: sim.distanceTraveled,
-              fuelPercent: Math.round(sim.fuel),
-              vehicleHealth: Math.round(sim.health),
-              hasBootCargo: hasPassengerBootCargo,
-              throttle: inp.gas ? 1.0 : 0.0,
-              doorState: sim.doorState,
-              bootState: bootStateRef.current,
-              hasConductor: currentGameState.conductor.hasConductor,
-              isSteppedDown: sim.isSteppedDown,
-              junctions: currentGameState.junctions || [],
-              activeJunctionIndex: sim.activeJunctionIndex,
-              isBoardingPassengers: sim.isBoarding,
-              activeDelivery: currentGameState.activeDelivery,
-              walkMoveX: walkJoyRef.current.x,
-              walkMoveZ: walkJoyRef.current.y,
-              walkSprint: activeWalkSprint,
-              walkSpeedMultiplier:
-                1 + (Math.max(0, Math.min(100, currentGameState.fitnessStats?.speed ?? 15) - 15) / 85) * 0.55,
-              passengerCount: passengersCountRef.current,
-              isDashHidden: isDashHiddenRef.current,
-              activePassengerDestUids: (currentGameState.bus.passengers || [])
-                .map((p) => p.destinationUid)
-                .filter((u): u is string => Boolean(u)),
-              tutorialSafehouseZ: currentGameState.tutorialSafehouse?.active
-                ? currentGameState.tutorialSafehouse.targetMeters
-                : null,
-              homeTierIndex: homeTierIndexRef.current,
-              unlockedHouses: unlockedHousesRef.current,
-              isPouringJerrycan: isPouringJerrycanRef.current,
-              isStoryMode: Boolean(currentGameState.tutorialSafehouse?.active),
-              rushHourMode: computeRushHourMode(worldMinutesRef.current),
-              worldMinutes: worldMinutesRef.current,
-              dayNumber: currentGameState.dayNumber || 1,
-              activeGpsTarget: useDanfoStore.getState().activeGpsTarget,
-              activeOutDrivePickup: activeOutDriveJobRef.current
-                ? {
-                    x: activeOutDriveJobRef.current.pickupX ?? 0,
-                    z: activeOutDriveJobRef.current.pickupZ ?? 0,
-                    riderCount: activeOutDriveJobRef.current.riderCount ?? 1,
-                    status: activeOutDriveJobRef.current.status,
-                  }
-                : null,
-              isRaining: weatherStateRef.current.isRaining,
-              rainIntensity: weatherStateRef.current.rainIntensity,
-              coopActive: Boolean(coopLoopState.active),
-              coopRole: coopLoopState.role,
-              coopConductorSpot: myCoopLoopCrew?.conductorSpot ?? 'DOORWAY',
-              coopPassengers: myCoopLoopCrew?.passengers ?? [],
-              coopAisleCargoCleared: myCoopLoopCrew?.aisleCargoCleared ?? true,
-              coopNurtwAlertActive: Boolean(myCoopLoopCrew?.nurtwAlertActive),
-            },
-            dt
-          );
+          const destUidsScratch = activePassengerDestUidsScratchRef.current;
+          destUidsScratch.length = 0;
+          const paxList = currentGameState.bus.passengers;
+          if (paxList && paxList.length > 0) {
+            for (let pi = 0; pi < paxList.length; pi++) {
+              const duid = paxList[pi].destinationUid;
+              if (duid) destUidsScratch.push(duid);
+            }
+          }
+          const odJob = activeOutDriveJobRef.current;
+          let odPickup: typeof outDrivePickupScratchRef.current | null = null;
+          if (odJob) {
+            odPickup = outDrivePickupScratchRef.current;
+            odPickup.x = odJob.pickupX ?? 0;
+            odPickup.z = odJob.pickupZ ?? 0;
+            odPickup.riderCount = odJob.riderCount ?? 1;
+            odPickup.status = odJob.status;
+          }
+          const suParams = sceneUpdateParamsScratchRef.current;
+          suParams.speedKmH = sim.speed;
+          suParams.steeringWheelAngleDeg = sim.steeringAngle;
+          suParams.laneOffsetMeters = sim.laneOffset;
+          suParams.headingYaw = sim.headingYaw;
+          suParams.walkThirdPerson = walkCameraModeRef.current !== 'EYES';
+          suParams.walkCameraMode = walkCameraModeRef.current;
+          suParams.playerGender = playerGender;
+          suParams.equippedOutfitId = previewOutfitIdRef.current || equippedOutfitId;
+          suParams.angstyStopUids = angstyStopUidsRef.current;
+          suParams.gear = inp.gear;
+          suParams.isBraking = inp.brake;
+          suParams.cameraMode = cameraModeRef.current;
+          suParams.cameraLookYaw = lookRef.current.yaw;
+          suParams.cameraLookPitch = lookRef.current.pitch;
+          suParams.turnSignal = inp.turnSignal;
+          suParams.hazardLights = inp.hazardLights;
+          suParams.wipersActive = inp.wipersActive;
+          suParams.isEngineRunning = inp.isEngineRunning;
+          suParams.isCranking = performance.now() < crankUntilRef.current;
+          suParams.upgrades = sim.busUpgrades;
+          suParams.isNightTrip = currentGameState.isNightTrip;
+          suParams.roadDistanceTraveled = sim.distanceTraveled;
+          suParams.fuelPercent = Math.round(sim.fuel);
+          suParams.vehicleHealth = Math.round(sim.health);
+          suParams.hasBootCargo = hasPassengerBootCargo;
+          suParams.throttle = inp.gas ? 1.0 : 0.0;
+          suParams.doorState = sim.doorState;
+          suParams.bootState = bootStateRef.current;
+          suParams.hasConductor = currentGameState.conductor.hasConductor;
+          suParams.isSteppedDown = sim.isSteppedDown;
+          suParams.junctions = currentGameState.junctions || [];
+          suParams.activeJunctionIndex = sim.activeJunctionIndex;
+          suParams.isBoardingPassengers = sim.isBoarding;
+          suParams.activeDelivery = currentGameState.activeDelivery;
+          suParams.walkMoveX = walkJoyRef.current.x;
+          suParams.walkMoveZ = walkJoyRef.current.y;
+          suParams.walkSprint = activeWalkSprint;
+          suParams.walkSpeedMultiplier =
+            1 + (Math.max(0, Math.min(100, currentGameState.fitnessStats?.speed ?? 15) - 15) / 85) * 0.55;
+          suParams.passengerCount = passengersCountRef.current;
+          suParams.isDashHidden = isDashHiddenRef.current;
+          suParams.activePassengerDestUids = destUidsScratch;
+          suParams.tutorialSafehouseZ = currentGameState.tutorialSafehouse?.active
+            ? currentGameState.tutorialSafehouse.targetMeters
+            : null;
+          suParams.homeTierIndex = homeTierIndexRef.current;
+          suParams.unlockedHouses = unlockedHousesRef.current;
+          suParams.isPouringJerrycan = isPouringJerrycanRef.current;
+          suParams.isStoryMode = Boolean(currentGameState.tutorialSafehouse?.active);
+          suParams.rushHourMode = computeRushHourMode(worldMinutesRef.current);
+          suParams.worldMinutes = worldMinutesRef.current;
+          suParams.dayNumber = currentGameState.dayNumber || 1;
+          suParams.activeGpsTarget = useDanfoStore.getState().activeGpsTarget;
+          suParams.activeOutDrivePickup = odPickup;
+          suParams.isRaining = weatherStateRef.current.isRaining;
+          suParams.rainIntensity = weatherStateRef.current.rainIntensity;
+          suParams.coopActive = Boolean(coopLoopState.active);
+          suParams.coopRole = coopLoopState.role;
+          suParams.coopConductorSpot = myCoopLoopCrew?.conductorSpot ?? 'DOORWAY';
+          suParams.coopPassengers = myCoopLoopCrew?.passengers ?? [];
+          suParams.coopAisleCargoCleared = myCoopLoopCrew?.aisleCargoCleared ?? true;
+          suParams.coopNurtwAlertActive = Boolean(myCoopLoopCrew?.nurtwAlertActive);
+
+          engineRef.current.update(suParams, dt);
 
           // Driver & Conductor Co-Op Simulation & Socket Sync
           if (coopLoopState.active && coopLoopState.snapshot?.matchStatus === 'ACTIVE') {
