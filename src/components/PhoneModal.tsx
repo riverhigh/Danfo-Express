@@ -314,6 +314,9 @@ interface PhoneModalProps {
   onWithdrawFleetWallet?: (amount: number) => void;
   onOpenMyAdsCustomer?: () => void;
   ownedMjiDroneId?: string | null;
+  droneBatteryPercent?: number;
+  onUpdateDroneBattery?: (nextPct: number) => void;
+  onChargeDroneBattery?: () => { ok: boolean; msg: string };
   phoneModel?: 'BONKIA_3310' | 'EYEFON_15';
   onBuyEyefon15?: () => { ok: boolean; msg: string };
   onBuyMjiDrone?: (droneId: string, priceNaira: number) => { ok: boolean; msg: string };
@@ -869,6 +872,9 @@ export const PhoneModal: React.FC<PhoneModalProps> = ({
   onWithdrawFleetWallet,
   onOpenMyAdsCustomer,
   ownedMjiDroneId = null,
+  droneBatteryPercent = 100,
+  onUpdateDroneBattery,
+  onChargeDroneBattery,
   phoneModel = 'BONKIA_3310',
   onBuyEyefon15,
   onBuyMjiDrone,
