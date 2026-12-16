@@ -118,6 +118,7 @@ import { LAGOS_BANK_PROFILES, evaluateBankTransferCompliance } from '../game/exp
 import { useDanfoStore } from '../game/store/useDanfoStore';
 import { useMultiplayerStore } from '../game/multiplayer/socketClient';
 import { BillboardAdminModal } from './BillboardAdminModal';
+import { Bonkia3310Phone } from './Bonkia3310Phone';
 import type { MultiplayerCompetitionMode } from '../types/multiplayer';
 import {
   CURATED_LAGOS_GIST,
@@ -1776,6 +1777,30 @@ export const PhoneModal: React.FC<PhoneModalProps> = ({
     }
   };
 
+  if (phoneModel === 'BONKIA_3310') {
+    return (
+      <Bonkia3310Phone
+        onClose={onClose}
+        gameState={gameState}
+        playerName={playerName}
+        currentPlaceName={currentPlaceName}
+        phoneBattery={phoneBattery}
+        phoneNumber7Digit={phoneNumber7Digit}
+        mobileCarrierId={mobileCarrierId}
+        mobileDataMb={mobileDataMb}
+        readMessageIds={readMessageIds}
+        onMarkMessageRead={onMarkMessageRead}
+        danfoLoanState={danfoLoanState}
+        onAcceptDanfoOffer={onAcceptDanfoOffer}
+        onPayDanfoWeekly={onPayDanfoWeekly}
+        onBuyMobileDataBundle={onBuyMobileDataBundle}
+        onSwitchMobileCarrier={onSwitchMobileCarrier}
+        onBuyEyefon15={onBuyEyefon15}
+        addFeedMessage={addFeedMessage}
+      />
+    );
+  }
+
   return (
     <div
       onPointerDown={(e) => e.stopPropagation()}
@@ -1863,21 +1888,6 @@ export const PhoneModal: React.FC<PhoneModalProps> = ({
             </div>
           );
         })()}
-
-        {phoneModel === 'BONKIA_3310' && (
-          <div className="mx-3 mt-1 px-2.5 py-1.5 rounded-xl bg-amber-50 border border-amber-300 text-[10px] text-amber-900 flex items-center justify-between gap-2 z-40 shrink-0">
-            <span className="truncate font-bold">📟 Bonkia 3310 Starter Phone · Buy Eyefon 15 (₦400k) for full smartphone!</span>
-            {onBuyEyefon15 && (
-              <button
-                type="button"
-                onClick={() => { const r = onBuyEyefon15(); addFeedMessage(r.msg); }}
-                className="px-2 py-0.5 rounded bg-slate-900 text-amber-300 font-black text-[9px] shrink-0 cursor-pointer"
-              >
-                Buy ₦400k
-              </button>
-            )}
-          </div>
-        )}
 
         {/* Hardware Fault Strip (Battery / Charging Port / Cracked Screen) */}
         {(phoneIssues.battery || phoneIssues.chargingPort || phoneIssues.screen) && (
