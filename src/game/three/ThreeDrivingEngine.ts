@@ -243,6 +243,7 @@ export interface SceneUpdateParams {
   worldMinutes?: number;
   dayNumber?: number;
   activeGpsTarget?: { id: string; name: string; x: number; z: number } | null;
+  storyTargetCoords?: { x: number; z: number } | null;
   activeOutDrivePickup?: { x: number; z: number; riderCount?: number; status?: 'PICKING_UP' | 'EN_ROUTE' } | null;
   isRaining?: boolean;
   rainIntensity?: number;
@@ -623,6 +624,10 @@ export class ThreeDrivingEngine {
   private tutorialSafehouseOuterRing: THREE.Mesh | null = null;
   private tutorialSafehouseArrow: THREE.Group | null = null;
   private tutorialSafehouseBeam: THREE.Mesh | null = null;
+  private storyTargetBeaconGroup: THREE.Group | null = null;
+  private storyTargetBeaconRing: THREE.Mesh | null = null;
+  private storyTargetBeaconArrow: THREE.Group | null = null;
+  private storyTargetBeaconBeam: THREE.Mesh | null = null;
   private playerHouseZones: Array<{
     loc: PlayerHouseLocation;
     group: THREE.Group;
@@ -16967,6 +16972,65 @@ export class ThreeDrivingEngine {
     this.tutorialSafehouseArrow = arrowGroup;
     this.tutorialSafehouseBeam = beamOuter;
 
+    // Generic Story Objective Beacon (Amber/Gold Sky-Beam + Ground Ring + Bobbing Arrow)
+    const stGroup = new THREE.Group();
+    stGroup.visible = false;
+    const stRing = new THREE.Mesh(
+      new THREE.RingGeometry(2.6, 3.6, 32),
+      new THREE.MeshBasicMaterial({
+        color: 0xfacc15,
+        side: THREE.DoubleSide,
+        transparent: true,
+        opacity: 0.9,
+        polygonOffset: true,
+        polygonOffsetFactor: -2,
+      })
+    );
+    stRing.rotation.x = -Math.PI / 2;
+    stGroup.add(stRing);
+
+    const stBeam = new THREE.Mesh(
+      new THREE.CylinderGeometry(0.95, 1.9, 50, 16, 1, true),
+      new THREE.MeshBasicMaterial({
+        color: 0xf59e0b,
+        transparent: true,
+        opacity: 0.24,
+        side: THREE.DoubleSide,
+        depthWrite: false,
+      })
+    );
+    stBeam.position.set(0, 25, 0);
+    stGroup.add(stBeam);
+
+    const stBeamCore = new THREE.Mesh(
+      new THREE.CylinderGeometry(0.24, 0.34, 50, 10),
+      new THREE.MeshBasicMaterial({
+        color: 0xfef08a,
+        transparent: true,
+        opacity: 0.55,
+        depthWrite: false,
+      })
+    );
+    stBeamCore.position.set(0, 25, 0);
+    stGroup.add(stBeamCore);
+
+    const stArrowGroup = new THREE.Group();
+    stArrowGroup.position.set(0, 9.8, 0);
+    const stArrowMat = new THREE.MeshBasicMaterial({ color: 0xfacc15 });
+    const stShaft = new THREE.Mesh(new THREE.CylinderGeometry(0.42, 0.42, 2.2, 10), stArrowMat);
+    stShaft.position.y = 1.5;
+    const stHead = new THREE.Mesh(new THREE.ConeGeometry(1.3, 2.1, 8), stArrowMat);
+    stHead.rotation.x = Math.PI;
+    stHead.position.y = -0.35;
+    stArrowGroup.add(stShaft, stHead);
+    stGroup.add(stArrowGroup);
+
+    this.scene.add(stGroup);
+    this.storyTargetBeaconGroup = stGroup;
+    this.storyTargetBeaconRing = stRing;
+    this.storyTargetBeaconArrow = stArrowGroup;
+    this.storyTargetBeaconBeam = stBeam;
+
     // Jerrycan pouring stream mesh (shown near vehicle fuel cap during road refuel)
     const pourGeo = new THREE.CylinderGeometry(0.035, 0.02, 0.65, 8);
     const pourMat = new THREE.MeshBasicMaterial({ color: 0xfacc15, transparent: true, opacity: 0.85 });
@@ -19639,6 +19703,17 @@ export class ThreeDrivingEngine {
 
     const posLocations = [
       {
+        id: 'pos-kirikiri-sim',
+        name: 'Aunty Nkechi (SIM & POS)',
+        junctionName: 'Kirikiri Gate / Mile 2 Express',
+        z: 58,
+        x: 26.8, // Raised East sidewalk right outside Kirikiri Exit Gate
+        umbrellaColor: 0xfacc15, // NTM Telecom Yellow
+        fringeColor: 0x16a34a, // Green trim
+        themeHex: '#eab308',
+        isSimHub: true,
+      },
+      {
         id: 'pos-ikeja',
         name: 'Aunty Folake',
         junctionName: 'Ikeja Along Bus Stop',
@@ -19647,6 +19722,7 @@ export class ThreeDrivingEngine {
         umbrellaColor: 0x16a34a, // OPay Green
         fringeColor: 0xf8fafc, // White
         themeHex: '#16a34a',
+        isSimHub: false,
       },
       {
         id: 'pos-maryland',
@@ -19657,6 +19733,7 @@ export class ThreeDrivingEngine {
         umbrellaColor: 0xfacc15, // MTN Yellow
         fringeColor: 0x0284c7, // Blue
         themeHex: '#facc15',
+        isSimHub: false,
       },
       {
         id: 'pos-oshodi',
@@ -19667,6 +19744,7 @@ export class ThreeDrivingEngine {
         umbrellaColor: 0xdc2626, // Airtel Red
         fringeColor: 0xf8fafc, // White
         themeHex: '#dc2626',
+        isSimHub: false,
       },
       {
         id: 'pos-ojuelegba',
@@ -19677,6 +19755,7 @@ export class ThreeDrivingEngine {
         umbrellaColor: 0x059669, // Lagos Green
         fringeColor: 0xfacc15, // Yellow
         themeHex: '#059669',
+        isSimHub: false,
       },
     ];
 
@@ -19771,8 +19850,10 @@ export class ThreeDrivingEngine {
       signMesh.position.set(0, 0.45, -0.58);
       group.add(signMesh);
 
-      // Floating Overhead 3D Badge: "💳 AUNTY POS (₦100k MAX)"
-      const badgeTex = createSignboardTexture(`💳 ${pos.name.toUpperCase()} POS`, 'CASH OUT (MAX ₦100,000)', pos.themeHex);
+      // Floating Overhead 3D Badge: "💳 AUNTY POS (₦100k MAX)" or "📲 SIM REG & POS"
+      const badgeTex = pos.isSimHub
+        ? createSignboardTexture(`📲 ${pos.name.toUpperCase()}`, 'REGISTER SIM + BONKIA 3310', pos.themeHex)
+        : createSignboardTexture(`💳 ${pos.name.toUpperCase()} POS`, 'CASH OUT (MAX ₦100,000)', pos.themeHex);
       const badgeMesh = new THREE.Mesh(
         new THREE.BoxGeometry(0.06, 0.55, 1.8),
         new THREE.MeshStandardMaterial({ map: badgeTex, roughness: 0.3 })
@@ -31261,6 +31342,29 @@ export class ThreeDrivingEngine {
       }
     }
 
+    if (this.storyTargetBeaconGroup) {
+      const hasSafehouseTarget = typeof params.tutorialSafehouseZ === 'number' && params.tutorialSafehouseZ > 0;
+      const stCoords = !hasSafehouseTarget ? params.storyTargetCoords : null;
+      this.storyTargetBeaconGroup.visible = Boolean(stCoords);
+      if (stCoords) {
+        const surfY = this.getSurfaceHeightAt(stCoords.x, stCoords.z);
+        this.storyTargetBeaconGroup.position.set(stCoords.x, surfY + 0.06, stCoords.z);
+        const pulseT = Date.now() * 0.005;
+        if (this.storyTargetBeaconRing) {
+          const s = 1 + Math.sin(pulseT) * 0.12;
+          this.storyTargetBeaconRing.scale.set(s, s, 1);
+        }
+        if (this.storyTargetBeaconArrow) {
+          this.storyTargetBeaconArrow.position.y = 9.8 + Math.sin(pulseT * 1.4) * 1.1;
+          this.storyTargetBeaconArrow.rotation.y += dt * 2.0;
+        }
+        if (this.storyTargetBeaconBeam) {
+          const bMat = this.storyTargetBeaconBeam.material as THREE.MeshBasicMaterial;
+          bMat.opacity = 0.22 + Math.sin(pulseT) * 0.08;
+        }
+      }
+    }
+
     if (this.jerrycanPourMesh && this.busRoot) {
       if (params.isPouringJerrycan && isSteppedDown) {
         if (this.vehicleFuelCapNode) {
@@ -33088,6 +33192,8 @@ export class ThreeDrivingEngine {
         const nowSec = performance.now() * 0.005;
         const hasSafehouseTarget = typeof params.tutorialSafehouseZ === 'number' && params.tutorialSafehouseZ > 0;
         const safehouseZ = hasSafehouseTarget ? (params.tutorialSafehouseZ as number) : 0;
+        const stTarget = !hasSafehouseTarget ? params.storyTargetCoords : null;
+        const hasStoryBeacon = Boolean(stTarget && stTarget.z >= this.busRoot.position.z - 15);
         const activeJ = params.junctions?.[params.activeJunctionIndex];
         const distToStop = activeJ ? activeJ.distanceMarkerMeters - this.busRoot.position.z : 999;
 
@@ -33100,6 +33206,18 @@ export class ThreeDrivingEngine {
             targetLaneX = -12.2; // Pull left straight into the Mushin Safehouse green zone
           } else {
             targetLaneX = -10.5;
+          }
+        } else if (hasStoryBeacon && stTarget) {
+          const distToStory = stTarget.z - this.busRoot.position.z;
+          if (this.busRoot.position.z < 26 && this.busRoot.position.x > 12.5) {
+            targetLaneX = 12.5; // Guide cleanly out Kirikiri Station gate
+          } else if (distToStory < 75) {
+            // Guide smoothly to the side of the road where the story landmark sits
+            const isIslandTarget = stTarget.z >= 5600 || stTarget.x >= 45;
+            const centerRef = isIslandTarget ? 88 : 0;
+            targetLaneX = stTarget.x >= centerRef ? centerRef + 14.5 : centerRef - 14.5;
+          } else {
+            targetLaneX = stTarget.x >= 45 ? 76.0 : 12.0;
           }
         } else if (this.busRoot.position.z < 36) {
           targetLaneX = -10.5;
@@ -33117,8 +33235,10 @@ export class ThreeDrivingEngine {
           const worldZ = startZ + 4.8 + i * 2.9;
           const curvedX = THREE.MathUtils.lerp(startX, targetLaneX, Math.min(1, t * 1.15));
           chev.position.set(curvedX, 0.095, worldZ);
-          chev.scale.setScalar(hasSafehouseTarget ? 1.55 : 1.0);
+          chev.scale.setScalar(hasSafehouseTarget || hasStoryBeacon ? 1.55 : 1.0);
           if (hasSafehouseTarget && worldZ > safehouseZ + 2) {
+            chev.visible = false;
+          } else if (hasStoryBeacon && stTarget && worldZ > stTarget.z + 2) {
             chev.visible = false;
           } else {
             chev.visible = true;
@@ -33128,9 +33248,11 @@ export class ThreeDrivingEngine {
           const wave = Math.sin(nowSec * 2.2 - i * 0.65) * 0.5 + 0.5;
           const distFade = 1.0 - t * 0.45;
           const mat = chev.material as THREE.MeshBasicMaterial;
-          mat.opacity = (hasSafehouseTarget ? 0.52 + wave * 0.45 : 0.35 + wave * 0.55) * distFade;
+          mat.opacity = (hasSafehouseTarget || hasStoryBeacon ? 0.52 + wave * 0.45 : 0.35 + wave * 0.55) * distFade;
           if (hasSafehouseTarget) {
             mat.color.setHex(wave > 0.68 ? 0x86efac : 0x22c55e);
+          } else if (hasStoryBeacon) {
+            mat.color.setHex(wave > 0.68 ? 0xfef08a : 0xfacc15);
           } else {
             mat.color.setHex(wave > 0.72 ? 0x93c5fd : 0x38bdf8);
           }

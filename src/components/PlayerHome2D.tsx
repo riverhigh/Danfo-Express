@@ -257,6 +257,8 @@ interface PlayerHome2DProps {
   homeActionAlert?: { id: number; msg: string; kind: 'WARN' | 'INFO' } | null;
   onDismissHomeActionAlert?: () => void;
   onSwitchToAvailableRideAndWork?: () => void;
+  storyQuestStep?: string;
+  onCompleteStorySafehouseRest?: () => void;
 }
 
 type HomeInteractAction =
@@ -766,6 +768,8 @@ export const PlayerHome2D: React.FC<PlayerHome2DProps> = ({
   homeActionAlert = null,
   onDismissHomeActionAlert,
   onSwitchToAvailableRideAndWork,
+  storyQuestStep,
+  onCompleteStorySafehouseRest,
 }) => {
   const walletNaira = gameState.walletNaira || 0;
   const bankBalanceNaira = gameState.bankBalanceNaira ?? 0;
@@ -5804,6 +5808,27 @@ export const PlayerHome2D: React.FC<PlayerHome2DProps> = ({
             </button>
           </div>
 
+          {/* Story Mission Banner: Rest on Bed to Trigger Tony Bank Call */}
+          {storyQuestStep === 'SAFEHOUSE_REST' && (
+            <div className="pointer-events-auto mt-2 mx-auto max-w-md bg-amber-950/90 border-2 border-amber-400/80 rounded-2xl px-3.5 py-2.5 shadow-xl flex items-center justify-between gap-2.5">
+              <div className="min-w-0">
+                <div className="text-[10px] font-['Bungee'] text-amber-300">
+                  🏠 STORY MISSION · REST IN YOUR ROOM
+                </div>
+                <p className="text-[11px] text-amber-100/90 leading-snug">
+                  Tap your bed or hit Rest Now to recover and take Tony&apos;s call to open your bank account.
+                </p>
+              </div>
+              <button
+                type="button"
+                onClick={() => setShowSleepPicker(true)}
+                className="min-h-[36px] px-3 py-1.5 rounded-xl bg-amber-400 hover:bg-amber-300 text-stone-950 font-['Bungee'] text-[10px] shrink-0 cursor-pointer"
+              >
+                😴 REST NOW
+              </button>
+            </div>
+          )}
+
           {/* House Tools Drawer (Arrange, Storage, Furniture, Paint, Upgrade) */}
           {showHouseTools && (
             <div className="pointer-events-auto mt-2 mx-auto max-w-md bg-[#161E42]/98 backdrop-blur-md border border-white/15 rounded-2xl p-3 shadow-2xl space-y-2 z-50">
@@ -7097,11 +7122,16 @@ export const PlayerHome2D: React.FC<PlayerHome2DProps> = ({
                     }
                     setShowSleepPicker(false);
                     const heatMsg = streetHeat > 0 ? ` · -${opt.heatCool} Heat` : '';
-                    setStatusToast(
-                      opt.mins >= 120 && !hasCoolingRest
-                        ? `🦟 Woke at ${wakeLabel} (${Math.round(finalEnergy)}% Energy${heatMsg}) — Poor Rest / Heat Fatigue!`
-                        : `❄️ Woke fresh at ${wakeLabel} (${Math.round(finalEnergy)}% Energy${heatMsg})`
-                    );
+                    if (storyQuestStep === 'SAFEHOUSE_REST') {
+                      onCompleteStorySafehouseRest?.();
+                      setStatusToast('📞 Tony called! Drive to Eko Zenith Bank (950m) & walk inside to open your account.');
+                    } else {
+                      setStatusToast(
+                        opt.mins >= 120 && !hasCoolingRest
+                          ? `🦟 Woke at ${wakeLabel} (${Math.round(finalEnergy)}% Energy${heatMsg}) — Poor Rest / Heat Fatigue!`
+                          : `❄️ Woke fresh at ${wakeLabel} (${Math.round(finalEnergy)}% Energy${heatMsg})`
+                      );
+                    }
                   }}
                   className="p-2.5 rounded-xl bg-[#111836] hover:bg-indigo-900/50 border border-white/12 hover:border-indigo-300/60 text-left transition-colors cursor-pointer active:scale-95 tabular-nums"
                 >

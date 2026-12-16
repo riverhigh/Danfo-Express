@@ -84,6 +84,8 @@ interface MechanicServiceModalProps {
     costNaira: number;
     serviceName: string;
   }) => void;
+  isStoryMechanicIntro?: boolean;
+  onCompleteStoryMechanicIntro?: () => void;
 }
 
 const BODY_PAINTS = [
@@ -144,6 +146,8 @@ export const MechanicServiceModal: React.FC<MechanicServiceModalProps> = ({
   onStartMechanicWeekRepair,
   onClaimMechanicVehicle,
   onServiceApplied,
+  isStoryMechanicIntro = false,
+  onCompleteStoryMechanicIntro,
 }) => {
   const [activeTab, setActiveTab] = useState<'REPAIRS' | 'BODYWORK'>('REPAIRS');
   const [partPayFrom, setPartPayFrom] = useState<'WALLET' | 'BANK'>('WALLET');
@@ -250,6 +254,9 @@ export const MechanicServiceModal: React.FC<MechanicServiceModalProps> = ({
           costNaira: safeCost,
           serviceName: name,
         });
+        if (isStoryMechanicIntro) {
+          onCompleteStoryMechanicIntro?.();
+        }
         setActiveMessage(`“Sharp! ${name} complete! Your ${busName} dey shine and sound sweet!”`);
       } catch (err) {
         console.error('Mechanic service failed safely:', err);
@@ -313,6 +320,31 @@ export const MechanicServiceModal: React.FC<MechanicServiceModalProps> = ({
             <X className="w-4 h-4" />
           </button>
         </div>
+
+        {/* Story Mission Day-1 Free Keke Inspection */}
+        {isStoryMechanicIntro && (
+          <div className="mt-3 p-3 rounded-xl bg-amber-500/15 border-2 border-amber-400/70 flex flex-col sm:flex-row sm:items-center justify-between gap-2.5">
+            <div>
+              <div className="text-[11px] font-['Bungee'] text-amber-300">
+                🔧 STORY MISSION · BROTHER CHINEDU REFERRAL
+              </div>
+              <p className="text-[11px] text-amber-100/90 mt-0.5 leading-snug">
+                Complete Baba Suwe&apos;s free Day-1 Keke inspection (or apply any repair) before heading to Conoil Fuel Station.
+              </p>
+            </div>
+            <button
+              type="button"
+              onClick={() => {
+                try { soundEngine.playUpgradeChime(); } catch {}
+                setActiveMessage('“Keke chassis & plug clean! Next stop: Conoil Fuel Station (210m) — fuel dey 44%!”');
+                onCompleteStoryMechanicIntro?.();
+              }}
+              className="min-h-[40px] px-3.5 py-2 rounded-xl bg-amber-400 hover:bg-amber-300 text-stone-950 font-['Bungee'] text-[11px] shrink-0 cursor-pointer shadow"
+            >
+              COMPLETE FREE CHECKUP
+            </button>
+          </div>
+        )}
 
         {/* Hydraulic Lift Bay Visual Scene */}
         <div className="mt-3 relative rounded-2xl bg-gradient-to-b from-slate-900 via-stone-900 to-stone-950 border border-stone-800 p-3 overflow-hidden">

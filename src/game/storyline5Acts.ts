@@ -85,3 +85,241 @@ export function evaluateActProgress(params: {
     endgameUnlocked,
   };
 }
+
+export type StoryQuestStepId =
+  | 'SIM_UMBRELLA'
+  | 'MECHANIC_INTRO'
+  | 'GAS_FILL'
+  | 'SAFEHOUSE_DRIVE'
+  | 'SAFEHOUSE_REST'
+  | 'TONY_BANK'
+  | 'MAINLAND_PARK'
+  | 'GRIND_200K'
+  | 'ISLAND_PARK'
+  | 'GRIND_300K'
+  | 'WIRE_BAG_EVENT'
+  | 'WIRE_BEACH_WAIT'
+  | 'WIRE_BEACH_MEET'
+  | 'MUILOX_BARTENDER'
+  | 'FATHER_JOSH'
+  | 'DONE';
+
+export interface StoryQuestTargetCoords {
+  id: string;
+  name: string;
+  district: string;
+  x: number;
+  z: number;
+}
+
+export interface StoryQuestMeta {
+  step: StoryQuestStepId;
+  stageLabel: string;
+  title: string;
+  instruction: string;
+  isPreSafehouse: boolean;
+  target: StoryQuestTargetCoords | null;
+}
+
+export const STORY_QUEST_META: Record<StoryQuestStepId, StoryQuestMeta> = {
+  SIM_UMBRELLA: {
+    step: 'SIM_UMBRELLA',
+    stageLabel: 'MISSION 1/4 · PRE-SAFEHOUSE',
+    title: '📲 Drive to Umbrella SIM Kiosk',
+    instruction: 'Exit Kirikiri Gate, pull up to the SIM Umbrella Lady (58m) & register your SIM.',
+    isPreSafehouse: true,
+    target: {
+      id: 'story-sim-umbrella',
+      name: 'Aunty Nkechi SIM & POS Stand',
+      district: 'Kirikiri Gate / Mile 2 Express',
+      x: 26.8,
+      z: 58,
+    },
+  },
+  MECHANIC_INTRO: {
+    step: 'MECHANIC_INTRO',
+    stageLabel: 'MISSION 2/4 · PRE-SAFEHOUSE',
+    title: '🔧 Drive to Baba Suwe Mechanic',
+    instruction: 'Pull into Baba Suwe Mechanic Compound (95m) for your starter Keke checkup.',
+    isPreSafehouse: true,
+    target: {
+      id: 'story-mech-0',
+      name: 'Baba Suwe Mechanic Compound',
+      district: 'Agege Motor Rd • Mainland',
+      x: 43.5,
+      z: 95,
+    },
+  },
+  GAS_FILL: {
+    step: 'GAS_FILL',
+    stageLabel: 'MISSION 3/4 · PRE-SAFEHOUSE',
+    title: '⛽ Drive to Conoil Fuel Station',
+    instruction: 'Pull into Conoil Express (210m) & refuel your 44% Keke tank with Chinedu’s ₦10k.',
+    isPreSafehouse: true,
+    target: {
+      id: 'story-gas-0',
+      name: 'Conoil Express Service Bay',
+      district: 'Agege / Ikeja • Mainland',
+      x: -27.0,
+      z: 210,
+    },
+  },
+  SAFEHOUSE_DRIVE: {
+    step: 'SAFEHOUSE_DRIVE',
+    stageLabel: 'MISSION 4/4 · PRE-SAFEHOUSE',
+    title: '🏠 Drive to Mushin Safe House',
+    instruction: 'Follow the green sky-beam to your Face-Me-I-Slap-You room in Mushin (380m).',
+    isPreSafehouse: true,
+    target: {
+      id: 'tutorial-safehouse',
+      name: 'Mushin Safehouse (Room 3)',
+      district: 'Mushin / Olosa',
+      x: -52.5,
+      z: 380,
+    },
+  },
+  SAFEHOUSE_REST: {
+    step: 'SAFEHOUSE_REST',
+    stageLabel: 'ACT 1 · SAFE HOUSE',
+    title: '🛏️ Rest Inside Your Room',
+    instruction: 'Sleep on your bed inside Room 3 to recover energy & get Tony’s Bank call.',
+    isPreSafehouse: false,
+    target: {
+      id: 'story-safehouse-rest',
+      name: 'Mushin Safehouse (Room 3)',
+      district: 'Mushin / Olosa',
+      x: -52.5,
+      z: 380,
+    },
+  },
+  TONY_BANK: {
+    step: 'TONY_BANK',
+    stageLabel: 'ACT 1 · BANKING',
+    title: '🏦 Drive to Eko Zenith Bank',
+    instruction: 'Drive to Eko Zenith Bank (950m), step out & enter the Banking Hall to activate Tony’s ₦1M account.',
+    isPreSafehouse: false,
+    target: {
+      id: 'story-bank-mainland',
+      name: 'Eko Zenith Commercial Bank (Mainland)',
+      district: 'Ikeja • Mainland',
+      x: 38.0,
+      z: 950,
+    },
+  },
+  MAINLAND_PARK: {
+    step: 'MAINLAND_PARK',
+    stageLabel: 'ACT 1 · UNION PERMIT',
+    title: '🪪 Drive to Mainland Motor Park',
+    instruction: 'Drive to Ikeja, Ojuelegba, or Mile 2 Motor Park to pay your ₦5,000 Mainland permit.',
+    isPreSafehouse: false,
+    target: {
+      id: 'story-mainland-park',
+      name: 'Ikeja Central Motor Park',
+      district: 'Ikeja • Mainland North',
+      x: -22.0,
+      z: 0,
+    },
+  },
+  GRIND_200K: {
+    step: 'GRIND_200K',
+    stageLabel: 'ACT 2 · DANFO TARGET',
+    title: '🚐 Save ₦200,000 in Bank',
+    instruction: 'Pick up commuters across the Mainland & deposit earnings until Bank hits ₦200,000.',
+    isPreSafehouse: false,
+    target: null,
+  },
+  ISLAND_PARK: {
+    step: 'ISLAND_PARK',
+    stageLabel: 'ACT 2 · ISLAND PERMIT',
+    title: '🌴 Drive to Island Motor Park',
+    instruction: 'Cross the bridge to Lekki Phase 1 / Ikate / Epe Park & pay ₦15,000 Island work permit.',
+    isPreSafehouse: false,
+    target: {
+      id: 'story-island-park',
+      name: 'Lekki Phase 1 Motor Park',
+      district: 'Admiralty Toll • Island',
+      x: 66.0,
+      z: 7440,
+    },
+  },
+  GRIND_300K: {
+    step: 'GRIND_300K',
+    stageLabel: 'ACT 3 · RISING HUSTLER',
+    title: '💵 Reach ₦300,000 in Bank',
+    instruction: 'Run Mainland & Island routes until your Bank reaches ₦300,000 for the next story event.',
+    isPreSafehouse: false,
+    target: null,
+  },
+  WIRE_BAG_EVENT: {
+    step: 'WIRE_BAG_EVENT',
+    stageLabel: 'ACT 3 · STREET CHOICE',
+    title: '💼 Forgotten Bag ($200 Inside)',
+    instruction: 'A passenger left a bag with $200 on your bus! Choose whether to return it or keep it.',
+    isPreSafehouse: false,
+    target: null,
+  },
+  WIRE_BEACH_WAIT: {
+    step: 'WIRE_BEACH_WAIT',
+    stageLabel: 'ACT 3 · CONTACT',
+    title: '⏳ Wait for Wire Cole’s Call',
+    instruction: 'Keep hustling for 7 days until Wire Cole calls you to Oniru Beach.',
+    isPreSafehouse: false,
+    target: null,
+  },
+  WIRE_BEACH_MEET: {
+    step: 'WIRE_BEACH_MEET',
+    stageLabel: 'ACT 3 · ONIRU BEACH',
+    title: '🏖️ Drive to Oniru Royal Beach',
+    instruction: 'Drive to Oniru Beach (6,740m) to meet Wire Cole for his offer.',
+    isPreSafehouse: false,
+    target: {
+      id: 'story-oniru-beach',
+      name: 'Oniru Royal Private Beach',
+      district: 'Oniru / VI • Island',
+      x: 132.0,
+      z: 6740,
+    },
+  },
+  MUILOX_BARTENDER: {
+    step: 'MUILOX_BARTENDER',
+    stageLabel: 'ACT 3 · NIGHTLIFE',
+    title: '🍸 Drive to Club Muilox',
+    instruction: 'Drive to Club Muilox (7,435m) at Lekki Toll Gate to meet Chief Musa’s bartender.',
+    isPreSafehouse: false,
+    target: {
+      id: 'story-muilox',
+      name: 'Club Muilox VIP Nightclub',
+      district: 'Lekki Toll Gate • Island',
+      x: 129.0,
+      z: 7435,
+    },
+  },
+  FATHER_JOSH: {
+    step: 'FATHER_JOSH',
+    stageLabel: 'ACT 3 · BLESSING',
+    title: '✝️ Drive Father Josh to CMS Cathedral',
+    instruction: 'Drive Father Josh to CMS Cathedral Marina (5,890m) for +6 Karma & the Bronze Cross.',
+    isPreSafehouse: false,
+    target: {
+      id: 'story-cms-cathedral',
+      name: 'Cathedral Church of Christ (CMS)',
+      district: 'CMS Marina • Island',
+      x: 178.0,
+      z: 5890,
+    },
+  },
+  DONE: {
+    step: 'DONE',
+    stageLabel: 'STORY COMPLETE',
+    title: '👑 Lagos Mogul Free Roam',
+    instruction: 'All Day-1 & Act 1-3 story missions complete! Build your empire to ₦50B.',
+    isPreSafehouse: false,
+    target: null,
+  },
+};
+
+export function getStoryQuestMeta(step?: string | null): StoryQuestMeta {
+  const key = (step || 'SIM_UMBRELLA') as StoryQuestStepId;
+  return STORY_QUEST_META[key] || STORY_QUEST_META.SIM_UMBRELLA;
+}
+

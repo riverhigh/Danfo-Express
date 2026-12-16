@@ -25,6 +25,8 @@ interface BankBuilding2DProps {
   bankBalanceNaira: number;
   playerName: string;
   onUpdateBalances: (newWalletNaira: number, newBankBalanceNaira: number, logMessage: string) => void;
+  storyQuestStep?: string;
+  onCompleteTonyBankStory?: (bankName: string) => void;
 }
 
 type BankZoneId = 'POS_OUTSIDE' | 'MANTRAP' | 'QUEUE_LOUNGE' | 'TELLER_COUNTER';
@@ -68,9 +70,12 @@ export const BankBuilding2D: React.FC<BankBuilding2DProps> = ({
   bankBalanceNaira,
   playerName,
   onUpdateBalances,
+  storyQuestStep,
+  onCompleteTonyBankStory,
 }) => {
   const effectiveInitialMode: BankingHallMode = allowBankHall ? initialMode : 'POS_KIOSK';
   const [mode, setMode] = useState<BankingHallMode>(effectiveInitialMode);
+  const [selectedStoryBank, setSelectedStoryBank] = useState<string>('Eko Zenith Bank');
   const [activeZone, setActiveZone] = useState<BankZoneId>(
     effectiveInitialMode === 'POS_KIOSK' ? 'POS_OUTSIDE' : 'MANTRAP'
   );
@@ -577,6 +582,54 @@ export const BankBuilding2D: React.FC<BankBuilding2DProps> = ({
             </div>
           </div>
         </section>
+
+        {/* TONY BANK STORY QUEST ACTIVATION INSIDE BANKING HALL */}
+        {storyQuestStep === 'TONY_BANK' && (
+          <div className="bg-amber-950/55 border-2 border-amber-400/80 rounded-2xl p-4 space-y-3">
+            <div className="flex items-start justify-between gap-2">
+              <div>
+                <div className="text-xs font-['Bungee'] text-amber-300">
+                  🏦 STORY MISSION · MEET TONY TO ACTIVATE ACCOUNT
+                </div>
+                <p className="text-xs text-amber-100/90 mt-0.5">
+                  {allowBankHall
+                    ? 'Pick 1 of the 4 Nigerian starter banks below with Tony to open your ₦1,000,000 limit account (Debit Card arrives in 7 days).'
+                    : 'Step out of your vehicle and walk inside Eko Zenith Bank (950m) to meet Tony inside the Banking Hall.'}
+                </p>
+              </div>
+            </div>
+            {allowBankHall && (
+              <>
+                <div className="grid grid-cols-2 sm:grid-cols-4 gap-2">
+                  {['Eko Zenith Bank', 'First Naija Bank', 'Guaranty Trust (GT)', 'Access Gold Bank'].map((bName) => (
+                    <button
+                      key={bName}
+                      type="button"
+                      onClick={() => setSelectedStoryBank(bName)}
+                      className={`min-h-[42px] px-2.5 py-2 rounded-xl border text-xs font-bold cursor-pointer transition ${
+                        selectedStoryBank === bName
+                          ? 'bg-amber-400 text-stone-950 border-amber-200 font-black'
+                          : 'bg-stone-950 text-stone-200 border-stone-700 hover:border-amber-400/60'
+                      }`}
+                    >
+                      {bName}
+                    </button>
+                  ))}
+                </div>
+                <button
+                  type="button"
+                  onClick={() => {
+                    soundEngine.playBankTellerStamp();
+                    onCompleteTonyBankStory?.(selectedStoryBank);
+                  }}
+                  className="w-full min-h-[46px] py-2.5 px-4 rounded-xl bg-emerald-400 hover:bg-emerald-300 text-stone-950 font-['Bungee'] text-xs shadow cursor-pointer"
+                >
+                  OPEN {selectedStoryBank.toUpperCase()} ACCOUNT (₦1M LIMIT · CARD IN 7 DAYS)
+                </button>
+              </>
+            )}
+          </div>
+        )}
 
         {/* ONE-TAP END-OF-DAY DEPOSIT BANNER WHENEVER PLAYER HAS >= ₦60,000 EXCESS CASH INSIDE BANK HALL */}
         {allowBankHall && excessOverFloat >= MIN_BANK_DEPOSIT_NAIRA && (

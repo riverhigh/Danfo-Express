@@ -247,10 +247,10 @@ export const StoryIntroCutscene: React.FC<StoryIntroCutsceneProps> = ({
 
               <div className="relative z-10 bg-black/85 border border-yellow-400/50 px-4 py-2.5 rounded-lg">
                 <div className="flex items-center gap-2 text-xs font-black tracking-widest uppercase text-yellow-400">
-                  <MapPin className="w-4 h-4" /> Story Drive · Kirikiri Jail Yard ➔ Mushin
+                  <MapPin className="w-4 h-4" /> Step 1 · Kirikiri Gate ➔ SIM Stand (58m)
                 </div>
                 <div className="text-white font-black text-base mt-0.5">
-                  Drive your Keke straight to your new room (380m)
+                  Drive out the gate: Register SIM, Check Keke, Refuel &amp; Reach Mushin
                 </div>
               </div>
             </div>
@@ -266,9 +266,11 @@ export const StoryIntroCutscene: React.FC<StoryIntroCutsceneProps> = ({
                   </div>
                   <p className="text-sm sm:text-base text-zinc-100 leading-relaxed">
                     &ldquo;{playerName}! Thank God you finally comot! My Keke dey inside Kirikiri gate yard ready —
-                    no passengers yet till you settle down. Take the keys and{' '}
-                    <span className="text-yellow-300 font-bold">drive straight to your new place in Mushin</span>,
-                    I go meet you there.&rdquo;
+                    fuel dey 44% and your old SIM don block. Follow the gold road arrows:{' '}
+                    <span className="text-yellow-300 font-bold">
+                      register your SIM at Aunty Nkechi&apos;s stand (58m) so I fit send ₦10k, pass Baba Suwe Mechanic (95m), top fuel at Conoil (210m), then pull up to your Mushin room (380m)
+                    </span>
+                    !&rdquo;
                   </p>
                 </div>
               </div>

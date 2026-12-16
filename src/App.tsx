@@ -266,6 +266,7 @@ import { soundEngine } from './audio/soundEngine';
 import { howlerAudio } from './audio/howlerAudio';
 import { afrobeatRadio } from './audio/afrobeatRadio';
 import { useDanfoStore } from './game/store/useDanfoStore';
+import { getStoryQuestMeta } from './game/storyline5Acts';
 import type { ShiftLedgerSummary } from './components/ThreeDrivingSimulator';
 import { StartMenu } from './components/StartMenu';
 import { SplashLoadingScreen } from './components/SplashLoadingScreen';
@@ -2040,6 +2041,10 @@ export default function App() {
       bus.upgrades = { ...bus.upgrades, ...(targetSave.busUpgrades || {}) };
       bus.durability = targetSave.busDurability ?? 100;
       bus.passengers = [];
+      const meta = getStoryQuestMeta(targetSave.storyQuestStep || 'SIM_UMBRELLA');
+      if (['SIM_UMBRELLA', 'MECHANIC_INTRO', 'GAS_FILL'].includes(meta.step) && bus.fuelPercent >= 95) {
+        bus.fuelPercent = 44;
+      }
       const isKeke = bus.id === 'KEKE_NAPEP';
       const currentMinutes = targetSave.worldMinutes ?? 480;
       const currentIsNight = isNightWorldMinutes(currentMinutes);
@@ -2053,8 +2058,8 @@ export default function App() {
         screen: 'SHIFT_ACTIVE',
         activeShift: {
           ...shift,
-          title: 'Tutorial: Drive to New Room',
-          subtitle: 'Mushin Face-Me-I-Face-You Compound',
+          title: meta.title,
+          subtitle: meta.stageLabel,
         },
         isNightTrip: currentIsNight,
         shiftTimeRemaining: shift.durationSeconds,
@@ -2084,16 +2089,18 @@ export default function App() {
         activeCabinEvent: null,
         lastShiftResult: null,
       }));
-      useDanfoStore.getState().setActiveGpsTarget({
-        id: 'tutorial-safehouse',
-        uid: 'tutorial-safehouse',
-        name: 'Mushin Safehouse (Story Room)',
-        district: 'Mushin / Alakara',
-        category: 'HOME',
-        x: -20,
-        z: SAFEHOUSE_TUTORIAL_METERS,
-      });
-      addFeedMessage('🔑 CHINEDU: "Keys are in! Follow the green [H] marker & GPS beam (380m) to your new room."');
+      if (meta.target) {
+        useDanfoStore.getState().setActiveGpsTarget({
+          id: meta.target.id,
+          uid: meta.target.id,
+          name: meta.target.name,
+          district: meta.target.district,
+          category: meta.isPreSafehouse ? 'HOME' : 'MISSION',
+          x: meta.target.x,
+          z: meta.target.z,
+        });
+      }
+      addFeedMessage(`🔑 CHINEDU: "${meta.instruction}"`);
     },
     [saveData, addFeedMessage]
   );
@@ -5490,11 +5497,14 @@ export default function App() {
     pendingNewSlotId !== null ||
     storyCutsceneMode !== null;
 
-  // Story Milestone Triggers: ₦300k Wire Cole Bag, 7-day Oniru Beach, & ₦1M Legit Chinedu DM
+  // Story Milestone Triggers: ₦200k Island Park, ₦300k Wire Cole Bag, 7-day Oniru Beach, & ₦1M Legit Chinedu DM
   useEffect(() => {
     const step = saveData.storyQuestStep || 'SIM_UMBRELLA';
     const curDay = saveData.dayNumber || 1;
-    if (step === 'GRIND_300K' && bankBalanceNaira >= 300_000) {
+    if (step === 'GRIND_200K' && (bankBalanceNaira >= 200_000 || saveData.danfoDealAccepted)) {
+      updateSave({ storyQuestStep: 'ISLAND_PARK' });
+      addFeedMessage('🚐 ₦200k TARGET HIT! Drive to an Island Motor Park (Lekki Phase 1) for your ₦15,000 Island Work Permit!');
+    } else if (step === 'GRIND_300K' && bankBalanceNaira >= 300_000) {
       updateSave({ storyQuestStep: 'WIRE_BAG_EVENT' });
       addFeedMessage('💼 STORY EVENT: A passenger forgot a bag with $200 inside your bus!');
     } else if (step === 'WIRE_BEACH_WAIT' && (saveData.wireColeBagDay ?? 0) > 0 && curDay >= (saveData.wireColeBagDay ?? 0) + 7) {
@@ -5505,7 +5515,31 @@ export default function App() {
       updateSave({ legit1mCelebrated: true });
       addFeedMessage('🎉 CHINEDU DM: My guy!! You hit ₦1,000,000 clean! Respect from day one — sky is the limit!');
     }
-  }, [saveData.storyQuestStep, saveData.wireColeBagDay, saveData.dayNumber, saveData.legit1mCelebrated, saveData.efccTraceMeter, bankBalanceNaira, updateSave, addFeedMessage]);
+  }, [saveData.storyQuestStep, saveData.danfoDealAccepted, saveData.wireColeBagDay, saveData.dayNumber, saveData.legit1mCelebrated, saveData.efccTraceMeter, bankBalanceNaira, updateSave, addFeedMessage]);
+
+  const prevStoryQuestStepRef = useRef<string | undefined>(saveData.storyQuestStep);
+  useEffect(() => {
+    const step = saveData.storyQuestStep || 'SIM_UMBRELLA';
+    if (prevStoryQuestStepRef.current === step) return;
+    prevStoryQuestStepRef.current = step;
+    const meta = getStoryQuestMeta(step);
+    if (meta.target) {
+      useDanfoStore.getState().setActiveGpsTarget({
+        id: meta.target.id,
+        uid: meta.target.id,
+        name: meta.target.name,
+        district: meta.target.district,
+        category: meta.isPreSafehouse ? 'HOME' : 'MISSION',
+        x: meta.target.x,
+        z: meta.target.z,
+      });
+    } else if (step === 'DONE' || step === 'GRIND_200K' || step === 'GRIND_300K' || step === 'WIRE_BEACH_WAIT') {
+      const curTarget = useDanfoStore.getState().activeGpsTarget;
+      if (curTarget?.id?.startsWith('story-') || curTarget?.id === 'tutorial-safehouse') {
+        useDanfoStore.getState().setActiveGpsTarget(null);
+      }
+    }
+  }, [saveData.storyQuestStep]);
 
   // Trigger Brother Chinedu's incoming call strictly once BANK BALANCE reaches ₦200,000
   useEffect(() => {
@@ -19630,6 +19664,7 @@ export default function App() {
   };
 
   const handleCompleteTutorialDrive = () => {
+    updateSave({ storyQuestStep: 'SAFEHOUSE_REST' });
     setGameState((prev) => ({
       ...prev,
       screen: 'MENU',
@@ -20152,6 +20187,13 @@ export default function App() {
           laptopOwned={Boolean(saveData.laptopOwned)}
           efccTraceMeter={saveData.efccTraceMeter ?? 0}
           onOpenLaptop={() => setIsLaptopOpen(true)}
+          storyQuestStep={saveData.storyQuestStep || 'SIM_UMBRELLA'}
+          onCompleteStorySafehouseRest={() => {
+            if ((saveData.storyQuestStep || 'SIM_UMBRELLA') === 'SAFEHOUSE_REST') {
+              updateSave({ storyQuestStep: 'TONY_BANK' });
+              addFeedMessage('📞 TONY CALLED: Drive to Eko Zenith Bank (950m) & walk inside the Banking Hall to pick 1 of 4 starter banks!');
+            }
+          }}
           {...homeEcosystemProps}
           onBackToMenu={() => {
             setShowHomeSpawnStopModal(false);
@@ -22271,30 +22313,31 @@ export default function App() {
             ownedPoloHorseIds={saveData.ownedPoloHorseIds || []}
             bronzeCrossEquipped={Boolean(saveData.bronzeCrossEquipped)}
             storyQuestStep={saveData.storyQuestStep || 'SIM_UMBRELLA'}
-            onAdvanceStoryQuest={(actionId) => {
+            onAdvanceStoryQuest={(actionId, payload) => {
               const curDay = saveData.dayNumber || gameState.dayNumber || 1;
               if (actionId === 'COMPLETE_SIM_UMBRELLA') {
+                const carrierId = (payload?.carrierId as MobileCarrierId) || saveData.mobileCarrierId || 'NTM';
                 const nextW = walletNaira + 10_000;
-                updateSave({ walletNaira: nextW, storyQuestStep: 'GAS_FILL' });
+                updateSave({ walletNaira: nextW, mobileCarrierId: carrierId, storyQuestStep: 'MECHANIC_INTRO' });
                 setGameState((prev) => ({ ...prev, walletNaira: nextW }));
-                return { ok: true, msg: '📲 SIM Registered on Umbrella Lady! Chinedu sent +₦10,000 to fill your 44% Keke tank @₦500/L!' };
-              }
-              if (actionId === 'COMPLETE_GAS_FILL') {
-                updateSave({ storyQuestStep: 'MECHANIC_INTRO' });
-                setGameState((prev) => ({ ...prev, bus: { ...prev.bus, fuelPercent: 100 } }));
-                return { ok: true, msg: '⛽ Filled Keke @₦500/L + Extra Keg! Drive to Mechanic next.' };
+                return { ok: true, msg: `📲 Registered ${carrierId} SIM on Bonkia 3310! Chinedu sent +₦10,000. Next: drive to Baba Suwe Mechanic (95m)!` };
               }
               if (actionId === 'COMPLETE_MECHANIC') {
-                updateSave({ storyQuestStep: 'SAFEHOUSE_REST' });
-                return { ok: true, msg: '🔧 Mechanic intro complete! Drive to your Face-Me-I-Slap-You safe house & rest.' };
+                updateSave({ storyQuestStep: 'GAS_FILL' });
+                return { ok: true, msg: '🔧 Mechanic checkup complete! Next: drive to Conoil Fuel Station (210m) to fill your 44% Keke tank!' };
+              }
+              if (actionId === 'COMPLETE_GAS_FILL') {
+                updateSave({ storyQuestStep: 'SAFEHOUSE_DRIVE' });
+                return { ok: true, msg: '⛽ Tank refilled! Now follow the green sky-beam to your Mushin Safehouse (380m)!' };
               }
               if (actionId === 'COMPLETE_SAFEHOUSE_REST') {
                 updateSave({ storyQuestStep: 'TONY_BANK' });
-                return { ok: true, msg: '🏠 Rested! Tony called — meet him to pick 1 of 4 banks (₦1M limit, card in 7 days).' };
+                return { ok: true, msg: '🏠 Rested! Tony called — drive to Eko Zenith Bank (950m) & pick 1 of 4 starter banks.' };
               }
               if (actionId === 'COMPLETE_TONY_BANK') {
+                const bankName = typeof payload?.bankName === 'string' && payload.bankName ? payload.bankName : 'Starter Bank';
                 updateSave({ storyQuestStep: 'MAINLAND_PARK', tonyAccountLimitNaira: 1_000_000, debitCardArrivalDay: curDay + 7 });
-                return { ok: true, msg: '🏦 Tony activated your starter Bank Account (₦1M limit · Debit card arrives Day ' + (curDay + 7) + ')! Meet Mainland Park Chairman.' };
+                return { ok: true, msg: `🏦 Tony activated your ${bankName} Account (₦1M limit · Debit card arrives Day ${curDay + 7})! Drive to a Mainland Park.` };
               }
               if (actionId === 'COMPLETE_MAINLAND_PARK') {
                 if (walletNaira + bankBalanceNaira < 5000) return { ok: false, msg: 'Need ₦5,000 for Mainland Keke permit!' };
@@ -22317,7 +22360,7 @@ export default function App() {
                 const nextCred = Math.max(-100, streetCred - 100);
                 updateSave({ walletNaira: nextW, streetCred: nextCred, storyQuestStep: 'FATHER_JOSH' });
                 setGameState((prev) => ({ ...prev, walletNaira: nextW, streetCred: nextCred }));
-                return { ok: true, msg: '💵 Kept $200 bag (+₦100,000, -100 Street Cred)! Next: Father Josh needs a lift.' };
+                return { ok: true, msg: '💵 Kept $200 bag (+₦100,000, -100 Street Cred)! Next: Father Josh needs a lift at CMS Cathedral.' };
               }
               if (actionId === 'WIRE_BAG_RETURN') {
                 const nextKarma = Math.min(100, (saveData.karmaScore ?? 10) + 40);
@@ -22326,7 +22369,7 @@ export default function App() {
               }
               if (actionId === 'WIRE_TAKE_BOTTLE') {
                 updateSave({ donKulioBottleOwned: true, storyQuestStep: 'FATHER_JOSH' });
-                return { ok: true, msg: '🍾 Took Don Kulio Gold Bottle (sell in Bag for ₦500k)! Wire Cole parted ways. Father Josh ahead!' };
+                return { ok: true, msg: '🍾 Took Don Kulio Gold Bottle (sell in Bag for ₦500k)! Wire Cole parted ways. Drive to CMS Cathedral for Father Josh!' };
               }
               if (actionId === 'WIRE_LEARN_MONEY') {
                 if (walletNaira + bankBalanceNaira < 90_000) return { ok: false, msg: 'Need ₦90,000 for Wire Cole starter PC!' };
@@ -22334,7 +22377,7 @@ export default function App() {
                 const nextW = bankBalanceNaira >= 90_000 ? walletNaira : Math.max(0, walletNaira - 90_000);
                 updateSave({ bankBalanceNaira: nextB, walletNaira: nextW, laptopOwned: true, storyQuestStep: 'MUILOX_BARTENDER', wireColeExchangeRate: 500 });
                 setGameState((prev) => ({ ...prev, bankBalanceNaira: nextB, walletNaira: nextW }));
-                return { ok: true, msg: '💻 Bought Starter PC (₦90k)! Wire Cole takes $500 of first $1k. Ramazon unlocks at $10k stolen BTC!' };
+                return { ok: true, msg: '💻 Bought Starter PC (₦90k)! Wire Cole takes $500 of first $1k. Drive to Club Muilox next!' };
               }
               if (actionId === 'BARTENDER_TAKE_HIT') {
                 updateSave({ bartenderCanaGramsRemaining: 100, bartenderCanaDebtNaira: 1_500_000, bartenderBatch: 100, storyQuestStep: 'DONE' });
@@ -22407,7 +22450,6 @@ export default function App() {
             discoveredLandmarks={saveData.discoveredLandmarks || []}
             onDiscoverLandmark={handleDiscoverLandmark}
             solarPackageId={saveData.solarPackageId ?? null}
-            hasPortableSolarGen={Boolean(saveData.hasPortableSolarGen)}
             solarBatteryPercent={saveData.solarBatteryPercent ?? 100}
             solarBatteryCount={saveData.solarBatteryCount ?? 0}
             graphicsQuality={saveData.graphicsQuality ?? globalGraphicsQuality}
@@ -22690,6 +22732,13 @@ export default function App() {
             laptopOwned={Boolean(saveData.laptopOwned)}
             efccTraceMeter={saveData.efccTraceMeter ?? 0}
             onOpenLaptop={() => setIsLaptopOpen(true)}
+            storyQuestStep={saveData.storyQuestStep || 'SIM_UMBRELLA'}
+            onCompleteStorySafehouseRest={() => {
+              if ((saveData.storyQuestStep || 'SIM_UMBRELLA') === 'SAFEHOUSE_REST') {
+                updateSave({ storyQuestStep: 'TONY_BANK' });
+                addFeedMessage('📞 TONY CALLED: Drive to Eko Zenith Bank (950m) & walk inside the Banking Hall to pick 1 of 4 starter banks!');
+              }
+            }}
             {...homeEcosystemProps}
             onBackToMenu={() => {
               soundEngine.stopEngine();
@@ -22860,6 +22909,12 @@ export default function App() {
             walletNaira={walletNaira}
             bankBalanceNaira={bankBalanceNaira}
             playerName={saveData.playerName || 'Captain'}
+            storyQuestStep={saveData.storyQuestStep || 'SIM_UMBRELLA'}
+            onCompleteTonyBankStory={(bankName) => {
+              const curDay = saveData.dayNumber || gameState.dayNumber || 1;
+              updateSave({ storyQuestStep: 'MAINLAND_PARK', tonyAccountLimitNaira: 1_000_000, debitCardArrivalDay: curDay + 7 });
+              addFeedMessage(`🏦 TONY: Activated ${bankName} starter account (₦1M limit · Debit Card arrives Day ${curDay + 7})! Drive to a Mainland Motor Park for your ₦5,000 permit.`);
+            }}
             onUpdateBalances={(newW, newB, msg) => {
               const bankDiff = Math.round(newB - bankBalanceNaira);
               if (bankDiff !== 0) {

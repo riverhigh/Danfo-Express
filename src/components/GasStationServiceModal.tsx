@@ -59,6 +59,7 @@ interface GasStationServiceModalProps {
   onRefuelSuccess: (litersAdded: number, costNaira: number) => void;
   onBuyEmptyJerrycan?: () => void;
   onFillJerrycan?: (jerrycanId: string, litersToAdd: number, costNaira: number) => void;
+  isStoryFuelMission?: boolean;
 }
 
 export const GasStationServiceModal: React.FC<GasStationServiceModalProps> = ({
@@ -82,6 +83,7 @@ export const GasStationServiceModal: React.FC<GasStationServiceModalProps> = ({
   onRefuelSuccess,
   onBuyEmptyJerrycan,
   onFillJerrycan,
+  isStoryFuelMission = false,
 }) => {
   const pricePerLiter = isElectric ? EV_GRID_PRICE_PER_KWH : (station.pricePerLiter || BASE_FUEL_PRICE_PER_LITER);
   const ownsSolarCharger = hasSolarPackage || hasPortableSolarGen;
@@ -291,6 +293,18 @@ export const GasStationServiceModal: React.FC<GasStationServiceModalProps> = ({
             <X className="w-4 h-4" />
           </button>
         </div>
+
+        {/* Story Mission Day-1 Fuel Prompt */}
+        {isStoryFuelMission && !isCompleted && (
+          <div className="mt-3 p-2.5 rounded-xl bg-amber-500/15 border-2 border-amber-400/70">
+            <div className="text-[11px] font-['Bungee'] text-amber-300">
+              ⛽ STORY MISSION · REFUEL YOUR 44% KEKE TANK
+            </div>
+            <p className="text-[11px] text-amber-100/90 mt-0.5 leading-snug">
+              Chinedu sent ₦10,000! Pump petrol into your Keke tank below to unlock the route to your Mushin Safehouse (380m).
+            </p>
+          </div>
+        )}
 
         {/* Attendant Speech Bubble */}
         <div className="my-3 p-3 bg-stone-900/90 border border-stone-800 rounded-xl flex items-start gap-3">

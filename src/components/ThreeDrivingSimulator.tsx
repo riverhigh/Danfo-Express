@@ -205,6 +205,7 @@ import {
   LagosWeatherState,
   getMotorParkById,
   getParkSpawnCoords,
+  MOTOR_PARK_SPAWN_LOCATIONS,
   getBusStopByUid,
   getBusStopSpawnCoords,
   DEFAULT_JUNCTIONS,
@@ -216,6 +217,7 @@ import {
   getHomeParkingSlotIds,
   getSolarTierFromPackageId,
 } from '../game/config';
+import { getStoryQuestMeta } from '../game/storyline5Acts';
 import { GRAPHICS_QUALITY_MENU_OPTIONS } from '../game/graphicsSettings';
 import { 
   Fuel, 
@@ -2233,6 +2235,12 @@ export const ThreeDrivingSimulator: React.FC<ThreeDrivingSimulatorProps> = ({
 
   const [isGasModalOpen, setIsGasModalOpen] = useState<boolean>(false);
   const [isMechanicModalOpen, setIsMechanicModalOpen] = useState<boolean>(false);
+  const [isSimRegModalOpen, setIsSimRegModalOpen] = useState<boolean>(false);
+  const [selectedSimCarrier, setSelectedSimCarrier] = useState<MobileCarrierId>('NTM');
+  const [nearbyPosUmbrella, setNearbyPosUmbrella] = useState<{ id: string; name: string; junctionName: string } | null>(null);
+  const nearbyPosUmbrellaRef = useRef<{ id: string; name: string; junctionName: string } | null>(null);
+  const [nearbyStoryPark, setNearbyStoryPark] = useState<{ id: string; name: string; corridor: 'MAINLAND' | 'ISLAND' } | null>(null);
+  const nearbyStoryParkRef = useRef<{ id: string; name: string; corridor: 'MAINLAND' | 'ISLAND' } | null>(null);
   const [isPoliceModalOpen, setIsPoliceModalOpen] = useState<boolean>(false);
   const isPoliceModalOpenRef = useRef<boolean>(false);
   useEffect(() => {
@@ -2778,6 +2786,10 @@ export const ThreeDrivingSimulator: React.FC<ThreeDrivingSimulatorProps> = ({
   useEffect(() => {
     onCompleteTutorialDriveRef.current = onCompleteTutorialDrive;
   }, [onCompleteTutorialDrive]);
+  const storyQuestStepRef = useRef(storyQuestStep);
+  storyQuestStepRef.current = storyQuestStep;
+  const onAdvanceStoryQuestRef = useRef(onAdvanceStoryQuest);
+  onAdvanceStoryQuestRef.current = onAdvanceStoryQuest;
 
   // LASTMA 70-30 Red-Light Pursuit States
   const prevZForLightsRef = useRef<number>(0);
@@ -3139,7 +3151,7 @@ export const ThreeDrivingSimulator: React.FC<ThreeDrivingSimulatorProps> = ({
   const simRef = useRef({
     speed: 0,
     heat: gameState.bus.heat,
-    fuel: storyQuestStep === 'SIM_UMBRELLA' && gameState.bus.fuelPercent >= 95 ? 44 : gameState.bus.fuelPercent,
+    fuel: ['SIM_UMBRELLA', 'MECHANIC_INTRO', 'GAS_FILL'].includes(storyQuestStep) && gameState.bus.fuelPercent >= 95 ? 44 : gameState.bus.fuelPercent,
     health: gameState.bus.durability ?? 100,
     comfort: gameState.bus.comfortMeter,
     laneOffset: initialLaneOffset,
@@ -6222,7 +6234,11 @@ export const ThreeDrivingSimulator: React.FC<ThreeDrivingSimulatorProps> = ({
             onOpenPosOrBank?.('BANK_HALL', true);
             return;
           } else if (target?.type === 'POS_LADY') {
-            onOpenPosOrBank?.('POS_KIOSK', false);
+            if (storyQuestStepRef.current === 'SIM_UMBRELLA') {
+              setIsSimRegModalOpen(true);
+            } else {
+              onOpenPosOrBank?.('POS_KIOSK', false);
+            }
             return;
           } else if (target?.type === 'GAS') {
             onEncounterNpc?.('attendant_' + (target.data?.id || 'gas'));
@@ -7358,7 +7374,48 @@ export const ThreeDrivingSimulator: React.FC<ThreeDrivingSimulatorProps> = ({
         const boxGasZone = engineRef.current ? engineRef.current.getIntersectingGasStationZone() : null;
         const boxMechZone = engineRef.current ? engineRef.current.getIntersectingMechanicCompoundZone() : null;
         const boxDealerZone = engineRef.current ? engineRef.current.getIntersectingDealershipZone() : null;
+        const boxPosZone = engineRef.current ? engineRef.current.getIntersectingPosZone() : null;
         const isCompletelyParked = sim.speed < 2.2;
+
+        const nextPosUmbrella =
+          boxPosZone && sim.speed < 8
+            ? boxPosZone
+            : sim.isSteppedDown && walkInteractTargetRef.current?.type === 'POS_LADY'
+            ? {
+                id: walkInteractTargetRef.current.data?.id || 'pos-umbrella',
+                name: walkInteractTargetRef.current.name || 'Umbrella Lady',
+                junctionName: walkInteractTargetRef.current.data?.junctionName || 'Roadside',
+              }
+            : null;
+        if ((nextPosUmbrella?.id || '') !== (nearbyPosUmbrellaRef.current?.id || '')) {
+          nearbyPosUmbrellaRef.current = nextPosUmbrella;
+          setNearbyPosUmbrella(nextPosUmbrella);
+          if (nextPosUmbrella && storyQuestStepRef.current === 'SIM_UMBRELLA') {
+            addFeedMessage(`📲 ${nextPosUmbrella.name}: Tap "Register SIM Here" on your HUD to get your SIM & Bonkia 3310!`);
+          }
+        }
+
+        const activeStepNow = storyQuestStepRef.current;
+        let nextStoryPark: { id: string; name: string; corridor: 'MAINLAND' | 'ISLAND' } | null = null;
+        if ((activeStepNow === 'MAINLAND_PARK' || activeStepNow === 'ISLAND_PARK') && sim.speed < 12) {
+          const wantCorridor = activeStepNow === 'MAINLAND_PARK' ? 'MAINLAND' : 'ISLAND';
+          const matchPark = MOTOR_PARK_SPAWN_LOCATIONS.find((p) => {
+            if (p.corridor !== wantCorridor) return false;
+            const pc = getParkSpawnCoords(p);
+            const dist = Math.hypot(sim.laneOffset - pc.x, sim.distanceTraveled - p.anchorZ);
+            return dist <= 75;
+          });
+          if (matchPark) {
+            nextStoryPark = { id: matchPark.id, name: matchPark.name, corridor: matchPark.corridor };
+          }
+        }
+        if ((nextStoryPark?.id || '') !== (nearbyStoryParkRef.current?.id || '')) {
+          nearbyStoryParkRef.current = nextStoryPark;
+          setNearbyStoryPark(nextStoryPark);
+          if (nextStoryPark) {
+            addFeedMessage(`🪪 ARRIVED AT ${nextStoryPark.name.toUpperCase()}: Pay your ${nextStoryPark.corridor === 'ISLAND' ? '₦15k Island' : '₦5k Mainland'} Park permit on the HUD!`);
+          }
+        }
 
       if (boxGasZone && isCompletelyParked && !sim.isSteppedDown) {
         if (!parkedBayRef.current || parkedBayRef.current.id !== boxGasZone.id) {
@@ -10059,9 +10116,17 @@ export const ThreeDrivingSimulator: React.FC<ThreeDrivingSimulatorProps> = ({
           suParams.passengerCount = passengersCountRef.current;
           suParams.isDashHidden = isDashHiddenRef.current;
           suParams.activePassengerDestUids = destUidsScratch;
-          suParams.tutorialSafehouseZ = currentGameState.tutorialSafehouse?.active
-            ? currentGameState.tutorialSafehouse.targetMeters
-            : null;
+          const activeStoryStep = storyQuestStepRef.current;
+          const isSafehouseDriveStep = activeStoryStep === 'SAFEHOUSE_DRIVE';
+          const activeStoryMeta = getStoryQuestMeta(activeStoryStep);
+          suParams.tutorialSafehouseZ =
+            currentGameState.tutorialSafehouse?.active && isSafehouseDriveStep
+              ? currentGameState.tutorialSafehouse.targetMeters
+              : null;
+          suParams.storyTargetCoords =
+            activeStoryMeta.target && !isSafehouseDriveStep
+              ? { x: activeStoryMeta.target.x, z: activeStoryMeta.target.z }
+              : null;
           suParams.homeTierIndex = homeTierIndexRef.current;
           suParams.unlockedHouses = unlockedHousesRef.current;
           suParams.isPouringJerrycan = isPouringJerrycanRef.current;
@@ -10178,9 +10243,10 @@ export const ThreeDrivingSimulator: React.FC<ThreeDrivingSimulatorProps> = ({
             engineRef.current.syncRemotePlayers([], null, dt);
           }
 
-          // Tutorial Drive GPS Arrival Detection ("Drive to your new place")
+          // Tutorial Drive GPS Arrival Detection ("Drive to your new place" — gated on SAFEHOUSE_DRIVE after SIM, Mechanic & Fuel!)
           if (
             currentGameState.tutorialSafehouse?.active &&
+            storyQuestStepRef.current === 'SAFEHOUSE_DRIVE' &&
             !tutorialSafehouseDoneRef.current &&
             Math.abs(sim.distanceTraveled - currentGameState.tutorialSafehouse.targetMeters) <= 18 &&
             sim.speed <= 26
@@ -12319,13 +12385,11 @@ export const ThreeDrivingSimulator: React.FC<ThreeDrivingSimulatorProps> = ({
             </div>
           )}
 
-          {/* Tutorial Safehouse GPS Objective Banner */}
-          {gameState.tutorialSafehouse?.active && (() => {
+          {/* Tutorial Safehouse GPS Objective Banner (Only when SAFEHOUSE_DRIVE is active) */}
+          {gameState.tutorialSafehouse?.active && storyQuestStep === 'SAFEHOUSE_DRIVE' && (() => {
             const remDist = Math.max(0, Math.round(gameState.tutorialSafehouse.targetMeters - currentDist));
             const cueText =
-              currentDist < 32
-                ? 'Drive out Kirikiri Police Gate ➔ Follow Green Arrows'
-                : remDist <= 70
+              remDist <= 70
                 ? 'Pull Left to Right-Curb Green Sky-Beam & Stop'
                 : 'Follow Green Road Arrows & Green Sky-Beam';
             return (
@@ -13153,49 +13217,204 @@ export const ThreeDrivingSimulator: React.FC<ThreeDrivingSimulatorProps> = ({
             </div>
           )}
 
-          {/* Interactive Lagos Story Quest Tracker */}
+          {/* Sequential Location-Gated Lagos Story Mission Tracker */}
           {storyQuestStep && storyQuestStep !== 'DONE' && onAdvanceStoryQuest && (() => {
-            const questMeta: Record<string, { title: string; desc: string; btn: string; action: string }> = {
-              SIM_UMBRELLA: { title: '📲 Chinedu: Umbrella SIM Lady', desc: 'Register SIM (NTM/Ytel/Clo/8mobile) & get Bonkia 3310!', btn: 'Register SIM & Top Up', action: 'COMPLETE_SIM_UMBRELLA' },
-              GAS_FILL: { title: '⛽ Chinedu: Fill Keke (44% Tank)', desc: 'Chinedu sent ₦10k! Fill up @₦500/L + buy extra keg.', btn: 'Fill @₦500/L + Keg', action: 'COMPLETE_GAS_FILL' },
-              MECHANIC_INTRO: { title: '🔧 Chinedu: Meet Mechanic', desc: 'Learn vehicle servicing & repairs at the mechanic bay.', btn: 'Complete Mechanic Intro', action: 'COMPLETE_MECHANIC' },
-              SAFEHOUSE_REST: { title: '🏠 Face-Me-I-Slap-You Safe House', desc: 'Rest at your starter room. Tony calls tomorrow!', btn: 'Rest & Call Tony', action: 'COMPLETE_SAFEHOUSE_REST' },
-              TONY_BANK: { title: '🏦 Meet Tony: Open Bank Account', desc: 'Pick 1 of 4 banks (₦1M limit · Debit card in 7 days).', btn: 'Activate Bank (₦1M Limit)', action: 'COMPLETE_TONY_BANK' },
-              MAINLAND_PARK: { title: '🪪 Mainland Park Chairman', desc: 'Register Keke for Mainland work (₦5,000/week).', btn: 'Pay ₦5k Mainland Permit', action: 'COMPLETE_MAINLAND_PARK' },
-              ISLAND_PARK: { title: '🌴 Island Park Chairman', desc: 'Register bus on Island (₦15,000/week).', btn: 'Pay ₦15k Island Permit', action: 'COMPLETE_ISLAND_PARK' },
-              WIRE_BAG_EVENT: { title: '💼 Forgotten Bag ($200 Inside!)', desc: 'Passenger left a bag with $200 on your bus!', btn: 'Return Bag (+40 Karma)', action: 'WIRE_BAG_RETURN' },
-              WIRE_BEACH_MEET: { title: '🏖️ Oniru Beach: Wire Cole Offer', desc: 'Take Don Kulio Bottle (₦500k) OR Learn Money (₦90k PC)?', btn: 'Learn Money (₦90k PC)', action: 'WIRE_LEARN_MONEY' },
-              MUILOX_BARTENDER: { title: '🍸 Club Muilox: Chief Musa (Owner)', desc: 'Bartender offers Cana hit -> 100g @₦15k/g (street ₦18-22k/g)!', btn: 'Take Hit & Work 100g', action: 'BARTENDER_TAKE_HIT' },
-              FATHER_JOSH: { title: '✝️ Father Josh: Lift to CMS Cathedral', desc: 'Free ride to CMS Cathedral -> +6 Karma & Bronze Cross (×1.12)!', btn: 'Drop at CMS (+Cross)', action: 'FATHER_JOSH_YES' },
-            };
-            const q = questMeta[storyQuestStep];
-            if (!q) return null;
+            const meta = getStoryQuestMeta(storyQuestStep);
+            const liveX = simRef.current.laneOffset;
+            const liveZ = simRef.current.distanceTraveled;
+            const distToTarget = meta.target
+              ? Math.round(Math.hypot(liveX - meta.target.x, liveZ - meta.target.z))
+              : null;
+            const atPosStand = Boolean(nearbyPosUmbrella || walkInteractTarget?.type === 'POS_LADY');
+            const atBeachMeet =
+              parkedIslandBeach?.id === 'beach-oniru' ||
+              Math.hypot(liveX - 132, liveZ - 6740) <= 75;
+            const atMuiloxClub =
+              Boolean(parkedLounge && parkedLounge.name.toLowerCase().includes('muilox')) ||
+              (walkInteractTarget?.type === 'LOUNGE' && (walkInteractTarget.name || '').toLowerCase().includes('muilox')) ||
+              Math.hypot(liveX - 129, liveZ - 7435) <= 65;
+            const atCmsChurch =
+              nearCmsChurch || Math.hypot(liveX - 178, liveZ - 5890) <= 75;
+
+            const bankBal = gameState.bankBalanceNaira ?? 0;
+
             return (
-              <div className="w-full pointer-events-auto bg-slate-950/92 border border-amber-400/70 rounded-xl px-2.5 py-1.5 shadow-xl flex items-center justify-between gap-2">
+              <div className="w-full pointer-events-auto bg-slate-950/92 border border-amber-400/75 rounded-xl px-2.5 py-1.5 shadow-xl flex items-center justify-between gap-2">
                 <div className="min-w-0 flex-1">
-                  <div className="text-[9px] font-mono font-black text-amber-300 truncate">{q.title}</div>
-                  <div className="text-[10px] text-white font-semibold truncate">{q.desc}</div>
+                  <div className="flex items-center gap-1.5">
+                    <span className="text-[9px] font-mono font-black text-amber-300 truncate">
+                      {meta.stageLabel} · {meta.title}
+                    </span>
+                  </div>
+                  <div className="text-[10px] text-white font-semibold truncate">
+                    {storyQuestStep === 'GRIND_200K'
+                      ? `Bank: ₦${bankBal.toLocaleString()} / ₦200,000 (${Math.min(100, Math.round((bankBal / 200_000) * 100))}%)`
+                      : storyQuestStep === 'GRIND_300K'
+                      ? `Bank: ₦${bankBal.toLocaleString()} / ₦300,000 (${Math.min(100, Math.round((bankBal / 300_000) * 100))}%)`
+                      : meta.instruction}
+                  </div>
                 </div>
                 <div className="flex items-center gap-1 shrink-0">
-                  {storyQuestStep === 'WIRE_BAG_EVENT' && (
-                    <button type="button" onClick={() => { const r = onAdvanceStoryQuest('WIRE_BAG_KEEP'); addFeedMessage(r.msg); }} className="px-2 py-1 rounded-lg bg-rose-500 text-white font-black text-[9px] cursor-pointer">Keep (-100 Cred)</button>
+                  {storyQuestStep === 'SIM_UMBRELLA' && atPosStand && (
+                    <button
+                      type="button"
+                      onClick={() => setIsSimRegModalOpen(true)}
+                      className="px-2.5 py-1 rounded-lg bg-emerald-400 hover:bg-emerald-300 text-slate-950 font-black text-[9.5px] cursor-pointer shadow"
+                    >
+                      📲 Register SIM
+                    </button>
                   )}
-                  {storyQuestStep === 'WIRE_BEACH_MEET' && (
-                    <button type="button" onClick={() => { const r = onAdvanceStoryQuest('WIRE_TAKE_BOTTLE'); addFeedMessage(r.msg); }} className="px-2 py-1 rounded-lg bg-yellow-400 text-slate-950 font-black text-[9px] cursor-pointer">Bottle (₦500k)</button>
+                  {storyQuestStep === 'MECHANIC_INTRO' && (parkedBay?.type === 'MECHANIC' || walkInteractTarget?.type === 'MECHANIC') && (
+                    <button
+                      type="button"
+                      onClick={() => setIsMechanicModalOpen(true)}
+                      className="px-2.5 py-1 rounded-lg bg-sky-400 hover:bg-sky-300 text-slate-950 font-black text-[9.5px] cursor-pointer shadow"
+                    >
+                      🔧 Check Keke
+                    </button>
+                  )}
+                  {storyQuestStep === 'GAS_FILL' && (parkedBay?.type === 'GAS' || walkInteractTarget?.type === 'GAS' || walkInteractTarget?.type === 'FUEL_PUMP') && (
+                    <button
+                      type="button"
+                      onClick={() => setIsGasModalOpen(true)}
+                      className="px-2.5 py-1 rounded-lg bg-emerald-400 hover:bg-emerald-300 text-slate-950 font-black text-[9.5px] cursor-pointer shadow"
+                    >
+                      ⛽ Pump Fuel
+                    </button>
+                  )}
+                  {storyQuestStep === 'SAFEHOUSE_REST' && onGoHome && (parkedHouse || walkInteractTarget?.type === 'HOUSE' || (distToTarget !== null && distToTarget <= 45)) && (
+                    <button
+                      type="button"
+                      onClick={() => onGoHome(getShiftSummary())}
+                      className="px-2.5 py-1 rounded-lg bg-amber-400 hover:bg-amber-300 text-slate-950 font-black text-[9.5px] cursor-pointer shadow"
+                    >
+                      🏠 Go Inside &amp; Rest
+                    </button>
+                  )}
+                  {storyQuestStep === 'TONY_BANK' && walkInteractTarget?.type === 'BANK' && (
+                    <button
+                      type="button"
+                      onClick={() => onOpenPosOrBank?.('BANK_HALL', true)}
+                      className="px-2.5 py-1 rounded-lg bg-sky-400 hover:bg-sky-300 text-slate-950 font-black text-[9.5px] cursor-pointer shadow"
+                    >
+                      🏦 Enter Bank Hall
+                    </button>
+                  )}
+                  {storyQuestStep === 'MAINLAND_PARK' && nearbyStoryPark?.corridor === 'MAINLAND' && (
+                    <button
+                      type="button"
+                      onClick={() => {
+                        const r = onAdvanceStoryQuest('COMPLETE_MAINLAND_PARK');
+                        addFeedMessage(r.msg);
+                      }}
+                      className="px-2.5 py-1 rounded-lg bg-amber-400 hover:bg-amber-300 text-slate-950 font-black text-[9.5px] cursor-pointer shadow"
+                    >
+                      🪪 Pay ₦5k Permit
+                    </button>
+                  )}
+                  {storyQuestStep === 'ISLAND_PARK' && nearbyStoryPark?.corridor === 'ISLAND' && (
+                    <button
+                      type="button"
+                      onClick={() => {
+                        const r = onAdvanceStoryQuest('COMPLETE_ISLAND_PARK');
+                        addFeedMessage(r.msg);
+                      }}
+                      className="px-2.5 py-1 rounded-lg bg-amber-400 hover:bg-amber-300 text-slate-950 font-black text-[9.5px] cursor-pointer shadow"
+                    >
+                      🌴 Pay ₦15k Permit
+                    </button>
+                  )}
+                  {storyQuestStep === 'WIRE_BAG_EVENT' && (
+                    <>
+                      <button
+                        type="button"
+                        onClick={() => {
+                          const r = onAdvanceStoryQuest('WIRE_BAG_KEEP');
+                          addFeedMessage(r.msg);
+                        }}
+                        className="px-2 py-1 rounded-lg bg-rose-500 text-white font-black text-[9px] cursor-pointer"
+                      >
+                        Keep (-100 Cred)
+                      </button>
+                      <button
+                        type="button"
+                        onClick={() => {
+                          const r = onAdvanceStoryQuest('WIRE_BAG_RETURN');
+                          addFeedMessage(r.msg);
+                        }}
+                        className="px-2 py-1 rounded-lg bg-amber-400 hover:bg-amber-300 text-slate-950 font-black text-[9px] cursor-pointer"
+                      >
+                        Return (+40 Karma)
+                      </button>
+                    </>
+                  )}
+                  {storyQuestStep === 'WIRE_BEACH_MEET' && atBeachMeet && (
+                    <>
+                      <button
+                        type="button"
+                        onClick={() => {
+                          const r = onAdvanceStoryQuest('WIRE_TAKE_BOTTLE');
+                          addFeedMessage(r.msg);
+                        }}
+                        className="px-2 py-1 rounded-lg bg-yellow-400 text-slate-950 font-black text-[9px] cursor-pointer"
+                      >
+                        Bottle (₦500k)
+                      </button>
+                      <button
+                        type="button"
+                        onClick={() => {
+                          const r = onAdvanceStoryQuest('WIRE_LEARN_MONEY');
+                          addFeedMessage(r.msg);
+                        }}
+                        className="px-2 py-1 rounded-lg bg-emerald-400 text-slate-950 font-black text-[9px] cursor-pointer"
+                      >
+                        Learn (₦90k PC)
+                      </button>
+                    </>
+                  )}
+                  {storyQuestStep === 'MUILOX_BARTENDER' && atMuiloxClub && (
+                    <button
+                      type="button"
+                      onClick={() => {
+                        const r = onAdvanceStoryQuest('BARTENDER_TAKE_HIT');
+                        addFeedMessage(r.msg);
+                      }}
+                      className="px-2.5 py-1 rounded-lg bg-fuchsia-400 hover:bg-fuchsia-300 text-slate-950 font-black text-[9.5px] cursor-pointer shadow"
+                    >
+                      🍸 Meet Chief Musa
+                    </button>
                   )}
                   {storyQuestStep === 'FATHER_JOSH' && (
-                    <button type="button" onClick={() => { const r = onAdvanceStoryQuest('FATHER_JOSH_NO'); addFeedMessage(r.msg); }} className="px-2 py-1 rounded-lg bg-rose-500 text-white font-black text-[9px] cursor-pointer">Refuse (-10 Karma)</button>
+                    <>
+                      <button
+                        type="button"
+                        onClick={() => {
+                          const r = onAdvanceStoryQuest('FATHER_JOSH_NO');
+                          addFeedMessage(r.msg);
+                        }}
+                        className="px-2 py-1 rounded-lg bg-rose-500 text-white font-black text-[9px] cursor-pointer"
+                      >
+                        Refuse (-10 Karma)
+                      </button>
+                      {atCmsChurch && (
+                        <button
+                          type="button"
+                          onClick={() => {
+                            const r = onAdvanceStoryQuest('FATHER_JOSH_YES');
+                            addFeedMessage(r.msg);
+                          }}
+                          className="px-2 py-1 rounded-lg bg-amber-400 hover:bg-amber-300 text-slate-950 font-black text-[9px] cursor-pointer"
+                        >
+                          Drop at CMS (+Cross)
+                        </button>
+                      )}
+                    </>
                   )}
-                  <button
-                    type="button"
-                    onClick={() => {
-                      const r = onAdvanceStoryQuest(q.action);
-                      addFeedMessage(r.msg);
-                    }}
-                    className="px-2 py-1 rounded-lg bg-amber-400 hover:bg-amber-300 text-slate-950 font-black text-[9px] cursor-pointer"
-                  >
-                    {q.btn}
-                  </button>
+                  {distToTarget !== null && (
+                    <span className="px-2 py-0.5 rounded-md bg-amber-400/15 border border-amber-400/40 text-[10px] font-mono font-black text-amber-300 tabular-nums">
+                      {distToTarget}m
+                    </span>
+                  )}
                 </div>
               </div>
             );
@@ -13439,6 +13658,14 @@ export const ThreeDrivingSimulator: React.FC<ThreeDrivingSimulatorProps> = ({
                     className="px-2 py-1 bg-emerald-500 hover:bg-emerald-400 active:scale-95 text-stone-950 font-black text-[10px] rounded-lg flex items-center gap-1 transition cursor-pointer"
                   >
                     <span>{isElectricRide ? '⚡ Bay' : '⛽ Bay'}</span>
+                  </button>
+                )}
+                {parkedBay.type === 'MECHANIC' && (
+                  <button
+                    onClick={() => setIsMechanicModalOpen(true)}
+                    className="px-2 py-1 bg-sky-400 hover:bg-sky-300 active:scale-95 text-stone-950 font-black text-[10px] rounded-lg flex items-center gap-1 transition cursor-pointer"
+                  >
+                    <span>🔧 Workshop</span>
                   </button>
                 )}
                 {parkedBay.type === 'DEALERSHIP' && (
@@ -13949,13 +14176,23 @@ export const ThreeDrivingSimulator: React.FC<ThreeDrivingSimulatorProps> = ({
             </button>
           )}
           {walkInteractTarget.type === 'POS_LADY' && (
-            <button
-              onClick={() => onOpenPosOrBank?.('POS_KIOSK', false)}
-              className="px-3.5 py-1.5 bg-emerald-400 hover:bg-emerald-300 active:scale-95 text-stone-950 font-black text-[11px] rounded-xl shadow-lg border border-emerald-200 flex items-center gap-1.5 cursor-pointer whitespace-nowrap"
-            >
-              <span>💳 POS · {walkInteractTarget.name}</span>
-              <span className="px-1.5 py-0.5 rounded bg-black/25 text-[9px] font-mono text-white">E</span>
-            </button>
+            <div className="flex items-center gap-1.5">
+              {storyQuestStep === 'SIM_UMBRELLA' && (
+                <button
+                  onClick={() => setIsSimRegModalOpen(true)}
+                  className="px-3.5 py-1.5 bg-amber-400 hover:bg-amber-300 active:scale-95 text-stone-950 font-black text-[11px] rounded-xl shadow-lg border border-amber-200 flex items-center gap-1.5 cursor-pointer whitespace-nowrap"
+                >
+                  <span>📲 Register SIM · {walkInteractTarget.name}</span>
+                  <span className="px-1.5 py-0.5 rounded bg-black/25 text-[9px] font-mono text-white">E</span>
+                </button>
+              )}
+              <button
+                onClick={() => onOpenPosOrBank?.('POS_KIOSK', false)}
+                className="px-3.5 py-1.5 bg-emerald-400 hover:bg-emerald-300 active:scale-95 text-stone-950 font-black text-[11px] rounded-xl shadow-lg border border-emerald-200 flex items-center gap-1.5 cursor-pointer whitespace-nowrap"
+              >
+                <span>💳 POS · {walkInteractTarget.name}</span>
+              </button>
+            </div>
           )}
           {walkInteractTarget.type === 'GAS' && (
             <button
@@ -14647,6 +14884,7 @@ export const ThreeDrivingSimulator: React.FC<ThreeDrivingSimulatorProps> = ({
               onClose={() => setIsGasModalOpen(false)}
               onBuyEmptyJerrycan={handleBuyEmptyJerrycan}
               onFillJerrycan={handleFillJerrycan}
+              isStoryFuelMission={storyQuestStep === 'GAS_FILL'}
               onRefuelSuccess={(liters, cost) => {
                 const pctAdded = (liters / tankCapacityLiters) * 100;
                 const nextFuel = Math.min(100, simRef.current.fuel + pctAdded);
@@ -14691,6 +14929,10 @@ export const ThreeDrivingSimulator: React.FC<ThreeDrivingSimulatorProps> = ({
                     category: 'FUEL',
                   });
                   addFeedMessage(`⛽ REFUEL COMPLETE: Added +${liters.toFixed(1)}L of fuel for ₦${cost.toLocaleString()}!`);
+                }
+                if (storyQuestStepRef.current === 'GAS_FILL' && onAdvanceStoryQuestRef.current) {
+                  const res = onAdvanceStoryQuestRef.current('COMPLETE_GAS_FILL');
+                  if (res.msg) addFeedMessage(res.msg);
                 }
               }}
             />
@@ -14881,8 +15123,82 @@ export const ThreeDrivingSimulator: React.FC<ThreeDrivingSimulatorProps> = ({
             triggerCashToast(-safeCost, `-₦${safeCost.toLocaleString()} ${serviceName}`);
             addFeedMessage(`🔧 ${serviceName.toUpperCase()} COMPLETE for ₦${safeCost.toLocaleString()}!`);
           }}
+          isStoryMechanicIntro={storyQuestStep === 'MECHANIC_INTRO'}
+          onCompleteStoryMechanicIntro={() => {
+            if (storyQuestStepRef.current === 'MECHANIC_INTRO' && onAdvanceStoryQuestRef.current) {
+              const res = onAdvanceStoryQuestRef.current('COMPLETE_MECHANIC');
+              if (res.msg) addFeedMessage(res.msg);
+            }
+          }}
         />
       </ErrorBoundary>
+
+      {/* 📲 UMBRELLA LADY SIM REGISTRATION MODAL */}
+      {isSimRegModalOpen && (
+        <div className="fixed inset-0 z-[9999] flex items-center justify-center p-3 sm:p-4 bg-black/85 pointer-events-auto">
+          <div className="w-full max-w-md bg-stone-950 border-2 border-amber-400 rounded-2xl p-5 shadow-2xl space-y-4 text-stone-100">
+            <div className="flex items-center justify-between border-b border-stone-800 pb-3">
+              <div>
+                <div className="text-[10px] font-mono font-black uppercase text-amber-400">
+                  {nearbyPosUmbrella?.name || 'Aunty Nkechi SIM & POS Kiosk'}
+                </div>
+                <h3 className="text-base font-black font-['Bungee'] text-white">
+                  📲 REGISTER NEW LAGOS SIM
+                </h3>
+              </div>
+              <button
+                type="button"
+                onClick={() => setIsSimRegModalOpen(false)}
+                className="p-1.5 rounded-lg bg-stone-800 text-stone-300 hover:text-white cursor-pointer"
+              >
+                <X className="w-4 h-4" />
+              </button>
+            </div>
+            <p className="text-xs text-stone-300 leading-relaxed">
+              &ldquo;Welcome back! Your old SIM deactivated while inside Kirikiri. Pick your carrier below to link your NIN, activate your{' '}
+              <span className="text-amber-300 font-bold">Bonkia 3310</span>, and receive Brother Chinedu&apos;s{' '}
+              <span className="text-emerald-400 font-bold">₦10,000 transfer</span> for fuel!&rdquo;
+            </p>
+            <div className="grid grid-cols-2 gap-2">
+              {(Object.keys(MOBILE_CARRIERS) as MobileCarrierId[]).map((cid) => {
+                const c = MOBILE_CARRIERS[cid];
+                const active = selectedSimCarrier === cid;
+                return (
+                  <button
+                    key={cid}
+                    type="button"
+                    onClick={() => setSelectedSimCarrier(cid)}
+                    className={`p-2.5 rounded-xl border text-left cursor-pointer transition ${
+                      active
+                        ? 'bg-amber-400/20 border-amber-400 text-white'
+                        : 'bg-stone-900 border-stone-800 text-stone-300 hover:border-stone-600'
+                    }`}
+                  >
+                    <div className="text-xs font-black">{c.name}</div>
+                    <div className="text-[10px] font-mono text-stone-400">{c.tagline}</div>
+                  </button>
+                );
+              })}
+            </div>
+            <button
+              type="button"
+              onClick={() => {
+                soundEngine.playCoin();
+                setIsSimRegModalOpen(false);
+                if (onAdvanceStoryQuestRef.current) {
+                  const res = onAdvanceStoryQuestRef.current('COMPLETE_SIM_UMBRELLA', {
+                    carrierId: selectedSimCarrier,
+                  });
+                  if (res.msg) addFeedMessage(res.msg);
+                }
+              }}
+              className="w-full py-3 px-4 rounded-xl bg-emerald-400 hover:bg-emerald-300 text-stone-950 font-['Bungee'] text-xs shadow cursor-pointer"
+            >
+              ACTIVATE {MOBILE_CARRIERS[selectedSimCarrier].name.toUpperCase()} SIM + COLLECT ₦10,000
+            </button>
+          </div>
+        </div>
+      )}
 
       {/* On-Foot Interaction Prompt (Positioned cleanly above Walk Action Bar, never overlapping Top HUD/Waybill) */}
       {!hideDrivingHud && isSteppedDown && !activeNpc && !walkInteractTarget && (() => {
@@ -18641,33 +18957,44 @@ export const ThreeDrivingSimulator: React.FC<ThreeDrivingSimulatorProps> = ({
                 </div>
               )}
 
-              {gameState.tutorialSafehouse?.active && (
-                <div className="p-3.5 rounded-2xl bg-emerald-950/35 border border-emerald-400/50 space-y-2">
-                  <div className="flex items-center justify-between gap-2">
-                    <span className="text-[10px] font-mono font-black uppercase text-emerald-300">
-                      STORY OBJECTIVE
-                    </span>
-                    <span className="text-[11px] font-mono font-bold text-emerald-300">
-                      {Math.max(0, Math.round(gameState.tutorialSafehouse.targetMeters - currentDist))}m left
-                    </span>
-                  </div>
-                  <div className="text-sm font-black text-white">Drive to Uncle Tunde&apos;s Mushin Compound</div>
-                  <div className="space-y-1.5 text-[11px]">
-                    <div className="flex items-center gap-2 text-stone-200">
-                      <CheckCircle2 className={`w-4 h-4 shrink-0 ${currentDist >= 32 ? 'text-emerald-400' : 'text-stone-500'}`} />
-                      <span>Exit Kirikiri Police Gate</span>
+              {gameState.tutorialSafehouse?.active && (() => {
+                const meta = getStoryQuestMeta(storyQuestStep);
+                const liveDist = meta.target
+                  ? Math.max(0, Math.round(Math.hypot(simRef.current.laneOffset - meta.target.x, simRef.current.distanceTraveled - meta.target.z)))
+                  : 0;
+                return (
+                  <div className="p-3.5 rounded-2xl bg-emerald-950/35 border border-emerald-400/50 space-y-2">
+                    <div className="flex items-center justify-between gap-2">
+                      <span className="text-[10px] font-mono font-black uppercase text-emerald-300">
+                        {meta.stageLabel}
+                      </span>
+                      <span className="text-[11px] font-mono font-bold text-emerald-300">
+                        {liveDist}m left
+                      </span>
                     </div>
-                    <div className="flex items-center gap-2 text-stone-200">
-                      <CheckCircle2
-                        className={`w-4 h-4 shrink-0 ${
-                          currentDist >= gameState.tutorialSafehouse.targetMeters - 30 ? 'text-emerald-400' : 'text-stone-500'
-                        }`}
-                      />
-                      <span>Park by the right-curb green sky-beam at {gameState.tutorialSafehouse.targetMeters}m</span>
+                    <div className="text-sm font-black text-white">{meta.title}</div>
+                    <p className="text-[11px] text-stone-300">{meta.instruction}</p>
+                    <div className="space-y-1.5 text-[11px]">
+                      <div className="flex items-center gap-2 text-stone-200">
+                        <CheckCircle2 className={`w-4 h-4 shrink-0 ${['MECHANIC_INTRO', 'GAS_FILL', 'SAFEHOUSE_DRIVE'].includes(storyQuestStep) ? 'text-emerald-400' : 'text-stone-500'}`} />
+                        <span>1. Register SIM at Aunty Nkechi&apos;s Umbrella Kiosk (58m)</span>
+                      </div>
+                      <div className="flex items-center gap-2 text-stone-200">
+                        <CheckCircle2 className={`w-4 h-4 shrink-0 ${['GAS_FILL', 'SAFEHOUSE_DRIVE'].includes(storyQuestStep) ? 'text-emerald-400' : 'text-stone-500'}`} />
+                        <span>2. Check Keke at Baba Suwe Mechanic (95m)</span>
+                      </div>
+                      <div className="flex items-center gap-2 text-stone-200">
+                        <CheckCircle2 className={`w-4 h-4 shrink-0 ${storyQuestStep === 'SAFEHOUSE_DRIVE' ? 'text-emerald-400' : 'text-stone-500'}`} />
+                        <span>3. Refuel 44% Keke tank at Conoil (210m)</span>
+                      </div>
+                      <div className="flex items-center gap-2 text-stone-200">
+                        <CheckCircle2 className="w-4 h-4 shrink-0 text-stone-500" />
+                        <span>4. Pull into Mushin Safe House green sky-beam (380m)</span>
+                      </div>
                     </div>
                   </div>
-                </div>
-              )}
+                );
+              })()}
 
               {activeNamedNpcTask && (
                 <div className="p-3.5 rounded-2xl bg-teal-950/35 border border-teal-400/50 space-y-2">
