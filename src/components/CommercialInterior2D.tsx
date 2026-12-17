@@ -1590,8 +1590,12 @@ export const CommercialInterior2D: React.FC<CommercialInterior2DProps> = ({
 
       // Smooth yaw rotation
       let diff = targetYaw - playerContainer.rotation.y;
-      while (diff > Math.PI) diff -= Math.PI * 2;
-      while (diff < -Math.PI) diff += Math.PI * 2;
+      if (!Number.isFinite(diff)) {
+        diff = 0;
+      } else {
+        const twoPi = Math.PI * 2;
+        diff = ((((diff + Math.PI) % twoPi) + twoPi) % twoPi) - Math.PI;
+      }
       playerContainer.rotation.y += diff * Math.min(1, dt * 12);
 
       const poseToApply: AvatarPoseMode = movingNow ? 'WALK' : activePose;

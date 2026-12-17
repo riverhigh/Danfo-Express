@@ -1511,7 +1511,8 @@ export function processWireColeDripSettlement(params: {
       return { ...t, status: 'COMPLETED' as const, remainingNaira: 0 };
     }
     let ticket = { ...t };
-    while (ticket.status === 'ACTIVE' && ticket.remainingNaira > 0 && params.targetDay >= ticket.nextPayoutDay) {
+    let trancheGuard = 0;
+    while (trancheGuard++ < 500 && ticket.status === 'ACTIVE' && ticket.remainingNaira > 0 && params.targetDay >= ticket.nextPayoutDay) {
       const trancheAmt = Math.min(WIRE_COLE_TRANCHE_CAP_NGN, ticket.remainingNaira);
       const payoutDay = ticket.nextPayoutDay;
       nextDirtyFunds += trancheAmt;
@@ -1747,7 +1748,8 @@ export function processExportWeeklySettlement(params: {
       return { ...t, status: 'COMPLETED' as const, remainingNaira: 0 };
     }
     let ticket = { ...t };
-    while (ticket.status === 'ACTIVE' && ticket.remainingNaira > 0 && params.targetDay >= ticket.nextPayoutDay) {
+    let weekGuard = 0;
+    while (weekGuard++ < 500 && ticket.status === 'ACTIVE' && ticket.remainingNaira > 0 && params.targetDay >= ticket.nextPayoutDay) {
       const weeklyAmt = Math.min(ticket.weeklyAmountNaira || EXPORT_WEEKLY_INSTALLMENT_NGN, ticket.remainingNaira);
       const payoutDay = ticket.nextPayoutDay;
       nextBank += weeklyAmt;

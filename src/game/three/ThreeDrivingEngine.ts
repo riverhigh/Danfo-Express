@@ -237,6 +237,7 @@ export interface SceneUpdateParams {
   tutorialSafehouseZ?: number | null;
   homeTierIndex?: number;
   unlockedHouses?: string[];
+  ikoyiUnlocked?: boolean;
   isPouringJerrycan?: boolean;
   isStoryMode?: boolean;
   rushHourMode?: 'MORNING_ISLAND' | 'EVENING_MAINLAND' | 'NONE';
@@ -474,7 +475,15 @@ export class ThreeDrivingEngine {
       this.droneMesh = dg;
     }
     this.droneMesh.visible = true;
-    this.droneState.yaw += this.droneInput.yawRate * dt * 2.2;
+    const safeYawRate = Number.isFinite(this.droneInput.yawRate) ? this.droneInput.yawRate : 0;
+    const safeFwd = Number.isFinite(this.droneInput.forward) ? this.droneInput.forward : 0;
+    const safeRight = Number.isFinite(this.droneInput.right) ? this.droneInput.right : 0;
+    const safeUp = Number.isFinite(this.droneInput.up) ? this.droneInput.up : 0;
+    if (!Number.isFinite(this.droneState.x)) this.droneState.x = 0;
+    if (!Number.isFinite(this.droneState.y)) this.droneState.y = 18;
+    if (!Number.isFinite(this.droneState.z)) this.droneState.z = 0;
+    if (!Number.isFinite(this.droneState.yaw)) this.droneState.yaw = 0;
+    this.droneState.yaw += safeYawRate * dt * 2.2;
     const fwdX = Math.sin(this.droneState.yaw);
     const fwdZ = Math.cos(this.droneState.yaw);
     const rightX = -Math.cos(this.droneState.yaw);
@@ -482,13 +491,13 @@ export class ThreeDrivingEngine {
     const moveSpeed = 34 * dt;
     this.droneState.x = Math.max(
       -260,
-      Math.min(420, this.droneState.x + (fwdX * this.droneInput.forward + rightX * this.droneInput.right) * moveSpeed)
+      Math.min(420, this.droneState.x + (fwdX * safeFwd + rightX * safeRight) * moveSpeed)
     );
     this.droneState.z = Math.max(
       -180,
-      Math.min(11000, this.droneState.z + (fwdZ * this.droneInput.forward + rightZ * this.droneInput.right) * moveSpeed)
+      Math.min(11500, this.droneState.z + (fwdZ * safeFwd + rightZ * safeRight) * moveSpeed)
     );
-    this.droneState.y = Math.max(3, Math.min(115, this.droneState.y + this.droneInput.up * 16 * dt));
+    this.droneState.y = Math.max(3, Math.min(115, this.droneState.y + safeUp * 16 * dt));
     this.droneMesh.position.set(this.droneState.x, this.droneState.y, this.droneState.z);
     this.droneMesh.rotation.y = this.droneState.yaw;
     for (let r = 0; r < this.droneRotors.length; r++) {
@@ -557,6 +566,7 @@ export class ThreeDrivingEngine {
   private rearMirrorPboW: number = 0;
   private rearMirrorPboH: number = 0;
   private rearMirrorPboFailed: boolean = false;
+  private rearMirrorPboStallFrames: number = 0;
   private _rearMirrorSrgbLut: Uint8Array | null = null;
   private isOverlayPaused: boolean = false;
   private onContextStatusChange?: (lost: boolean) => void;
@@ -663,7 +673,9 @@ export class ThreeDrivingEngine {
     guardArmR: THREE.Object3D | null;
     guardElbR: THREE.Object3D | null;
     openAngle: number;
+    requiresIkoyiUnlock?: boolean;
   }> = [];
+  private isIkoyiUnlocked: boolean = false;
   private neighborhoodLampGlowMat: THREE.MeshStandardMaterial | null = null;
   private neighborhoodLampPoolMeshes: THREE.Mesh[] = [];
   private neighborhoodBuildingGlowMats: THREE.MeshStandardMaterial[] = [];
@@ -3590,6 +3602,12 @@ export class ThreeDrivingEngine {
           isHardHit = res2d.hitAxis === 'CORNER' && speedMps > 7.0;
           collisionMsg = res2d.msg;
         }
+        if (activeDistrict.id === 'res-ikoyi-close' && !this.isIkoyiUnlocked && newZ < 6906.4) {
+          newZ = 6906.4;
+          collided = true;
+          isHardHit = false;
+          collisionMsg = '🔒 IKOYI LOCKED: Meet Alhaji Bangote at Bangote Refinery (11,260m) for Bourdillon Estate clearance!';
+        }
       } else {
         // 2.6 MMIA Airport Spur, Parking Lots & Departures Terminal Forecourt Containment (z = 1550..1722, x < -13.2)
       const inAirportZone =
@@ -3869,7 +3887,7 @@ export class ThreeDrivingEngine {
           const atEastIslandPark = MOTOR_PARK_SPAWN_LOCATIONS.some(
             (p) => p.corridor === 'ISLAND' && p.side === 'LEFT' && (newZ - p.anchorZ) * p.exitDir >= -25 && (newZ - p.anchorZ) * p.exitDir <= 42
           );
-          const atEastIslandResMouth = newZ >= 6902 && newZ <= 6918;
+          const atEastIslandResMouth = newZ >= 6906 && newZ <= 6924;
           const eastMaxX =
             newZ <= 5500
               ? 129.8
@@ -3892,7 +3910,7 @@ export class ThreeDrivingEngine {
               : atViKuramoMouth
               ? 164.0
               : atEastIslandResMouth
-              ? 154.0
+              ? 184.0
               : atAjahJetty
               ? 140.5
               : atBangoteRefineryApron
@@ -3962,6 +3980,12 @@ export class ThreeDrivingEngine {
                 : isOnAjahGroundUnderpass
                 ? '↩ Ajah Under-Bridge U-Turn outer curb!'
                 : '🌉 Third Mainland Bridge east Service Lane parapet!';
+          }
+          if (!this.isIkoyiUnlocked && newZ >= 6854 && newZ < 6906.4 && newX > 113.0) {
+            newX = 113.0;
+            collided = true;
+            isHardHit = false;
+            collisionMsg = '🔒 IKOYI LOCKED: Meet Alhaji Bangote at Bangote Refinery (11,260m) first!';
           }
           // Bridge Express-vs-Service Lane concrete separator curbs (x=54.6 SB, x=121.4 NB) with 50m open merge bays every 160m
           if (newZ >= 2260 && newZ <= 5420) {
@@ -7361,6 +7385,7 @@ export class ThreeDrivingEngine {
           guardArmR: guardArmR ?? null,
           guardElbR: guardElbR ?? null,
           openAngle: armDir > 0 ? 1.15 : -1.15,
+          requiresIkoyiUnlock: d.id === 'res-ikoyi-close',
         });
       }
 
@@ -28783,6 +28808,7 @@ export class ThreeDrivingEngine {
 
     // Sync Day/Night Atmosphere & Headlights
     this.setNightMode(!!params.isNightTrip);
+    this.isIkoyiUnlocked = Boolean(params.ikoyiUnlocked);
 
     // Occasional Lagos Rain Atmosphere & Wet Asphalt Sheen
     const targetRain = params.isRaining ? Math.max(0.15, Math.min(1, params.rainIntensity ?? 0.85)) : 0;
@@ -29548,7 +29574,13 @@ export class ThreeDrivingEngine {
       const targetDist = smoothProgress * Math.max(1, ride.totalDist || 1);
 
       let segIdx = 0;
-      while (segIdx < ride.cumDist.length - 2 && ride.cumDist[segIdx + 1] < targetDist) {
+      let segGuard = 0;
+      while (
+        segIdx < ride.cumDist.length - 2 &&
+        Number.isFinite(targetDist) &&
+        ride.cumDist[segIdx + 1] < targetDist &&
+        segGuard++ < ride.cumDist.length + 10
+      ) {
         segIdx++;
       }
       const p0 = ride.waypoints[segIdx];
@@ -29753,17 +29785,20 @@ export class ThreeDrivingEngine {
         // Solid collision against active player house building core + rear expressway perimeter wall
         for (const h of PLAYER_HOUSE_LOCATIONS) {
           const is2004Landmark = h.houseId === 'APARTMENTS_2004';
+          const isIkoyiMansion = h.tierIndex === 5;
           if (!is2004Landmark && h.tierIndex !== this.activeHomeTierIndex) continue;
-          const halfZ = is2004Landmark ? 21.0 : 10.5;
+          const halfZ = is2004Landmark ? 21.0 : isIkoyiMansion ? 20.0 : 10.5;
           if (Math.abs(this.driverWalkPos.z - h.z) > halfZ) continue;
           const faceSign = h.streetFaceSign;
           const coreX = is2004Landmark
             ? h.houseCenterX - faceSign * 2.2
-            : h.houseCenterX - faceSign * 1.2;
+            : isIkoyiMansion
+              ? h.houseCenterX - faceSign * 1.8
+              : h.houseCenterX - faceSign * 1.2;
           const dxH = this.driverWalkPos.x - coreX;
           const dzH = this.driverWalkPos.z - h.z;
-          const minHX = is2004Landmark ? 6.2 : 3.4;
-          const minHZ = is2004Landmark ? 14.5 : 5.4;
+          const minHX = is2004Landmark ? 6.2 : isIkoyiMansion ? 6.6 : 3.4;
+          const minHZ = is2004Landmark ? 14.5 : isIkoyiMansion ? 12.6 : 5.4;
           if (Math.abs(dxH) < minHX && Math.abs(dzH) < minHZ) {
             const overlapX = minHX - Math.abs(dxH);
             const overlapZ = minHZ - Math.abs(dzH);
@@ -29832,9 +29867,23 @@ export class ThreeDrivingEngine {
           (this.driverWalkPos.z >= 10250 && this.driverWalkPos.z <= 10650);
         const onCmsCathedralCourt =
           this.driverWalkPos.z >= 5844 && this.driverWalkPos.z <= 5938;
-        const maxWalkX = onBeachLat ? 224.5 : onCmsCathedralCourt ? 206.0 : 176;
+        const onBourdillonIkoyiClose =
+          this.isIkoyiUnlocked && this.driverWalkPos.z >= 6854 && this.driverWalkPos.z <= 6926;
+        const maxWalkX = onBeachLat ? 224.5 : onCmsCathedralCourt ? 206.0 : onBourdillonIkoyiClose ? 184.0 : 176;
         this.driverWalkPos.x = Math.max(-162, Math.min(maxWalkX, this.driverWalkPos.x));
         this.driverWalkPos.z = Math.max(-22, Math.min(11600, this.driverWalkPos.z));
+        if (!this.isIkoyiUnlocked && this.driverWalkPos.z >= 6854 && this.driverWalkPos.z < 6906.2 && this.driverWalkPos.x > 113.0) {
+          if (prevWalkZ >= 6906.0) {
+            this.driverWalkPos.z = 6906.2;
+          } else {
+            this.driverWalkPos.x = 113.0;
+          }
+          const nowMs = Date.now();
+          if (nowMs - this.lastCollisionAlertTime > 2400) {
+            this.lastCollisionAlertTime = nowMs;
+            this.pendingCollisionMessage = '🔒 IKOYI LOCKED: Meet Alhaji Bangote at Bangote Refinery (11,260m) first!';
+          }
+        }
       } else {
         // Confine mounted horse riding smoothly onto beach sand or Lufaso Park paddock/meadows
         const minRideX = activeHorse.minRideX ?? 143.0;
@@ -31280,12 +31329,13 @@ export class ThreeDrivingEngine {
       for (const hz of this.playerHouseZones) {
         const isActiveHome = hz.loc.tierIndex === this.activeHomeTierIndex;
         const is2004Landmark = hz.loc.houseId === 'APARTMENTS_2004';
+        const isIkoyiMansion = hz.loc.tierIndex === 5;
         const inHouseRange = Math.abs(hz.loc.z - streamZ) <= 420;
-        const showHouse = (isActiveHome || is2004Landmark) && inHouseRange;
+        const showHouse = (isActiveHome || is2004Landmark || isIkoyiMansion) && inHouseRange;
         hz.group.visible = showHouse;
         hz.activeMarker.visible = isActiveHome && showHouse;
         if (isActiveHome && showHouse) {
-          const baseMarkerY = is2004Landmark ? 50.5 : 8.6;
+          const baseMarkerY = is2004Landmark ? 50.5 : isIkoyiMansion ? 12.6 : 8.6;
           hz.activeMarker.position.y = baseMarkerY + Math.sin(hPulse + hz.loc.tierIndex) * 0.45;
           hz.activeMarker.rotation.y += dt * 1.4;
           if (hz.extGenGroup.visible && this.homePowerEquipState.generatorRunning) {
@@ -31303,15 +31353,16 @@ export class ThreeDrivingEngine {
       for (let i = 0; i < this.estateGateCheckpoints.length; i++) {
         const eg = this.estateGateCheckpoints[i];
         const dist = Math.hypot(checkX - eg.x, checkZ - eg.z);
-        const shouldOpen = dist < 24.0;
+        const gateAllowed = !eg.requiresIkoyiUnlock || this.isIkoyiUnlocked;
+        const shouldOpen = gateAllowed && dist < 24.0;
         const targetAngle = shouldOpen ? eg.openAngle : 0;
         eg.barrierPivot.rotation.z = THREE.MathUtils.damp(eg.barrierPivot.rotation.z, targetAngle, 5.5, dt);
         if (eg.guardArmR) {
-          const saluteArmTarget = dist < 22.0 ? -2.25 : 0;
+          const saluteArmTarget = gateAllowed && dist < 22.0 ? -2.25 : 0;
           eg.guardArmR.rotation.x = THREE.MathUtils.damp(eg.guardArmR.rotation.x, saluteArmTarget, 6.5, dt);
         }
         if (eg.guardElbR) {
-          const saluteElbTarget = dist < 22.0 ? -1.45 : 0;
+          const saluteElbTarget = gateAllowed && dist < 22.0 ? -1.45 : 0;
           eg.guardElbR.rotation.x = THREE.MathUtils.damp(eg.guardElbR.rotation.x, saluteElbTarget, 6.5, dt);
         }
       }
@@ -33357,6 +33408,7 @@ export class ThreeDrivingEngine {
             gl.deleteSync(this.rearMirrorPboSync);
             this.rearMirrorPboSync = null;
             this.rearMirrorPboPending = false;
+            this.rearMirrorPboStallFrames = 0;
             gl.bindBuffer(gl.PIXEL_PACK_BUFFER, this.rearMirrorPbo);
             gl.getBufferSubData(gl.PIXEL_PACK_BUFFER, 0, this.rearMirrorPixelBuf);
             gl.bindBuffer(gl.PIXEL_PACK_BUFFER, null);
@@ -33365,6 +33417,16 @@ export class ThreeDrivingEngine {
             gl.deleteSync(this.rearMirrorPboSync);
             this.rearMirrorPboSync = null;
             this.rearMirrorPboPending = false;
+            this.rearMirrorPboStallFrames = 0;
+          } else {
+            this.rearMirrorPboStallFrames++;
+            if (this.rearMirrorPboStallFrames > 60) {
+              gl.deleteSync(this.rearMirrorPboSync);
+              this.rearMirrorPboSync = null;
+              this.rearMirrorPboPending = false;
+              this.rearMirrorPboStallFrames = 0;
+              this.rearMirrorPboFailed = true;
+            }
           }
         } catch {
           try {
@@ -33372,6 +33434,7 @@ export class ThreeDrivingEngine {
           } catch {}
           this.rearMirrorPboSync = null;
           this.rearMirrorPboPending = false;
+          this.rearMirrorPboStallFrames = 0;
           this.rearMirrorPboFailed = true;
         }
       }
@@ -35169,7 +35232,7 @@ export class ThreeDrivingEngine {
     for (const hz of this.playerHouseZones) {
       if (hz.loc.tierIndex !== this.activeHomeTierIndex) continue;
       const dist = Math.hypot(p.x - hz.doorTriggerX, p.z - hz.doorTriggerZ);
-      const halfZ = hz.loc.houseId === 'APARTMENTS_2004' ? 20.0 : 10.5;
+      const halfZ = hz.loc.houseId === 'APARTMENTS_2004' ? 20.0 : hz.loc.tierIndex === 5 ? 19.5 : 10.5;
       const insideYard =
         Math.abs(p.z - hz.loc.z) <= halfZ &&
         p.x >= hz.yardMinX &&
@@ -36718,12 +36781,13 @@ export class ThreeDrivingEngine {
       const group = new THREE.Group();
       const roadFaceSign = loc.streetFaceSign;
       const is2004 = loc.houseId === 'APARTMENTS_2004';
+      const isIkoyiMansion = loc.tierIndex === 5;
       group.position.set(loc.houseCenterX, 0, loc.z);
 
       // 1. Inward Residential Driveway & Structured Car Park Layout (matching aerial bay + landscaped curb median design)
       const apronLocalX = loc.apronX - loc.houseCenterX;
-      const apronW = loc.tierIndex >= 2 ? 17.5 : 11.5;
-      const apronLen = is2004 ? 44 : loc.tierIndex >= 2 ? 32 : 22;
+      const apronW = isIkoyiMansion ? 20.0 : loc.tierIndex >= 2 ? 17.5 : 11.5;
+      const apronLen = is2004 || isIkoyiMansion ? 44 : loc.tierIndex >= 2 ? 32 : 22;
       const apron = new THREE.Mesh(new THREE.PlaneGeometry(apronW, apronLen), apronMat);
       apron.rotation.x = -Math.PI / 2;
       apron.position.set(apronLocalX, 0.025, 0);
@@ -36734,19 +36798,25 @@ export class ThreeDrivingEngine {
       if (loc.tierIndex >= 2) {
         const curbStoneMat = new THREE.MeshStandardMaterial({ color: 0xe2e8f0, roughness: 0.7 });
         const mulchBedMat = new THREE.MeshStandardMaterial({ color: 0x9a5b32, roughness: 0.92 });
-        const medianZOffsets = is2004 ? [-11.5, 11.5] : [-9.5, 9.5];
+        const medianZOffsets = isIkoyiMansion ? [-17.5, 17.5] : is2004 ? [-11.5, 11.5] : [-9.5, 9.5];
+        const curbW = isIkoyiMansion ? 6.4 : apronW - 5.5;
+        const curbLocalX = isIkoyiMansion ? apronLocalX - roadFaceSign * 5.2 : apronLocalX - roadFaceSign * 0.6;
         medianZOffsets.forEach((mz) => {
-          const curb = new THREE.Mesh(new THREE.BoxGeometry(apronW - 5.5, 0.22, 1.35), curbStoneMat);
-          curb.position.set(apronLocalX - roadFaceSign * 0.6, 0.11, mz);
-          const mulch = new THREE.Mesh(new THREE.BoxGeometry(apronW - 6.0, 0.25, 0.95), mulchBedMat);
-          mulch.position.set(apronLocalX - roadFaceSign * 0.6, 0.12, mz);
+          const curb = new THREE.Mesh(new THREE.BoxGeometry(curbW, 0.22, 1.35), curbStoneMat);
+          curb.position.set(curbLocalX, 0.11, mz);
+          const mulch = new THREE.Mesh(new THREE.BoxGeometry(Math.max(2.0, curbW - 0.5), 0.25, 0.95), mulchBedMat);
+          mulch.position.set(curbLocalX, 0.12, mz);
           group.add(curb, mulch);
         });
         // Crisp white parking stall dividers along the bays
-        [-15.5, -12.5, -6.5, -3.5, 3.5, 6.5, 12.5, 15.5].forEach((bz) => {
+        const stallZList = isIkoyiMansion
+          ? [-15.5, -11.5, -6.5, -2.5, 2.5, 6.5, 11.5, 15.5]
+          : [-15.5, -12.5, -6.5, -3.5, 3.5, 6.5, 12.5, 15.5];
+        const stallLineX = isIkoyiMansion ? apronLocalX + roadFaceSign * 7.0 : apronLocalX + roadFaceSign * 2.2;
+        stallZList.forEach((bz) => {
           const stallLine = new THREE.Mesh(new THREE.PlaneGeometry(4.6, 0.14), bayLineMat);
           stallLine.rotation.x = -Math.PI / 2;
-          stallLine.position.set(apronLocalX + roadFaceSign * 2.2, 0.033, bz);
+          stallLine.position.set(stallLineX, 0.033, bz);
           group.add(stallLine);
         });
       }
@@ -36807,7 +36877,7 @@ export class ThreeDrivingEngine {
       const yardMaxX = Math.max(yardNearWorldX, yardFarWorldX);
       const yardW = yardMaxX - yardMinX;
       const yardMidX = (yardMinX + yardMaxX) * 0.5 - loc.houseCenterX;
-      const yardDepth = is2004 ? 42 : 21;
+      const yardDepth = is2004 ? 42 : isIkoyiMansion ? 38 : 21;
       const yardHalfZ = yardDepth * 0.5;
       const yardFloor = new THREE.Mesh(new THREE.BoxGeometry(yardW, 0.08, yardDepth), yardConcreteMat);
       yardFloor.position.set(yardMidX, 0.04, 0);
@@ -36857,15 +36927,19 @@ export class ThreeDrivingEngine {
 
       // 3. Raised Front Veranda / Porch Slab (top Y = 0.16 matching getWalkSurfaceHeightAt)
       const doorLocalX = loc.doorX - loc.houseCenterX;
-      const porchSlab = new THREE.Mesh(new THREE.BoxGeometry(3.5, 0.16, 12.4), porchMat);
+      const porchSlab = new THREE.Mesh(new THREE.BoxGeometry(isIkoyiMansion ? 4.4 : 3.5, 0.16, isIkoyiMansion ? 18.0 : 12.4), porchMat);
       porchSlab.position.set(doorLocalX, 0.08, 0);
-      const porchStep = new THREE.Mesh(new THREE.BoxGeometry(0.55, 0.08, 3.6), plinthStoneMat);
-      porchStep.position.set(doorLocalX + roadFaceSign * 1.95, 0.04, 0);
+      const porchStep = new THREE.Mesh(new THREE.BoxGeometry(0.55, 0.08, isIkoyiMansion ? 5.2 : 3.6), plinthStoneMat);
+      porchStep.position.set(doorLocalX + roadFaceSign * (isIkoyiMansion ? 2.3 : 1.95), 0.04, 0);
       group.add(porchSlab, porchStep);
 
       // 4. Refined Textured Architectural Exterior Facing Residential Close
-      const coreLocalX = is2004 ? -roadFaceSign * 2.2 : -roadFaceSign * 1.2;
-      const facadeX = is2004 ? doorLocalX - roadFaceSign * 1.1 : coreLocalX + roadFaceSign * 3.42;
+      const coreLocalX = is2004 ? -roadFaceSign * 2.2 : isIkoyiMansion ? -roadFaceSign * 1.8 : -roadFaceSign * 1.2;
+      const facadeX = is2004
+        ? doorLocalX - roadFaceSign * 1.1
+        : isIkoyiMansion
+          ? coreLocalX + roadFaceSign * 5.6
+          : coreLocalX + roadFaceSign * 3.42;
       const wallMat = new THREE.MeshStandardMaterial({ map: stuccoWallTex, color: loc.wallColor, roughness: 0.72 });
       const roofMat = new THREE.MeshStandardMaterial({ color: loc.roofColor, roughness: 0.52, metalness: 0.3 });
       const trimMat = new THREE.MeshStandardMaterial({ color: loc.accentColor, roughness: 0.42 });
@@ -37042,8 +37116,118 @@ export class ThreeDrivingEngine {
         const lobbyCanopy = new THREE.Mesh(new THREE.BoxGeometry(3.8, 0.28, 12.4), trimMat);
         lobbyCanopy.position.set(doorLocalX, 3.45, 0);
         group.add(lobbyCanopy);
+      } else if (isIkoyiMansion) {
+        // Tier 5: Ikoyi Bourdillon Waterfront Luxury Mansion (Expansive 2-Wing Villa, Porte-Cochère, Infinity Pool & Sky Lounge)
+        const basePlinth = new THREE.Mesh(new THREE.BoxGeometry(12.2, 0.5, 24.8), plinthStoneMat);
+        basePlinth.position.set(coreLocalX, 0.32, 0);
+        const mainBody = new THREE.Mesh(new THREE.BoxGeometry(11.4, 8.6, 23.6), wallMat);
+        mainBody.position.set(coreLocalX, 4.38, 0);
+        const northWing = new THREE.Mesh(new THREE.BoxGeometry(13.2, 7.2, 7.0), wallMat);
+        northWing.position.set(coreLocalX + roadFaceSign * 0.9, 3.68, 8.6);
+        const southWing = new THREE.Mesh(new THREE.BoxGeometry(13.2, 7.2, 7.0), wallMat);
+        southWing.position.set(coreLocalX + roadFaceSign * 0.9, 3.68, -8.6);
+        const skyPavilion = new THREE.Mesh(new THREE.BoxGeometry(8.2, 2.4, 13.0), wallMat);
+        skyPavilion.position.set(coreLocalX - roadFaceSign * 0.8, 9.88, 0);
+        const flatRoofMain = new THREE.Mesh(new THREE.BoxGeometry(14.6, 0.45, 26.0), roofMat);
+        flatRoofMain.position.set(coreLocalX + roadFaceSign * 0.6, 8.88, 0);
+        const roofFasciaMain = new THREE.Mesh(new THREE.BoxGeometry(14.75, 0.2, 26.15), fasciaMat);
+        roofFasciaMain.position.set(coreLocalX + roadFaceSign * 0.6, 8.64, 0);
+        const skyRoof = new THREE.Mesh(new THREE.BoxGeometry(9.6, 0.34, 14.4), roofMat);
+        skyRoof.position.set(coreLocalX - roadFaceSign * 0.8, 11.2, 0);
+
+        // Grand Porte-Cochère Entry Canopy + Fluted Columns
+        const porteRoof = new THREE.Mesh(new THREE.BoxGeometry(4.8, 0.36, 7.8), fasciaMat);
+        porteRoof.position.set(facadeX + roadFaceSign * 2.2, 4.15, 0);
+        const porteTrim = new THREE.Mesh(new THREE.BoxGeometry(5.0, 0.14, 8.0), trimMat);
+        porteTrim.position.set(facadeX + roadFaceSign * 2.2, 4.38, 0);
+        [-3.2, 3.2].forEach((cz) => {
+          const col = new THREE.Mesh(new THREE.CylinderGeometry(0.28, 0.34, 4.0, 12), fasciaMat);
+          col.position.set(facadeX + roadFaceSign * 4.1, 2.1, cz);
+          const colPlinth = new THREE.Mesh(new THREE.BoxGeometry(0.8, 0.42, 0.8), plinthStoneMat);
+          colPlinth.position.set(facadeX + roadFaceSign * 4.1, 0.28, cz);
+          group.add(col, colPlinth);
+        });
+
+        // Wrap-around Glass Balcony & Atrium Curtain Wall
+        const midTerrace = new THREE.Mesh(new THREE.BoxGeometry(2.8, 0.26, 22.8), trimMat);
+        midTerrace.position.set(facadeX + roadFaceSign * 1.3, 4.45, 0);
+        const terraceGlass = new THREE.Mesh(new THREE.BoxGeometry(0.08, 0.98, 22.4), glassBalustradeMat);
+        terraceGlass.position.set(facadeX + roadFaceSign * 2.65, 5.05, 0);
+        const terraceRail = new THREE.Mesh(new THREE.BoxGeometry(0.12, 0.1, 22.6), handrailMat);
+        terraceRail.position.set(facadeX + roadFaceSign * 2.65, 5.58, 0);
+        const grandAtrium = new THREE.Mesh(new THREE.BoxGeometry(0.2, 6.8, 8.8), houseWindowMat);
+        grandAtrium.position.set(facadeX + 0.08 * roadFaceSign, 5.0, 0);
+
+        // Luxury Infinity Pool Deck & Courtyard Fountain
+        const poolBorder = new THREE.Mesh(new THREE.BoxGeometry(5.6, 0.24, 9.2), porchMat);
+        poolBorder.position.set(facadeX + roadFaceSign * 2.8, 0.16, -12.6);
+        const poolWater = new THREE.Mesh(
+          new THREE.PlaneGeometry(4.5, 8.0),
+          new THREE.MeshStandardMaterial({ color: 0x06b6d4, roughness: 0.08, metalness: 0.32, emissive: 0x0891b2, emissiveIntensity: 0.4 })
+        );
+        poolWater.rotation.x = -Math.PI / 2;
+        poolWater.position.set(facadeX + roadFaceSign * 2.8, 0.29, -12.6);
+        const fountainBasin = new THREE.Mesh(new THREE.CylinderGeometry(1.75, 1.95, 0.42, 16), plinthStoneMat);
+        fountainBasin.position.set(facadeX + roadFaceSign * 3.0, 0.25, 11.8);
+        const fountainWater = new THREE.Mesh(
+          new THREE.CylinderGeometry(1.45, 1.45, 0.08, 16),
+          new THREE.MeshStandardMaterial({ color: 0x38bdf8, roughness: 0.1, emissive: 0x0284c7, emissiveIntensity: 0.35 })
+        );
+        fountainWater.position.set(facadeX + roadFaceSign * 3.0, 0.45, 11.8);
+
+        group.add(
+          basePlinth,
+          mainBody,
+          northWing,
+          southWing,
+          skyPavilion,
+          flatRoofMain,
+          roofFasciaMain,
+          skyRoof,
+          porteRoof,
+          porteTrim,
+          midTerrace,
+          terraceGlass,
+          terraceRail,
+          grandAtrium,
+          poolBorder,
+          poolWater,
+          fountainBasin,
+          fountainWater
+        );
+
+        [-8.6, 8.6].forEach((wz) => {
+          addRecessedWindow(facadeX + roadFaceSign * 1.15, 6.4, wz, 1.9, 3.2);
+          addRecessedWindow(facadeX + roadFaceSign * 1.15, 2.2, wz, 1.9, 3.2);
+        });
+        addPlanterBox(facadeX + roadFaceSign * 1.35, -5.0);
+        addPlanterBox(facadeX + roadFaceSign * 1.35, 5.0);
+
+        [-13.5, 13.5].forEach((tz) => {
+          const trunk = new THREE.Mesh(
+            new THREE.CylinderGeometry(0.18, 0.28, 5.2, 8),
+            new THREE.MeshStandardMaterial({ color: 0x78350f, roughness: 0.9 })
+          );
+          trunk.position.set(gateFenceX - roadFaceSign * 1.4, 2.68, tz);
+          const crown = new THREE.Mesh(
+            new THREE.SphereGeometry(1.55, 10, 10),
+            new THREE.MeshStandardMaterial({ color: 0x16a34a, roughness: 0.68 })
+          );
+          crown.scale.set(1.35, 0.58, 1.35);
+          crown.position.set(gateFenceX - roadFaceSign * 1.4, 5.45, tz);
+          group.add(trunk, crown);
+        });
+
+        [-5.2, -1.8, 1.8, 5.2, -5.2, -1.8, 1.8, 5.2].forEach((sz, idx) => {
+          const pv = buildFramedPvPanel(2.8, 2.6);
+          const isBackRow = idx >= 4;
+          pv.position.set(coreLocalX + roadFaceSign * (isBackRow ? -2.2 : 1.0), 11.48, sz);
+          pv.rotation.z = -roadFaceSign * 0.16;
+          solarPanelsGroup.add(pv);
+          solarPanelMeshes.push(pv);
+        });
       } else {
-        // Tier 4 & Tier 5: Contemporary Ikoyi / Lekki Waterfront Villa Duplex with Glass Curtain Wall & Pool Deck
+        // Tier 4: Lekki Waterfront Villa Duplex with Glass Curtain Wall & Pool Deck
         const basePlinth = new THREE.Mesh(new THREE.BoxGeometry(7.25, 0.45, 12.45), plinthStoneMat);
         basePlinth.position.set(coreLocalX, 0.30, 0);
         const body = new THREE.Mesh(new THREE.BoxGeometry(7.0, 7.6, 12.2), wallMat);
@@ -37106,7 +37290,7 @@ export class ThreeDrivingEngine {
 
       // 4a-bis. Moonlink Satellite Dish on Roof
       const moonlinkDishGroup = new THREE.Group();
-      const dishY = is2004 ? 46.8 : loc.tierIndex === 0 ? 5.25 : loc.tierIndex <= 2 ? 6.15 : 8.45;
+      const dishY = is2004 ? 46.8 : isIkoyiMansion ? 11.45 : loc.tierIndex === 0 ? 5.25 : loc.tierIndex <= 2 ? 6.15 : 8.45;
       moonlinkDishGroup.position.set(coreLocalX - roadFaceSign * 1.4, dishY, -2.1);
       const dishMast = new THREE.Mesh(new THREE.CylinderGeometry(0.08, 0.1, 0.9, 8), darkMetalMat);
       dishMast.position.y = 0.45;
@@ -37128,7 +37312,7 @@ export class ThreeDrivingEngine {
       // 4b. Physical Outside Backup Generator Set (hidden unless player owns a generator!)
       const extGenGroup = new THREE.Group();
       const genLocalX = doorLocalX + roadFaceSign * 1.4;
-      const genLocalZ = is2004 ? -12.5 : 7.2;
+      const genLocalZ = is2004 ? -12.5 : isIkoyiMansion ? 15.2 : 7.2;
       extGenGroup.position.set(genLocalX, 0.08, genLocalZ);
       const extGenSkid = new THREE.Mesh(new THREE.BoxGeometry(1.45, 0.12, 1.05), darkMetalMat);
       extGenSkid.position.set(0, 0.06, 0);
@@ -37154,8 +37338,13 @@ export class ThreeDrivingEngine {
       }> = [];
       for (let sIdx = 0; sIdx < maxVisualSlots; sIdx++) {
         const bayGroup = new THREE.Group();
-        const bayZ = maxVisualSlots === 1 ? -7.2 : -8.5 + sIdx * 8.5;
-        bayGroup.position.set(apronLocalX - roadFaceSign * 0.8, 0.036, bayZ);
+        const bayZ = isIkoyiMansion
+          ? -13.5 + sIdx * 9.0
+          : maxVisualSlots === 1
+            ? -7.2
+            : -8.5 + sIdx * 8.5;
+        const bayX = isIkoyiMansion ? apronLocalX - roadFaceSign * 5.5 : apronLocalX - roadFaceSign * 0.8;
+        bayGroup.position.set(bayX, 0.036, bayZ);
 
         const bayPad = new THREE.Mesh(
           new THREE.PlaneGeometry(5.2, 3.0),
@@ -37229,11 +37418,15 @@ export class ThreeDrivingEngine {
                   : '#047857';
       const signTex = createSignboardTexture(
         `🏠 ${loc.name.toUpperCase()}`,
-        is2004 ? '14-FLOOR TOWERS · OUTSIDE LEKKI TOLL GATE · RENT OR BUY' : `${loc.locationName.toUpperCase()} · WALK IN`,
+        is2004
+          ? '14-FLOOR TOWERS · OUTSIDE LEKKI TOLL GATE · RENT OR BUY'
+          : isIkoyiMansion
+            ? 'IKOYI WATERFRONT ESTATE · BANGOTE CLEARANCE'
+            : `${loc.locationName.toUpperCase()} · WALK IN`,
         signHex
       );
       const signMesh = new THREE.Mesh(
-        new THREE.BoxGeometry(0.18, is2004 ? 1.8 : 1.15, is2004 ? 9.5 : 5.4),
+        new THREE.BoxGeometry(0.18, is2004 ? 1.8 : isIkoyiMansion ? 1.45 : 1.15, is2004 ? 9.5 : isIkoyiMansion ? 7.4 : 5.4),
         new THREE.MeshStandardMaterial({
           map: signTex,
           emissive: 0xffffff,
@@ -37242,15 +37435,15 @@ export class ThreeDrivingEngine {
           roughness: 0.35,
         })
       );
-      signMesh.position.set(gateFenceX, is2004 ? 4.2 : 3.35, 0);
+      signMesh.position.set(gateFenceX, is2004 ? 4.2 : isIkoyiMansion ? 3.6 : 3.35, 0);
       group.add(signMesh);
 
       // 7. Floating Active Home Beacon (Animated in update() when tierIndex === activeHomeTierIndex)
       const activeMarker = new THREE.Group();
-      activeMarker.position.set(coreLocalX, is2004 ? 50.5 : 8.6, 0);
-      const markerDiamond = new THREE.Mesh(new THREE.OctahedronGeometry(is2004 ? 1.3 : 0.75, 0), markerMat);
+      activeMarker.position.set(coreLocalX, is2004 ? 50.5 : isIkoyiMansion ? 12.6 : 8.6, 0);
+      const markerDiamond = new THREE.Mesh(new THREE.OctahedronGeometry(is2004 ? 1.3 : isIkoyiMansion ? 1.05 : 0.75, 0), markerMat);
       const markerRing = new THREE.Mesh(
-        new THREE.RingGeometry(is2004 ? 1.6 : 0.95, is2004 ? 2.1 : 1.25, 18),
+        new THREE.RingGeometry(is2004 ? 1.6 : isIkoyiMansion ? 1.3 : 0.95, is2004 ? 2.1 : isIkoyiMansion ? 1.7 : 1.25, 18),
         new THREE.MeshBasicMaterial({ color: 0xfacc15, side: THREE.DoubleSide })
       );
       markerRing.rotation.x = -Math.PI / 2;
@@ -37259,7 +37452,10 @@ export class ThreeDrivingEngine {
       group.add(activeMarker);
 
       // Layer-1 Mini-Map House Footprint
-      const miniPad = new THREE.Mesh(new THREE.PlaneGeometry(is2004 ? 11.5 : 7.2, is2004 ? 32 : 11.2), beaconLayerMat);
+      const miniPad = new THREE.Mesh(
+        new THREE.PlaneGeometry(is2004 ? 11.5 : isIkoyiMansion ? 12.2 : 7.2, is2004 ? 32 : isIkoyiMansion ? 24 : 11.2),
+        beaconLayerMat
+      );
       miniPad.rotation.x = -Math.PI / 2;
       miniPad.position.set(coreLocalX, 0.4, 0);
       miniPad.layers.set(1);
@@ -37267,9 +37463,9 @@ export class ThreeDrivingEngine {
 
       this.scene.add(group);
 
-      const minApronX = Math.min(loc.apronX - 6.0, loc.doorX - 2.0);
-      const maxApronX = Math.max(loc.apronX + 6.0, loc.doorX + 2.0);
-      group.visible = loc.tierIndex === this.activeHomeTierIndex || is2004;
+      const minApronX = Math.min(loc.apronX - (isIkoyiMansion ? 8.5 : 6.0), loc.doorX - 2.0);
+      const maxApronX = Math.max(loc.apronX + (isIkoyiMansion ? 8.5 : 6.0), loc.doorX + 2.0);
+      group.visible = loc.tierIndex === this.activeHomeTierIndex || is2004 || isIkoyiMansion;
       const tireMat = new THREE.MeshStandardMaterial({ color: 0x09090b, roughness: 0.85 });
       const rimMat = new THREE.MeshStandardMaterial({ color: 0xd4d4d8, roughness: 0.25, metalness: 0.85 });
       const attachFourWheels = (carGrp: THREE.Group, halfW: number, halfL: number) => {
@@ -37308,10 +37504,11 @@ export class ThreeDrivingEngine {
         });
       } else if (loc.tierIndex >= 2) {
         const neighborColors = [0x1d4ed8, 0xe2e8f0];
-        [-5.0, 5.0].forEach((cz, idx) => {
+        const neighborZList = isIkoyiMansion ? [-10.5, 10.5] : [-5.0, 5.0];
+        const neighborLocalX = isIkoyiMansion ? apronLocalX + roadFaceSign * 7.0 : apronLocalX + roadFaceSign * 2.2;
+        neighborZList.forEach((cz, idx) => {
           const carGrp = new THREE.Group();
-          const localX = apronLocalX + roadFaceSign * 2.2;
-          carGrp.position.set(localX, 0.04, cz);
+          carGrp.position.set(neighborLocalX, 0.04, cz);
           const body = new THREE.Mesh(
             new THREE.BoxGeometry(1.85, 0.68, 4.2),
             new THREE.MeshStandardMaterial({ color: neighborColors[idx], roughness: 0.3, metalness: 0.55 })
@@ -37325,7 +37522,7 @@ export class ThreeDrivingEngine {
           attachFourWheels(carGrp, 0.9, 1.3);
           carGrp.add(body, cabin);
           group.add(carGrp);
-          const wx = loc.houseCenterX + localX;
+          const wx = loc.houseCenterX + neighborLocalX;
           const wz = loc.z + cz;
           this.parkedNeighborCarBoxes.push({ minX: wx - 0.95, maxX: wx + 0.95, minZ: wz - 2.1, maxZ: wz + 2.1 });
         });
@@ -37366,8 +37563,8 @@ export class ThreeDrivingEngine {
         doorTriggerX: loc.doorX,
         doorTriggerZ: loc.z,
         apronBox: new THREE.Box3(
-          new THREE.Vector3(minApronX, -1.0, loc.z - (is2004 ? 19.0 : 12.0)),
-          new THREE.Vector3(maxApronX, 5.0, loc.z + (is2004 ? 19.0 : 12.0))
+          new THREE.Vector3(minApronX, -1.0, loc.z - (is2004 || isIkoyiMansion ? 19.5 : 12.0)),
+          new THREE.Vector3(maxApronX, 5.0, loc.z + (is2004 || isIkoyiMansion ? 19.5 : 12.0))
         ),
         yardMinX,
         yardMaxX,
@@ -39359,8 +39556,12 @@ export class ThreeDrivingEngine {
       entry.group.position.y = targetY;
 
       let dyaw = entry.targetYaw - entry.group.rotation.y;
-      while (dyaw > Math.PI) dyaw -= Math.PI * 2;
-      while (dyaw < -Math.PI) dyaw += Math.PI * 2;
+      if (!Number.isFinite(dyaw)) {
+        dyaw = 0;
+      } else {
+        const twoPi = Math.PI * 2;
+        dyaw = (((dyaw + Math.PI) % twoPi + twoPi) % twoPi) - Math.PI;
+      }
       entry.group.rotation.y += dyaw * lerpAlpha;
 
       this.updateRemoteLabelCanvas(entry, p.name, p.faresCollected, p.tripsCompleted);

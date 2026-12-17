@@ -4352,7 +4352,8 @@ export const PlayerHome2D: React.FC<PlayerHome2DProps> = ({
 
     const isHierarchyVisible = (obj: THREE.Object3D | null): boolean => {
       let cur: THREE.Object3D | null = obj;
-      while (cur) {
+      let depth = 0;
+      while (cur && depth++ < 32) {
         if (!cur.visible) return false;
         cur = cur.parent;
       }
@@ -4634,10 +4635,14 @@ export const PlayerHome2D: React.FC<PlayerHome2DProps> = ({
       } else {
         avatarGroup.position.x = pos.x;
         avatarGroup.position.z = pos.z;
-        if (typeof poseMeta.yaw === 'number') {
+        if (typeof poseMeta.yaw === 'number' && Number.isFinite(poseMeta.yaw)) {
           let diff = poseMeta.yaw - pos.yaw;
-          while (diff > Math.PI) diff -= Math.PI * 2;
-          while (diff < -Math.PI) diff += Math.PI * 2;
+          if (!Number.isFinite(diff)) {
+            diff = 0;
+          } else {
+            const twoPi = Math.PI * 2;
+            diff = ((((diff + Math.PI) % twoPi) + twoPi) % twoPi) - Math.PI;
+          }
           pos.yaw += diff * (1 - Math.exp(-10 * dt));
           avatarGroup.rotation.y = pos.yaw;
         }

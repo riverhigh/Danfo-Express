@@ -437,6 +437,7 @@ interface ThreeDrivingSimulatorProps {
   onBuyOutfit?: (outfit: PlayerOutfit) => boolean;
   homeTierIndex?: number;
   unlockedHouses?: string[];
+  ikoyiUnlocked?: boolean;
   onRentHouseViaAgency?: (houseId: string, payFrom: 'WALLET' | 'BANK') => boolean;
   isUberRegistered?: boolean;
   onRecordUberTrip?: (fareNaira: number) => void;
@@ -872,6 +873,7 @@ export const ThreeDrivingSimulator: React.FC<ThreeDrivingSimulatorProps> = ({
   onBuyOutfit,
   homeTierIndex = 0,
   unlockedHouses = ['FACE_ME_I_SLAP_YOU'],
+  ikoyiUnlocked = false,
   onRentHouseViaAgency,
   isUberRegistered = false,
   onRecordUberTrip,
@@ -1339,6 +1341,7 @@ export const ThreeDrivingSimulator: React.FC<ThreeDrivingSimulatorProps> = ({
   const civilRegistryAutoEnterCooldownRef = useRef<number>(0);
   const homeTierIndexRef = useRef<number>(homeTierIndex);
   const unlockedHousesRef = useRef<string[]>(unlockedHouses);
+  const ikoyiUnlockedRef = useRef<boolean>(ikoyiUnlocked);
   const heatFatigueRef = useRef<boolean>(heatFatigue);
   const spawnVehicleAtHouseApronRef = useRef<boolean>(spawnVehicleAtHouseApron);
   const lastHandledStepOutNonceRef = useRef<number>(0);
@@ -1350,6 +1353,9 @@ export const ThreeDrivingSimulator: React.FC<ThreeDrivingSimulatorProps> = ({
   useEffect(() => {
     unlockedHousesRef.current = unlockedHouses;
   }, [unlockedHouses]);
+  useEffect(() => {
+    ikoyiUnlockedRef.current = ikoyiUnlocked;
+  }, [ikoyiUnlocked]);
   useEffect(() => {
     heatFatigueRef.current = heatFatigue;
   }, [heatFatigue]);
@@ -10269,6 +10275,7 @@ export const ThreeDrivingSimulator: React.FC<ThreeDrivingSimulatorProps> = ({
               : null;
           suParams.homeTierIndex = homeTierIndexRef.current;
           suParams.unlockedHouses = unlockedHousesRef.current;
+          suParams.ikoyiUnlocked = ikoyiUnlockedRef.current;
           suParams.isPouringJerrycan = isPouringJerrycanRef.current;
           suParams.isStoryMode = Boolean(currentGameState.tutorialSafehouse?.active);
           suParams.rushHourMode = computeRushHourMode(worldMinutesRef.current);
@@ -17162,6 +17169,7 @@ export const ThreeDrivingSimulator: React.FC<ThreeDrivingSimulatorProps> = ({
           apartmentUnitType={apartmentUnitType}
           ownedProperties={ownedProperties}
           activePropertyId={activePropertyId}
+          ikoyiUnlocked={ikoyiUnlocked}
           walletNaira={gameState.walletNaira}
           bankBalanceNaira={gameState.bankBalanceNaira ?? 0}
           onRentHouse={(houseId, payFrom) =>
@@ -17850,6 +17858,17 @@ export const ThreeDrivingSimulator: React.FC<ThreeDrivingSimulatorProps> = ({
                   <div className="bg-stone-950 border border-stone-800 rounded-2xl p-3.5 text-xs text-stone-200 italic leading-relaxed">
                     &ldquo;{activeNamedNpc.greeting}&rdquo;
                   </div>
+
+                  {activeNamedNpc.id === 'npc-alhaji-bangote' && (
+                    <div className="bg-emerald-950/60 border border-emerald-400/50 rounded-2xl p-3.5 space-y-1">
+                      <div className="text-[11px] font-mono font-black text-emerald-300 uppercase">
+                        🏰 IKOYI BOURDILLON ESTATE UNLOCKED!
+                      </div>
+                      <p className="text-xs text-emerald-100 leading-relaxed">
+                        Alhaji Balinko Bangote has cleared your security dossier! Bourdillon Gated Close, Eko Homes Agency, rareBnB, and Ikoyi Waterfront Mansion listings are now open.
+                      </p>
+                    </div>
+                  )}
 
                   {/* Tunde "Wire" Cole Optional Clean-vs-Underground Pitch */}
                   {activeNamedNpc.id === WIRE_NPC_INFO.id && (

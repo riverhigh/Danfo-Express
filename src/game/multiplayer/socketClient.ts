@@ -156,7 +156,7 @@ export const useMultiplayerStore = create<MultiplayerStoreState>((set, get) => {
       withCredentials: true,
       timeout: 15000,
       reconnection: true,
-      reconnectionAttempts: Infinity,
+      reconnectionAttempts: 5,
       reconnectionDelay: 800,
       reconnectionDelayMax: 4000,
     });

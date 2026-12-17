@@ -1053,7 +1053,9 @@ function computeGlobalDayRolloverEffects(params: {
       if (dirtyItemsWashed >= dirtyQuota) break;
       const prod = CBC_STORE_CATALOG.find((p) => p.id === skuId);
       if (!prod) continue;
+      let washGuard = 0;
       while (
+        washGuard++ < 500 &&
         (invCopy[skuId] || 0) > 0 &&
         dirtyItemsWashed < dirtyQuota &&
         (nextDirtyFunds >= minWashNaira || btcToUsd(nextBtc) >= 20)
@@ -5236,6 +5238,11 @@ export default function App() {
       const loc = PLAYER_HOUSE_LOCATIONS.find((h) => h.houseId === houseId);
       const tier = HOUSE_TIERS.find((t) => t.id === houseId);
       if (!loc || !tier) return false;
+      const isIkoyiUnlocked = Boolean(saveData.hasMetBangote || saveData.ikoyiUnlocked);
+      if (houseId === 'IKOYI_DUPLEX' && !isIkoyiUnlocked) {
+        addFeedMessage('🔒 IKOYI LOCKED: Meet Alhaji Bangote at Bangote Refinery (11,260m) first!');
+        return false;
+      }
       if (loc.tierIndex === (saveData.homeTierIndex ?? 0)) {
         addFeedMessage(`🏠 You already live in ${tier.title} (${tier.location})!`);
         return false;
@@ -6464,12 +6471,16 @@ export default function App() {
         ? Math.min(100, isActiveIntro ? currentR + 20 : currentR)
         : Math.min(100, Math.max(currentR, introBonus));
 
-      if (!alreadySaved || isActiveIntro || currentR < 10) {
+      const isBangote = npcId === 'npc-alhaji-bangote';
+      const needsBangoteUnlock = isBangote && (!saveData.ikoyiUnlocked || !saveData.hasMetBangote);
+
+      if (!alreadySaved || isActiveIntro || currentR < 10 || needsBangoteUnlock) {
         const nextCred = isActiveIntro ? streetCred + 25 : streetCred;
         updateSave({
           encounteredNpcIds: nextEncountered,
           npcRapport: { ...prevRapport, [npcId]: nextRapportVal },
           ...(isActiveIntro ? { streetCred: nextCred } : {}),
+          ...(isBangote ? { ikoyiUnlocked: true, hasMetBangote: true } : {}),
         });
         if (isActiveIntro) {
           setGameState((prev) => ({
@@ -6481,6 +6492,30 @@ export default function App() {
             },
           }));
         }
+      }
+
+      if (needsBangoteUnlock) {
+        soundEngine.playUpgradeChime();
+        addFeedMessage(
+          '🏰 IKOYI ESTATE UNLOCKED: Alhaji Bangote cleared you for Bourdillon Gated Close, Ikoyi!'
+        );
+        useDanfoStore.getState().pushTundaPost(
+          {
+            eventKey: 'bangote-ikoyi-unlock',
+            category: 'PLAYER SPOTLIGHT',
+            statusBadge: 'TRENDING',
+            location: 'Bangote Refinery · Ikoyi Gate',
+            title: `${saveData.playerName || 'Lagos Driver'} receives VIP Ikoyi Security Clearance from Alhaji Balinko Bangote!`,
+            content:
+              'Sources at Bourdillon Gated Close confirm estate security has added a fresh biometric clearance pass following a sit-down at Bangote Refinery VIP Gatehouse.',
+            comments: [
+              { user: '@ikoyi_insider', text: 'Bourdillon security barrier just opened up for boss!' },
+              { user: '@vi_realtor', text: 'Ikoyi Waterfront Mansion is now open on Eko Homes & rareBnB 🏰' },
+            ],
+            baseLikes: 6420,
+          },
+          15000
+        );
       }
 
       if (isActiveIntro && npc) {
@@ -6496,7 +6531,17 @@ export default function App() {
         addFeedMessage(`📱 NEW CONTACT SAVED: ${npc.name} (${npc.role}) added to your Phone Contacts!`);
       }
     },
-    [saveData.encounteredNpcIds, saveData.npcRapport, activeNamedNpcTask, streetCred, updateSave, addFeedMessage]
+    [
+      saveData.encounteredNpcIds,
+      saveData.npcRapport,
+      saveData.ikoyiUnlocked,
+      saveData.hasMetBangote,
+      saveData.playerName,
+      activeNamedNpcTask,
+      streetCred,
+      updateSave,
+      addFeedMessage,
+    ]
   );
 
   const handleDiscoverLandmark = useCallback(
@@ -12088,6 +12133,11 @@ export default function App() {
       const tier = HOUSE_TIERS.find((t) => t.id === opts.houseId);
       const loc = PLAYER_HOUSE_LOCATIONS.find((l) => l.houseId === opts.houseId);
       if (!tier || !loc) return false;
+      const isIkoyiUnlocked = Boolean(saveData.hasMetBangote || saveData.ikoyiUnlocked);
+      if (opts.houseId === 'IKOYI_DUPLEX' && !isIkoyiUnlocked) {
+        addFeedMessage('🔒 IKOYI LOCKED: Meet Alhaji Bangote at Bangote Refinery (11,260m) first!');
+        return false;
+      }
       const unitSpec =
         opts.houseId === 'APARTMENTS_2004'
           ? APARTMENTS_2004_UNITS.find((u) => u.unitType === (opts.unitType || '1BED')) || APARTMENTS_2004_UNITS[0]
@@ -12248,6 +12298,11 @@ export default function App() {
       if (!target) return;
       const loc = PLAYER_HOUSE_LOCATIONS.find((l) => l.houseId === target.houseId);
       if (!loc) return;
+      const isIkoyiUnlocked = Boolean(saveData.hasMetBangote || saveData.ikoyiUnlocked);
+      if (target.houseId === 'IKOYI_DUPLEX' && !isIkoyiUnlocked) {
+        addFeedMessage('🔒 IKOYI LOCKED: Meet Alhaji Bangote at Bangote Refinery (11,260m) first!');
+        return;
+      }
       const nextProps = props.map((p) =>
         p.id === propertyId ? { ...p, isListedOnRareBnb: false } : p
       );
@@ -20582,6 +20637,7 @@ export default function App() {
               onTradeNaijaVestAsset={handleTradeNaijaVestAsset}
               onRefreshNaijaVestMarket={handleRefreshNaijaVestMarket}
               onTransferBtcToLaptop={handleTransferBtcToLaptop}
+              ikoyiUnlocked={Boolean(saveData.hasMetBangote || saveData.ikoyiUnlocked)}
               {...phoneEcosystemProps}
             />
           </Suspense>
@@ -20636,6 +20692,7 @@ export default function App() {
               supplierErrand={saveData.supplierErrand ?? null}
               activeSupplierDrop={saveData.activeSupplierDrop ?? null}
               darkwebOrders={saveData.darkwebOrders || []}
+              ikoyiUnlocked={Boolean(saveData.hasMetBangote || saveData.ikoyiUnlocked)}
               onNavigateTo={(loc) => {
                 setIsHome2DOpen(false);
                 handleStartShift(false);
@@ -22180,6 +22237,7 @@ export default function App() {
             ownedOutfitIds={saveData.ownedOutfitIds || ['lagos_hustler']}
             homeTierIndex={saveData.homeTierIndex ?? 0}
             unlockedHouses={saveData.unlockedHouses || ['FACE_ME_I_SLAP_YOU']}
+            ikoyiUnlocked={Boolean(saveData.hasMetBangote || saveData.ikoyiUnlocked)}
             onRentHouseViaAgency={handleRentHouseViaAgency}
             isUberRegistered={Boolean(saveData.isUberRegistered)}
             onRecordUberTrip={(fare) => {
@@ -23203,6 +23261,7 @@ export default function App() {
             onTradeNaijaVestAsset={handleTradeNaijaVestAsset}
             onRefreshNaijaVestMarket={handleRefreshNaijaVestMarket}
             onTransferBtcToLaptop={handleTransferBtcToLaptop}
+            ikoyiUnlocked={Boolean(saveData.hasMetBangote || saveData.ikoyiUnlocked)}
             {...phoneEcosystemProps}
           />
         </Suspense>
@@ -23359,6 +23418,8 @@ export default function App() {
               isOpen={isWalletModalOpen}
               onClose={() => setIsWalletModalOpen(false)}
               playerName={saveData.playerName || 'Lagos Driver'}
+              playerGender={saveData.playerGender || 'MALE'}
+              equippedOutfitId={saveData.equippedOutfitId || 'lagos_hustler'}
               walletNaira={walletNaira}
               bankBalanceNaira={bankBalanceNaira}
               dayNumber={saveData.dayNumber || gameState.dayNumber || 1}
@@ -23647,6 +23708,7 @@ export default function App() {
             supplierErrand={saveData.supplierErrand ?? null}
             activeSupplierDrop={saveData.activeSupplierDrop ?? null}
             darkwebOrders={saveData.darkwebOrders || []}
+            ikoyiUnlocked={Boolean(saveData.hasMetBangote || saveData.ikoyiUnlocked)}
             onNavigateTo={(loc) => {
               setIsHome2DOpen(false);
               if (gameState.screen !== 'SHIFT_ACTIVE') {
@@ -24377,7 +24439,7 @@ export default function App() {
               setGameState((prev) => ({ ...prev, bankBalanceNaira: nextBank }));
             }}
             onUnlockIkoyiInviteDev={() => {
-              updateSave({ ikoyiUnlocked: true });
+              updateSave({ ikoyiUnlocked: true, hasMetBangote: true });
               addFeedMessage('🏰 Developer Mode: Bangote Ikoyi Mansion Invite unlocked!');
             }}
           />
@@ -24422,7 +24484,7 @@ export default function App() {
             }}
             isOpen={isIkoyiModalOpen}
             onClose={() => setIsIkoyiModalOpen(false)}
-            ikoyiUnlocked={Boolean(saveData.ikoyiUnlocked || (bankBalanceNaira >= 50_000_000_000 && (saveData.bankStanding || 'CLEAN') === 'CLEAN'))}
+            ikoyiUnlocked={Boolean(saveData.hasMetBangote || saveData.ikoyiUnlocked)}
             penthouseOwned={Boolean(saveData.ikoyiPenthouseOwned)}
             usdBalance={saveData.usdBalance ?? 0}
             bankBalanceNaira={bankBalanceNaira}

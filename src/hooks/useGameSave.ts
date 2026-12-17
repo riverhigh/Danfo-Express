@@ -221,6 +221,7 @@ export interface SaveData {
   officeRamazonStock?: Record<string, number>;
   powerBankCapacityMah?: 10000 | 20000 | 40000;
   ikoyiUnlocked?: boolean;
+  hasMetBangote?: boolean;
   ikoyiPenthouseOwned?: boolean;
   hiredDomesticStaff?: string[];
   submittedAds?: any[];
@@ -784,6 +785,8 @@ export const DEFAULT_SAVE: SaveData = {
   apapaVoyagesCompleted: 0,
   homeDisplayImports: [],
   lastImportUseByStorageId: {},
+  ikoyiUnlocked: false,
+  hasMetBangote: false,
 };
 
 const SLOTS_KEY = 'danfo_express_slots_v2';
@@ -811,6 +814,28 @@ function normalizeSave(raw: any): SaveData {
   const validOwnedVehicles = Array.isArray(parsed.ownedVehicles)
     ? parsed.ownedVehicles.filter((v: unknown): v is string => typeof v === 'string' && v.trim().length > 0)
     : [];
+  const hasMetBangote = Boolean(
+    parsed.hasMetBangote ||
+      parsed.ikoyiUnlocked ||
+      (Array.isArray(parsed.encounteredNpcIds) && parsed.encounteredNpcIds.includes('npc-alhaji-bangote'))
+  );
+  const ikoyiUnlocked = Boolean(parsed.ikoyiUnlocked || hasMetBangote);
+  const rawUnlockedHouses =
+    Array.isArray(parsed.unlockedHouses) && parsed.unlockedHouses.length > 0
+      ? parsed.unlockedHouses.filter((h: unknown): h is string => typeof h === 'string')
+      : DEFAULT_SAVE.unlockedHouses;
+  const safeUnlockedHouses = ikoyiUnlocked
+    ? rawUnlockedHouses
+    : rawUnlockedHouses.filter((h: string) => h !== 'IKOYI_DUPLEX');
+  const rawHomeTierIndex =
+    typeof parsed.homeTierIndex === 'number' && Number.isFinite(parsed.homeTierIndex)
+      ? Math.max(0, Math.min(5, Math.round(parsed.homeTierIndex)))
+      : 0;
+  const safeHomeTierIndex = !ikoyiUnlocked && rawHomeTierIndex === 5 ? 0 : rawHomeTierIndex;
+  const safeActiveHouseId =
+    !ikoyiUnlocked && parsed.activeHouseId === 'IKOYI_DUPLEX'
+      ? 'FACE_ME_I_SLAP_YOU'
+      : parsed.activeHouseId;
 
   return {
     ...DEFAULT_SAVE,
@@ -855,14 +880,11 @@ function normalizeSave(raw: any): SaveData {
         ? Math.max(0, Math.round(parsed.repairKits))
         : 0,
     ownedVehicles: validOwnedVehicles.length > 0 ? validOwnedVehicles : DEFAULT_SAVE.ownedVehicles,
-    unlockedHouses:
-      Array.isArray(parsed.unlockedHouses) && parsed.unlockedHouses.length > 0
-        ? parsed.unlockedHouses.filter((h: unknown): h is string => typeof h === 'string')
-        : DEFAULT_SAVE.unlockedHouses,
-    homeTierIndex:
-      typeof parsed.homeTierIndex === 'number' && Number.isFinite(parsed.homeTierIndex)
-        ? Math.max(0, Math.min(5, Math.round(parsed.homeTierIndex)))
-        : 0,
+    unlockedHouses: safeUnlockedHouses.length > 0 ? safeUnlockedHouses : DEFAULT_SAVE.unlockedHouses,
+    activeHouseId: safeActiveHouseId || DEFAULT_SAVE.activeHouseId,
+    homeTierIndex: safeHomeTierIndex,
+    ikoyiUnlocked,
+    hasMetBangote,
     ownedFurniture: Array.isArray(parsed.ownedFurniture)
       ? parsed.ownedFurniture.filter((id: unknown): id is string => typeof id === 'string')
       : [],

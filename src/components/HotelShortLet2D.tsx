@@ -1714,10 +1714,14 @@ export const HotelShortLet2D: React.FC<HotelShortLet2DProps> = ({
         avatarContainer.rotation.y = Math.atan2(dx, dz);
         activePose = 'WALK';
       } else {
-        if (typeof tgt.yaw === 'number') {
+        if (typeof tgt.yaw === 'number' && Number.isFinite(tgt.yaw)) {
           let diff = tgt.yaw - avatarContainer.rotation.y;
-          while (diff > Math.PI) diff -= Math.PI * 2;
-          while (diff < -Math.PI) diff += Math.PI * 2;
+          if (!Number.isFinite(diff)) {
+            diff = 0;
+          } else {
+            const twoPi = Math.PI * 2;
+            diff = ((((diff + Math.PI) % twoPi) + twoPi) % twoPi) - Math.PI;
+          }
           avatarContainer.rotation.y += diff * (1 - Math.exp(-10 * dt));
         }
         activePose = tgt.arrivePose;

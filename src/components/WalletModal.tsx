@@ -4,6 +4,8 @@ import {
   Car,
   CheckCircle2,
   CreditCard,
+  Eye,
+  EyeOff,
   FileText,
   IdCard,
   Lock,
@@ -18,6 +20,7 @@ import {
 } from 'lucide-react';
 import { CivilRegistryState, VehicleMaintenanceState, WalletDebitCard } from '../types/game';
 import { DEALERSHIP_VEHICLE_MAP } from '../game/dealershipData';
+import { PLAYER_OUTFITS } from '../game/config';
 import { soundEngine } from '../audio/soundEngine';
 import { STORY_20_NPCS, evaluateActProgress } from '../game/storyline5Acts';
 
@@ -81,10 +84,191 @@ function makePlateNumber(vehicleId: string, idx: number): string {
   return `${letters}-${num}${suffix}`;
 }
 
+function makeDeterministicDigits(seedStr: string, length: number): string {
+  let h = 2166136261;
+  for (let i = 0; i < seedStr.length; i++) {
+    h ^= seedStr.charCodeAt(i);
+    h = Math.imul(h, 16777619);
+  }
+  let out = '';
+  for (let i = 0; i < length; i++) {
+    h = Math.imul(h ^ (i + 17), 2246822519);
+    out += String((h >>> 0) % 10);
+  }
+  return out;
+}
+
+function formatMaskedPan(card: WalletDebitCard, revealed: boolean): string {
+  const prefix =
+    card.network === 'VISA' ? '4532' : card.network === 'MASTERCARD' ? '5399' : '5061';
+  const mid = makeDeterministicDigits(card.id + card.bankName, 8);
+  const g2 = mid.slice(0, 4);
+  const g3 = mid.slice(4, 8);
+  return revealed ? `${prefix}  ${g2}  ${g3}  ${card.last4}` : `${prefix}  ••••  ••••  ${card.last4}`;
+}
+
+const EmvChipIcon: React.FC<{ platinum?: boolean }> = ({ platinum = false }) => (
+  <svg viewBox="0 0 42 32" className="w-9 h-7 rounded-md shadow-inner shrink-0" aria-hidden="true">
+    <defs>
+      <linearGradient id={platinum ? 'emv-plat' : 'emv-gold'} x1="0" y1="0" x2="1" y2="1">
+        <stop offset="0%" stopColor={platinum ? '#f8fafc' : '#fef08a'} />
+        <stop offset="50%" stopColor={platinum ? '#cbd5e1' : '#eab308'} />
+        <stop offset="100%" stopColor={platinum ? '#64748b' : '#a16207'} />
+      </linearGradient>
+    </defs>
+    <rect x="0" y="0" width="42" height="32" rx="5" fill={`url(#${platinum ? 'emv-plat' : 'emv-gold'})`} stroke="rgba(0,0,0,0.3)" />
+    <path d="M14 0 V32 M28 0 V32 M0 11 H14 M28 11 H42 M0 21 H14 M28 21 H42 M14 16 H28" stroke="rgba(0,0,0,0.38)" strokeWidth="1.2" fill="none" />
+    <rect x="14" y="10" width="14" height="12" rx="2" fill="none" stroke="rgba(0,0,0,0.38)" strokeWidth="1.2" />
+  </svg>
+);
+
+const ContactlessIcon: React.FC = () => (
+  <svg viewBox="0 0 24 24" className="w-5 h-5 text-white/75 shrink-0" fill="none" stroke="currentColor" strokeWidth="2" strokeLinecap="round" aria-hidden="true">
+    <path d="M6.5 14.5a5 5 0 0 0 0-5" />
+    <path d="M10 16.5a8.5 8.5 0 0 0 0-9" />
+    <path d="M13.5 18.5a12 12 0 0 0 0-13" />
+  </svg>
+);
+
+const BarcodeStrip: React.FC<{ seed: string; light?: boolean }> = ({ seed, light = false }) => {
+  const digits = makeDeterministicDigits(seed, 28);
+  return (
+    <div className={`flex items-stretch gap-[1.5px] h-5 px-1.5 py-0.5 rounded ${light ? 'bg-white/95' : 'bg-stone-950/75 border border-white/10'}`} aria-hidden="true">
+      {digits.split('').map((d, i) => {
+        const w = Number(d) % 3 === 0 ? 'w-[2.5px]' : Number(d) % 2 === 0 ? 'w-[1.5px]' : 'w-[1px]';
+        return (
+          <span
+            key={i}
+            className={`${w} ${light ? 'bg-stone-900' : 'bg-stone-200/85'} ${Number(d) > 7 ? 'opacity-40' : 'opacity-95'}`}
+          />
+        );
+      })}
+    </div>
+  );
+};
+
+const PlayerPassportPhoto: React.FC<{
+  gender?: 'MALE' | 'FEMALE';
+  outfitId?: string;
+  compact?: boolean;
+}> = ({ gender = 'MALE', outfitId = 'lagos_hustler', compact = false }) => {
+  const outfit = PLAYER_OUTFITS.find((o) => o.id === outfitId) || PLAYER_OUTFITS[0];
+  const isFemale = gender === 'FEMALE';
+  const topColor = outfit?.topColor || '#facc15';
+  const accentColor = outfit?.accentColor || '#15803d';
+  const hairColor = outfit?.hairColor || '#18181b';
+
+  return (
+    <div
+      className={`${
+        compact ? 'w-14 h-16 rounded-lg' : 'w-20 h-24 rounded-xl'
+      } overflow-hidden border-2 border-white/35 bg-gradient-to-b from-slate-100 via-sky-50 to-slate-200 shadow-inner relative shrink-0`}
+    >
+      <svg viewBox="0 0 80 96" className="w-full h-full" aria-label="Player biometric ID photo">
+        {/* Biometric backdrop lines + subtle Nigeria crest circle */}
+        <rect x="0" y="0" width="80" height="96" fill="#eef2f6" />
+        <circle cx="62" cy="18" r="10" fill="#10b981" opacity="0.14" />
+        <circle cx="62" cy="18" r="6" fill="none" stroke="#059669" strokeWidth="1" opacity="0.3" />
+        <line x1="0" y1="26" x2="80" y2="26" stroke="#cbd5e1" strokeWidth="0.6" strokeDasharray="2 2" />
+        <line x1="0" y1="54" x2="80" y2="54" stroke="#cbd5e1" strokeWidth="0.6" strokeDasharray="2 2" />
+
+        {/* Back hair for female / long sleek / braids */}
+        {(isFemale || outfit?.hairStyle === 'LONG_SLEEK' || outfit?.hairStyle === 'DREADS') && (
+          <path
+            d={
+              isFemale
+                ? 'M18 32 C16 56, 20 68, 28 72 L52 72 C60 68, 64 56, 62 32 Z'
+                : 'M20 34 C19 52, 22 60, 26 64 L54 64 C58 60, 61 52, 60 34 Z'
+            }
+            fill={hairColor}
+          />
+        )}
+
+        {/* Shoulders / outfit top */}
+        <path d="M8 96 C10 71, 23 64, 40 64 C57 64, 70 71, 72 96 Z" fill={topColor} />
+        {/* Collar / blazer lapel / accent */}
+        <path d="M27 66 L40 83 L53 66 L47 64 L40 73 L33 64 Z" fill={accentColor} />
+        {outfit?.isBlazer && (
+          <path d="M25 68 L35 96 M55 68 L45 96" stroke="#0f172a" strokeWidth="1.5" opacity="0.35" />
+        )}
+        {outfit?.hasChain && (
+          <path d="M31 69 Q40 80 49 69" fill="none" stroke="#facc15" strokeWidth="2.2" strokeLinecap="round" />
+        )}
+
+        {/* Neck */}
+        <rect x="33" y="54" width="14" height="14" rx="5" fill="#6b3b23" />
+        <path d="M33 58 Q40 62 47 58" fill="#522b18" opacity="0.65" />
+
+        {/* Ears */}
+        <ellipse cx="22.5" cy="41" rx="3" ry="5" fill="#6b3b23" />
+        <ellipse cx="57.5" cy="41" rx="3" ry="5" fill="#6b3b23" />
+        {isFemale && (
+          <>
+            <circle cx="22.5" cy="46" r="1.6" fill="#facc15" />
+            <circle cx="57.5" cy="46" r="1.6" fill="#facc15" />
+          </>
+        )}
+
+        {/* Face */}
+        <ellipse cx="40" cy="40" rx="17" ry="20" fill="#7c4529" />
+        <ellipse cx="40" cy="44" rx="14.5" ry="15" fill="#874c2e" opacity="0.45" />
+
+        {/* Hair / Hat */}
+        {outfit?.hairStyle === 'CAP' ? (
+          <g>
+            <path d="M22 31 C22 17, 58 17, 58 31 Z" fill={hairColor} />
+            <path d="M20 30 Q40 24 66 32 L63 34 Q40 29 22 32 Z" fill="#1e293b" />
+          </g>
+        ) : outfit?.hairStyle === 'FEDORA' ? (
+          <g>
+            <path d="M25 27 L29 14 L51 14 L55 27 Z" fill={hairColor} />
+            <rect x="26" y="24" width="28" height="3" fill={accentColor} />
+            <ellipse cx="40" cy="27" rx="24" ry="4" fill={hairColor} />
+          </g>
+        ) : isFemale ? (
+          <path d="M21 35 C21 16, 59 16, 59 35 C55 26, 46 23, 40 23 C34 23, 25 26, 21 35 Z" fill={hairColor} />
+        ) : (
+          <path d="M23 33 C23 18, 57 18, 57 33 C52 25, 28 25, 23 33 Z" fill={hairColor} />
+        )}
+
+        {/* Eyebrows */}
+        <path d="M28 34 Q32 32 36 34" stroke="#1c1917" strokeWidth="1.6" fill="none" strokeLinecap="round" />
+        <path d="M44 34 Q48 32 52 34" stroke="#1c1917" strokeWidth="1.6" fill="none" strokeLinecap="round" />
+
+        {/* Eyes or Sunglasses */}
+        {outfit?.hasShades ? (
+          <g>
+            <rect x="26" y="35" width="12" height="7" rx="2" fill="#09090b" stroke="#facc15" strokeWidth="0.8" />
+            <rect x="42" y="35" width="12" height="7" rx="2" fill="#09090b" stroke="#facc15" strokeWidth="0.8" />
+            <line x1="38" y1="38" x2="42" y2="38" stroke="#facc15" strokeWidth="1.2" />
+          </g>
+        ) : (
+          <g>
+            <ellipse cx="32.5" cy="39" rx="3" ry="2.2" fill="#ffffff" />
+            <circle cx="32.5" cy="39" r="1.6" fill="#1c1917" />
+            <ellipse cx="47.5" cy="39" rx="3" ry="2.2" fill="#ffffff" />
+            <circle cx="47.5" cy="39" r="1.6" fill="#1c1917" />
+          </g>
+        )}
+
+        {/* Nose & confident smile */}
+        <path d="M40 39 L38.5 46 L42 46.5" stroke="#522b18" strokeWidth="1.3" fill="none" strokeLinecap="round" />
+        <path d="M34 50 Q40 54 46 50" stroke="#3f1d0d" strokeWidth="1.6" fill="none" strokeLinecap="round" />
+        {isFemale && <path d="M35 50.5 Q40 53 45 50.5" stroke="#9f1239" strokeWidth="1.1" fill="none" opacity="0.7" />}
+      </svg>
+      <div className="absolute bottom-0 inset-x-0 bg-emerald-950/75 text-[6px] font-mono text-emerald-200 text-center py-[1px] tracking-wider uppercase">
+        BIOMETRIC
+      </div>
+    </div>
+  );
+};
+
 export interface WalletModalProps {
   isOpen: boolean;
   onClose: () => void;
   playerName: string;
+  playerGender?: 'MALE' | 'FEMALE';
+  equippedOutfitId?: string;
   walletNaira: number;
   bankBalanceNaira: number;
   dayNumber: number;
@@ -115,6 +299,8 @@ export const WalletModal: React.FC<WalletModalProps> = ({
   isOpen,
   onClose,
   playerName,
+  playerGender = 'MALE',
+  equippedOutfitId = 'lagos_hustler',
   walletNaira,
   bankBalanceNaira,
   dayNumber,
@@ -142,6 +328,8 @@ export const WalletModal: React.FC<WalletModalProps> = ({
 }) => {
   const [activePocket, setActivePocket] = useState<WalletPocketId>('IDS');
   const [feedback, setFeedback] = useState<string | null>(null);
+  const [revealedCardIds, setRevealedCardIds] = useState<Record<string, boolean>>({});
+  const [revealUsdCard, setRevealUsdCard] = useState<boolean>(false);
 
   if (!isOpen) return null;
 
@@ -258,65 +446,232 @@ export const WalletModal: React.FC<WalletModalProps> = ({
 
           {/* 1. NIN & DRIVER'S LICENSE */}
           {activePocket === 'IDS' && (
-            <div className="space-y-3">
-              <div className="rounded-2xl border border-emerald-400/35 bg-gradient-to-br from-emerald-950/60 via-stone-900 to-stone-950 p-3.5 space-y-2">
-                <div className="flex items-center justify-between gap-2">
-                  <div className="flex items-center gap-2">
-                    <ShieldCheck className="w-4 h-4 text-emerald-400" />
-                    <span className="text-xs font-black tracking-wide text-emerald-300 uppercase">NIMC / LASRRA Smart ID (NIN)</span>
-                  </div>
-                  <span className={`px-2 py-0.5 rounded-full text-[10px] font-mono font-bold ${nin ? 'bg-emerald-500/20 text-emerald-300 border border-emerald-400/40' : 'bg-rose-500/20 text-rose-300 border border-rose-400/40'}`}>
-                    {nin ? 'VERIFIED' : 'NOT ENROLLED'}
-                  </span>
+            <div className="space-y-3.5">
+              {/* NIMC / LASRRA PHYSICAL NATIONAL e-ID CARD */}
+              <div className="rounded-2xl border border-emerald-400/50 bg-gradient-to-br from-[#064e3b] via-[#065f46] to-[#022c22] shadow-2xl overflow-hidden relative">
+                {/* Nigerian flag top strip */}
+                <div className="h-1.5 w-full grid grid-cols-3">
+                  <div className="bg-emerald-500" />
+                  <div className="bg-white" />
+                  <div className="bg-emerald-500" />
                 </div>
-                {nin ? (
-                  <div className="grid grid-cols-2 gap-2 text-xs font-mono pt-1">
-                    <div><div className="text-[10px] text-stone-400">HOLDER</div><div className="font-bold text-white">{playerName}</div></div>
-                    <div><div className="text-[10px] text-stone-400">NIN NUMBER</div><div className="font-bold text-emerald-300">{nin.idNumber}</div></div>
-                    <div><div className="text-[10px] text-stone-400">ISSUED</div><div className="text-stone-200">Day {nin.issuedDay}</div></div>
-                    <div><div className="text-[10px] text-stone-400">STATUS</div><div className="text-emerald-300">Lifetime Valid</div></div>
+                <div className="p-3.5 space-y-2.5 relative">
+                  <div className="flex items-center justify-between gap-2 border-b border-white/15 pb-2">
+                    <div className="flex items-center gap-2 min-w-0">
+                      <div className="w-7 h-7 rounded-full bg-emerald-400/20 border border-emerald-300/60 flex items-center justify-center text-emerald-200 shrink-0">
+                        <ShieldCheck className="w-4 h-4" />
+                      </div>
+                      <div className="min-w-0">
+                        <div className="text-[9px] font-mono tracking-widest text-emerald-200/85 uppercase">
+                          Federal Republic of Nigeria
+                        </div>
+                        <div className="text-[11px] font-black tracking-wide text-white uppercase truncate">
+                          NIMC / LASRRA National e-ID Card
+                        </div>
+                      </div>
+                    </div>
+                    <span
+                      className={`px-2 py-0.5 rounded-full text-[9.5px] font-mono font-black shrink-0 ${
+                        nin
+                          ? 'bg-emerald-400/25 text-emerald-200 border border-emerald-300/60'
+                          : 'bg-rose-500/25 text-rose-200 border border-rose-400/50'
+                      }`}
+                    >
+                      {nin ? 'VERIFIED · NGA' : 'NOT ENROLLED'}
+                    </span>
                   </div>
-                ) : (
-                  <div className="flex items-center justify-between gap-2 pt-1">
-                    <p className="text-xs text-stone-300">Enroll your NIN at Civil Registry for banking &amp; corporate registration.</p>
-                    {onOpenCivilRegistry && (
-                      <button type="button" onClick={() => { onClose(); onOpenCivilRegistry(); }} className="px-2.5 py-1.5 rounded-xl bg-emerald-400 text-stone-950 font-black text-[11px] shrink-0 cursor-pointer">
-                        Go to Registry
-                      </button>
-                    )}
-                  </div>
-                )}
+
+                  {nin ? (
+                    <div className="space-y-2.5">
+                      <div className="flex items-start gap-3">
+                        <PlayerPassportPhoto gender={playerGender} outfitId={equippedOutfitId} />
+                        <div className="flex-1 min-w-0 space-y-1.5 font-mono">
+                          <div className="flex items-start justify-between gap-2">
+                            <div className="min-w-0">
+                              <div className="text-[8.5px] text-emerald-200/70 uppercase">SURNAME / GIVEN NAME</div>
+                              <div className="text-xs sm:text-sm font-black text-white uppercase truncate">
+                                {playerName}
+                              </div>
+                            </div>
+                            <EmvChipIcon />
+                          </div>
+                          <div className="grid grid-cols-3 gap-1.5 text-[10px]">
+                            <div>
+                              <div className="text-[8px] text-emerald-200/70">SEX</div>
+                              <div className="font-bold text-white">{playerGender === 'FEMALE' ? 'F' : 'M'}</div>
+                            </div>
+                            <div>
+                              <div className="text-[8px] text-emerald-200/70">AGE</div>
+                              <div className="font-bold text-white">{residAge} YRS</div>
+                            </div>
+                            <div>
+                              <div className="text-[8px] text-emerald-200/70">STATE</div>
+                              <div className="font-bold text-emerald-200">LAGOS</div>
+                            </div>
+                          </div>
+                          <div className="grid grid-cols-2 gap-1.5 text-[10px]">
+                            <div>
+                              <div className="text-[8px] text-emerald-200/70">ISSUED</div>
+                              <div className="font-bold text-stone-100">Day {nin.issuedDay}</div>
+                            </div>
+                            <div>
+                              <div className="text-[8px] text-emerald-200/70">VALIDITY</div>
+                              <div className="font-bold text-emerald-300">LIFETIME</div>
+                            </div>
+                          </div>
+                        </div>
+                      </div>
+                      <div className="flex items-center justify-between gap-3 pt-2 border-t border-white/15">
+                        <div>
+                          <div className="text-[8px] font-mono text-emerald-200/75 uppercase">
+                            National Identification Number (NIN)
+                          </div>
+                          <div className="font-mono text-sm font-black tracking-[0.18em] text-amber-300 tabular-nums">
+                            {nin.idNumber}
+                          </div>
+                        </div>
+                        <BarcodeStrip seed={`NIN-${nin.idNumber}-${playerName}`} light />
+                      </div>
+                    </div>
+                  ) : (
+                    <div className="flex items-center justify-between gap-3 py-1">
+                      <div className="flex items-center gap-2.5">
+                        <PlayerPassportPhoto gender={playerGender} outfitId={equippedOutfitId} compact />
+                        <p className="text-xs text-emerald-100/90">
+                          Enroll your NIMC National e-ID at Civil Registry for banking &amp; corporate clearance.
+                        </p>
+                      </div>
+                      {onOpenCivilRegistry && (
+                        <button
+                          type="button"
+                          onClick={() => {
+                            onClose();
+                            onOpenCivilRegistry();
+                          }}
+                          className="px-3 py-1.5 rounded-xl bg-amber-400 hover:bg-amber-300 text-stone-950 font-black text-[11px] shrink-0 cursor-pointer"
+                        >
+                          Enroll NIN
+                        </button>
+                      )}
+                    </div>
+                  )}
+                </div>
               </div>
 
-              <div className="rounded-2xl border border-amber-400/35 bg-gradient-to-br from-amber-950/50 via-stone-900 to-stone-950 p-3.5 space-y-2">
-                <div className="flex items-center justify-between gap-2">
-                  <div className="flex items-center gap-2">
-                    <IdCard className="w-4 h-4 text-amber-400" />
-                    <span className="text-xs font-black tracking-wide text-amber-300 uppercase">FRSC Driver&apos;s License</span>
+              {/* FRSC PHYSICAL NATIONAL DRIVER'S LICENSE */}
+              <div className="rounded-2xl border border-amber-400/50 bg-gradient-to-br from-[#14532d] via-[#1c3d2b] to-[#1e293b] shadow-2xl overflow-hidden">
+                <div className="px-3.5 py-2 bg-gradient-to-r from-amber-500/30 via-emerald-900/60 to-amber-500/20 border-b border-amber-300/30 flex items-center justify-between gap-2">
+                  <div className="flex items-center gap-2 min-w-0">
+                    <IdCard className="w-4 h-4 text-amber-300 shrink-0" />
+                    <div className="min-w-0">
+                      <div className="text-[8.5px] font-mono tracking-widest text-amber-200 uppercase">
+                        Federal Road Safety Corps · Nigeria
+                      </div>
+                      <div className="text-[11px] font-black tracking-wide text-white uppercase truncate">
+                        National Driver&apos;s License
+                      </div>
+                    </div>
                   </div>
-                  <span className={`px-2 py-0.5 rounded-full text-[10px] font-mono font-bold ${driverLicense ? 'bg-amber-500/20 text-amber-300 border border-amber-400/40' : 'bg-rose-500/20 text-rose-300 border border-rose-400/40'}`}>
-                    {driverLicense ? 'ACTIVE' : 'MISSING'}
-                  </span>
+                  <div className="flex items-center gap-1.5 shrink-0">
+                    <span className="px-1.5 py-0.5 rounded bg-white text-stone-950 font-mono font-black text-[9px]">
+                      LOS
+                    </span>
+                    <span
+                      className={`px-2 py-0.5 rounded-full text-[9.5px] font-mono font-black ${
+                        driverLicense
+                          ? 'bg-amber-400/25 text-amber-200 border border-amber-300/50'
+                          : 'bg-rose-500/25 text-rose-200 border border-rose-400/50'
+                      }`}
+                    >
+                      {driverLicense ? 'ACTIVE' : 'MISSING'}
+                    </span>
+                  </div>
                 </div>
-                {driverLicense ? (
-                  <div className="grid grid-cols-2 gap-2 text-xs font-mono pt-1">
-                    <div><div className="text-[10px] text-stone-400">DRIVER</div><div className="font-bold text-white">{playerName}</div></div>
-                    <div><div className="text-[10px] text-stone-400">LICENSE NO.</div><div className="font-bold text-amber-300">{driverLicense.idNumber}</div></div>
-                    <div><div className="text-[10px] text-stone-400">CLASS</div><div className="text-stone-200">CLASS D (COMMERCIAL)</div></div>
-                    <div><div className="text-[10px] text-stone-400">EXPIRES</div><div className="text-stone-200">{driverLicense.expiresDay ? `Day ${driverLicense.expiresDay}` : 'Permanent'}</div></div>
-                  </div>
-                ) : (
-                  <p className="text-xs text-stone-300 pt-1">Get your FRSC Driver&apos;s License at Civil Registry to avoid LASTMA/Police fines.</p>
-                )}
+                <div className="p-3.5">
+                  {driverLicense ? (
+                    <div className="space-y-2.5">
+                      <div className="flex items-start gap-3">
+                        <PlayerPassportPhoto gender={playerGender} outfitId={equippedOutfitId} />
+                        <div className="flex-1 min-w-0 space-y-1.5 font-mono">
+                          <div>
+                            <div className="text-[8px] text-amber-200/75 uppercase">LICENSED DRIVER</div>
+                            <div className="text-xs sm:text-sm font-black text-white uppercase truncate">
+                              {playerName}
+                            </div>
+                          </div>
+                          <div>
+                            <div className="text-[8px] text-amber-200/75 uppercase">D/L NUMBER</div>
+                            <div className="text-xs font-black tracking-wider text-amber-300 tabular-nums">
+                              {driverLicense.idNumber}
+                            </div>
+                          </div>
+                          <div className="grid grid-cols-3 gap-1.5 text-[10px]">
+                            <div>
+                              <div className="text-[8px] text-amber-200/75">CLASS</div>
+                              <div className="font-bold text-white">D · COMM</div>
+                            </div>
+                            <div>
+                              <div className="text-[8px] text-amber-200/75">ISSUED</div>
+                              <div className="font-bold text-stone-100">Day {driverLicense.issuedDay}</div>
+                            </div>
+                            <div>
+                              <div className="text-[8px] text-amber-200/75">EXPIRES</div>
+                              <div className="font-bold text-amber-200">
+                                {driverLicense.expiresDay ? `Day ${driverLicense.expiresDay}` : 'PERM'}
+                              </div>
+                            </div>
+                          </div>
+                        </div>
+                      </div>
+                      <div className="flex items-center justify-between gap-2 pt-2 border-t border-white/15">
+                        <div className="text-[11px] italic font-serif text-amber-100/90 truncate max-w-[140px]">
+                          Sig: {playerName}
+                        </div>
+                        <BarcodeStrip seed={`FRSC-${driverLicense.idNumber}-${playerName}`} light />
+                      </div>
+                    </div>
+                  ) : (
+                    <div className="flex items-center justify-between gap-3">
+                      <p className="text-xs text-stone-200">
+                        Get your FRSC Driver&apos;s License at Civil Registry to avoid LASTMA/Police fines.
+                      </p>
+                      {onOpenCivilRegistry && (
+                        <button
+                          type="button"
+                          onClick={() => {
+                            onClose();
+                            onOpenCivilRegistry();
+                          }}
+                          className="px-3 py-1.5 rounded-xl bg-amber-400 hover:bg-amber-300 text-stone-950 font-black text-[11px] shrink-0 cursor-pointer"
+                        >
+                          Apply
+                        </button>
+                      )}
+                    </div>
+                  )}
+                </div>
               </div>
 
               {islandPass && (
-                <div className="rounded-2xl border border-sky-400/30 bg-sky-950/30 p-3 flex items-center justify-between text-xs font-mono">
-                  <div>
-                    <div className="font-black text-sky-300">ISLAND COMMERCIAL WORK PASS</div>
-                    <div className="text-stone-300 text-[11px]">{islandPass.idNumber} · Expires Day {islandPass.expiresDay ?? 'Never'}</div>
+                <div className="rounded-2xl border border-sky-400/45 bg-gradient-to-r from-sky-950/70 via-slate-900 to-cyan-950/60 p-3 flex items-center justify-between gap-3 shadow-lg">
+                  <div className="flex items-center gap-2.5 min-w-0">
+                    <PlayerPassportPhoto gender={playerGender} outfitId={equippedOutfitId} compact />
+                    <div className="font-mono min-w-0">
+                      <div className="text-[9px] text-sky-300/80 uppercase tracking-wider">
+                        Lagos State MOT · Island Access
+                      </div>
+                      <div className="text-xs font-black text-sky-200 truncate">
+                        ISLAND COMMERCIAL WORK PASS
+                      </div>
+                      <div className="text-[11px] text-white font-bold tracking-wider">
+                        {islandPass.idNumber}
+                      </div>
+                      <div className="text-[10px] text-stone-300">
+                        {playerName} · Exp: {islandPass.expiresDay ? `Day ${islandPass.expiresDay}` : 'Permanent'}
+                      </div>
+                    </div>
                   </div>
-                  <CheckCircle2 className="w-4 h-4 text-sky-400 shrink-0" />
+                  <CheckCircle2 className="w-5 h-5 text-sky-400 shrink-0" />
                 </div>
               )}
             </div>
@@ -334,32 +689,116 @@ export const WalletModal: React.FC<WalletModalProps> = ({
                   No bank debit cards in your wallet yet. Issue up to 2 cards below.
                 </div>
               ) : (
-                <div className="grid grid-cols-1 sm:grid-cols-2 gap-3">
-                  {debitCards.map((card) => (
-                    <div key={card.id} style={{ background: `linear-gradient(135deg, ${card.colorHex}dd, #09090b)` }} className="rounded-2xl border border-white/20 p-3.5 shadow-xl flex flex-col justify-between min-h-[140px]">
-                      <div className="flex items-center justify-between gap-2">
-                        <span className="text-xs font-black text-white uppercase">{card.bankName}</span>
-                        <span className="px-2 py-0.5 rounded bg-black/35 text-[10px] font-mono font-bold text-amber-200">{card.network}</span>
-                      </div>
-                      <div className="my-2 font-mono text-sm tracking-widest font-bold text-white">•••• •••• •••• {card.last4}</div>
-                      <div className="flex items-end justify-between gap-2 text-[10px] font-mono text-stone-200">
-                        <div><div className="text-stone-300/70">HOLDER</div><div className="font-bold uppercase truncate max-w-[110px]">{card.holderName}</div></div>
-                        <div><div className="text-stone-300/70">EXP</div><div className="font-bold">{card.expiryLabel}</div></div>
-                        <div className="flex items-center gap-1">
+                <div className="grid grid-cols-1 sm:grid-cols-2 gap-3.5">
+                  {debitCards.map((card) => {
+                    const isRevealed = Boolean(revealedCardIds[card.id]);
+                    const cvvCode = makeDeterministicDigits(card.id + card.last4, 3);
+                    return (
+                      <div key={card.id} className="space-y-1.5">
+                        <div
+                          style={{ background: `linear-gradient(135deg, ${card.colorHex}f0, #18181b 65%, #09090b)` }}
+                          className="rounded-2xl border border-white/25 p-4 shadow-2xl flex flex-col justify-between min-h-[172px] relative overflow-hidden"
+                        >
+                          {/* Gloss light streak */}
+                          <div className="pointer-events-none absolute -top-10 -right-10 w-36 h-36 rounded-full bg-white/10 blur-xl" />
+
+                          {/* Top row: Bank name + Network mark */}
+                          <div className="flex items-center justify-between gap-2 relative z-10">
+                            <span className="text-xs font-black tracking-wide text-white uppercase drop-shadow">
+                              {card.bankName}
+                            </span>
+                            {card.network === 'MASTERCARD' ? (
+                              <div className="flex items-center gap-1" aria-label="Mastercard">
+                                <span className="w-4 h-4 rounded-full bg-red-500/90 inline-block" />
+                                <span className="w-4 h-4 rounded-full bg-amber-400/90 -ml-2.5 inline-block" />
+                              </div>
+                            ) : (
+                              <span className="px-2 py-0.5 rounded bg-black/40 border border-white/20 text-[10px] font-mono font-black tracking-wider text-amber-200">
+                                {card.network}
+                              </span>
+                            )}
+                          </div>
+
+                          {/* EMV Chip + Contactless */}
+                          <div className="flex items-center gap-2 my-2 relative z-10">
+                            <EmvChipIcon />
+                            <ContactlessIcon />
+                            <span className="ml-auto text-[9px] font-mono uppercase tracking-widest text-white/65">
+                              NGN DEBIT
+                            </span>
+                          </div>
+
+                          {/* Card PAN */}
+                          <div className="font-mono text-sm sm:text-[15px] tracking-[0.14em] font-black text-white drop-shadow tabular-nums relative z-10">
+                            {formatMaskedPan(card, isRevealed)}
+                          </div>
+
+                          {/* Bottom row: Holder, Expiry, CVV */}
+                          <div className="flex items-end justify-between gap-2 pt-2 text-[10px] font-mono text-stone-100 relative z-10">
+                            <div className="min-w-0">
+                              <div className="text-[7.5px] text-white/65 uppercase">CARDHOLDER</div>
+                              <div className="font-black uppercase truncate max-w-[125px]">{card.holderName}</div>
+                            </div>
+                            <div>
+                              <div className="text-[7.5px] text-white/65 uppercase">VALID THRU</div>
+                              <div className="font-black">{card.expiryLabel}</div>
+                            </div>
+                            <div>
+                              <div className="text-[7.5px] text-white/65 uppercase">CVV</div>
+                              <div className="font-black">{isRevealed ? cvvCode : '•••'}</div>
+                            </div>
+                          </div>
+
+                          {/* Frozen Security Stamp */}
+                          {card.frozen && (
+                            <div className="absolute inset-0 z-20 bg-stone-950/55 backdrop-blur-[1px] flex items-center justify-center">
+                              <div className="px-3 py-1 rounded-lg border-2 border-rose-400 bg-rose-950/90 text-rose-200 font-mono font-black text-xs tracking-widest -rotate-6 shadow-lg">
+                                ❄️ CARD FROZEN
+                              </div>
+                            </div>
+                          )}
+                        </div>
+
+                        {/* Card Controls */}
+                        <div className="flex items-center justify-end gap-1.5 px-1">
+                          <button
+                            type="button"
+                            onClick={() =>
+                              setRevealedCardIds((prev) => ({ ...prev, [card.id]: !prev[card.id] }))
+                            }
+                            className="px-2 py-1 rounded-lg bg-stone-900 hover:bg-stone-800 border border-white/10 text-[10px] font-mono font-bold text-stone-200 flex items-center gap-1 cursor-pointer"
+                          >
+                            {isRevealed ? <EyeOff className="w-3 h-3" /> : <Eye className="w-3 h-3" />}
+                            <span>{isRevealed ? 'Hide' : 'Details'}</span>
+                          </button>
                           {onToggleFreezeCard && (
-                            <button type="button" onClick={() => onToggleFreezeCard(card.id)} className="p-1.5 rounded-lg bg-black/40 text-white cursor-pointer">
-                              {card.frozen ? <Lock className="w-3.5 h-3.5 text-rose-300" /> : <Unlock className="w-3.5 h-3.5 text-emerald-300" />}
+                            <button
+                              type="button"
+                              onClick={() => onToggleFreezeCard(card.id)}
+                              className="px-2 py-1 rounded-lg bg-stone-900 hover:bg-stone-800 border border-white/10 text-[10px] font-mono font-bold text-stone-200 flex items-center gap-1 cursor-pointer"
+                            >
+                              {card.frozen ? (
+                                <Unlock className="w-3 h-3 text-emerald-300" />
+                              ) : (
+                                <Lock className="w-3 h-3 text-amber-300" />
+                              )}
+                              <span>{card.frozen ? 'Unfreeze' : 'Freeze'}</span>
                             </button>
                           )}
                           {onRemoveDebitCard && (
-                            <button type="button" onClick={() => onRemoveDebitCard(card.id)} className="p-1.5 rounded-lg bg-black/40 hover:bg-rose-600/80 text-white cursor-pointer">
-                              <Trash2 className="w-3.5 h-3.5" />
+                            <button
+                              type="button"
+                              onClick={() => onRemoveDebitCard(card.id)}
+                              className="p-1.5 rounded-lg bg-stone-900 hover:bg-rose-600/80 border border-white/10 text-stone-300 hover:text-white cursor-pointer"
+                              aria-label="Remove debit card"
+                            >
+                              <Trash2 className="w-3 h-3" />
                             </button>
                           )}
                         </div>
                       </div>
-                    </div>
-                  ))}
+                    );
+                  })}
                 </div>
               )}
               {debitCards.length < MAX_WALLET_DEBIT_CARDS && onIssueDebitCard && (
@@ -410,13 +849,59 @@ export const WalletModal: React.FC<WalletModalProps> = ({
 
           {/* 4. USD VIRTUAL CARD */}
           {activePocket === 'USD_CARD' && (
-            <div className="rounded-2xl border border-indigo-400/40 bg-gradient-to-br from-indigo-950 via-slate-900 to-stone-950 p-4 space-y-2">
-              <div className="flex items-center justify-between">
-                <span className="text-xs font-black text-indigo-300 uppercase">NT5 / Ramazon USD Virtual Card</span>
-                <span className="px-2 py-0.5 rounded bg-indigo-500/20 text-indigo-200 text-[10px] font-mono font-bold">VISA USD</span>
+            <div className="space-y-2.5">
+              <div className="rounded-2xl border border-indigo-400/45 bg-gradient-to-br from-slate-900 via-indigo-950 to-zinc-950 p-4 shadow-2xl min-h-[178px] flex flex-col justify-between relative overflow-hidden">
+                <div className="pointer-events-none absolute -top-12 -right-12 w-40 h-40 rounded-full bg-indigo-400/15 blur-2xl" />
+                <div className="flex items-center justify-between gap-2 relative z-10">
+                  <div>
+                    <div className="text-[9px] font-mono uppercase tracking-widest text-indigo-300">
+                      NT5 · Ramazon Global Virtual
+                    </div>
+                    <div className="text-xs font-black text-white uppercase">USD Platinum Dollar Card</div>
+                  </div>
+                  <span className="px-2 py-0.5 rounded bg-indigo-500/25 border border-indigo-300/40 text-indigo-100 text-[10px] font-mono font-black">
+                    VISA PLATINUM
+                  </span>
+                </div>
+
+                <div className="flex items-center gap-2 my-2 relative z-10">
+                  <EmvChipIcon platinum />
+                  <ContactlessIcon />
+                  <span className="ml-auto text-[9px] font-mono uppercase tracking-widest text-indigo-200/80">
+                    USD ($)
+                  </span>
+                </div>
+
+                <div className="font-mono text-base font-black tracking-[0.16em] text-white tabular-nums relative z-10">
+                  {revealUsdCard ? '4111  8924  3107  9042' : '4111  89••  ••••  9042'}
+                </div>
+
+                <div className="flex items-end justify-between gap-2 pt-2 text-[10px] font-mono text-indigo-100 relative z-10">
+                  <div className="min-w-0">
+                    <div className="text-[7.5px] text-indigo-300/75 uppercase">CARDHOLDER</div>
+                    <div className="font-black uppercase truncate max-w-[140px]">{playerName}</div>
+                  </div>
+                  <div>
+                    <div className="text-[7.5px] text-indigo-300/75 uppercase">VALID THRU</div>
+                    <div className="font-black">08/29</div>
+                  </div>
+                  <div>
+                    <div className="text-[7.5px] text-indigo-300/75 uppercase">CVV</div>
+                    <div className="font-black">{revealUsdCard ? '714' : '•••'}</div>
+                  </div>
+                  <button
+                    type="button"
+                    onClick={() => setRevealUsdCard((v) => !v)}
+                    className="px-2 py-1 rounded-lg bg-white/10 hover:bg-white/20 border border-white/15 text-[10px] font-bold flex items-center gap-1 cursor-pointer"
+                  >
+                    {revealUsdCard ? <EyeOff className="w-3 h-3" /> : <Eye className="w-3 h-3" />}
+                    <span>{revealUsdCard ? 'Hide' : 'Show'}</span>
+                  </button>
+                </div>
               </div>
-              <div className="font-mono text-base font-bold tracking-widest text-white">4111 •••• •••• 9042</div>
-              <div className="text-xs font-mono text-stone-300">Linked to EyePed Pro NT5 Trading Terminal &amp; Ramazon Orders.</div>
+              <div className="text-[11px] font-mono text-stone-400 px-1">
+                Linked automatically to EyePed Pro NT5 Trading Terminal &amp; Ramazon International Orders.
+              </div>
             </div>
           )}
 

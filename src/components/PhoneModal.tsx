@@ -698,6 +698,7 @@ interface PhoneModalProps {
     amount: number;
     payFrom: 'BANK' | 'WALLET';
   }) => { ok: boolean; msg: string; record?: PumpDeliveryRecord };
+  ikoyiUnlocked?: boolean;
 }
 
 export type PhoneApp =
@@ -1098,6 +1099,7 @@ export const PhoneModal: React.FC<PhoneModalProps> = ({
   onServiceBusinessGenerator,
   onHireJoppermannWorker,
   onDispatchPumpOrder,
+  ikoyiUnlocked = false,
 }) => {
   const [selectedHomeRikanoTank, setSelectedHomeRikanoTank] = useState<RikanoTankCapacityLiters>(200);
   const [importLicenseNotice, setImportLicenseNotice] = useState<{ ok: boolean; msg: string } | null>(null);
@@ -9366,6 +9368,7 @@ export const PhoneModal: React.FC<PhoneModalProps> = ({
                       {HOUSE_TIERS.filter((h) => h.id !== 'APARTMENTS_2004' && h.id !== 'FACE_ME_I_SLAP_YOU').map((tier) => {
                         const loc = PLAYER_HOUSE_LOCATIONS.find((l) => l.houseId === tier.id);
                         const parking = getParkingSlotsForHouse(tier.id);
+                        const isIkoyiLocked = tier.id === 'IKOYI_DUPLEX' && !ikoyiUnlocked;
                         const nightly =
                           tier.id === 'IKOYI_DUPLEX'
                             ? 350_000
@@ -9387,38 +9390,44 @@ export const PhoneModal: React.FC<PhoneModalProps> = ({
                                 ₦{nightly.toLocaleString()}/nt
                               </span>
                             </div>
-                            <div className="grid grid-cols-2 gap-1.5">
-                              <button
-                                type="button"
-                                disabled={!onBuyOrRentProperty}
-                                onClick={() => {
-                                  const ok = onBuyOrRentProperty?.({
-                                    houseId: tier.id,
-                                    tenure: 'RENTED',
-                                    payFrom: rareBnbPayFrom,
-                                  });
-                                  if (ok) soundEngine.playUpgradeChime();
-                                }}
-                                className="py-2 rounded-xl bg-orange-500 hover:bg-orange-600 text-white font-bold text-xs cursor-pointer tabular-nums"
-                              >
-                                Rent ₦{tier.rentCost.toLocaleString()}/mo
-                              </button>
-                              <button
-                                type="button"
-                                disabled={!onBuyOrRentProperty}
-                                onClick={() => {
-                                  const ok = onBuyOrRentProperty?.({
-                                    houseId: tier.id,
-                                    tenure: 'OWNED',
-                                    payFrom: rareBnbPayFrom,
-                                  });
-                                  if (ok) soundEngine.playUpgradeChime();
-                                }}
-                                className="py-2 rounded-xl bg-emerald-500 hover:bg-emerald-600 text-white font-bold text-xs cursor-pointer tabular-nums"
-                              >
-                                Buy {tier.purchaseCost >= 1_000_000 ? `₦${(tier.purchaseCost / 1_000_000).toFixed(0)}M` : `₦${tier.purchaseCost.toLocaleString()}`}
-                              </button>
-                            </div>
+                            {isIkoyiLocked ? (
+                              <div className="px-3 py-2 rounded-xl bg-amber-50 border border-amber-300 text-amber-800 text-[11px] font-bold text-center">
+                                🔒 Meet Alhaji Bangote (Bangote Refinery, 11,260m) to unlock Ikoyi
+                              </div>
+                            ) : (
+                              <div className="grid grid-cols-2 gap-1.5">
+                                <button
+                                  type="button"
+                                  disabled={!onBuyOrRentProperty}
+                                  onClick={() => {
+                                    const ok = onBuyOrRentProperty?.({
+                                      houseId: tier.id,
+                                      tenure: 'RENTED',
+                                      payFrom: rareBnbPayFrom,
+                                    });
+                                    if (ok) soundEngine.playUpgradeChime();
+                                  }}
+                                  className="py-2 rounded-xl bg-orange-500 hover:bg-orange-600 text-white font-bold text-xs cursor-pointer tabular-nums"
+                                >
+                                  Rent ₦{tier.rentCost.toLocaleString()}/mo
+                                </button>
+                                <button
+                                  type="button"
+                                  disabled={!onBuyOrRentProperty}
+                                  onClick={() => {
+                                    const ok = onBuyOrRentProperty?.({
+                                      houseId: tier.id,
+                                      tenure: 'OWNED',
+                                      payFrom: rareBnbPayFrom,
+                                    });
+                                    if (ok) soundEngine.playUpgradeChime();
+                                  }}
+                                  className="py-2 rounded-xl bg-emerald-500 hover:bg-emerald-600 text-white font-bold text-xs cursor-pointer tabular-nums"
+                                >
+                                  Buy {tier.purchaseCost >= 1_000_000 ? `₦${(tier.purchaseCost / 1_000_000).toFixed(0)}M` : `₦${tier.purchaseCost.toLocaleString()}`}
+                                </button>
+                              </div>
+                            )}
                           </div>
                         );
                       })}

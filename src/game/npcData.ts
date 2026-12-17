@@ -1606,6 +1606,34 @@ export const NAMED_MAP_NPCS: NamedMapNpc[] = [
       destZ: 7650,
     },
   },
+  {
+    id: 'npc-alhaji-bangote',
+    name: 'Alhaji Balinko Bangote',
+    role: 'Bangote Group Chairman · Ikoyi Keyholder',
+    district: 'Bangote Refinery VIP Gatehouse · Epe Corridor',
+    avatar: '🏭',
+    x: 134.5,
+    z: 11260,
+    phone: '0801-BANGOTE-1',
+    greeting:
+      'Ah, my hardworking Lagos captain! You made it all the way to Bangote Refinery. Bourdillon Estate & Ikoyi Penthouse are now unlocked for you — tell the Ikoyi gate guards I cleared your entry!',
+    bio: 'Africa’s industrial titan at Bangote Refinery (11,260m). Meeting Alhaji Bangote grants official executive clearance to Bourdillon Gated Close & Ikoyi Luxury Mansion.',
+    topColor: '#f8fafc',
+    accentColor: '#15803d',
+    task: {
+      id: 'task-bangote-diesel-manifest',
+      title: 'Deliver Refinery Allocation Manifest to Chevron Business Hub',
+      description:
+        'Pick up Alhaji Bangote’s executive diesel & aviation fuel allocation schedule at Bangote Refinery and deliver it to Chevron Business Hub.',
+      type: 'ESCORT_VISIT',
+      rewardNaira: 120000,
+      rewardCred: 60,
+      rapportGain: 35,
+      destName: 'Chevron Business Hub Plaza (Lekki)',
+      destX: 56,
+      destZ: 9010,
+    },
+  },
 ];
 
 

@@ -68,6 +68,7 @@ export interface MainMapProps {
   supplierErrand?: SupplierErrandState | null;
   activeSupplierDrop?: SupplierDropPin | null;
   darkwebOrders?: DarkwebCustomerOrder[];
+  ikoyiUnlocked?: boolean;
 }
 
 type UiFilterKey = MapFilterCategory | 'PARK_ZONES';
@@ -286,6 +287,7 @@ export const MainMap: React.FC<MainMapProps> = ({
   supplierErrand,
   activeSupplierDrop,
   darkwebOrders,
+  ikoyiUnlocked = false,
 }) => {
   const storePlayerX = useDanfoStore((s) => s.playerX);
   const storePlayerZ = useDanfoStore((s) => s.playerZ);
@@ -394,8 +396,43 @@ export const MainMap: React.FC<MainMapProps> = ({
         priority: 99,
       });
     });
+    extraPins.push({
+      id: 'landmark-ikoyi-gate',
+      name: ikoyiUnlocked
+        ? 'Ikoyi Bourdillon Estate (Unlocked)'
+        : 'Ikoyi Bourdillon Gate (Locked 🔒)',
+      shortLabel: ikoyiUnlocked ? 'Ikoyi Estate' : 'Ikoyi Locked',
+      district: 'Bourdillon Close • Ikoyi Island',
+      areaGroup: 'ISLAND',
+      category: 'LANDMARK',
+      x: 171,
+      z: 6904,
+      icon: ikoyiUnlocked ? '🏰' : '🔒',
+      description: ikoyiUnlocked
+        ? 'Unlocked by Alhaji Balinko Bangote! Enter Bourdillon Gated Close to access the Ikoyi Waterfront Mansion.'
+        : '🔒 IKOYI LOCKED until meeting Alhaji Bangote at Bangote Refinery (11,260m). Route to Alhaji Bangote to unlock access.',
+      priority: 92,
+      landmarkTag: 'ESTATE',
+    });
+    if (!ikoyiUnlocked) {
+      extraPins.push({
+        id: 'npc-alhaji-bangote',
+        name: 'Alhaji Balinko Bangote (Keyholder)',
+        shortLabel: 'Alhaji Bangote',
+        district: 'Bangote Refinery VIP Gatehouse • Island',
+        areaGroup: 'ISLAND',
+        category: 'LANDMARK',
+        x: 134.5,
+        z: 11260,
+        icon: '🏭',
+        description:
+          'Meet Alhaji Balinko Bangote at Bangote Refinery VIP Gatehouse (11,260m) to unlock Ikoyi Bourdillon Estate & Waterfront Mansion.',
+        priority: 95,
+        landmarkTag: 'VIP',
+      });
+    }
     return [...extraPins, ...basePins];
-  }, [junctions, gasStations, homeTierIndex, ownedGarageIds, garageStoredVehicles, supplierErrand, activeSupplierDrop, darkwebOrders]);
+  }, [junctions, gasStations, homeTierIndex, ownedGarageIds, garageStoredVehicles, supplierErrand, activeSupplierDrop, darkwebOrders, ikoyiUnlocked]);
 
   const trafficSegments = useMemo(
     () => buildLiveTrafficSegments(isNightTrip, worldMinutes),
