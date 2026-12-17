@@ -1583,6 +1583,8 @@ export interface LeasedOfficeRecord {
 export type WorkerSpecialty =
   | 'SALES'
   | 'TECH_OPS'
+  | 'TECH'
+  | 'MARKETING'
   | 'LOGISTICS'
   | 'FINANCE'
   | 'OPERATIONS'

@@ -16,6 +16,12 @@ export const GROCERY_LIST_ITEMS = [
   { id: 'g-drinks', name: 'Malt, Juice & Bottled Water', priceNaira: 14_000 },
 ];
 
+export const POLO_HORSES: Array<{ id: string; name: string; priceNaira: number }> = [
+  { id: 'ikoyi_bay_mare', name: 'Ikoyi Bay Mare (Endurance)', priceNaira: 4_500_000 },
+  { id: 'arewa_stallion', name: 'Arewa Desert Stallion (Sprint)', priceNaira: 8_500_000 },
+  { id: 'eko_polo_champion', name: 'Eko Royal Polo Champion', priceNaira: 15_000_000 },
+];
+
 export interface IkoyiPenthouseModalProps {
   isOpen: boolean;
   onClose: () => void;

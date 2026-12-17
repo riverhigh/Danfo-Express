@@ -683,9 +683,11 @@ export class TrafficLightSystem {
 
     if (!nearest) return null;
 
+    const oppGreen = nearest.oppGreenDuration ?? nearest.greenDuration;
     const { cycleTime, totalCycle } = this.computePhaseStates(
       nearest.timer,
       nearest.greenDuration,
+      oppGreen,
       nearest.yellowDuration,
       nearest.allRedDuration
     );
@@ -693,7 +695,7 @@ export class TrafficLightSystem {
     const p1 = nearest.greenDuration;
     const p2 = p1 + nearest.yellowDuration;
     const p3 = p2 + nearest.allRedDuration;
-    const p4 = p3 + nearest.greenDuration;
+    const p4 = p3 + oppGreen;
     const p5 = p4 + nearest.yellowDuration;
 
     let timeRemaining = 0;

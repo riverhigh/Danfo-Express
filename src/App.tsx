@@ -1603,6 +1603,7 @@ export default function App() {
   const [isChurchOpen, setIsChurchOpen] = useState<boolean>(false);
   const [isCharityOpen, setIsCharityOpen] = useState<boolean>(false);
   const [droneLaunchNonce, setDroneLaunchNonce] = useState<number>(0);
+  const [civilRegistryLaunchNonce, setCivilRegistryLaunchNonce] = useState<number>(0);
   const [lagosTitleTapCount, setLagosTitleTapCount] = useState<number>(0);
   const [isMapOpen, setIsMapOpen] = useState<boolean>(false);
   const [isKoloOpen, setIsKoloOpen] = useState<boolean>(false);
@@ -22307,6 +22308,7 @@ export default function App() {
             onOpenChurch={() => setIsChurchOpen(true)}
             ownedMjiDroneId={saveData.ownedMjiDroneId || ((saveData.ramazonCargoInventory?.mji_drone || 0) > 0 || (saveData.bagInventory || []).some((i) => i.id.toLowerCase().includes('drone') || i.name.toLowerCase().includes('drone')) || (saveData.homeStorageBoxes || []).some((b) => b.items.some((it) => it.id.toLowerCase().includes('drone') || it.name.toLowerCase().includes('drone'))) ? 'MJI Cinema Drone' : null)}
             requestedDroneLaunchNonce={droneLaunchNonce}
+            requestedCivilRegistryNonce={civilRegistryLaunchNonce}
             hasPortableSolarPanel={Boolean(saveData.hasPortableSolarPanel)}
             hasPortableSolarGen={Boolean(saveData.hasPortableSolarGen)}
             portableSolarGenCharges={saveData.portableSolarGenCharges ?? 0}
@@ -23362,15 +23364,18 @@ export default function App() {
               dayNumber={saveData.dayNumber || gameState.dayNumber || 1}
               civilRegistry={saveData.civilRegistry}
               debitCards={saveData.walletDebitCards || []}
-              ownedVehicles={saveData.ownedBuses || ['RUSTIC_VAN']}
-              selectedVehicleId={saveData.selectedBusId || 'RUSTIC_VAN'}
+              ownedVehicles={saveData.ownedVehicles || ['KEKE_NAPEP']}
+              selectedVehicleId={saveData.selectedBusId || 'KEKE_NAPEP'}
               vehicleMaintenance={saveData.vehicleMaintenance || {}}
               onIssueDebitCard={handleIssueDebitCard}
               onToggleFreezeCard={handleToggleFreezeDebitCard}
               onRemoveDebitCard={handleRemoveDebitCard}
               bankStanding={saveData.bankStanding || 'CLEAN'}
               dutyRole={saveData.activeDutyRole || 'NONE'}
-              onOpenCivilRegistry={() => setIsCivilRegistryOpen(true)}
+              onOpenCivilRegistry={() => {
+                setIsWalletModalOpen(false);
+                setCivilRegistryLaunchNonce((n) => n + 1);
+              }}
               onOpenGym={() => setIsGymModalOpen(true)}
               onOpenCreatorPlus={() => setIsCreatorPlusOpen(true)}
               onOpenEnforcement={() => setIsEnforcementOpen(true)}
@@ -24227,8 +24232,8 @@ export default function App() {
               if (walletNaira + amt > 10_000_000) return { ok: false, msg: 'Pocket cash cap is ₦10,000,000!' };
               const nextBank = bankBalanceNaira - amt;
               const nextCash = walletNaira + amt;
-              updateSave({ bankBalanceNaira: nextBank, cashNaira: nextCash });
-              setGameState((prev) => ({ ...prev, bankBalanceNaira: nextBank, cashNaira: nextCash }));
+              updateSave({ bankBalanceNaira: nextBank, walletNaira: nextCash });
+              setGameState((prev) => ({ ...prev, bankBalanceNaira: nextBank, walletNaira: nextCash }));
               return { ok: true, msg: `Dispensed ₦${amt.toLocaleString()} cash.` };
             }}
             onTransferWithMemo={(recipient, amt, memo, pin) => {
@@ -24352,7 +24357,11 @@ export default function App() {
             walletNaira={walletNaira}
             bankBalanceNaira={bankBalanceNaira}
             usdBalance={saveData.usdBalance ?? 0}
-            onlinePlayers={((mpRoomSnapshot?.players || []) as Array<{ id: string; name: string; placeName?: string }>)}
+            onlinePlayers={(mpRoomSnapshot?.players || []).map((p) => ({
+              id: p.playerId,
+              name: p.name,
+              placeName: p.placeName,
+            }))}
             submittedAds={saveData.submittedAds || []}
             onVerifyAd={(adId, approve) => {
               const nextAds = (saveData.submittedAds || []).map((a: any) =>

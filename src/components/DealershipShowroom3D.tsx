@@ -37,7 +37,7 @@ interface DealershipShowroom3DProps {
 
 function buildShowroomCarMesh(v: DealershipVehicleSpec): THREE.Group {
   const g = new THREE.Group();
-  const bodyColor = new THREE.Color(v.colorHex || '#eab308');
+  const bodyColor = new THREE.Color(v.defaultColorHex || '#eab308');
   const bodyMat = new THREE.MeshStandardMaterial({
     color: bodyColor,
     roughness: 0.24,
@@ -57,10 +57,10 @@ function buildShowroomCarMesh(v: DealershipVehicleSpec): THREE.Group {
   const trimMat = new THREE.MeshStandardMaterial({ color: 0x27272a, roughness: 0.55 });
 
   const kind = v.chassisKind || 'CAR';
-  const isBus = kind === 'BUS' || kind === 'VAN' || v.id.includes('DANFO') || v.id.includes('VAN');
+  const isBus = kind === 'DANFO' || v.id.includes('DANFO') || v.id.includes('VAN');
   const isKeke = kind === 'KEKE';
   const isSuper = kind === 'SUPERCAR';
-  const isPickup = kind === 'PICKUP' || kind === 'TRUCK';
+  const isPickup = kind === 'PICKUP' || kind === 'TIPPER' || kind === 'EIGHTEEN_WHEELER';
 
   const len = isBus ? 4.8 : isKeke ? 2.4 : isPickup ? 4.6 : 4.2;
   const wid = isBus ? 1.95 : isKeke ? 1.3 : 1.85;
@@ -257,17 +257,18 @@ export const DealershipShowroom3D: React.FC<DealershipShowroom3DProps> = ({
 
     // Walkable Player Avatar
     const outfitSpec = PLAYER_OUTFITS.find((o) => o.id === equippedOutfitId) || PLAYER_OUTFITS[0];
+    const avatarContainer = new THREE.Group();
     const avatar = buildStylizedHuman({
       gender: playerGender,
-      outfit: {
-        topColor: parseInt((outfitSpec?.shirtHex || '#f59e0b').replace('#', ''), 16),
-        bottomColor: parseInt((outfitSpec?.pantsHex || '#1e293b').replace('#', ''), 16),
-        skinColor: 0x5c3a21,
-      },
+      outfit: outfitSpec,
+      topColor: outfitSpec?.topColor || '#f59e0b',
+      pantsColor: outfitSpec?.pantsColor || '#1e293b',
+      skinColor: 0x5c3a21,
       scale: 0.95,
     });
-    avatar.position.set(-4.2, 0, 3.6);
-    scene.add(avatar);
+    avatarContainer.add(avatar);
+    avatarContainer.position.set(-4.2, 0, 3.6);
+    scene.add(avatarContainer);
 
     const onKeyDown = (e: KeyboardEvent) => {
       keysRef.current[e.key.toLowerCase()] = true;
@@ -291,10 +292,11 @@ export const DealershipShowroom3D: React.FC<DealershipShowroom3DProps> = ({
     let rafId = 0;
     let lastT = performance.now();
     let walkPhase = 0;
+    const camTargetPos = new THREE.Vector3();
 
     const animate = (now: number) => {
       rafId = requestAnimationFrame(animate);
-      const dt = Math.min(0.05, (now - lastT) / 1000);
+      const dt = Math.min(0.05, Math.max(0.001, (now - lastT) / 1000));
       lastT = now;
 
       // Rotate the 1-car stage continuously
@@ -312,23 +314,21 @@ export const DealershipShowroom3D: React.FC<DealershipShowroom3DProps> = ({
       const moving = mx !== 0 || mz !== 0;
       if (moving) {
         const len = Math.hypot(mx, mz);
-        const nx = avatar.position.x + (mx / len) * 4.2 * dt;
-        const nz = avatar.position.z + (mz / len) * 4.2 * dt;
+        const nx = avatarContainer.position.x + (mx / len) * 4.2 * dt;
+        const nz = avatarContainer.position.z + (mz / len) * 4.2 * dt;
         const clampedX = Math.max(-7.8, Math.min(7.8, nx));
         const clampedZ = Math.max(-5.8, Math.min(5.8, nz));
         if (Math.hypot(clampedX, clampedZ) > 3.95) {
-          avatar.position.x = clampedX;
-          avatar.position.z = clampedZ;
+          avatarContainer.position.x = clampedX;
+          avatarContainer.position.z = clampedZ;
         }
-        avatar.rotation.y = Math.atan2(mx, mz);
+        avatarContainer.rotation.y = Math.atan2(mx, mz);
         walkPhase += dt * 8.5;
       }
-      applyAvatarPose(avatar, moving ? 'WALK' : 'IDLE', walkPhase);
+      applyAvatarPose(avatarContainer, avatar, moving ? 'WALK' : 'STAND', walkPhase, dt, { scale: 0.95, floorY: 0 });
 
-      camera.position.lerp(
-        new THREE.Vector3(avatar.position.x * 0.45, 7.6, avatar.position.z * 0.35 + 10.6),
-        0.08
-      );
+      camTargetPos.set(avatarContainer.position.x * 0.45, 7.6, avatarContainer.position.z * 0.35 + 10.6);
+      camera.position.lerp(camTargetPos, 0.08);
       camera.lookAt(0, 1.0, 0);
       renderer.render(scene, camera);
     };
@@ -344,10 +344,13 @@ export const DealershipShowroom3D: React.FC<DealershipShowroom3DProps> = ({
       scene.traverse((obj) => {
         if ((obj as THREE.Mesh).isMesh) {
           const m = obj as THREE.Mesh;
-          if (!isSharedHumanResource(m.geometry)) m.geometry?.dispose();
-          if (!isSharedHumanResource(m.material)) {
-            if (Array.isArray(m.material)) m.material.forEach((mt) => mt.dispose());
-            else m.material?.dispose();
+          if (m.geometry && !isSharedHumanResource(m.geometry)) m.geometry.dispose();
+          if (Array.isArray(m.material)) {
+            m.material.forEach((mt) => {
+              if (mt && !isSharedHumanResource(mt)) mt.dispose();
+            });
+          } else if (m.material && !isSharedHumanResource(m.material)) {
+            m.material.dispose();
           }
         }
       });
@@ -447,7 +450,7 @@ export const DealershipShowroom3D: React.FC<DealershipShowroom3DProps> = ({
               <button
                 type="button"
                 onClick={() => {
-                  soundEngine.playClick();
+                  soundEngine.playCoin();
                   setCarIndex((i) => (i - 1 + safeVehicles.length) % safeVehicles.length);
                 }}
                 className="w-9 h-9 rounded-xl bg-stone-900 hover:bg-stone-800 border border-white/10 flex items-center justify-center text-white cursor-pointer shrink-0"
@@ -458,13 +461,13 @@ export const DealershipShowroom3D: React.FC<DealershipShowroom3DProps> = ({
               <div className="text-center min-w-0 flex-1">
                 <div className="text-sm font-black text-white truncate">{activeCar.name}</div>
                 <div className="text-[10.5px] font-mono text-amber-300 truncate">
-                  ₦{activeCar.price.toLocaleString()} · Top {activeCar.maxSpeed} km/h · Handling {Math.round((activeCar.handling || 0.7) * 100)}%
+                  ₦{activeCar.price.toLocaleString()} · Top {activeCar.speed} km/h · Handling {Math.round((activeCar.handling || 0.7) * 100)}%
                 </div>
               </div>
               <button
                 type="button"
                 onClick={() => {
-                  soundEngine.playClick();
+                  soundEngine.playCoin();
                   setCarIndex((i) => (i + 1) % safeVehicles.length);
                 }}
                 className="w-9 h-9 rounded-xl bg-stone-900 hover:bg-stone-800 border border-white/10 flex items-center justify-center text-white cursor-pointer shrink-0"

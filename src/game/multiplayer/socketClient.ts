@@ -454,18 +454,18 @@ export const useMultiplayerStore = create<MultiplayerStoreState>((set, get) => {
       const shouldSend = shouldEmitTransformDelta({
         lastEmitAtMs: lastTelemetrySentAt,
         nowMs: now,
-        speedMps: (payload.speedKmh || 0) / 3.6,
+        speedMps: (payload.speedKmH || 0) / 3.6,
         lastX: lastSentX,
         lastZ: lastSentZ,
         lastYaw: lastSentYaw,
-        curX: payload.laneOffset || 0,
-        curZ: payload.distanceTraveled || 0,
+        curX: payload.x || 0,
+        curZ: payload.z || 0,
         curYaw: payload.headingYaw || 0,
       });
       if (!shouldSend) return;
       lastTelemetrySentAt = now;
-      lastSentX = payload.laneOffset || 0;
-      lastSentZ = payload.distanceTraveled || 0;
+      lastSentX = payload.x || 0;
+      lastSentZ = payload.z || 0;
       lastSentYaw = payload.headingYaw || 0;
       const sectorId = getLagosSectorId(lastSentX, lastSentZ);
       socketInstance.emit('player:update', { ...payload, sectorId });

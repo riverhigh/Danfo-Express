@@ -40060,6 +40060,10 @@ export class ThreeDrivingEngine {
     }
     this.cancelAiTransitRide();
     this.gasStationPylons = [];
+    this.droneMesh = null;
+    this.droneRotors = [];
+    this.droneState.active = false;
+    this.droneInput = { forward: 0, right: 0, up: 0, yawRate: 0 };
     try {
       if (this.envMapTarget) {
         this.envMapTarget.dispose();

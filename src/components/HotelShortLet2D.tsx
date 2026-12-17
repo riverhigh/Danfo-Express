@@ -2285,7 +2285,7 @@ export const HotelShortLet2D: React.FC<HotelShortLet2DProps> = ({
                   type="button"
                   onClick={() => {
                     soundEngine.playCoin();
-                    addFeedMessage(`🔋 Charged Phone & Tablet to 100% using ${isPremiumSolarHotel ? '24/7 Hotel Solar' : `${hotelLightHours}hr Lodge Power`}!`);
+                    addFeedMessage?.(`🔋 Charged Phone & Tablet to 100% using ${isPremiumSolarHotel ? '24/7 Hotel Solar' : `${hotelLightHours}hr Lodge Power`}!`);
                   }}
                   className="px-3 py-2 rounded-xl bg-emerald-600/25 hover:bg-emerald-600/35 border border-emerald-400/50 text-emerald-200 font-bold text-xs flex items-center gap-1.5 cursor-pointer"
                 >

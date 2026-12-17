@@ -20,6 +20,10 @@ export const NippleJoystick: React.FC<NippleJoystickProps> = ({
 }) => {
   const containerRef = useRef<HTMLDivElement>(null);
   const managerRef = useRef<any>(null);
+  const onMoveRef = useRef(onMove);
+  const onEndRef = useRef(onEnd);
+  onMoveRef.current = onMove;
+  onEndRef.current = onEnd;
 
   useEffect(() => {
     if (!containerRef.current) return;
@@ -39,12 +43,12 @@ export const NippleJoystick: React.FC<NippleJoystickProps> = ({
 
     (manager as any).on('move', (_evt: any, data: any) => {
       if (data && data.vector) {
-        onMove({ x: data.vector.x, y: data.vector.y }, data.distance || 0);
+        onMoveRef.current({ x: data.vector.x, y: data.vector.y }, data.distance || 0);
       }
     });
 
     (manager as any).on('end', () => {
-      onEnd();
+      onEndRef.current();
     });
 
     return () => {
@@ -52,7 +56,7 @@ export const NippleJoystick: React.FC<NippleJoystickProps> = ({
         manager.destroy();
       } catch {}
     };
-  }, [onMove, onEnd, size, color]);
+  }, [size, color]);
 
   return (
     <div className={`relative flex flex-col items-center select-none touch-none ${className}`}>

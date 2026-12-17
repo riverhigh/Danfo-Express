@@ -271,8 +271,8 @@ export const WalletModal: React.FC<WalletModalProps> = ({
                 </div>
                 {nin ? (
                   <div className="grid grid-cols-2 gap-2 text-xs font-mono pt-1">
-                    <div><div className="text-[10px] text-stone-400">HOLDER</div><div className="font-bold text-white">{nin.holderName || playerName}</div></div>
-                    <div><div className="text-[10px] text-stone-400">NIN NUMBER</div><div className="font-bold text-emerald-300">{nin.docNumber}</div></div>
+                    <div><div className="text-[10px] text-stone-400">HOLDER</div><div className="font-bold text-white">{playerName}</div></div>
+                    <div><div className="text-[10px] text-stone-400">NIN NUMBER</div><div className="font-bold text-emerald-300">{nin.idNumber}</div></div>
                     <div><div className="text-[10px] text-stone-400">ISSUED</div><div className="text-stone-200">Day {nin.issuedDay}</div></div>
                     <div><div className="text-[10px] text-stone-400">STATUS</div><div className="text-emerald-300">Lifetime Valid</div></div>
                   </div>
@@ -300,9 +300,9 @@ export const WalletModal: React.FC<WalletModalProps> = ({
                 </div>
                 {driverLicense ? (
                   <div className="grid grid-cols-2 gap-2 text-xs font-mono pt-1">
-                    <div><div className="text-[10px] text-stone-400">DRIVER</div><div className="font-bold text-white">{driverLicense.holderName || playerName}</div></div>
-                    <div><div className="text-[10px] text-stone-400">LICENSE NO.</div><div className="font-bold text-amber-300">{driverLicense.docNumber}</div></div>
-                    <div><div className="text-[10px] text-stone-400">CLASS</div><div className="text-stone-200">{driverLicense.classOrCategory || 'CLASS D (COMMERCIAL)'}</div></div>
+                    <div><div className="text-[10px] text-stone-400">DRIVER</div><div className="font-bold text-white">{playerName}</div></div>
+                    <div><div className="text-[10px] text-stone-400">LICENSE NO.</div><div className="font-bold text-amber-300">{driverLicense.idNumber}</div></div>
+                    <div><div className="text-[10px] text-stone-400">CLASS</div><div className="text-stone-200">CLASS D (COMMERCIAL)</div></div>
                     <div><div className="text-[10px] text-stone-400">EXPIRES</div><div className="text-stone-200">{driverLicense.expiresDay ? `Day ${driverLicense.expiresDay}` : 'Permanent'}</div></div>
                   </div>
                 ) : (
@@ -314,7 +314,7 @@ export const WalletModal: React.FC<WalletModalProps> = ({
                 <div className="rounded-2xl border border-sky-400/30 bg-sky-950/30 p-3 flex items-center justify-between text-xs font-mono">
                   <div>
                     <div className="font-black text-sky-300">ISLAND COMMERCIAL WORK PASS</div>
-                    <div className="text-stone-300 text-[11px]">{islandPass.docNumber} · Expires Day {islandPass.expiresDay ?? 'Never'}</div>
+                    <div className="text-stone-300 text-[11px]">{islandPass.idNumber} · Expires Day {islandPass.expiresDay ?? 'Never'}</div>
                   </div>
                   <CheckCircle2 className="w-4 h-4 text-sky-400 shrink-0" />
                 </div>

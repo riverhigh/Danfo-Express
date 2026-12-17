@@ -3796,12 +3796,12 @@ export const PhoneModal: React.FC<PhoneModalProps> = ({
                     {simLookupStatus && <div className="text-[10px] text-emerald-800 font-semibold">{simLookupStatus}</div>}
                   </div>
                   <div className="flex-1 overflow-y-auto space-y-1.5 bg-white border border-slate-200 rounded-xl p-2.5">
-                    {[...mpChatMessages.map((m) => ({ id: m.id, sender: m.senderName, text: m.text, ts: '' })), ...offlineEchoMsgs].length === 0 ? (
+                    {[...mpChatMessages.map((m) => ({ id: m.id, sender: m.sender, text: m.text, ts: '' })), ...offlineEchoMsgs].length === 0 ? (
                       <div className="text-center text-[11px] text-slate-400 py-8">
                         Send a live message using your SIM ({phoneNumber7Digit}) to chat with online players!
                       </div>
                     ) : (
-                      [...mpChatMessages.map((m) => ({ id: m.id, sender: m.senderName, text: m.text, ts: '' })), ...offlineEchoMsgs].map((m) => (
+                      [...mpChatMessages.map((m) => ({ id: m.id, sender: m.sender, text: m.text, ts: '' })), ...offlineEchoMsgs].map((m) => (
                         <div key={m.id} className="p-2 rounded-lg bg-slate-100 text-xs">
                           <div className="font-bold text-[10px] text-emerald-700">{m.sender}</div>
                           <div className="text-slate-800">{m.text}</div>
@@ -8375,7 +8375,9 @@ export const PhoneModal: React.FC<PhoneModalProps> = ({
                             onClick={() => {
                               useDanfoStore.getState().setActiveGpsTarget({
                                 id: 'gps-hotel-' + h.id,
-                                label: h.name,
+                                name: h.name,
+                                district: h.district || 'Lagos',
+                                category: 'HOTEL',
                                 x: h.x,
                                 z: h.z,
                               });

@@ -537,6 +537,7 @@ interface ThreeDrivingSimulatorProps {
   onAdvanceStoryQuest?: (actionId: string, payload?: Record<string, any>) => { ok: boolean; msg: string };
   ownedMjiDroneId?: string | null;
   requestedDroneLaunchNonce?: number;
+  requestedCivilRegistryNonce?: number;
   hasPortableSolarPanel?: boolean;
   portableSolarGenCharges?: number;
   onConsumePortableSolarGenCharge?: () => boolean;
@@ -973,6 +974,7 @@ export const ThreeDrivingSimulator: React.FC<ThreeDrivingSimulatorProps> = ({
   hasPortableSolarGen = false,
   ownedMjiDroneId = null,
   requestedDroneLaunchNonce = 0,
+  requestedCivilRegistryNonce = 0,
   hasPortableSolarPanel = false,
   portableSolarGenCharges = 0,
   onConsumePortableSolarGenCharge,
@@ -1453,15 +1455,45 @@ export const ThreeDrivingSimulator: React.FC<ThreeDrivingSimulatorProps> = ({
     strafeL: false,
     strafeR: false,
   });
+  const droneMoveStickRef = useRef<{
+    x: number;
+    y: number;
+    active: boolean;
+    pointerId: number | null;
+    cx: number;
+    cy: number;
+    maxR: number;
+  }>({ x: 0, y: 0, active: false, pointerId: null, cx: 0, cy: 0, maxR: 36 });
+  const droneCtrlStickRef = useRef<{
+    x: number;
+    y: number;
+    active: boolean;
+    pointerId: number | null;
+    cx: number;
+    cy: number;
+    maxR: number;
+  }>({ x: 0, y: 0, active: false, pointerId: null, cx: 0, cy: 0, maxR: 36 });
+  const [droneMoveVisual, setDroneMoveVisual] = useState<{ x: number; y: number }>({ x: 0, y: 0 });
+  const [droneCtrlVisual, setDroneCtrlVisual] = useState<{ x: number; y: number }>({ x: 0, y: 0 });
+
   const syncDroneInputFromKeys = useCallback(() => {
     const k = droneKeysRef.current;
+    const m = droneMoveStickRef.current;
+    const c = droneCtrlStickRef.current;
+    const clampAxis = (v: number) => Math.max(-1, Math.min(1, v));
+    const deadzone = (v: number) => (Math.abs(v) < 0.12 ? 0 : (v - Math.sign(v) * 0.12) / 0.88);
+    const keyFwd = (k.fwd ? 1 : 0) - (k.back ? 1 : 0);
+    const keyRight = (k.strafeR ? 1 : 0) - (k.strafeL ? 1 : 0);
+    const keyUp = (k.up ? 1 : 0) - (k.down ? 1 : 0);
+    const keyYaw = (k.yawL ? 1 : 0) - (k.yawR ? 1 : 0);
     engineRef.current?.setDroneControlInput({
-      forward: (k.fwd ? 1 : 0) - (k.back ? 1 : 0),
-      right: (k.strafeR ? 1 : 0) - (k.strafeL ? 1 : 0),
-      up: (k.up ? 1 : 0) - (k.down ? 1 : 0),
-      yawRate: (k.yawL ? 1 : 0) - (k.yawR ? 1 : 0),
+      forward: clampAxis(keyFwd + deadzone(-m.y)),
+      right: clampAxis(keyRight + deadzone(m.x)),
+      up: clampAxis(keyUp + deadzone(-c.y)),
+      yawRate: clampAxis(keyYaw + deadzone(-c.x)),
     });
   }, []);
+
   const resetDroneControls = useCallback(() => {
     droneKeysRef.current = {
       fwd: false,
@@ -1473,8 +1505,89 @@ export const ThreeDrivingSimulator: React.FC<ThreeDrivingSimulatorProps> = ({
       strafeL: false,
       strafeR: false,
     };
+    droneMoveStickRef.current = { ...droneMoveStickRef.current, x: 0, y: 0, active: false, pointerId: null };
+    droneCtrlStickRef.current = { ...droneCtrlStickRef.current, x: 0, y: 0, active: false, pointerId: null };
+    setDroneMoveVisual({ x: 0, y: 0 });
+    setDroneCtrlVisual({ x: 0, y: 0 });
     engineRef.current?.setDroneControlInput({ forward: 0, right: 0, up: 0, yawRate: 0 });
   }, []);
+
+  const handleDroneStickPointerDown = useCallback(
+    (which: 'MOVE' | 'CONTROL', e: React.PointerEvent<HTMLDivElement>) => {
+      e.stopPropagation();
+      e.preventDefault();
+      try {
+        e.currentTarget.setPointerCapture(e.pointerId);
+      } catch {}
+      const rect = e.currentTarget.getBoundingClientRect();
+      const maxR = Math.max(24, rect.width * 0.34);
+      const cx = rect.left + rect.width / 2;
+      const cy = rect.top + rect.height / 2;
+      const dx = e.clientX - cx;
+      const dy = e.clientY - cy;
+      const dist = Math.hypot(dx, dy);
+      const scale = dist > maxR ? maxR / dist : 1;
+      const vx = dx * scale;
+      const vy = dy * scale;
+      const nx = vx / maxR;
+      const ny = vy / maxR;
+      if (which === 'MOVE') {
+        droneMoveStickRef.current = { x: nx, y: ny, active: true, pointerId: e.pointerId, cx, cy, maxR };
+        setDroneMoveVisual({ x: vx, y: vy });
+      } else {
+        droneCtrlStickRef.current = { x: nx, y: ny, active: true, pointerId: e.pointerId, cx, cy, maxR };
+        setDroneCtrlVisual({ x: vx, y: vy });
+      }
+      syncDroneInputFromKeys();
+    },
+    [syncDroneInputFromKeys]
+  );
+
+  const handleDroneStickPointerMove = useCallback(
+    (which: 'MOVE' | 'CONTROL', e: React.PointerEvent<HTMLDivElement>) => {
+      const ref = which === 'MOVE' ? droneMoveStickRef : droneCtrlStickRef;
+      if (!ref.current.active || ref.current.pointerId !== e.pointerId) return;
+      e.stopPropagation();
+      const dx = e.clientX - ref.current.cx;
+      const dy = e.clientY - ref.current.cy;
+      const dist = Math.hypot(dx, dy);
+      const maxR = ref.current.maxR || 36;
+      const scale = dist > maxR ? maxR / dist : 1;
+      const vx = dx * scale;
+      const vy = dy * scale;
+      ref.current.x = vx / maxR;
+      ref.current.y = vy / maxR;
+      if (which === 'MOVE') {
+        setDroneMoveVisual({ x: vx, y: vy });
+      } else {
+        setDroneCtrlVisual({ x: vx, y: vy });
+      }
+      syncDroneInputFromKeys();
+    },
+    [syncDroneInputFromKeys]
+  );
+
+  const handleDroneStickPointerUp = useCallback(
+    (which: 'MOVE' | 'CONTROL', e: React.PointerEvent<HTMLDivElement>) => {
+      const ref = which === 'MOVE' ? droneMoveStickRef : droneCtrlStickRef;
+      if (ref.current.pointerId !== null && ref.current.pointerId !== e.pointerId) return;
+      e.stopPropagation();
+      try {
+        e.currentTarget.releasePointerCapture(e.pointerId);
+      } catch {}
+      ref.current.active = false;
+      ref.current.pointerId = null;
+      ref.current.x = 0;
+      ref.current.y = 0;
+      if (which === 'MOVE') {
+        setDroneMoveVisual({ x: 0, y: 0 });
+      } else {
+        setDroneCtrlVisual({ x: 0, y: 0 });
+      }
+      syncDroneInputFromKeys();
+    },
+    [syncDroneInputFromKeys]
+  );
 
   useEffect(() => {
     const onPhoneDroneMode = (ev: Event) => {
@@ -1509,9 +1622,15 @@ export const ThreeDrivingSimulator: React.FC<ThreeDrivingSimulatorProps> = ({
       resetDroneControls();
       cameraModeRef.current = 'DRONE';
       setCameraMode('DRONE');
-      addFeedMessage(`🚁 ${ownedMjiDroneId} launched! Use Drone HUD or WASD/Arrows + E/Q to fly.`);
+      addFeedMessage(`🚁 ${ownedMjiDroneId} launched! Left stick moves, Right stick turns & changes altitude.`);
     }
   }, [requestedDroneLaunchNonce, ownedMjiDroneId, resetDroneControls, addFeedMessage]);
+
+  useEffect(() => {
+    if (requestedCivilRegistryNonce > 0) {
+      setIsCivilRegistryOpen(true);
+    }
+  }, [requestedCivilRegistryNonce]);
   const [isDashHidden, setIsDashHidden] = useState<boolean>(false);
   const isDashHiddenRef = useRef<boolean>(false);
 
@@ -2825,6 +2944,7 @@ export const ThreeDrivingSimulator: React.FC<ThreeDrivingSimulatorProps> = ({
       isPoliceModalOpen ||
       isLoungeOpen ||
       isHousingAgencyOpen ||
+      isCivilRegistryOpen ||
       isApapaPortOpen ||
       isNachoExportOpen ||
       Boolean(activeRamazonOffloadHub) ||
@@ -3035,8 +3155,9 @@ export const ThreeDrivingSimulator: React.FC<ThreeDrivingSimulatorProps> = ({
       walkJoyRef.current.x = 0;
       walkJoyRef.current.y = 0;
       setWalkJoyVisual({ x: 0, y: 0 });
+      resetDroneControls();
     }
-  }, [hideDrivingHud]);
+  }, [hideDrivingHud, resetDroneControls]);
 
   // Gas Station, Mechanic Drive-In Compound & Roadside Shop Drive-In States
   const [activeGasStation, setActiveGasStation] = useState<GasStationBay | null>(null);
@@ -6699,13 +6820,32 @@ export const ThreeDrivingSimulator: React.FC<ThreeDrivingSimulatorProps> = ({
       }
     };
 
+    const onWindowBlur = () => {
+      inputsRef.current.gas = false;
+      inputsRef.current.brake = false;
+      inputsRef.current.steerLeft = false;
+      inputsRef.current.steerRight = false;
+      setIsGasPressed(false);
+      setIsBrakePressed(false);
+      setSteerBtnActive(null);
+      walkJoyRef.current.x = 0;
+      walkJoyRef.current.y = 0;
+      walkJoyRef.current.isDragging = false;
+      setWalkJoyVisual({ x: 0, y: 0 });
+      walkSprintRef.current = false;
+      setIsWalkSprinting(false);
+      resetDroneControls();
+    };
+
     window.addEventListener('keydown', onKeyDown);
     window.addEventListener('keyup', onKeyUp);
+    window.addEventListener('blur', onWindowBlur);
     return () => {
       window.removeEventListener('keydown', onKeyDown);
       window.removeEventListener('keyup', onKeyUp);
+      window.removeEventListener('blur', onWindowBlur);
     };
-  }, [handleHorn, triggerConductorShout, onConductorAction, onOpenPhone, onOpenInventory, cycleCameraMode, toggleEngine, toggleDoor, toggleBoot, toggleStepDown, handleCollectFares, triggerOvertakeBoost]);
+  }, [handleHorn, triggerConductorShout, onConductorAction, onOpenPhone, onOpenInventory, cycleCameraMode, toggleEngine, toggleDoor, toggleBoot, toggleStepDown, handleCollectFares, triggerOvertakeBoost, resetDroneControls]);
 
   // Main 60 FPS RequestAnimationFrame Physics Loop
   useEffect(() => {
@@ -13420,62 +13560,28 @@ export const ThreeDrivingSimulator: React.FC<ThreeDrivingSimulatorProps> = ({
             );
           })()}
 
-          {/* Player-Controlled Drone Flight HUD */}
+          {/* Player-Controlled Drone Flight Top Banner */}
           {cameraMode === 'DRONE' && (
-            <div className="w-full pointer-events-auto bg-stone-950/92 border border-cyan-400/80 rounded-xl px-2.5 py-2 shadow-xl flex flex-col gap-1.5">
-              <div className="flex items-center justify-between">
-                <span className="text-[10px] font-mono font-black text-cyan-300 uppercase">🚁 DRONE CAM • FREE FLIGHT (WASD / E-Q)</span>
-                <button
-                  type="button"
-                  onClick={() => {
-                    cameraModeRef.current = 'THIRD_PERSON';
-                    setCameraMode('THIRD_PERSON');
-                    resetDroneControls();
-                  }}
-                  className="px-2 py-0.5 rounded bg-rose-500/80 hover:bg-rose-400 text-white text-[9px] font-black cursor-pointer"
-                >
-                  Exit Drone
-                </button>
+            <div className="w-full pointer-events-auto bg-stone-950/92 border border-cyan-400/80 rounded-xl px-3 py-1.5 shadow-xl flex items-center justify-between gap-2">
+              <div className="min-w-0">
+                <div className="text-[10px] font-mono font-black text-cyan-300 uppercase truncate">
+                  🚁 DRONE CAM • FREE FLIGHT
+                </div>
+                <div className="text-[9px] text-stone-300 truncate">
+                  Left Stick: Move · Right Stick: Turn &amp; Altitude
+                </div>
               </div>
-              <div className="grid grid-cols-4 gap-1 text-[10px] font-black">
-                {[
-                  { label: '▲ Up', key: 'up' as const },
-                  { label: '↑ Fwd', key: 'fwd' as const },
-                  { label: '▼ Dn', key: 'down' as const },
-                  { label: '◁ Strafe', key: 'strafeL' as const },
-                  { label: '↺ Left', key: 'yawL' as const },
-                  { label: '↓ Back', key: 'back' as const },
-                  { label: '↻ Right', key: 'yawR' as const },
-                  { label: '▷ Strafe', key: 'strafeR' as const },
-                ].map((btn) => (
-                  <button
-                    key={btn.label}
-                    type="button"
-                    onPointerDown={(ev) => {
-                      ev.preventDefault();
-                      droneKeysRef.current[btn.key] = true;
-                      syncDroneInputFromKeys();
-                    }}
-                    onPointerUp={() => {
-                      droneKeysRef.current[btn.key] = false;
-                      syncDroneInputFromKeys();
-                    }}
-                    onPointerCancel={() => {
-                      droneKeysRef.current[btn.key] = false;
-                      syncDroneInputFromKeys();
-                    }}
-                    onPointerLeave={() => {
-                      if (droneKeysRef.current[btn.key]) {
-                        droneKeysRef.current[btn.key] = false;
-                        syncDroneInputFromKeys();
-                      }
-                    }}
-                    className="py-2 rounded-lg bg-slate-800 hover:bg-cyan-500/30 border border-cyan-400/35 text-cyan-100 active:bg-cyan-400 active:text-slate-950 active:scale-95 cursor-pointer select-none touch-none"
-                  >
-                    {btn.label}
-                  </button>
-                ))}
-              </div>
+              <button
+                type="button"
+                onClick={() => {
+                  cameraModeRef.current = 'THIRD_PERSON';
+                  setCameraMode('THIRD_PERSON');
+                  resetDroneControls();
+                }}
+                className="px-2.5 py-1 rounded-lg bg-rose-500/85 hover:bg-rose-400 text-white text-[9.5px] font-black cursor-pointer shrink-0"
+              >
+                Exit Drone
+              </button>
             </div>
           )}
 
@@ -15241,7 +15347,7 @@ export const ThreeDrivingSimulator: React.FC<ThreeDrivingSimulatorProps> = ({
 
 
       {/* ═══════ PORTRAIT RIGHT-HAND COLUMN (MINI-MAP TOP + ACTION RAIL + TELEMETRY + PEDALS) ═══════ */}
-      {!hideDrivingHud && !isSteppedDown && !isBoutiqueOpen && (
+      {!hideDrivingHud && !isSteppedDown && !isBoutiqueOpen && cameraMode !== 'DRONE' && (
         <div
           onPointerDown={(e) => e.stopPropagation()}
           onPointerMove={(e) => e.stopPropagation()}
@@ -15789,7 +15895,7 @@ export const ThreeDrivingSimulator: React.FC<ThreeDrivingSimulatorProps> = ({
       )}
 
       {/* ═══════ UNIFIED WALK MODE RIGHT-HAND COLUMN (MINI-MAP + SLIM ACTION RAIL + GET IN BUTTON) ═══════ */}
-      {!hideDrivingHud && isSteppedDown && !isBoutiqueOpen && !activeEyeGym && !trainRideHud && !aiTransitRideHud && (
+      {!hideDrivingHud && isSteppedDown && !isBoutiqueOpen && !activeEyeGym && !trainRideHud && !aiTransitRideHud && cameraMode !== 'DRONE' && (
         <div
           onPointerDown={(e) => e.stopPropagation()}
           onPointerMove={(e) => e.stopPropagation()}
@@ -16110,8 +16216,75 @@ export const ThreeDrivingSimulator: React.FC<ThreeDrivingSimulatorProps> = ({
         </div>
       )}
 
+      {/* ═══════ DRONE DUAL ANALOG STICK HUD (LEFT: MOVEMENT • RIGHT: CONTROL) ═══════ */}
+      {!hideDrivingHud && !isBoutiqueOpen && !activeEyeGym && !trainRideHud && !aiTransitRideHud && cameraMode === 'DRONE' && (
+        <div
+          onPointerDown={(e) => e.stopPropagation()}
+          onPointerMove={(e) => e.stopPropagation()}
+          className="absolute inset-x-0 bottom-0 z-50 pointer-events-none px-4 pb-[max(18px,env(safe-area-inset-bottom,18px))]"
+        >
+          <div className="max-w-[540px] mx-auto w-full flex items-end justify-between gap-4">
+            {/* Left Analog Stick: Movement (Forward/Back + Strafe Left/Right) */}
+            <div className="pointer-events-auto flex flex-col items-center gap-1.5">
+              <div
+                onPointerDown={(e) => handleDroneStickPointerDown('MOVE', e)}
+                onPointerMove={(e) => handleDroneStickPointerMove('MOVE', e)}
+                onPointerUp={(e) => handleDroneStickPointerUp('MOVE', e)}
+                onPointerCancel={(e) => handleDroneStickPointerUp('MOVE', e)}
+                className="relative w-28 h-28 sm:w-32 sm:h-32 rounded-full bg-stone-950/85 border-2 border-cyan-400/55 shadow-[0_8px_24px_rgba(0,0,0,0.85)] touch-none select-none flex items-center justify-center cursor-grab active:cursor-grabbing"
+              >
+                <div className="absolute inset-3 rounded-full border border-cyan-400/20 pointer-events-none" />
+                <span className="absolute top-1.5 text-[8px] font-mono font-black text-cyan-300/80 pointer-events-none">FWD</span>
+                <span className="absolute bottom-1.5 text-[8px] font-mono font-black text-cyan-300/80 pointer-events-none">BACK</span>
+                <span className="absolute left-2 text-[9px] font-mono font-black text-cyan-300/80 pointer-events-none">◀</span>
+                <span className="absolute right-2 text-[9px] font-mono font-black text-cyan-300/80 pointer-events-none">▶</span>
+                <div
+                  className="w-11 h-11 rounded-full bg-gradient-to-b from-cyan-300 to-cyan-500 text-slate-950 font-black text-[9px] shadow-xl border-2 border-cyan-100 flex items-center justify-center pointer-events-none"
+                  style={{
+                    transform: `translate(${droneMoveVisual.x}px, ${droneMoveVisual.y}px)`,
+                  }}
+                >
+                  MOVE
+                </div>
+              </div>
+              <span className="px-2 py-0.5 rounded-full bg-stone-950/90 border border-cyan-400/40 text-[9px] font-mono font-black text-cyan-300 tracking-wider">
+                MOVEMENT
+              </span>
+            </div>
+
+            {/* Right Analog Stick: Control (Yaw Left/Right + Altitude Up/Down) */}
+            <div className="pointer-events-auto flex flex-col items-center gap-1.5">
+              <div
+                onPointerDown={(e) => handleDroneStickPointerDown('CONTROL', e)}
+                onPointerMove={(e) => handleDroneStickPointerMove('CONTROL', e)}
+                onPointerUp={(e) => handleDroneStickPointerUp('CONTROL', e)}
+                onPointerCancel={(e) => handleDroneStickPointerUp('CONTROL', e)}
+                className="relative w-28 h-28 sm:w-32 sm:h-32 rounded-full bg-stone-950/85 border-2 border-amber-400/55 shadow-[0_8px_24px_rgba(0,0,0,0.85)] touch-none select-none flex items-center justify-center cursor-grab active:cursor-grabbing"
+              >
+                <div className="absolute inset-3 rounded-full border border-amber-400/20 pointer-events-none" />
+                <span className="absolute top-1.5 text-[8px] font-mono font-black text-amber-300/85 pointer-events-none">▲ UP</span>
+                <span className="absolute bottom-1.5 text-[8px] font-mono font-black text-amber-300/85 pointer-events-none">▼ DN</span>
+                <span className="absolute left-2 text-[9px] font-mono font-black text-amber-300/85 pointer-events-none">↺</span>
+                <span className="absolute right-2 text-[9px] font-mono font-black text-amber-300/85 pointer-events-none">↻</span>
+                <div
+                  className="w-11 h-11 rounded-full bg-gradient-to-b from-amber-300 to-amber-500 text-slate-950 font-black text-[9px] shadow-xl border-2 border-amber-100 flex items-center justify-center pointer-events-none"
+                  style={{
+                    transform: `translate(${droneCtrlVisual.x}px, ${droneCtrlVisual.y}px)`,
+                  }}
+                >
+                  CTRL
+                </div>
+              </div>
+              <span className="px-2 py-0.5 rounded-full bg-stone-950/90 border border-amber-400/40 text-[9px] font-mono font-black text-amber-300 tracking-wider">
+                TURN &amp; ALT
+              </span>
+            </div>
+          </div>
+        </div>
+      )}
+
       {/* ═══════ PORTRAIT BOTTOM-LEFT CONTROL DOCK (STEERING OR WALK JOYSTICK) ═══════ */}
-      {!hideDrivingHud && !isBoutiqueOpen && !activeEyeGym && !trainRideHud && !aiTransitRideHud && !(coopActive && coopRole === 'CONDUCTOR') && (
+      {!hideDrivingHud && !isBoutiqueOpen && !activeEyeGym && !trainRideHud && !aiTransitRideHud && !(coopActive && coopRole === 'CONDUCTOR') && cameraMode !== 'DRONE' && (
       <div
         onPointerDown={(e) => e.stopPropagation()}
         onPointerMove={(e) => e.stopPropagation()}

@@ -72,6 +72,10 @@ import {
   getLiveUsdNgnRate,
   getScenarioEffectivePayoutRange,
 } from '../game/naijaVestAndUnderground';
+import {
+  getWireHiddenQuestStatus,
+  NT5_TABLET_SHIPPING_OPTIONS,
+} from '../game/expansionSystems';
 import { soundEngine } from '../audio/soundEngine';
 import {
   DATA_BURN_RATES_MB,

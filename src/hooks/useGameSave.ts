@@ -97,6 +97,7 @@ export interface SaveData {
   bankBalanceNaira: number;
   koloBalanceNaira: number;
   hasKolo: boolean;
+  usdBalance?: number;
   ajoContributionsNaira: number;
   streetCred: number;
   boostCanisters: number;
@@ -488,6 +489,7 @@ export const DEFAULT_UPGRADES: BusUpgrades = {
 export const DEFAULT_SAVE: SaveData = {
   walletNaira: 0,
   bankBalanceNaira: 0,
+  usdBalance: 0,
   koloBalanceNaira: 0,
   hasKolo: false,
   ajoContributionsNaira: 0,
@@ -827,6 +829,10 @@ function normalizeSave(raw: any): SaveData {
         ? Math.max(0, Math.round(parsed.walletNaira))
         : DEFAULT_SAVE.walletNaira,
     bankBalanceNaira: bankBalance,
+    usdBalance:
+      typeof parsed.usdBalance === 'number' && Number.isFinite(parsed.usdBalance)
+        ? Math.max(0, Number(parsed.usdBalance.toFixed(2)))
+        : 0,
     hasDepositedToBank: hasDeposited,
     koloBalanceNaira:
       typeof parsed.koloBalanceNaira === 'number' && Number.isFinite(parsed.koloBalanceNaira)

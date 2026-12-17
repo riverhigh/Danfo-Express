@@ -133,22 +133,6 @@ export const TabletModal: React.FC<TabletModalProps> = ({
   );
   const [nt5Orders, setNt5Orders] = useState<Nt5OpenOrder[]>([]);
 
-  useEffect(() => {
-    if (!isOpen || tab !== 'MARKETS' || !hasInternet) return;
-    const id = window.setInterval(() => {
-      setNt5Prices((prev) => {
-        const next: Record<string, number> = { ...prev };
-        for (const pair of NT5_PAIRS) {
-          const cur = prev[pair.symbol] ?? pair.basePrice;
-          const delta = (Math.random() - 0.495) * pair.stepSize;
-          next[pair.symbol] = Math.max(pair.basePrice * 0.5, Number((cur + delta).toFixed(pair.decimals)));
-        }
-        return next;
-      });
-    }, 2000);
-    return () => window.clearInterval(id);
-  }, [isOpen, tab, hasInternet]);
-
   const homeWifiOnline =
     atHome &&
     isHomeBroadbandPlaced &&
@@ -164,6 +148,22 @@ export const TabletModal: React.FC<TabletModalProps> = ({
     mobileDataMb > 0.01;
 
   const hasInternet = homeWifiOnline || hotspotOnline;
+
+  useEffect(() => {
+    if (!isOpen || tab !== 'MARKETS' || !hasInternet) return;
+    const id = window.setInterval(() => {
+      setNt5Prices((prev) => {
+        const next: Record<string, number> = { ...prev };
+        for (const pair of NT5_PAIRS) {
+          const cur = prev[pair.symbol] ?? pair.basePrice;
+          const delta = (Math.random() - 0.495) * pair.stepSize;
+          next[pair.symbol] = Math.max(pair.basePrice * 0.5, Number((cur + delta).toFixed(pair.decimals)));
+        }
+        return next;
+      });
+    }, 2000);
+    return () => window.clearInterval(id);
+  }, [isOpen, tab, hasInternet]);
 
   useEffect(() => {
     if (!isOpen) {
