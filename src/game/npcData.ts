@@ -1,4 +1,4 @@
-export type NpcCategory = 'MARKET_WOMAN' | 'AREA_BOY' | 'MECHANIC' | 'POLICE_LASTMA' | 'COMMUTER' | 'STREET_HAWKER';
+export type NpcCategory = 'MARKET_WOMAN' | 'AREA_BOY' | 'MECHANIC' | 'POLICE_LASTWA' | 'COMMUTER' | 'STREET_HAWKER';
 
 export interface LagosNpc {
   id: string;
@@ -301,7 +301,7 @@ export const LAGOS_NPCS: LagosNpc[] = [
     greeting: 'Stop there! Drop ₦500 for state ticket or you no go touch Maryland!',
     description: 'Quick on his feet, carries bundle of colored paper union receipts.',
     dialogueLines: [
-      'Yellow paper receipt is ₦500! Without it LASTMA go catch you ahead!',
+      'Yellow paper receipt is ₦500! Without it LASTWA go catch you ahead!',
       'Pay ₦350 and take the stamp!',
       'Ride on brother!'
     ],
@@ -374,10 +374,10 @@ export const LAGOS_NPCS: LagosNpc[] = [
     category: 'AREA_BOY',
     avatar: '📢',
     locationHint: 'Palmgrove Bus Stop',
-    greeting: 'LASTMA ahead o! Drop ₦300 make I show you the inner bypass street!',
+    greeting: 'LASTWA ahead o! Drop ₦300 make I show you the inner bypass street!',
     description: 'Skinny youth with whistle who monitors traffic police ambushes.',
     dialogueLines: [
-      'LASTMA towing van dey hide under pedestrian bridge! Pay ₦300 for intel!',
+      'LASTWA towing van dey hide under pedestrian bridge! Pay ₦300 for intel!',
       'Bring ₦200 sharp, divert through service lane!',
       'You safe now driver! Accelerate!'
     ],
@@ -565,7 +565,7 @@ export const LAGOS_NPCS: LagosNpc[] = [
     id: 'npc-officer-john',
     name: 'Officer John (Night Patrol)',
     profession: 'Nigeria Police Force Inspector',
-    category: 'POLICE_LASTMA',
+    category: 'POLICE_LASTWA',
     avatar: '👮🏾‍♂️',
     locationHint: 'Third Mainland Bridge Checkpoint',
     greeting: 'Park well! License, roadworthiness, fire extinguisher and C-Caution!',
@@ -582,13 +582,13 @@ export const LAGOS_NPCS: LagosNpc[] = [
   },
   {
     id: 'npc-officer-bimbo',
-    name: 'Officer Bimbo (LASTMA)',
+    name: 'Officer Bimbo (LASTWA)',
     profession: 'Lagos State Traffic Management Authority',
-    category: 'POLICE_LASTMA',
+    category: 'POLICE_LASTWA',
     avatar: '👮🏾‍♀️',
     locationHint: 'Oshodi BRT Corridor',
     greeting: 'You encroached on yellow BRT lane! Towing van is turning around right now!',
-    description: 'Crisp khaki and yellow LASTMA uniform with strict handheld radio.',
+    description: 'Crisp khaki and yellow LASTWA uniform with strict handheld radio.',
     dialogueLines: [
       'Impoundment ticket is ₦10,000! You crossed the lane marker!',
       'Please madam officer, passenger was emergency! Settle ₦2,500 on the spot.',
@@ -603,7 +603,7 @@ export const LAGOS_NPCS: LagosNpc[] = [
     id: 'npc-sergeant-alabi',
     name: 'Sergeant Alabi (VIO)',
     profession: 'Vehicle Inspection Officer',
-    category: 'POLICE_LASTMA',
+    category: 'POLICE_LASTWA',
     avatar: '📋',
     locationHint: 'Maryland Underpass',
     greeting: 'Testing handbrake and exhaust emission! Your smoke is too dark!',
@@ -622,7 +622,7 @@ export const LAGOS_NPCS: LagosNpc[] = [
     id: 'npc-commander-tunde',
     name: 'Commander Tunde (FRSC)',
     profession: 'Federal Road Safety Corps Marshall',
-    category: 'POLICE_LASTMA',
+    category: 'POLICE_LASTWA',
     avatar: '🎖️',
     locationHint: 'Lagos-Ibadan / Berger Gateway',
     greeting: 'Speed limit violation! You were clocking 88 km/h in a 60 zone!',
@@ -641,7 +641,7 @@ export const LAGOS_NPCS: LagosNpc[] = [
     id: 'npc-officer-godwin',
     name: 'Corporal Godwin (Mobile Police)',
     profession: 'MOPOL Squad Highway Patrol',
-    category: 'POLICE_LASTMA',
+    category: 'POLICE_LASTWA',
     avatar: '👮🏾‍♂️',
     locationHint: 'Ojuelegba Underbridge',
     greeting: 'Halt! Boot open make we search for contraband!',
@@ -660,7 +660,7 @@ export const LAGOS_NPCS: LagosNpc[] = [
     id: 'npc-madam-amaka',
     name: 'Madam Amaka (Task Force)',
     profession: 'Lagos Environmental Task Force',
-    category: 'POLICE_LASTMA',
+    category: 'POLICE_LASTWA',
     avatar: '👮🏾‍♀️',
     locationHint: 'Ikeja Along Terminal',
     greeting: 'Illegal passenger boarding on highway shoulder! That is an offense!',
@@ -679,7 +679,7 @@ export const LAGOS_NPCS: LagosNpc[] = [
     id: 'npc-officer-friday',
     name: 'Officer Friday (Night Detective)',
     profession: 'Special Anti-Robbery Plainclothes',
-    category: 'POLICE_LASTMA',
+    category: 'POLICE_LASTWA',
     avatar: '🕵🏾‍♂️',
     locationHint: 'CMS Marina Waterfront',
     greeting: 'Driver, identify yourself and all 14 passengers on board!',
@@ -698,7 +698,7 @@ export const LAGOS_NPCS: LagosNpc[] = [
     id: 'npc-traffic-warden-kehinde',
     name: 'Warden Kehinde (Yellow Fever)',
     profession: 'Metropolitan Traffic Warden',
-    category: 'POLICE_LASTMA',
+    category: 'POLICE_LASTWA',
     avatar: '🚦',
     locationHint: 'Anthony Roundabout',
     greeting: 'Whistle blows! Stop! You didn\'t obey my hand signal!',
@@ -976,7 +976,7 @@ export const LAGOS_NPCS: LagosNpc[] = [
     dialogueLines: [
       '10 Liters emergency diesel: ₦12,000! Saves you from ₦30,000 towing fee!',
       'Haggle down to ₦9,500 and I pour am directly into your tank!',
-      'Engine started! Get off the bridge before LASTMA arrive!'
+      'Engine started! Get off the bridge before LASTWA arrive!'
     ],
     settleCostNaira: 12000,
     haggleMinNaira: 9000,
@@ -1208,7 +1208,7 @@ export const NAMED_MAP_NPCS: NamedMapNpc[] = [
     id: 'npc-officer-adebayo',
     name: 'Officer Adebayo',
     role: 'Zone 2 Traffic Liaison',
-    district: 'Zone 2 Police & LASTMA Courtyard',
+    district: 'Zone 2 Police & LASTWA Courtyard',
     avatar: '👮🏾‍♂️',
     x: 31.2,
     z: 620,
@@ -1234,7 +1234,7 @@ export const NAMED_MAP_NPCS: NamedMapNpc[] = [
   {
     id: 'npc-marshal-balogun',
     name: 'Marshal Balogun',
-    role: 'LASTMA Corridor Chief',
+    role: 'LASTWA Corridor Chief',
     district: 'Purple Maryland Mall Arcade',
     avatar: '🦺',
     x: -25.6,

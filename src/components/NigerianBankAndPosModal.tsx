@@ -194,7 +194,7 @@ export const NigerianBankAndPosModal: React.FC<NigerianBankAndPosModalProps> = (
       setPosError(
         allowBankHall
           ? 'POS LIMIT EXCEEDED! Roadside POS maximum is ₦100,000. For withdrawals or deposits above ₦100,000, enter the Bank Hall and join the Teller Queue!'
-          : 'POS LIMIT EXCEEDED! Maximum POS transaction is ₦100,000. Step out & walk inside Eko Zenith Bank for larger sums.'
+          : 'POS LIMIT EXCEEDED! Maximum POS transaction is ₦100,000. Step out & walk inside Eko Crest Bank for larger sums.'
       );
       return;
     }
@@ -400,7 +400,7 @@ export const NigerianBankAndPosModal: React.FC<NigerianBankAndPosModalProps> = (
               <h2 className="font-black text-base sm:text-lg text-white font-['Bungee'] tracking-wide leading-none">
                 {mode === 'POS_KIOSK'
                   ? 'MAMA TOBI ROADSIDE POS AGENT'
-                  : 'EKO ZENITH BANK PLC • BANKING HALL'}
+                  : 'EKO CREST BANK PLC • BANKING HALL'}
               </h2>
               <p className="text-xs text-stone-400 mt-1">
                 {mode === 'POS_KIOSK'
@@ -553,7 +553,7 @@ export const NigerianBankAndPosModal: React.FC<NigerianBankAndPosModalProps> = (
                         setPosError(
                           allowBankHall
                             ? 'Above ₦100,000! POS Agent cannot dispense more than ₦100k. Click "Enter Bank Hall" below to join the teller queue.'
-                            : 'Above ₦100,000! Step out of your vehicle and walk inside Eko Zenith Bank for amounts over ₦100k.'
+                            : 'Above ₦100,000! Step out of your vehicle and walk inside Eko Crest Bank for amounts over ₦100k.'
                         );
                       }}
                       className="py-2.5 px-3 rounded-xl font-mono text-xs font-bold border border-rose-500/50 bg-rose-950/30 text-rose-300 hover:bg-rose-950/60 transition-all cursor-pointer tabular-nums"
@@ -626,14 +626,14 @@ export const NigerianBankAndPosModal: React.FC<NigerianBankAndPosModalProps> = (
                 <div className="space-y-2">
                   <div className="flex items-center justify-between">
                     <span className="text-xs font-mono font-bold text-sky-400">
-                      ☂️ MONIEPOINT / OPAY KIOSK
+                      ☂️ NAIRAPOINT / KWIKPAY KIOSK
                     </span>
                     <span className="text-[11px] font-mono text-emerald-400">Network: 4G Strong</span>
                   </div>
                   <p className="text-xs text-stone-400 leading-relaxed">
                     "Oga Driver, welcome! My POS machine dey sharp. Maximum withdrawal or deposit na{' '}
                     <strong className="text-white">₦100,000</strong>. If you wan withdraw plenty money pass ₦100k,
-                    enter Eko Zenith Bank across the road go join queue!"
+                    enter Eko Crest Bank across the road go join queue!"
                   </p>
                 </div>
 
@@ -681,7 +681,7 @@ export const NigerianBankAndPosModal: React.FC<NigerianBankAndPosModalProps> = (
                   </button>
                 ) : (
                   <div className="w-full py-2.5 px-3 rounded-xl bg-stone-900/70 border border-stone-800 text-[11px] font-mono text-stone-400 text-center">
-                    Need Banking Hall (min ₦60k deposit)? Park &amp; walk inside Eko Zenith Bank.
+                    Need Banking Hall (min ₦60k deposit)? Park &amp; walk inside Eko Crest Bank.
                   </div>
                 )}
               </div>
@@ -1024,7 +1024,7 @@ export const NigerianBankAndPosModal: React.FC<NigerianBankAndPosModalProps> = (
                     {tellerReceipt && (
                       <div className="p-3 bg-amber-50 text-stone-900 rounded-xl font-mono text-xs space-y-1 border-2 border-stone-400 relative">
                         <div className="flex items-center justify-between border-b border-stone-300 pb-1">
-                          <span className="font-black text-rose-700">EKO ZENITH BANK PLC • TELLER SLIP</span>
+                          <span className="font-black text-rose-700">EKO CREST BANK PLC • TELLER SLIP</span>
                           <span className="px-1.5 py-0.5 rounded border border-emerald-700 text-emerald-800 font-black text-[10px]">
                             STAMPED &amp; PAID
                           </span>

@@ -1284,7 +1284,7 @@ export const NEW_61_VEHICLES: VehicleCatalogEntry[] = [
     desc: 'Apapa-imported heavy flatbed hauling 40ft containers across Lagos.',
   }),
   makeSeed({
-    id: 'DANGOTE_CEMENT_30T',
+    id: 'BANGOTE_CEMENT_30T',
     name: '2020 Sinotruk Bulk Cement Rig',
     dealershipId: 'HEAVY_TRUCKS',
     category: 'HEAVY',

@@ -201,7 +201,7 @@ export interface SaveData {
   creatorPostsThisMonth?: number;
   creatorMonthKey?: number;
   wikiBioText?: string;
-  activeDutyRole?: 'NONE' | 'LASTMA' | 'POLICE';
+  activeDutyRole?: 'NONE' | 'LASTWA' | 'POLICE';
   dutyCitationsIssued?: number;
   dutyLastTicketAt?: number;
   dutySalaryEarnedNaira?: number;

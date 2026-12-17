@@ -16,7 +16,7 @@ const bankSignTextureCache = new Map<string, THREE.Texture>();
 const highwayGantryTextureCache = new Map<string, THREE.Texture>();
 const roundaboutSignTextureCache = new Map<string, THREE.Texture>();
 const boutiqueSignTextureCache = new Map<string, THREE.Texture>();
-const policeLastmaSignTextureCache = new Map<string, THREE.Texture>();
+const policeLastwaSignTextureCache = new Map<string, THREE.Texture>();
 let cachedHardwoodFloorTex: THREE.Texture | null = null;
 let cachedBoutiqueRugTex: THREE.Texture | null = null;
 const sharedTextureSet = new Set<THREE.Texture>();
@@ -641,7 +641,7 @@ export function createNairaNoteTexture(): THREE.Texture {
 }
 
 export function createBankCorporateTexture(
-  bankName: string = 'EKO ZENITH BANK',
+  bankName: string = 'EKO CREST BANK',
   subText: string = 'COMMERCIAL BANKING • BULK CASH • DUAL TELLER'
 ): THREE.Texture {
   const cacheKey = `${bankName}::${subText}`;
@@ -806,12 +806,12 @@ export function createCustomCarShopTexture(
   return finalizeCanvasToTexture(canvas, ctx, { srgb: false });
 }
 
-export function createPoliceLastmaSignTexture(
-  stationTitle: string = 'NIGERIA POLICE FORCE & LASTMA JOINT ENFORCEMENT COMMAND',
+export function createPoliceLastwaSignTexture(
+  stationTitle: string = 'NIGERIA POLICE FORCE & LASTWA JOINT ENFORCEMENT COMMAND',
   subText: string = 'ZONE 2 AREA HEADQUARTERS • TRAFFIC COMPLIANCE & IMPOUND YARD'
 ): THREE.Texture {
-  const key = `policeLastma:${stationTitle}:${subText}`;
-  const cached = policeLastmaSignTextureCache.get(key);
+  const key = `policeLastwa:${stationTitle}:${subText}`;
+  const cached = policeLastwaSignTextureCache.get(key);
   if (cached) return cached;
 
   const w = IS_MOBILE_VIEWPORT ? 320 : 512;
@@ -819,16 +819,16 @@ export function createPoliceLastmaSignTexture(
   const { canvas, ctx } = getScratchCanvas(w, h);
   ctx.setTransform(w / 512, 0, 0, h / 192, 0, 0);
 
-  // Left half police dark navy blue, Right half LASTMA wine / burgundy
+  // Left half police dark navy blue, Right half LASTWA wine / burgundy
   const grad = ctx.createLinearGradient(0, 0, 512, 0);
   grad.addColorStop(0, '#0f172a'); // Police Navy
   grad.addColorStop(0.48, '#1e293b');
-  grad.addColorStop(0.52, '#4a0410'); // LASTMA Wine/Burgundy
+  grad.addColorStop(0.52, '#4a0410'); // LASTWA Wine/Burgundy
   grad.addColorStop(1, '#831843');
   ctx.fillStyle = grad;
   ctx.fillRect(0, 0, 512, 192);
 
-  // Top header stripe: Police Blue/Yellow/Green on left, LASTMA Cream/Wine on right
+  // Top header stripe: Police Blue/Yellow/Green on left, LASTWA Cream/Wine on right
   ctx.fillStyle = '#0284c7'; ctx.fillRect(0, 0, 170, 14);
   ctx.fillStyle = '#facc15'; ctx.fillRect(170, 0, 86, 14);
   ctx.fillStyle = '#fef08a'; ctx.fillRect(256, 0, 128, 14); // Cream
@@ -848,7 +848,7 @@ export function createPoliceLastmaSignTexture(
   // Subheaders
   ctx.fillStyle = '#fde047';
   ctx.font = 'bold 16px sans-serif';
-  ctx.fillText('👮 NPF HIGHWAY PATROL  |  🚦 LASTMA TRAFFIC CORRECTION', 256, 102);
+  ctx.fillText('👮 NPF HIGHWAY PATROL  |  🚦 LASTWA TRAFFIC CORRECTION', 256, 102);
 
   ctx.fillStyle = '#cbd5e1';
   ctx.font = '700 13px sans-serif';
@@ -859,7 +859,7 @@ export function createPoliceLastmaSignTexture(
   ctx.fillText('ONE-WAY & OBSTRUCTION OFFENDERS WILL BE TOWED • FINES ENFORCED', 256, 172);
 
   const tex = registerSharedTexture(finalizeCanvasToTexture(canvas, ctx, { srgb: true }));
-  policeLastmaSignTextureCache.set(key, tex);
+  policeLastwaSignTextureCache.set(key, tex);
   return tex;
 }
 

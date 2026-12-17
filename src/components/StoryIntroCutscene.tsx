@@ -268,7 +268,7 @@ export const StoryIntroCutscene: React.FC<StoryIntroCutsceneProps> = ({
                     &ldquo;{playerName}! Thank God you finally comot! My Keke dey inside Kirikiri gate yard ready —
                     fuel dey 44% and your old SIM don block. Follow the gold road arrows:{' '}
                     <span className="text-yellow-300 font-bold">
-                      register your SIM at Aunty Nkechi&apos;s stand (58m) so I fit send ₦10k, pass Baba Suwe Mechanic (95m), top fuel at Conoil (210m), then pull up to your Mushin room (380m)
+                      register your SIM at Aunty Nkechi&apos;s stand (58m) so I fit send ₦10k, pass Baba Suwe Mechanic (95m), top fuel at KonOil (210m), then pull up to your Mushin room (380m)
                     </span>
                     !&rdquo;
                   </p>

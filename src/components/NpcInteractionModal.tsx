@@ -174,7 +174,7 @@ export const NpcInteractionModal: React.FC<NpcInteractionModalProps> = ({
               <div className="flex items-center gap-2">
                 <Coins className="w-4 h-4 text-emerald-400" />
                 <span className="text-xs font-bold text-emerald-200">
-                  {npc.category === 'AREA_BOY' ? 'Pay Full Union Settlement' : npc.category === 'POLICE_LASTMA' ? 'Pay Full Official Clearance' : 'Pay Full Asking Price & Deal'}
+                  {npc.category === 'AREA_BOY' ? 'Pay Full Union Settlement' : npc.category === 'POLICE_LASTWA' ? 'Pay Full Official Clearance' : 'Pay Full Asking Price & Deal'}
                 </span>
               </div>
               <span className="text-xs font-mono font-black text-emerald-400">

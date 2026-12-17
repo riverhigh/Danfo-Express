@@ -5,11 +5,11 @@ import { soundEngine } from '../audio/soundEngine';
 export interface EnforcementDutyModalProps {
   isOpen: boolean;
   onClose: () => void;
-  activeDutyRole: 'NONE' | 'LASTMA' | 'POLICE';
+  activeDutyRole: 'NONE' | 'LASTWA' | 'POLICE';
   dutyCitationsIssued: number;
   dutyLastTicketAt: number;
   dutySalaryEarnedNaira: number;
-  onSetRole: (role: 'NONE' | 'LASTMA' | 'POLICE') => void;
+  onSetRole: (role: 'NONE' | 'LASTWA' | 'POLICE') => void;
   onIssueCitation: (fineNaira: number, reason: string) => void;
   onClaimDutyPay: () => void;
 }
@@ -50,7 +50,7 @@ export const EnforcementDutyModal: React.FC<EnforcementDutyModalProps> = ({
           <div className="flex items-center gap-2">
             <Shield className="w-5 h-5 text-sky-400" />
             <div>
-              <div className="text-sm font-black tracking-wide">LASTMA &amp; POLICE DUTY HQ</div>
+              <div className="text-sm font-black tracking-wide">LASTWA &amp; POLICE DUTY HQ</div>
               <div className="text-[10px] text-sky-200/80 font-mono">
                 Opt-in Shift · ₦5k–₦35k Ticket Cap · 90s Cooldown
               </div>
@@ -67,7 +67,7 @@ export const EnforcementDutyModal: React.FC<EnforcementDutyModalProps> = ({
 
         <div className="p-4 space-y-3">
           <div className="grid grid-cols-3 gap-2">
-            {(['NONE', 'LASTMA', 'POLICE'] as const).map((r) => (
+            {(['NONE', 'LASTWA', 'POLICE'] as const).map((r) => (
               <button
                 key={r}
                 type="button"
@@ -77,7 +77,7 @@ export const EnforcementDutyModal: React.FC<EnforcementDutyModalProps> = ({
                 }}
                 className={`py-2 rounded-xl border text-xs font-black cursor-pointer transition ${
                   activeDutyRole === r
-                    ? r === 'LASTMA'
+                    ? r === 'LASTWA'
                       ? 'bg-lime-500/25 border-lime-400 text-lime-200'
                       : r === 'POLICE'
                         ? 'bg-sky-500/25 border-sky-400 text-sky-200'
@@ -85,7 +85,7 @@ export const EnforcementDutyModal: React.FC<EnforcementDutyModalProps> = ({
                     : 'bg-slate-800/70 border-white/10 text-slate-300'
                 }`}
               >
-                {r === 'NONE' ? 'Off Duty' : r === 'LASTMA' ? '[LASTMA]' : '[POLICE]'}
+                {r === 'NONE' ? 'Off Duty' : r === 'LASTWA' ? '[LASTWA]' : '[POLICE]'}
               </button>
             ))}
           </div>

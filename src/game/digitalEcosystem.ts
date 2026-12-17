@@ -331,7 +331,7 @@ export const APP_MARKET_CATALOG: AppMarketItem[] = [
   },
   {
     id: 'chowdeck',
-    name: 'Chowdeck',
+    name: 'ChowRun',
     category: 'Food Delivery',
     sizeMb: 16,
     description: 'Order hot Jollof, Suya & cold drinks straight to your location.',
@@ -379,7 +379,7 @@ export const APP_MARKET_CATALOG: AppMarketItem[] = [
     name: 'Driver Guide',
     category: 'Handbook',
     sizeMb: 10,
-    description: 'Street tips, vehicle rules, LASTMA advice & survival handbook.',
+    description: 'Street tips, vehicle rules, LASTWA advice & survival handbook.',
     accent: 'from-sky-500 to-cyan-600',
     badge: 'GUIDE',
   },
@@ -665,7 +665,7 @@ export const NPC_PHONEBOOK: NpcPhoneContact[] = [
     role: 'Senior Park Driver',
     phoneNumber: '519-2034',
     district: 'Oshodi Terminal',
-    callReply: 'My guy! Hustle tight today? Watch out for LASTMA near Yaba and pay your daily NURTW ticket early.',
+    callReply: 'My guy! Hustle tight today? Watch out for LASTWA near Yaba and pay your daily NURTW ticket early.',
     smsReply: 'Bro Chinedu: Early morning Airport & VI trips pay highest today, stay sharp.',
   },
   {

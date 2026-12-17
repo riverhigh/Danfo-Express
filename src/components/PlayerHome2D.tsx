@@ -7129,7 +7129,7 @@ export const PlayerHome2D: React.FC<PlayerHome2DProps> = ({
                     const heatMsg = streetHeat > 0 ? ` · -${opt.heatCool} Heat` : '';
                     if (storyQuestStep === 'SAFEHOUSE_REST') {
                       onCompleteStorySafehouseRest?.();
-                      setStatusToast('📞 Tony called! Drive to Eko Zenith Bank (950m) & walk inside to open your account.');
+                      setStatusToast('📞 Tony called! Drive to Eko Crest Bank (950m) & walk inside to open your account.');
                     } else {
                       setStatusToast(
                         opt.mins >= 120 && !hasCoolingRest

@@ -1024,7 +1024,7 @@ export const OFFICE_SPACES_FOR_RENT: OfficeSpaceSpec[] = [
     monthlyRentNaira: 420_000,
     deskCapacity: 4,
     accentHex: '#0ea5e9',
-    description: '4-desk Island financial district suite beside Zenith & Central Marina towers.',
+    description: '4-desk Island financial district suite beside Crest & Central Marina towers.',
   },
   {
     id: 'office-island-vi-odeku',

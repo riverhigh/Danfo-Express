@@ -30,7 +30,7 @@ export const STORY_20_NPCS: StoryActNpc[] = [
   { number: 9, act: 2, name: 'Chairman Balogun', role: 'Island Park Union Chairman', district: 'Obalende / Adeniji', unlocks: '₦15k/wk Island Ticket & Island Bus Stops' },
 
   // Act 3: Island Hustles, Tech & Street Politics
-  { number: 10, act: 3, name: 'Officer Segun', role: 'LASTMA / Traffic Commandant', district: 'VI / Third Mainland', unlocks: 'Playable LASTMA & Police Duty Shifts' },
+  { number: 10, act: 3, name: 'Officer Segun', role: 'LASTWA / Traffic Commandant', district: 'VI / Third Mainland', unlocks: 'Playable LASTWA & Police Duty Shifts' },
   { number: 11, act: 3, name: 'Engr. Emeka', role: 'Solar & Broadband Installer', district: 'Gbagada / Lekki', unlocks: 'Solar Inverter (12 bat) & Fiber2 / Moonlink' },
   { number: 12, act: 3, name: 'Madam Kemi', role: 'Ramazon Cargo & Import Broker', district: 'Apapa Port / VI', unlocks: 'International Shipping & $9k NT5 Tablet' },
   { number: 13, act: 3, name: 'Dapo FX', role: 'Island Forex & Metals Mentor', district: 'Victoria Island', unlocks: 'NT5 Terminal ($2k min deposit / $500 min w/d)' },
@@ -153,12 +153,12 @@ export const STORY_QUEST_META: Record<StoryQuestStepId, StoryQuestMeta> = {
   GAS_FILL: {
     step: 'GAS_FILL',
     stageLabel: 'MISSION 3/4 · PRE-SAFEHOUSE',
-    title: '⛽ Drive to Conoil Fuel Station',
-    instruction: 'Pull into Conoil Express (210m) & refuel your 44% Keke tank with Chinedu’s ₦10k.',
+    title: '⛽ Drive to KonOil Fuel Station',
+    instruction: 'Pull into KonOil Express (210m) & refuel your 44% Keke tank with Chinedu’s ₦10k.',
     isPreSafehouse: true,
     target: {
       id: 'story-gas-0',
-      name: 'Conoil Express Service Bay',
+      name: 'KonOil Express Service Bay',
       district: 'Agege / Ikeja • Mainland',
       x: -27.0,
       z: 210,
@@ -195,12 +195,12 @@ export const STORY_QUEST_META: Record<StoryQuestStepId, StoryQuestMeta> = {
   TONY_BANK: {
     step: 'TONY_BANK',
     stageLabel: 'ACT 1 · BANKING',
-    title: '🏦 Drive to Eko Zenith Bank',
-    instruction: 'Drive to Eko Zenith Bank (950m), step out & enter the Banking Hall to activate Tony’s ₦1M account.',
+    title: '🏦 Drive to Eko Crest Bank',
+    instruction: 'Drive to Eko Crest Bank (950m), step out & enter the Banking Hall to activate Tony’s ₦1M account.',
     isPreSafehouse: false,
     target: {
       id: 'story-bank-mainland',
-      name: 'Eko Zenith Commercial Bank (Mainland)',
+      name: 'Eko Crest Commercial Bank (Mainland)',
       district: 'Ikeja • Mainland',
       x: 38.0,
       z: 950,

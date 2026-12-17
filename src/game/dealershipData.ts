@@ -1554,7 +1554,7 @@ export function computeNpcDealershipOffers(
     } else if (showroom.id === 'HEAVY_TRUCKS' && isHeavyOrCommercial) {
       multiplier = 1.09;
       specialtyBadge = 'FLEET HAULAGE BID (+9%)';
-      quoteText = '"We keep Apapa & Dangote fleet rigs moving — strong trade-in cash ready."';
+      quoteText = '"We keep Apapa & Bangote fleet rigs moving — strong trade-in cash ready."';
     } else if (showroom.id === 'ELECTRIC' && spec?.isElectric) {
       multiplier = 1.15;
       specialtyBadge = 'EV PREMIUM (+15%)';

@@ -371,7 +371,7 @@ class DanfoSoundEngine {
   }
 
   /**
-   * Police & LASTMA Emergency Patrol / Tow Siren (Authentic dual-pitch wail)
+   * Police & LASTWA Emergency Patrol / Tow Siren (Authentic dual-pitch wail)
    */
   public playSiren(isYelp: boolean = false) {
     if (this.isMuted) return;

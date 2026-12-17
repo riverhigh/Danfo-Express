@@ -76,16 +76,16 @@ export const formatCompactCount = (count: number): string => {
 
 export const CURATED_LAGOS_GIST: TundaPost[] = [
   {
-    id: 'curated-lastma-raid',
+    id: 'curated-lastwa-raid',
     category: 'TASK FORCE RAID',
     statusBadge: 'HOT GIST',
     location: 'Expressway Zone 2',
     timeLabel: '18m ago',
-    title: 'LASTMA & Police Task Force impound 14 vehicles for curb loading outside bays!',
+    title: 'LASTWA & Police Task Force impound 14 vehicles for curb loading outside bays!',
     content:
       'Joint Enforcement Command officers in cream and wine uniforms swept the expressway corridor this morning, towing Danfos picking up outside marked bus stops. Offenders face a strict ₦15,000 release fine at Zone 2 Yard.',
     comments: [
-      { user: '@lastma_watcher', text: 'No drop passenger inside active lane today o, flatbed dey patrol!' },
+      { user: '@lastwa_watcher', text: 'No drop passenger inside active lane today o, flatbed dey patrol!' },
       { user: '@danfo_pilot_01', text: 'Once you enter bus bay sharp-sharp, nobody go touch your motor.' },
     ],
     baseLikes: 19350,
@@ -100,7 +100,7 @@ export const CURATED_LAGOS_GIST: TundaPost[] = [
     timeLabel: '42m ago',
     title: 'Danfo driver brushes jaywalker near Eko Hotel roundabout as siren triggers chaos!',
     content:
-      'Morning rush stalled for 25 minutes after a speeding bus clipped a commuter glued to his phone at the crossing. LASTMA patrol arrived immediately while witnesses argued over who had right of way.',
+      'Morning rush stalled for 25 minutes after a speeding bus clipped a commuter glued to his phone at the crossing. LASTWA patrol arrived immediately while witnesses argued over who had right of way.',
     comments: [
       { user: '@eko_sharp_guy', text: 'Two of them no well—pedestrian dey press TikTok, driver no check mirror!' },
     ],

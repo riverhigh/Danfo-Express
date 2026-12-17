@@ -31,10 +31,10 @@ const BANK_CARD_OPTIONS: Array<{
   network: WalletDebitCard['network'];
   colorHex: string;
 }> = [
-  { bankName: 'Eko Zenith Bank', network: 'VERVE', colorHex: '#dc2626' },
-  { bankName: 'GTBank Lagos', network: 'MASTERCARD', colorHex: '#ea580c' },
-  { bankName: 'Access Bank Plc', network: 'VISA', colorHex: '#0284c7' },
-  { bankName: 'FirstBank Nigeria', network: 'VERVE', colorHex: '#1d4ed8' },
+  { bankName: 'Eko Crest Bank', network: 'VERVE', colorHex: '#dc2626' },
+  { bankName: 'GTrust Lagos', network: 'MASTERCARD', colorHex: '#ea580c' },
+  { bankName: 'Apex Bank Plc', network: 'VISA', colorHex: '#0284c7' },
+  { bankName: 'ForteBank Nigeria', network: 'VERVE', colorHex: '#1d4ed8' },
 ];
 
 export const MAX_WALLET_DEBIT_CARDS = 2;
@@ -68,7 +68,7 @@ export const THIRTY_BADGES: Array<{ id: string; icon: string; name: string; goal
   { id: 'wire_20k', icon: '🕶️', name: 'Cole Associate', goal: 'Hit $20k Wire Cole deal milestone' },
   { id: 'btc_miner', icon: '⛏️', name: 'BTC Miner', goal: 'Unlock crypto mining rig setup' },
   { id: 'creator_plus', icon: '🎥', name: 'Creator+', goal: 'Post your first YTube stream' },
-  { id: 'duty_officer', icon: '🛡️', name: 'Public Servant', goal: 'Go on LASTMA or Police duty' },
+  { id: 'duty_officer', icon: '🛡️', name: 'Public Servant', goal: 'Go on LASTWA or Police duty' },
   { id: 'forbii_ranked', icon: '🏆', name: 'Forbii Ranked', goal: 'Enter the Forbii Richest List' },
 ];
 
@@ -279,7 +279,7 @@ export interface WalletModalProps {
   vehicleMaintenance?: Record<string, VehicleMaintenanceState>;
   karmaScore?: number;
   bankStanding?: 'CLEAN' | 'UNDER_REVIEW' | 'FLAGGED_OR_FROZEN';
-  dutyRole?: 'NONE' | 'LASTMA' | 'POLICE';
+  dutyRole?: 'NONE' | 'LASTWA' | 'POLICE';
   onIssueDebitCard?: (bankName: string, network: WalletDebitCard['network'], colorHex: string) => { ok: boolean; msg: string };
   onToggleFreezeCard?: (cardId: string) => void;
   onRemoveDebitCard?: (cardId: string) => void;
@@ -633,7 +633,7 @@ export const WalletModal: React.FC<WalletModalProps> = ({
                   ) : (
                     <div className="flex items-center justify-between gap-3">
                       <p className="text-xs text-stone-200">
-                        Get your FRSC Driver&apos;s License at Civil Registry to avoid LASTMA/Police fines.
+                        Get your FRSC Driver&apos;s License at Civil Registry to avoid LASTWA/Police fines.
                       </p>
                       {onOpenCivilRegistry && (
                         <button
@@ -913,9 +913,9 @@ export const WalletModal: React.FC<WalletModalProps> = ({
                 <span>Public Service Duty Warrant</span>
               </div>
               <div className="text-stone-200">
-                Current Role: <strong className="text-white">{dutyRole === 'NONE' ? 'Civilian Driver' : dutyRole === 'LASTMA' ? '[LASTMA] Traffic Officer' : '[POLICE] Checkpoint Officer'}</strong>
+                Current Role: <strong className="text-white">{dutyRole === 'NONE' ? 'Civilian Driver' : dutyRole === 'LASTWA' ? '[LASTWA] Traffic Officer' : '[POLICE] Checkpoint Officer'}</strong>
               </div>
-              <div className="text-stone-400">Sign on duty at Zone 2 Police / LASTMA HQ to activate your official warrant badge.</div>
+              <div className="text-stone-400">Sign on duty at Zone 2 Police / LASTWA HQ to activate your official warrant badge.</div>
             </div>
           )}
 
@@ -997,7 +997,7 @@ export const WalletModal: React.FC<WalletModalProps> = ({
             <button type="button" onClick={() => { onClose(); onOpenCreatorPlus(); }} className="px-2.5 py-1.5 rounded-lg bg-rose-500/20 hover:bg-rose-500/30 border border-rose-400/35 text-rose-200 text-[10px] font-bold cursor-pointer">🎥 Creator+ &amp; Wiki</button>
           )}
           {onOpenEnforcement && (
-            <button type="button" onClick={() => { onClose(); onOpenEnforcement(); }} className="px-2.5 py-1.5 rounded-lg bg-sky-500/20 hover:bg-sky-500/30 border border-sky-400/35 text-sky-200 text-[10px] font-bold cursor-pointer">🛡️ LASTMA/Police</button>
+            <button type="button" onClick={() => { onClose(); onOpenEnforcement(); }} className="px-2.5 py-1.5 rounded-lg bg-sky-500/20 hover:bg-sky-500/30 border border-sky-400/35 text-sky-200 text-[10px] font-bold cursor-pointer">🛡️ LASTWA/Police</button>
           )}
           {onOpenAtmOs && (
             <button type="button" onClick={() => { onClose(); onOpenAtmOs(); }} className="px-2.5 py-1.5 rounded-lg bg-emerald-500/20 hover:bg-emerald-500/30 border border-emerald-400/35 text-emerald-200 text-[10px] font-bold cursor-pointer">🏧 Shared ATM OS</button>

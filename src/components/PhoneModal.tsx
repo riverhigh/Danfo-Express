@@ -624,7 +624,7 @@ interface PhoneModalProps {
   ramazonMonthlyDealsUsed?: number;
   wireColeMonthlyDealsUsed?: number;
   onEnterOffice2D?: (officeId: string) => void;
-  onOrderChowdeckFood?: (food: (typeof CHOWDECK_MENU)[number]) => boolean;
+  onOrderChowRunFood?: (food: (typeof CHOWDECK_MENU)[number]) => boolean;
   phoneLeftAtHome?: boolean;
   phoneChargingOnTable?: boolean;
   phoneHealth?: PhoneHardwareHealth;
@@ -1059,7 +1059,7 @@ export const PhoneModal: React.FC<PhoneModalProps> = ({
   onSellBulkToAhmeda,
   ahmedaTotalBulkSoldNaira = 0,
   onEnterOffice2D,
-  onOrderChowdeckFood,
+  onOrderChowRunFood,
   phoneLeftAtHome = false,
   phoneChargingOnTable = false,
   phoneHealth = { battery: 100, chargingPort: 100, screen: 100 },
@@ -1691,10 +1691,10 @@ export const PhoneModal: React.FC<PhoneModalProps> = ({
     ]);
   };
 
-  // Order Chowdeck Takeout -> Delivers into Driver Bag (can eat later or store in Fridge/Cupboard; spoils in 3 days)
+  // Order ChowRun Takeout -> Delivers into Driver Bag (can eat later or store in Fridge/Cupboard; spoils in 3 days)
   const handleOrderFood = (food: (typeof CHOWDECK_MENU)[number]) => {
-    if (onOrderChowdeckFood) {
-      onOrderChowdeckFood(food);
+    if (onOrderChowRunFood) {
+      onOrderChowRunFood(food);
       return;
     }
     if (gameState.walletNaira < food.price) {
@@ -2547,7 +2547,7 @@ export const PhoneModal: React.FC<PhoneModalProps> = ({
                   );
                   break;
                 case 'CHOWDECK':
-                  label = 'Chowdeck';
+                  label = 'ChowRun';
                   iconNode = (
                     <div className="w-14 h-14 rounded-2xl bg-gradient-to-br from-orange-400 to-orange-600 flex items-center justify-center shadow-md shadow-orange-200">
                       <Utensils className="w-7 h-7 text-white" />
@@ -2974,7 +2974,7 @@ export const PhoneModal: React.FC<PhoneModalProps> = ({
                   {
                     id: 'CHOWDECK',
                     marketId: 'chowdeck',
-                    label: 'Chowdeck',
+                    label: 'ChowRun',
                     bg: 'from-orange-400 to-orange-600',
                     icon: <Utensils className="w-6 h-6 text-white" />,
                   },
@@ -3002,7 +3002,7 @@ export const PhoneModal: React.FC<PhoneModalProps> = ({
                       <div className="min-w-0">
                         <div className="text-[11px] font-bold text-slate-900">Get More Apps</div>
                         <div className="text-[10px] text-slate-500 truncate">
-                          Install 9jaBank, Chowdeck, Maps, OutDrive &amp; more in App Market.
+                          Install 9jaBank, ChowRun, Maps, OutDrive &amp; more in App Market.
                         </div>
                       </div>
                       <button
@@ -4101,9 +4101,9 @@ export const PhoneModal: React.FC<PhoneModalProps> = ({
           {activeApp === 'TOW' && (() => {
             const curZ = currentDistanceMeters ?? gameState.distanceTraveledMeters ?? 0;
             const gasTargets = [
-              { name: 'Conoil Express Service Bay', z: 210 },
+              { name: 'KonOil Express Service Bay', z: 210 },
               { name: 'Total Energies Express Plaza', z: 520 },
-              { name: 'Oando Mega Petrol Station', z: 1750 },
+              { name: 'Orando Mega Petrol Station', z: 1750 },
             ];
             const mechTargets = [
               { name: 'Baba Suwe Mechanic Compound', z: 95 },
@@ -4787,7 +4787,7 @@ export const PhoneModal: React.FC<PhoneModalProps> = ({
                   <ArrowLeft className="w-4 h-4" />
                 </button>
                 <div>
-                  <h2 className="font-bold text-sm text-orange-600">Chowdeck Lagos</h2>
+                  <h2 className="font-bold text-sm text-orange-600">ChowRun Lagos</h2>
                   <span className="text-[10px] text-slate-500">
                     Delivers to Bag · Store in Fridge/Cupboard (3d fresh)
                   </span>
@@ -10181,7 +10181,7 @@ export const PhoneModal: React.FC<PhoneModalProps> = ({
             };
             const ytubeChannels = [
               { title: 'Burna & Wizkid — Eko Live Set (HD)', tag: 'Music · 6.0 MB/min', desc: 'Afrobeats festival highlights from Tafawa Balewa Square.' },
-              { title: 'Lagos Traffic Insider: 3MB & Lekki Toll', tag: 'News · 6.0 MB/min', desc: 'Live Danfo corridor advisories, LASTMA alerts & fuel queues.' },
+              { title: 'Lagos Traffic Insider: 3MB & Lekki Toll', tag: 'News · 6.0 MB/min', desc: 'Live Danfo corridor advisories, LASTWA alerts & fuel queues.' },
               { title: 'Danfo Turbo Build & Night Drift Highlights', tag: 'Cars · 6.0 MB/min', desc: 'Street tuners at Lekki Phase 1 testing twin-scroll setups.' },
             ];
             const activeChannel = ytubeChannels[ytubeChannelIdx % ytubeChannels.length];

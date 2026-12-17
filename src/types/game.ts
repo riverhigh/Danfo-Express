@@ -122,7 +122,7 @@ export type LagosDestination =
   | 'Admiralty Way Roundabout'
   | 'Lekki Phase 1 Gate'
   | 'Ikate Elegushi Junction'
-  | 'Chisco / Spar Lekki'
+  | 'Chisco / SuperMart Lekki'
   | 'Jakande Estate Junction'
   | 'Igbo Efon Bus Stop'
   | 'Agungi Express Stop'
@@ -204,7 +204,7 @@ export interface BusUpgrades {
   customUnderglow: boolean; // Amber/green Lagos underglow neon
 }
 
-export type RoadHazardType = 'POTHOLE' | 'OKADA_BIKE' | 'RIVAL_DANFO' | 'WATER_PUDDLE' | 'LASTMA_BARRICADE';
+export type RoadHazardType = 'POTHOLE' | 'OKADA_BIKE' | 'RIVAL_DANFO' | 'WATER_PUDDLE' | 'LASTWA_BARRICADE';
 
 export interface RoadHazard {
   id: string;
@@ -326,7 +326,7 @@ export type BusModelId =
   | 'IVECO_TIPPER_20T'
   | 'ISUZU_BOX_TRUCK'
   | 'FLATBED_CRANE_RIG'
-  | 'DANGOTE_CEMENT_30T'
+  | 'BANGOTE_CEMENT_30T'
   | 'TACOMA_TRD_2020'
   | 'NISSAN_NAVARA_2018'
   | 'FORD_RAPTOR_F150'

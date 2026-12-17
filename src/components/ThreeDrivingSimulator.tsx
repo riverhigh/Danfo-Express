@@ -152,7 +152,7 @@ import { ErrorBoundary } from './ErrorBoundary';
 import { NpcInteractionModal } from './NpcInteractionModal';
 import { GasStationServiceModal } from './GasStationServiceModal';
 import { MechanicServiceModal } from './MechanicServiceModal';
-import { PoliceLastmaModal } from './PoliceLastmaModal';
+import { PoliceLastwaModal } from './PoliceLastwaModal';
 import { BoutiqueWardrobeModal } from './BoutiqueWardrobeModal';
 import { EyeFitnessGymModal } from './EyeFitnessGymModal';
 import { LoungeModal, LoungeMenuItem } from './LoungeModal';
@@ -1749,7 +1749,7 @@ export const ThreeDrivingSimulator: React.FC<ThreeDrivingSimulatorProps> = ({
   const needsDirtyRef = useRef<boolean>(false);
   const lastNeedsSaveAtRef = useRef<number>(Date.now());
   const lastRefuelSaveAtRef = useRef<number>(0);
-  const lastLastmaHudKeyRef = useRef<string>('');
+  const lastLastwaHudKeyRef = useRef<string>('');
   const funQuickBoostCooldownRef = useRef<number>(0);
   const crankUntilRef = useRef<number>(0);
 
@@ -2287,7 +2287,7 @@ export const ThreeDrivingSimulator: React.FC<ThreeDrivingSimulatorProps> = ({
       | 'POS_LADY'
       | 'CUSTOM_CAR'
       | 'MARKET_VENDOR'
-      | 'POLICE_LASTMA'
+      | 'POLICE_LASTWA'
       | 'FUEL_PUMP'
       | 'BLACK_MARKET_FUEL'
       | 'FUEL_CAP'
@@ -2326,7 +2326,7 @@ export const ThreeDrivingSimulator: React.FC<ThreeDrivingSimulatorProps> = ({
       | 'POS_LADY'
       | 'CUSTOM_CAR'
       | 'MARKET_VENDOR'
-      | 'POLICE_LASTMA'
+      | 'POLICE_LASTWA'
       | 'FUEL_PUMP'
       | 'BLACK_MARKET_FUEL'
       | 'FUEL_CAP'
@@ -2916,12 +2916,12 @@ export const ThreeDrivingSimulator: React.FC<ThreeDrivingSimulatorProps> = ({
   const onAdvanceStoryQuestRef = useRef(onAdvanceStoryQuest);
   onAdvanceStoryQuestRef.current = onAdvanceStoryQuest;
 
-  // LASTMA 70-30 Red-Light Pursuit States
+  // LASTWA 70-30 Red-Light Pursuit States
   const prevZForLightsRef = useRef<number>(0);
-  const lastmaChaseCooldownRef = useRef<number>(0);
+  const lastwaChaseCooldownRef = useRef<number>(0);
   const cmsBrtViolationCooldownRef = useRef<number>(0);
   const redLightOffenseCountRef = useRef<number>(0);
-  const lastmaChaseRef = useRef<{
+  const lastwaChaseRef = useRef<{
     junctionName: string;
     timeLeftSec: number;
     originX: number;
@@ -2931,7 +2931,7 @@ export const ThreeDrivingSimulator: React.FC<ThreeDrivingSimulatorProps> = ({
     stopDurationSec: number;
     bailAmount: number;
   } | null>(null);
-  const [lastmaChase, setLastmaChase] = useState<{
+  const [lastwaChase, setLastwaChase] = useState<{
     junctionName: string;
     timeLeftSec: number;
     originX: number;
@@ -3376,10 +3376,10 @@ export const ThreeDrivingSimulator: React.FC<ThreeDrivingSimulatorProps> = ({
       smokeWarnedRef.current = (simRef.current.health ?? 100) <= 30;
       activeCheckpointBribeRef.current = false;
       setActiveCheckpointBribe(null);
-      lastmaChaseRef.current = null;
-      setLastmaChase(null);
+      lastwaChaseRef.current = null;
+      setLastwaChase(null);
       soundEngine.stopChaseSiren();
-      engineRef.current?.setLastmaChaseActive(false);
+      engineRef.current?.setLastwaChaseActive(false);
 
       const mpState = useMultiplayerStore.getState();
       const myMpPlayer = mpState.activeServerId
@@ -3395,7 +3395,7 @@ export const ThreeDrivingSimulator: React.FC<ThreeDrivingSimulatorProps> = ({
       setDoorState('CLOSED');
 
       if (engineRef.current) {
-        engineRef.current.rerollLastmaPresence();
+        engineRef.current.rerollLastwaPresence();
         if (myMpPlayer && !storyActive) {
           simRef.current.laneOffset = myMpPlayer.x;
           simRef.current.distanceTraveled = Math.max(0, myMpPlayer.z);
@@ -3879,16 +3879,16 @@ export const ThreeDrivingSimulator: React.FC<ThreeDrivingSimulatorProps> = ({
     engineRef.current?.setMiniMapZoom(miniMapZoom === 'WIDE' ? 0.58 : 1.0);
   }, [miniMapZoom]);
 
-  // Sync 3D LASTMA pursuit interceptor car and repeating siren audio with active chase
-  const isLastmaChaseActive = Boolean(lastmaChase) && !isSteppedDown;
+  // Sync 3D LASTWA pursuit interceptor car and repeating siren audio with active chase
+  const isLastwaChaseActive = Boolean(lastwaChase) && !isSteppedDown;
   useEffect(() => {
-    engineRef.current?.setLastmaChaseActive(isLastmaChaseActive);
-    if (isLastmaChaseActive) {
+    engineRef.current?.setLastwaChaseActive(isLastwaChaseActive);
+    if (isLastwaChaseActive) {
       soundEngine.startChaseSiren();
     } else {
       soundEngine.stopChaseSiren();
     }
-  }, [isLastmaChaseActive]);
+  }, [isLastwaChaseActive]);
 
   // Fuel prices change on in-game day cadence (1, 2, or 5-7 days) handled at day rollover & shift start
 
@@ -3903,7 +3903,7 @@ export const ThreeDrivingSimulator: React.FC<ThreeDrivingSimulatorProps> = ({
       setIsEngineRunning(false);
       soundEngine.playStarterDeadClick();
       addFeedMessage(
-        `🔒 VEHICLE CLAMPED IN ZONE 2 IMPOUND: Pay ₦${impoundFineDueRef.current.toLocaleString()} LASTMA bail to release your vehicle!`
+        `🔒 VEHICLE CLAMPED IN ZONE 2 IMPOUND: Pay ₦${impoundFineDueRef.current.toLocaleString()} LASTWA bail to release your vehicle!`
       );
       setIsPoliceModalOpen(true);
       return;
@@ -4783,7 +4783,7 @@ export const ThreeDrivingSimulator: React.FC<ThreeDrivingSimulatorProps> = ({
     if (simRef.current.isSteppedDown && impoundFineDueRef.current > 0) {
       soundEngine.playHorn(false);
       addFeedMessage(
-        `🔒 VEHICLE IMPOUNDED: Pay ₦${impoundFineDueRef.current.toLocaleString()} bail at the Zone 2 LASTMA Desk before driving!`
+        `🔒 VEHICLE IMPOUNDED: Pay ₦${impoundFineDueRef.current.toLocaleString()} bail at the Zone 2 LASTWA Desk before driving!`
       );
       setIsPoliceModalOpen(true);
       return;
@@ -6434,7 +6434,7 @@ export const ThreeDrivingSimulator: React.FC<ThreeDrivingSimulatorProps> = ({
           } else if (target?.type === 'BLACK_MARKET_FUEL') {
             setActiveBlackMarketVendor(target.data);
             return;
-          } else if (target?.type === 'POLICE_LASTMA') {
+          } else if (target?.type === 'POLICE_LASTWA') {
             inputsRef.current.gas = false;
             inputsRef.current.brake = false;
             inputsRef.current.steerLeft = false;
@@ -7720,11 +7720,11 @@ export const ThreeDrivingSimulator: React.FC<ThreeDrivingSimulatorProps> = ({
           nextWalkKey = `MARKET_VENDOR|${entities.nearbyMarketVendor.id}`;
         } else if (entities.nearbyPoliceStation && (entities.nearbyPoliceStation.dist < 18 || entities.nearbyPoliceStation.insideOffice)) {
           nextWalkTarget = {
-            type: 'POLICE_LASTMA' as const,
-            name: 'Police & LASTMA Command Desk',
+            type: 'POLICE_LASTWA' as const,
+            name: 'Police & LASTWA Command Desk',
             data: entities.nearbyPoliceStation,
           };
-          nextWalkKey = `POLICE_LASTMA|${entities.nearbyPoliceStation.id}|${Boolean(entities.nearbyPoliceStation.insideOffice)}`;
+          nextWalkKey = `POLICE_LASTWA|${entities.nearbyPoliceStation.id}|${Boolean(entities.nearbyPoliceStation.insideOffice)}`;
         } else if (
           entities.nearbyShop &&
           (entities.nearbyShop.insideShop || entities.nearbyShop.dist < 10.5)
@@ -8429,8 +8429,8 @@ export const ThreeDrivingSimulator: React.FC<ThreeDrivingSimulatorProps> = ({
         setActiveShop(null);
       }
 
-      // 4B. Joint Police & LASTMA Compound Detection (Driving into compound or approaching gate)
-      const policeZone = engineRef.current ? engineRef.current.getIntersectingPoliceLastmaCompound() : null;
+      // 4B. Joint Police & LASTWA Compound Detection (Driving into compound or approaching gate)
+      const policeZone = engineRef.current ? engineRef.current.getIntersectingPoliceLastwaCompound() : null;
       if (policeZone) {
         if (
           !activePoliceCompoundRef.current ||
@@ -9784,7 +9784,7 @@ export const ThreeDrivingSimulator: React.FC<ThreeDrivingSimulatorProps> = ({
         roadsideDwellSecRef.current = 0;
       }
 
-      // 5C. Third Mainland Bridge Keke Napep Restriction (LASTMA Checkpoint Enforcement)
+      // 5C. Third Mainland Bridge Keke Napep Restriction (LASTWA Checkpoint Enforcement)
       if (
         !sim.isSteppedDown &&
         !isStoryDriveActive &&
@@ -9800,7 +9800,7 @@ export const ThreeDrivingSimulator: React.FC<ThreeDrivingSimulatorProps> = ({
           kekeBridgeFineCooldownRef.current = Date.now() + 45000;
           if (hasRoadClearancePassRef.current) {
             addFeedMessage(
-              '⚠️ LASTMA WARNING: Keke Napep is restricted on Third Mainland Bridge — Clearance Pass exempted this patrol.'
+              '⚠️ LASTWA WARNING: Keke Napep is restricted on Third Mainland Bridge — Clearance Pass exempted this patrol.'
             );
           } else {
             const fineAmount = Math.min(currentGameState.walletNaira, 3500);
@@ -9815,10 +9815,10 @@ export const ThreeDrivingSimulator: React.FC<ThreeDrivingSimulatorProps> = ({
             soundEngine.playSiren(false);
             triggerCashToast(
               -fineAmount,
-              fineAmount > 0 ? `-₦${fineAmount.toLocaleString()} LASTMA Keke Ban` : '🚨 LASTMA Bridge Warning!'
+              fineAmount > 0 ? `-₦${fineAmount.toLocaleString()} LASTWA Keke Ban` : '🚨 LASTWA Bridge Warning!'
             );
             addFeedMessage(
-              '🚨 LASTMA THIRD MAINLAND BAN: Keke Napep is banned on Third Mainland Bridge! ₦3,500 fine issued — exit or upgrade to a Danfo bus!'
+              '🚨 LASTWA THIRD MAINLAND BAN: Keke Napep is banned on Third Mainland Bridge! ₦3,500 fine issued — exit or upgrade to a Danfo bus!'
             );
             useDanfoStore.getState().pushTundaPost(
               {
@@ -9826,12 +9826,12 @@ export const ThreeDrivingSimulator: React.FC<ThreeDrivingSimulatorProps> = ({
                 category: 'CRIME & TRAFFIC',
                 statusBadge: 'BREAKING • LIVE',
                 location: 'Third Mainland Bridge',
-                title: 'LASTMA officers nab Keke Napep rider attempting to cross Third Mainland Bridge!',
+                title: 'LASTWA officers nab Keke Napep rider attempting to cross Third Mainland Bridge!',
                 content:
-                  'Commuters burst into laughter along the Lagoon expressway as LASTMA patrol vans flagged down a yellow Keke Napep at the Oworonshoki incline for violating the bridge ban.',
+                  'Commuters burst into laughter along the Lagoon expressway as LASTWA patrol vans flagged down a yellow Keke Napep at the Oworonshoki incline for violating the bridge ban.',
                 comments: [
                   { user: '@eko_commuter', text: 'Which kind boldness make Keke enter 3rd Mainland bridge?! 😂' },
-                  { user: '@lastma_watcher', text: '₦3,500 instant fine! Upgrade to Danfo before dem impound am.' },
+                  { user: '@lastwa_watcher', text: '₦3,500 instant fine! Upgrade to Danfo before dem impound am.' },
                 ],
                 baseLikes: 3180,
               },
@@ -9841,7 +9841,7 @@ export const ThreeDrivingSimulator: React.FC<ThreeDrivingSimulatorProps> = ({
         }
       }
 
-      // 5C-2. CMS Marina Red BRT Express Lane Restriction (₦5,000 Instant Fine + LASTMA Pursuit)
+      // 5C-2. CMS Marina Red BRT Express Lane Restriction (₦5,000 Instant Fine + LASTWA Pursuit)
       if (
         !sim.isSteppedDown &&
         !isStoryDriveActive &&
@@ -9852,7 +9852,7 @@ export const ThreeDrivingSimulator: React.FC<ThreeDrivingSimulatorProps> = ({
         cmsBrtViolationCooldownRef.current = Date.now() + 25000;
         if (hasRoadClearancePassRef.current) {
           addFeedMessage(
-            '⚠️ LASTMA WARNING: CMS Red BRT Express Lane is restricted — Road Clearance Pass exempted this patrol.'
+            '⚠️ LASTWA WARNING: CMS Red BRT Express Lane is restricted — Road Clearance Pass exempted this patrol.'
           );
         } else {
           const brtFine = Math.min(currentGameState.walletNaira, 5000);
@@ -9876,9 +9876,9 @@ export const ThreeDrivingSimulator: React.FC<ThreeDrivingSimulatorProps> = ({
             brtFine > 0 ? `-₦${brtFine.toLocaleString()} BRT Express Lane Fine!` : '🚨 CMS Red BRT Lane Alert!'
           );
           addFeedMessage(
-            '🚨 CMS BRT LANE VIOLATION: Commercial buses & Kekes are banned from the Red BRT Express Lane! ₦5,000 LASTMA fine issued!'
+            '🚨 CMS BRT LANE VIOLATION: Commercial buses & Kekes are banned from the Red BRT Express Lane! ₦5,000 LASTWA fine issued!'
           );
-          if (!lastmaChaseRef.current && Date.now() > lastmaChaseCooldownRef.current) {
+          if (!lastwaChaseRef.current && Date.now() > lastwaChaseCooldownRef.current) {
             const chaseState = {
               junctionName: 'CMS Marina BRT Lane',
               timeLeftSec: 15,
@@ -9889,9 +9889,9 @@ export const ThreeDrivingSimulator: React.FC<ThreeDrivingSimulatorProps> = ({
               stopDurationSec: 0,
               bailAmount: 15000,
             };
-            lastmaChaseRef.current = chaseState;
-            setLastmaChase(chaseState);
-            engineRef.current.setLastmaChaseActive(true);
+            lastwaChaseRef.current = chaseState;
+            setLastwaChase(chaseState);
+            engineRef.current.setLastwaChaseActive(true);
             soundEngine.startChaseSiren();
           }
           useDanfoStore.getState().pushTundaPost(
@@ -9900,9 +9900,9 @@ export const ThreeDrivingSimulator: React.FC<ThreeDrivingSimulatorProps> = ({
               category: 'CRIME & TRAFFIC',
               statusBadge: 'BREAKING • LIVE',
               location: 'CMS / Marina Terminal',
-              title: `LASTMA Task Force flags down ${currentGameState.bus.name} inside CMS Red BRT Express Lane!`,
+              title: `LASTWA Task Force flags down ${currentGameState.bus.name} inside CMS Red BRT Express Lane!`,
               content:
-                'Commuters on the CMS covered overpass filmed LASTMA patrol officers issuing an instant ₦5,000 BRT corridor fine beside Marina Waterfront.',
+                'Commuters on the CMS covered overpass filmed LASTWA patrol officers issuing an instant ₦5,000 BRT corridor fine beside Marina Waterfront.',
               comments: [
                 { user: '@marina_commuter', text: 'Red lane no be for Danfo o! ₦5,000 sharp!' },
                 { user: '@island_hustler', text: 'Use the yellow CMS Terminal pull-in bay, leave BRT lane for blue bus!' },
@@ -9976,13 +9976,13 @@ export const ThreeDrivingSimulator: React.FC<ThreeDrivingSimulatorProps> = ({
         }
       }
 
-      // 5D. LASTMA Traffic Light Enforcement (70-30 in favor of Player, Chase, Escape & ₦10k–₦100k Impound Bail)
+      // 5D. LASTWA Traffic Light Enforcement (70-30 in favor of Player, Chase, Escape & ₦10k–₦100k Impound Bail)
       if (engineRef.current && !sim.isSteppedDown && !isStoryDriveActive) {
         const prevZ = prevZForLightsRef.current;
         const currZ = sim.distanceTraveled;
         prevZForLightsRef.current = currZ;
 
-        if (!lastmaChaseRef.current && Date.now() > lastmaChaseCooldownRef.current) {
+        if (!lastwaChaseRef.current && Date.now() > lastwaChaseCooldownRef.current) {
           const lightJunctions = engineRef.current.getTrafficLightJunctions();
           const blownLight = lightJunctions.find((j) => {
             if (sim.speed <= 5) return false;
@@ -9996,7 +9996,7 @@ export const ThreeDrivingSimulator: React.FC<ThreeDrivingSimulatorProps> = ({
             return (j.oppState ?? j.state) === 'RED' && prevZ >= oppStop && currZ < oppStop;
           });
           if (blownLight) {
-            if (blownLight.hasLastmaOfficer && !hasRoadClearancePassRef.current) {
+            if (blownLight.hasLastwaOfficer && !hasRoadClearancePassRef.current) {
               redLightOffenseCountRef.current += 1;
               const speedSurcharge = sim.speed > 65 ? 25000 : sim.speed > 40 ? 15000 : 5000;
               const repeatSurcharge = (redLightOffenseCountRef.current - 1) * 15000;
@@ -10014,36 +10014,36 @@ export const ThreeDrivingSimulator: React.FC<ThreeDrivingSimulatorProps> = ({
                 stopDurationSec: 0,
                 bailAmount,
               };
-              lastmaChaseRef.current = chaseState;
-              setLastmaChase(chaseState);
-              engineRef.current.setLastmaChaseActive(true);
+              lastwaChaseRef.current = chaseState;
+              setLastwaChase(chaseState);
+              engineRef.current.setLastwaChaseActive(true);
               soundEngine.startChaseSiren();
-              triggerCashToast(0, `🚨 LASTMA PURSUIT! Outrun 190m in ANY direction! Bail: ₦${bailAmount.toLocaleString()}`);
+              triggerCashToast(0, `🚨 LASTWA PURSUIT! Outrun 190m in ANY direction! Bail: ₦${bailAmount.toLocaleString()}`);
               addFeedMessage(
-                `🚨 LASTMA RED-LIGHT CHASE (${blownLight.name}): Officers spotted your plate! Outrun 190m in ANY direction or turn onto a side street (₦${bailAmount.toLocaleString()} bail risk)!`
+                `🚨 LASTWA RED-LIGHT CHASE (${blownLight.name}): Officers spotted your plate! Outrun 190m in ANY direction or turn onto a side street (₦${bailAmount.toLocaleString()} bail risk)!`
               );
               useDanfoStore.getState().pushTundaPost(
                 {
-                  eventKey: 'lastma-red-light-chase',
+                  eventKey: 'lastwa-red-light-chase',
                   category: 'TASK FORCE RAID',
                   statusBadge: 'BREAKING • LIVE',
                   location: blownLight.name,
-                  title: `LASTMA officers launch hot pursuit after ${currentGameState.bus.name} beats red light at ${blownLight.name}!`,
-                  content: `Commuters gasped as LASTMA patrol marshals in cream-and-wine uniforms blew whistles and chased a speeding ${currentGameState.bus.name} straight past the red signal.`,
+                  title: `LASTWA officers launch hot pursuit after ${currentGameState.bus.name} beats red light at ${blownLight.name}!`,
+                  content: `Commuters gasped as LASTWA patrol marshals in cream-and-wine uniforms blew whistles and chased a speeding ${currentGameState.bus.name} straight past the red signal.`,
                   comments: [
-                    { user: '@lastma_watcher', text: '70-30 luck fail am today! If dem catch am na ₦10k–₦100k bail straight!' },
+                    { user: '@lastwa_watcher', text: '70-30 luck fail am today! If dem catch am na ₦10k–₦100k bail straight!' },
                   ],
                   baseLikes: 2940,
                 },
                 60000
               );
-            } else if (!blownLight.hasLastmaOfficer) {
-              lastmaChaseCooldownRef.current = Date.now() + 6000;
-              addFeedMessage(`😅 LUCKY ESCAPE: Ran red light at ${blownLight.name} — no LASTMA officer was on post!`);
+            } else if (!blownLight.hasLastwaOfficer) {
+              lastwaChaseCooldownRef.current = Date.now() + 6000;
+              addFeedMessage(`😅 LUCKY ESCAPE: Ran red light at ${blownLight.name} — no LASTWA officer was on post!`);
             }
           }
-        } else if (lastmaChaseRef.current) {
-          const chase = lastmaChaseRef.current;
+        } else if (lastwaChaseRef.current) {
+          const chase = lastwaChaseRef.current;
           chase.timeLeftSec = Math.max(0, chase.timeLeftSec - dt);
           if (sim.speed < 5 || sim.isSteppedDown) {
             chase.stopDurationSec += dt;
@@ -10052,7 +10052,7 @@ export const ThreeDrivingSimulator: React.FC<ThreeDrivingSimulatorProps> = ({
           }
 
           const distFromOrigin = Math.hypot(sim.laneOffset - chase.originX, currZ - chase.originZ);
-          const pursuitGap = engineRef.current?.getLastmaPursuitDistance() ?? 0;
+          const pursuitGap = engineRef.current?.getLastwaPursuitDistance() ?? 0;
           chase.lastEscapeRemMeters = Math.max(0, Math.round(chase.escapeRadius - distFromOrigin));
 
           if (
@@ -10060,24 +10060,24 @@ export const ThreeDrivingSimulator: React.FC<ThreeDrivingSimulatorProps> = ({
             pursuitGap >= 145 ||
             activeShortcutMetaRef.current !== null
           ) {
-            lastmaChaseRef.current = null;
-            setLastmaChase(null);
-            engineRef.current.setLastmaChaseActive(false);
+            lastwaChaseRef.current = null;
+            setLastwaChase(null);
+            engineRef.current.setLastwaChaseActive(false);
             soundEngine.stopChaseSiren();
-            lastmaChaseCooldownRef.current = Date.now() + 25000;
+            lastwaChaseCooldownRef.current = Date.now() + 25000;
             soundEngine.playCoin();
-            triggerCashToast(0, '💨 ESCAPED LASTMA PURSUIT!');
+            triggerCashToast(0, '💨 ESCAPED LASTWA PURSUIT!');
             addFeedMessage(
-              `💨 CLEAN GETAWAY: Outran the LASTMA patrol after ${chase.junctionName}! Vehicle safe.`
+              `💨 CLEAN GETAWAY: Outran the LASTWA patrol after ${chase.junctionName}! Vehicle safe.`
             );
           } else if (chase.timeLeftSec <= 0 || chase.stopDurationSec >= 2.2) {
             const bail = Math.min(100000, Math.max(10000, chase.bailAmount));
             const jName = chase.junctionName;
-            lastmaChaseRef.current = null;
-            setLastmaChase(null);
-            engineRef.current.setLastmaChaseActive(false);
+            lastwaChaseRef.current = null;
+            setLastwaChase(null);
+            engineRef.current.setLastwaChaseActive(false);
             soundEngine.stopChaseSiren();
-            lastmaChaseCooldownRef.current = Date.now() + 30000;
+            lastwaChaseCooldownRef.current = Date.now() + 30000;
             const res = engineRef.current.towPlayerVehicleToStation(
               `RED LIGHT VIOLATION AT ${jName.toUpperCase()}`,
               bail
@@ -10104,7 +10104,7 @@ export const ThreeDrivingSimulator: React.FC<ThreeDrivingSimulatorProps> = ({
               soundEngine.playSiren(false);
               impoundFineDueRef.current = bail;
               setImpoundFineDue(bail);
-              setImpoundReason(`CAUGHT BY LASTMA: RED LIGHT OFFENSE AT ${jName.toUpperCase()}`);
+              setImpoundReason(`CAUGHT BY LASTWA: RED LIGHT OFFENSE AT ${jName.toUpperCase()}`);
               isPoliceModalOpenRef.current = true;
               setIsPoliceModalOpen(true);
               addFeedMessage(
@@ -10538,7 +10538,7 @@ export const ThreeDrivingSimulator: React.FC<ThreeDrivingSimulatorProps> = ({
                     title: `High-speed fender bender rocks ${crashStreet} as ${currentGameState.bus.name} slams barrier!`,
                     content: `Eyewitnesses ducked as a speeding ${currentGameState.bus.name} clipped traffic at ${Math.round(preImpactSpeed)} km/h. Passengers inside immediately lost patience over the rough driving.`,
                     comments: [
-                      { user: '@lastma_watcher', text: 'Slow down o! LASTMA no dey smile with reckless drivers.' },
+                      { user: '@lastwa_watcher', text: 'Slow down o! LASTWA no dey smile with reckless drivers.' },
                     ],
                     baseLikes: 1620,
                   },
@@ -10638,16 +10638,16 @@ export const ThreeDrivingSimulator: React.FC<ThreeDrivingSimulatorProps> = ({
           lastHudRef.current.boarding = sim.isBoarding;
           setIsBoarding(sim.isBoarding);
         }
-        if (lastmaChaseRef.current) {
-          const ch = lastmaChaseRef.current;
+        if (lastwaChaseRef.current) {
+          const ch = lastwaChaseRef.current;
           const chaseKey = `${ch.junctionName}|${Math.ceil(ch.timeLeftSec)}|${Math.round(ch.lastEscapeRemMeters)}|${Math.round(ch.stopDurationSec * 10)}|${ch.bailAmount}`;
-          if (lastLastmaHudKeyRef.current !== chaseKey) {
-            lastLastmaHudKeyRef.current = chaseKey;
-            setLastmaChase({ ...ch });
+          if (lastLastwaHudKeyRef.current !== chaseKey) {
+            lastLastwaHudKeyRef.current = chaseKey;
+            setLastwaChase({ ...ch });
           }
-        } else if (lastLastmaHudKeyRef.current !== '') {
-          lastLastmaHudKeyRef.current = '';
-          setLastmaChase(null);
+        } else if (lastLastwaHudKeyRef.current !== '') {
+          lastLastwaHudKeyRef.current = '';
+          setLastwaChase(null);
         }
         const kekeBridgeWarnNow =
           isThreeWheelerId(currentGameState.bus.id) &&
@@ -11479,11 +11479,11 @@ export const ThreeDrivingSimulator: React.FC<ThreeDrivingSimulatorProps> = ({
               <div className="flex justify-center pointer-events-none">
                 <div
                   className={`relative w-[148px] sm:w-[180px] h-[36px] sm:h-[44px] rounded-lg overflow-hidden bg-stone-950 border shadow-[0_8px_18px_rgba(0,0,0,0.85)] pointer-events-auto ring-1 ring-white/10 ${
-                    lastmaChase
+                    lastwaChase
                       ? 'border-rose-500 shadow-[0_0_14px_rgba(244,63,94,0.85)]'
                       : 'border-stone-500/80'
                   }`}
-                  title="Rear-View Mirror (Live traffic & LASTMA behind)"
+                  title="Rear-View Mirror (Live traffic & LASTWA behind)"
                 >
                   <canvas
                     ref={rearMirrorCanvasRef}
@@ -11494,10 +11494,10 @@ export const ThreeDrivingSimulator: React.FC<ThreeDrivingSimulatorProps> = ({
                   <div className="pointer-events-none absolute inset-0 bg-gradient-to-br from-white/10 via-transparent to-black/25" />
                   <div className="pointer-events-none absolute inset-x-0 top-0 flex items-center justify-between px-1.5 py-0.5 bg-gradient-to-b from-black/80 to-transparent">
                     <span className="inline-flex items-center gap-1 text-[6.5px] font-mono font-bold tracking-widest text-stone-200 uppercase">
-                      <span className={`w-1 h-1 rounded-full ${lastmaChase ? 'bg-rose-500 animate-ping' : 'bg-emerald-400 animate-pulse'}`} />
+                      <span className={`w-1 h-1 rounded-full ${lastwaChase ? 'bg-rose-500 animate-ping' : 'bg-emerald-400 animate-pulse'}`} />
                       REAR VIEW
                     </span>
-                    {lastmaChase && (
+                    {lastwaChase && (
                       <span className="text-[6.5px] font-mono font-black text-rose-400 animate-pulse">
                         SIREN
                       </span>
@@ -12026,7 +12026,7 @@ export const ThreeDrivingSimulator: React.FC<ThreeDrivingSimulatorProps> = ({
                     {isKekeBridgeWarning && (
                       <div
                         className="h-[19px] px-1.5 rounded-md bg-rose-950/95 border border-rose-400/75 shadow-sm flex items-center text-[9px] font-black leading-none text-rose-200 whitespace-nowrap"
-                        title="LASTMA strictly bans Keke Napep on Third Mainland Bridge (₦3,500 fine)"
+                        title="LASTWA strictly bans Keke Napep on Third Mainland Bridge (₦3,500 fine)"
                       >
                         🚫 KEKE BANNED ON BRIDGE
                       </div>
@@ -12472,19 +12472,19 @@ export const ThreeDrivingSimulator: React.FC<ThreeDrivingSimulatorProps> = ({
                 : 12,
           }}
         >
-          {/* LASTMA Red-Light Pursuit Countdown HUD */}
-          {lastmaChase && !isSteppedDown && (
+          {/* LASTWA Red-Light Pursuit Countdown HUD */}
+          {lastwaChase && !isSteppedDown && (
             <div className="w-full rounded-xl px-2.5 py-1.5 shadow-xl border border-rose-500 bg-rose-950/95 text-white animate-pulse flex items-center justify-between gap-2">
               <div className="min-w-0">
                 <div className="text-[9.5px] font-mono font-black text-amber-300 uppercase tracking-wider truncate">
-                  🚨 LASTMA · {lastmaChase.junctionName}
+                  🚨 LASTWA · {lastwaChase.junctionName}
                 </div>
                 <div className="text-[10px] font-bold truncate">
-                  Escape {lastmaChase.lastEscapeRemMeters}m or turn off! Bail ₦{lastmaChase.bailAmount.toLocaleString()}
+                  Escape {lastwaChase.lastEscapeRemMeters}m or turn off! Bail ₦{lastwaChase.bailAmount.toLocaleString()}
                 </div>
               </div>
               <div className="px-2 py-0.5 rounded-lg bg-black/50 border border-rose-400 font-mono font-black text-xs text-amber-300 shrink-0 tabular-nums">
-                {Math.ceil(lastmaChase.timeLeftSec)}s
+                {Math.ceil(lastwaChase.timeLeftSec)}s
               </div>
             </div>
           )}
@@ -13841,14 +13841,14 @@ export const ThreeDrivingSimulator: React.FC<ThreeDrivingSimulatorProps> = ({
             </div>
           )}
 
-          {/* Joint Police & LASTMA Compound Drive-in Prompt */}
+          {/* Joint Police & LASTWA Compound Drive-in Prompt */}
           {activePoliceCompound && !isSteppedDown && (
             <div className="w-full bg-stone-950/92 border border-rose-500/80 rounded-xl px-2.5 py-1.5 shadow-lg flex items-center justify-between gap-2 pointer-events-auto animate-in fade-in">
               <div className="flex items-center gap-1.5 min-w-0">
                 <span className="text-sm">🚔</span>
                 <div className="min-w-0 flex-1">
                   <div className="text-[9px] font-mono font-bold text-rose-400 truncate">
-                    ZONE 2 POLICE &amp; LASTMA
+                    ZONE 2 POLICE &amp; LASTWA
                   </div>
                   <div className="text-[9.5px] text-stone-300 truncate">
                     Impound Bay &amp; Charge Office
@@ -13900,11 +13900,11 @@ export const ThreeDrivingSimulator: React.FC<ThreeDrivingSimulatorProps> = ({
                     const used = brtPoachTrackerRef.current.stationUses[stId] || 0;
                     if (nowMs - brtPoachTrackerRef.current.lastTime < 45_000) {
                       const waitSec = Math.ceil((45_000 - (nowMs - brtPoachTrackerRef.current.lastTime)) / 1000);
-                      triggerCashToast(0, `⏳ LASTMA watching! Wait ${waitSec}s`);
+                      triggerCashToast(0, `⏳ LASTWA watching! Wait ${waitSec}s`);
                       return;
                     }
                     if (used >= 2) {
-                      addFeedMessage('🚨 BRT Queue cleared by LASTMA patrol — move to another stop!');
+                      addFeedMessage('🚨 BRT Queue cleared by LASTWA patrol — move to another stop!');
                       return;
                     }
                     if (!isKekeRide && (simRef.current.doorLocked || simRef.current.doorState === 'CLOSED')) {
@@ -14139,12 +14139,12 @@ export const ThreeDrivingSimulator: React.FC<ThreeDrivingSimulatorProps> = ({
             </div>
           )}
 
-          {/* Eko Zenith Bank Notification (Walk-In Hall Only, Min ₦60k Deposit; Use POS in Vehicle) */}
+          {/* Eko Crest Bank Notification (Walk-In Hall Only, Min ₦60k Deposit; Use POS in Vehicle) */}
           {Math.abs(currentDist - 950) <= 32 && !isSteppedDown && (
             <div className="w-full bg-stone-950/92 border border-blue-400/80 rounded-2xl px-3 py-1.5 shadow-xl flex items-center gap-2.5 pointer-events-auto">
               <Building2 className="w-4 h-4 text-blue-400 shrink-0" />
               <div className="min-w-0 flex-1">
-                <div className="text-[10px] font-mono font-black text-blue-300 truncate">🏛️ EKO ZENITH BANK</div>
+                <div className="text-[10px] font-mono font-black text-blue-300 truncate">🏛️ EKO CREST BANK</div>
                 <div className="text-[9px] text-stone-300 font-mono truncate">
                   Park, step out [F] &amp; walk inside for Banking Hall (min ₦60k dep)
                 </div>
@@ -14353,7 +14353,7 @@ export const ThreeDrivingSimulator: React.FC<ThreeDrivingSimulatorProps> = ({
               <span className="px-1.5 py-0.5 rounded bg-black/25 text-[9px] font-mono text-white">E</span>
             </button>
           )}
-          {walkInteractTarget.type === 'POLICE_LASTMA' && (
+          {walkInteractTarget.type === 'POLICE_LASTWA' && (
             <button
               type="button"
               onClick={(e) => {
@@ -14368,7 +14368,7 @@ export const ThreeDrivingSimulator: React.FC<ThreeDrivingSimulatorProps> = ({
               }}
               className="px-3.5 py-1.5 bg-rose-700 hover:bg-rose-600 active:scale-95 text-white font-black text-[11px] rounded-xl shadow-lg border border-amber-300/80 flex items-center gap-1.5 cursor-pointer whitespace-nowrap"
             >
-              <span>🚨 Police &amp; LASTMA Desk</span>
+              <span>🚨 Police &amp; LASTWA Desk</span>
               <span className="px-1.5 py-0.5 rounded bg-black/35 text-[9px] font-mono text-amber-300">E</span>
             </button>
           )}
@@ -14905,8 +14905,8 @@ export const ThreeDrivingSimulator: React.FC<ThreeDrivingSimulatorProps> = ({
               <GasStationServiceModal
               station={{
                 id: parkedBay?.id || liveStation?.id || 'gas-station',
-                name: parkedBay?.name || liveStation?.name || 'Conoil Express Service Bay',
-                brand: parkedBay?.brand || liveStation?.brand || 'CONOIL',
+                name: parkedBay?.name || liveStation?.name || 'KonOil Express Service Bay',
+                brand: parkedBay?.brand || liveStation?.brand || 'KONOIL',
                 pricePerLiter: liveStation?.fuelPricePerLiter || BASE_FUEL_PRICE_PER_LITER,
                 hasGasRefill: Boolean(liveStation?.hasGasRefill || parkedBay?.hasGasRefill),
                 hasSupermarket: Boolean(liveStation?.hasSupermarket || parkedBay?.hasSupermarket),
@@ -15366,7 +15366,7 @@ export const ThreeDrivingSimulator: React.FC<ThreeDrivingSimulatorProps> = ({
               <div
                 onClick={onOpenMap}
                 className={`relative w-[94px] h-[110px] sm:w-[108px] sm:h-[124px] rounded-xl overflow-hidden bg-stone-950/95 border shadow-[0_10px_24px_rgba(0,0,0,0.85)] cursor-pointer pointer-events-auto shrink-0 flex flex-col active:scale-[0.98] transition-all ${
-                  lastmaChase
+                  lastwaChase
                     ? 'border-rose-500/90 ring-1 ring-rose-400/50'
                     : activeGpsTarget
                     ? 'border-cyan-400/80 ring-1 ring-cyan-400/35'
@@ -18548,9 +18548,9 @@ export const ThreeDrivingSimulator: React.FC<ThreeDrivingSimulatorProps> = ({
         );
       })()}
 
-      {/* 🚔 Joint Police & LASTMA Enforcement Command Modal */}
-      <ErrorBoundary fallbackTitle="LASTMA desk hiccup" onRecover={() => setIsPoliceModalOpen(false)}>
-        <PoliceLastmaModal
+      {/* 🚔 Joint Police & LASTWA Enforcement Command Modal */}
+      <ErrorBoundary fallbackTitle="LASTWA desk hiccup" onRecover={() => setIsPoliceModalOpen(false)}>
+        <PoliceLastwaModal
           isOpen={isPoliceModalOpen}
           onClose={() => {
             isPoliceModalOpenRef.current = false;
@@ -18588,7 +18588,7 @@ export const ThreeDrivingSimulator: React.FC<ThreeDrivingSimulatorProps> = ({
               bankBalanceNaira: nextBank,
             }));
             appendFinanceLog({
-              title: 'LASTMA Vehicle Bail',
+              title: 'LASTWA Vehicle Bail',
               amount,
               kind: 'DEBIT',
               category: 'FINE',
@@ -18598,14 +18598,14 @@ export const ThreeDrivingSimulator: React.FC<ThreeDrivingSimulatorProps> = ({
             setImpoundReason('');
             isPoliceModalOpenRef.current = false;
             setIsPoliceModalOpen(false);
-            addFeedMessage(`✅ IMPOUND RELEASED: Paid ₦${amount.toLocaleString()} bail to LASTMA! You may now drive your vehicle.`);
+            addFeedMessage(`✅ IMPOUND RELEASED: Paid ₦${amount.toLocaleString()} bail to LASTWA! You may now drive your vehicle.`);
             useDanfoStore.getState().pushTundaPost(
               {
-                eventKey: 'lastma-bail-paid',
+                eventKey: 'lastwa-bail-paid',
                 category: 'TASK FORCE RAID',
                 statusBadge: 'SPOTTED',
                 location: 'Zone 2 Impound Yard',
-                title: `Driver pays ₦${amount.toLocaleString()} LASTMA bail to free seized ${gameState.bus.name}!`,
+                title: `Driver pays ₦${amount.toLocaleString()} LASTWA bail to free seized ${gameState.bus.name}!`,
                 content: `After settling a ₦${amount.toLocaleString()} enforcement bail at the Zone 2 counter, a relieved driver reclaimed his ${gameState.bus.name} and hit the expressway again.`,
                 comments: [
                   { user: '@danfo_pilot_01', text: '₦' + amount.toLocaleString() + ' gone like play! Watch traffic lights well!' },
@@ -18627,7 +18627,7 @@ export const ThreeDrivingSimulator: React.FC<ThreeDrivingSimulatorProps> = ({
             onUpdateSave?.({ walletNaira: nextWallet });
             setGameState((prev) => ({ ...prev, walletNaira: Math.max(0, prev.walletNaira - cost) }));
             setHasRoadClearancePass(true);
-            addFeedMessage('🛡️ OFFICIAL ROAD CLEARANCE PASS ISSUED: Immune to LASTMA towing & fines for today!');
+            addFeedMessage('🛡️ OFFICIAL ROAD CLEARANCE PASS ISSUED: Immune to LASTWA towing & fines for today!');
           }}
           onTriggerTestTow={() => {
             if (!engineRef.current) return;
@@ -18659,19 +18659,19 @@ export const ThreeDrivingSimulator: React.FC<ThreeDrivingSimulatorProps> = ({
               impoundFineDueRef.current = res.fineNaira;
               setImpoundFineDue(res.fineNaira);
               setImpoundReason('OBSTRUCTION & ILLEGAL CURB PARKING');
-              addFeedMessage('🚨 LASTMA HEAVY TOW TRUCK DISPATCHED: Your vehicle was towed to Zone 2 Impound Yard! Pay bail to release.');
+              addFeedMessage('🚨 LASTWA HEAVY TOW TRUCK DISPATCHED: Your vehicle was towed to Zone 2 Impound Yard! Pay bail to release.');
               isPoliceModalOpenRef.current = true;
               setIsPoliceModalOpen(true);
               useDanfoStore.getState().pushTundaPost(
                 {
-                  eventKey: 'lastma-impound-tow',
+                  eventKey: 'lastwa-impound-tow',
                   category: 'TASK FORCE RAID',
                   statusBadge: 'BREAKING • LIVE',
                   location: 'Zone 2 Compound',
-                  title: `LASTMA flatbed drags ${gameState.bus.name} to Zone 2 Yard over curb obstruction!`,
+                  title: `LASTWA flatbed drags ${gameState.bus.name} to Zone 2 Yard over curb obstruction!`,
                   content: `Task Force sirens echoed down the expressway as officers hooked a ${gameState.bus.name} for illegal loading. Bail is locked at ₦${res.fineNaira.toLocaleString()} at the station desk.`,
                   comments: [
-                    { user: '@lastma_watcher', text: 'Zone 2 tow truck no dey waste time! Pay bail sharp-sharp!' },
+                    { user: '@lastwa_watcher', text: 'Zone 2 tow truck no dey waste time! Pay bail sharp-sharp!' },
                   ],
                   baseLikes: 2860,
                 },
@@ -19177,7 +19177,7 @@ export const ThreeDrivingSimulator: React.FC<ThreeDrivingSimulatorProps> = ({
                       </div>
                       <div className="flex items-center gap-2 text-stone-200">
                         <CheckCircle2 className={`w-4 h-4 shrink-0 ${storyQuestStep === 'SAFEHOUSE_DRIVE' ? 'text-emerald-400' : 'text-stone-500'}`} />
-                        <span>3. Refuel 44% Keke tank at Conoil (210m)</span>
+                        <span>3. Refuel 44% Keke tank at KonOil (210m)</span>
                       </div>
                       <div className="flex items-center gap-2 text-stone-200">
                         <CheckCircle2 className="w-4 h-4 shrink-0 text-stone-500" />

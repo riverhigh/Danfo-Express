@@ -145,7 +145,7 @@ export const HomeKitchenModal: React.FC<HomeKitchenModalProps> = ({
             </div>
             <p className="text-[11px] text-sky-200/75 mt-0.5">
               {location === 'FRIDGE'
-                ? `Store Chowdeck orders & cooked meals here. Cooked food spoils after ${COOKED_FOOD_SPOIL_DAYS} days.`
+                ? `Store ChowRun orders & cooked meals here. Cooked food spoils after ${COOKED_FOOD_SPOIL_DAYS} days.`
                 : `Store dry ingredients (rice, noodles, garri, oil) & snacks. Cooked dishes also spoil after ${COOKED_FOOD_SPOIL_DAYS} days.`}
             </p>
           </div>
@@ -156,7 +156,7 @@ export const HomeKitchenModal: React.FC<HomeKitchenModalProps> = ({
 
         {items.length === 0 ? (
           <div className="p-6 rounded-2xl bg-stone-950/60 border border-white/10 text-center text-xs text-stone-400">
-            Your {location === 'FRIDGE' ? 'Fridge' : 'Cupboard'} is empty. Move Chowdeck food or groceries from your Bag below, or cook a dish on the Stove.
+            Your {location === 'FRIDGE' ? 'Fridge' : 'Cupboard'} is empty. Move ChowRun food or groceries from your Bag below, or cook a dish on the Stove.
           </div>
         ) : (
           <div className="space-y-2">
@@ -244,7 +244,7 @@ export const HomeKitchenModal: React.FC<HomeKitchenModalProps> = ({
           </div>
           {bagFoodItems.length === 0 ? (
             <div className="text-[11px] text-stone-400 px-1">
-              No meals or groceries in your Bag right now. Order on Chowdeck or shop at Bokuaa / Oshodi Market.
+              No meals or groceries in your Bag right now. Order on ChowRun or shop at Bokuaa / Oshodi Market.
             </div>
           ) : (
             <div className="space-y-1.5">

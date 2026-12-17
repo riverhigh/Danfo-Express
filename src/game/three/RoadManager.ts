@@ -247,7 +247,7 @@ export class RoadManager {
       { id: 'isl-vi-adeola-out', name: 'Kuramo Waters / Adetokunbo Ademola Signal (VI)', z: 6915, kind: 'INTERSECTION', turnSide: 'BOTH' },
       { id: 'isl-uturn-7050', name: 'Kuramo / Oniru Royal U-Turn Signal', z: 7095, kind: 'UTURN', turnSide: 'BOTH' },
       { id: 'isl-uturn-7440', name: 'Club Muilox / Admiralty U-Turn Signal', z: 7440, kind: 'UTURN', turnSide: 'BOTH' },
-      { id: 'isl-uturn-7710', name: 'Lekki Phase 1 / Shoprite U-Turn Signal', z: 7710, kind: 'UTURN', turnSide: 'BOTH' },
+      { id: 'isl-uturn-7710', name: 'Lekki Phase 1 / ShopMax U-Turn Signal', z: 7710, kind: 'UTURN', turnSide: 'BOTH' },
       { id: 'isl-uturn-8060', name: 'Elegushi / Ikate U-Turn Signal', z: 8060, kind: 'UTURN', turnSide: 'BOTH' },
       { id: 'isl-uturn-8540', name: 'Jakande Circle Mall U-Turn Signal', z: 8540, kind: 'UTURN', turnSide: 'BOTH' },
       { id: 'isl-uturn-9020', name: 'Chevron Business Hub U-Turn Signal', z: 9020, kind: 'UTURN', turnSide: 'BOTH' },
@@ -524,15 +524,15 @@ export class RoadManager {
     if (side === 'R') {
       // Right (-X) Mainland compounds: Motor Parks, BRT, Gas Stations, Houses, Shops, Civil Registry, Agency, Garages, Dealerships, Hotels, Gyms, Airport, Markets, Port
       if (z >= -55 && z <= 155) return true; // Ikeja Motor Park + BRT 0 + Roadblock area
-      if (z >= 165 && z <= 310) return true; // Conoil Gas 0 + Bokuaa 1 (270)
+      if (z >= 165 && z <= 310) return true; // KonOil Gas 0 + Bokuaa 1 (270)
       if (z >= 340 && z <= 550) return true; // House 0 (380) + Allen SmallStreet (360..540)
       if (z >= 575 && z <= 685) return true; // Closed bridge ramp (600) + shop-ikeja (640) + WC
       if (z >= 705 && z <= 895) return true; // Yaba Budget Hotel (740) + Civil Registry (800) + Housing Agency (855)
       if (z >= 890 && z <= 1060) return true; // Allen Garage (925) + Yokoya 1 (1020) + WC (1040)
       if (z >= 1120 && z <= 1420) return true; // Mechanic 1 (1160) + Ladipo Dealership (1210) + Ladipo district
       if (z >= 1530 && z <= 2470) return true; // Airport spur + BRT 1 + Oshodi market + shop-oshodi + Yokoya 2 + Mech 2 + Surulere Ogunlana Close (2324..2402) + Apapa Heavy Dealership (2420)
-      if (z >= 2620 && z <= 3630) return true; // NNPC Anthony + Purple Maryland + Tunnel + Ketu + Bokuaa 5 + Yaba backstreet + Bokuaa 4
-      if (z >= 3785 && z <= 4025) return true; // Bokuaa 6 (3820) + Ardova (3980)
+      if (z >= 2620 && z <= 3630) return true; // NPMC Anthony + Purple Maryland + Tunnel + Ketu + Bokuaa 5 + Yaba backstreet + Bokuaa 4
+      if (z >= 3785 && z <= 4025) return true; // Bokuaa 6 (3820) + Arnova (3980)
       if (z >= 4170 && z <= 4460) return true; // Yokoya 3 (4205) + Ojuelegba Park (4280) + Surulere Garage (4420)
       if (z >= 4570 && z <= 4645) return true; // Bokuaa 7 (4605)
       if (z >= 4865 && z <= 5360) return true; // MRS Costain (4910) + Costain Garage (5005) + Mile 2 Park (5115) + Apapa Port (5270)
@@ -541,8 +541,8 @@ export class RoadManager {
       // Left (+X) Mainland compounds (only south of Lagos Lagoon 1980m)
       if (z >= 1900) return true; // Bokuaa 3 (1925) + Lagos Lagoon (1975+)
       if (z >= -45 && z <= 135) return true; // Kirikiri Jail + Mechanic 0 (95)
-      if (z >= 225 && z <= 670) return true; // Ikeja Garage (260) + Boutique (360) + Lounge (435) + Gas 1 (520) + Police/LASTMA (620)
-      if (z >= 700 && z <= 1150) return true; // Alausa district + Zenith Bank (950) + Bokuaa 2 (1015) + shop-maryland (1110)
+      if (z >= 225 && z <= 670) return true; // Ikeja Garage (260) + Boutique (360) + Lounge (435) + Gas 1 (520) + Police/LASTWA (620)
+      if (z >= 700 && z <= 1150) return true; // Alausa district + Crest Bank (950) + Bokuaa 2 (1015) + shop-maryland (1110)
       if (z >= 1200 && z <= 1270) return true; // Computer Village Tech Plaza (Ikeja, 1235m)
       if (z >= 1280 && z <= 1390) return true; // House 2 / Medina Estate Close (1284..1378)
       if (z >= 1420 && z <= 1585) return true; // Alaba custom shop (1460) + shop-anthony (1545)

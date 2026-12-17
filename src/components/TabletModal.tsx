@@ -820,7 +820,7 @@ export const TabletModal: React.FC<TabletModalProps> = ({
                 <Newspaper className="w-4 h-4" /> Tunda Street Pulse
               </div>
               <p className="text-xs text-slate-300 leading-relaxed">
-                Catch breaking Third Mainland Bridge traffic alerts, LASTMA raids, fuel scarcity prices, and district trending posts on a wider screen.
+                Catch breaking Third Mainland Bridge traffic alerts, LASTWA raids, fuel scarcity prices, and district trending posts on a wider screen.
               </p>
               <button
                 type="button"

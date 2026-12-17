@@ -881,11 +881,11 @@ export const LAPTOP_FRAUD_SCENARIOS: LaptopFraudScenario[] = [
       { label: 'admin@gmail.com', isCorrect: false },
       { label: 'noreply@localhost.test', isCorrect: false },
     ],
-    promptQuestion: 'Broker asks: "Should we settle duty to the usual Zenith account?"',
+    promptQuestion: 'Broker asks: "Should we settle duty to the usual Crest account?"',
     replyOptions: [
       { label: 'Attach revised customs release order pointing to OTC escrow BTC desk', isCorrect: true },
       { label: 'Ignore the broker and spam 10 attachments', isCorrect: false },
-      { label: 'Reply "Yes send Naira to my Opay now"', isCorrect: false },
+      { label: 'Reply "Yes send Naira to my KwikPay now"', isCorrect: false },
     ],
   },
   {
@@ -1467,7 +1467,7 @@ export function getFraudWeekKey(dayNumber: number): number {
 
 export function getRamazonTrunkCapacity(vehicleId: string): number {
   const id = String(vehicleId || '').toUpperCase();
-  if (id.includes('18W') || id.includes('TRUCK') || id.includes('TIPPER') || id.includes('TANKER') || id.includes('DANGOTE') || id.includes('SCANIA') || id.includes('DAF') || id.includes('HOWO') || id.includes('SHACMAN') || id.includes('MOLUE')) {
+  if (id.includes('18W') || id.includes('TRUCK') || id.includes('TIPPER') || id.includes('TANKER') || id.includes('BANGOTE') || id.includes('SCANIA') || id.includes('DAF') || id.includes('HOWO') || id.includes('SHACMAN') || id.includes('MOLUE')) {
     return 70;
   }
   if (id.includes('DANFO') || id.includes('SPRINTER') || id.includes('TOWNACE') || id.includes('COASTER') || id.includes('HIACE') || id.includes('BRT') || id.includes('SIENNA') || id.includes('CARNIVAL') || id.includes('VAN') || id.includes('MOVER') || id.includes('KOROPE') || id.includes('OSHODI')) {

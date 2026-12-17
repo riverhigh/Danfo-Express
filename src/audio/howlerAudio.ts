@@ -157,7 +157,7 @@ class HowlerAudioEngine {
           const env = Math.sin(Math.PI * (i / numSamples));
           sample = wave * env;
         } else if (type === 'SIREN') {
-          // LASTMA / Police siren wail
+          // LASTWA / Police siren wail
           const f = 650 + 250 * Math.sin(2 * Math.PI * 4 * t);
           const wave = Math.sin(2 * Math.PI * f * t) * 0.5;
           sample = wave;

@@ -1935,7 +1935,7 @@ export const HotelShortLet2D: React.FC<HotelShortLet2DProps> = ({
       energy: Math.min(100, (gameState.needs?.energy ?? 75) + (acOn ? 12 : 8)),
     });
     onAdvanceTime?.(30, false, false);
-    showToast(`📺 Relaxed on lounge seating watching DSTV (${acOn ? 'Split AC Cool' : 'Suite Powered'}) (+32% Fun)!`);
+    showToast(`📺 Relaxed on lounge seating watching Hexflix (${acOn ? 'Split AC Cool' : 'Suite Powered'}) (+32% Fun)!`);
   };
 
   return (

@@ -75,7 +75,7 @@ export const BankBuilding2D: React.FC<BankBuilding2DProps> = ({
 }) => {
   const effectiveInitialMode: BankingHallMode = allowBankHall ? initialMode : 'POS_KIOSK';
   const [mode, setMode] = useState<BankingHallMode>(effectiveInitialMode);
-  const [selectedStoryBank, setSelectedStoryBank] = useState<string>('Eko Zenith Bank');
+  const [selectedStoryBank, setSelectedStoryBank] = useState<string>('Eko Crest Bank');
   const [activeZone, setActiveZone] = useState<BankZoneId>(
     effectiveInitialMode === 'POS_KIOSK' ? 'POS_OUTSIDE' : 'MANTRAP'
   );
@@ -200,7 +200,7 @@ export const BankBuilding2D: React.FC<BankBuilding2DProps> = ({
     }
     if (!allowBankHall) {
       soundEngine.playPosBeep(false);
-      setPosError('Step out of your vehicle and walk inside Eko Zenith Bank to enter the Banking Hall.');
+      setPosError('Step out of your vehicle and walk inside Eko Crest Bank to enter the Banking Hall.');
       return;
     }
     setActiveZone(zoneId);
@@ -393,7 +393,7 @@ export const BankBuilding2D: React.FC<BankBuilding2DProps> = ({
           </div>
           <div className="min-w-0">
             <h1 className="text-sm sm:text-base font-black font-['Bungee'] text-white leading-tight truncate">
-              EKO ZENITH BANK &amp; POS
+              EKO CREST BANK &amp; POS
             </h1>
             <p className="text-[11px] font-mono text-stone-400 truncate">
               Ikeja Branch · 2D Compound Floorplan
@@ -456,7 +456,7 @@ export const BankBuilding2D: React.FC<BankBuilding2DProps> = ({
               ) : (
                 <span
                   className="min-h-[36px] px-2.5 rounded-lg text-[10px] font-mono font-bold text-stone-400 bg-stone-900/70 border border-stone-800 flex items-center"
-                  title="Step out of your vehicle and walk inside Eko Zenith Bank to access the Banking Hall"
+                  title="Step out of your vehicle and walk inside Eko Crest Bank to access the Banking Hall"
                 >
                   🔒 Walk Inside for Bank
                 </span>
@@ -594,14 +594,14 @@ export const BankBuilding2D: React.FC<BankBuilding2DProps> = ({
                 <p className="text-xs text-amber-100/90 mt-0.5">
                   {allowBankHall
                     ? 'Pick 1 of the 4 Nigerian starter banks below with Tony to open your ₦1,000,000 limit account (Debit Card arrives in 7 days).'
-                    : 'Step out of your vehicle and walk inside Eko Zenith Bank (950m) to meet Tony inside the Banking Hall.'}
+                    : 'Step out of your vehicle and walk inside Eko Crest Bank (950m) to meet Tony inside the Banking Hall.'}
                 </p>
               </div>
             </div>
             {allowBankHall && (
               <>
                 <div className="grid grid-cols-2 sm:grid-cols-4 gap-2">
-                  {['Eko Zenith Bank', 'First Naija Bank', 'Guaranty Trust (GT)', 'Access Gold Bank'].map((bName) => (
+                  {['Eko Crest Bank', 'First Naija Bank', 'Guaranty Trust (GT)', 'Access Gold Bank'].map((bName) => (
                     <button
                       key={bName}
                       type="button"
@@ -816,7 +816,7 @@ export const BankBuilding2D: React.FC<BankBuilding2DProps> = ({
                   STEP THROUGH SECURITY DOOR
                 </h2>
                 <p className="text-xs text-stone-300 max-w-md mx-auto">
-                  Pass through the Eko Zenith Bank security mantrap to take Queue Ticket{' '}
+                  Pass through the Eko Crest Bank security mantrap to take Queue Ticket{' '}
                   <strong className="text-amber-300">#{playerTicket}</strong> for Counter 02 (₦0 fee on all deposits &amp; withdrawals).
                 </p>
                 <button
@@ -1000,7 +1000,7 @@ export const BankBuilding2D: React.FC<BankBuilding2DProps> = ({
                 {tellerReceipt && (
                   <div className="p-3 bg-amber-50 text-stone-900 rounded-xl font-mono text-xs space-y-1 border-2 border-stone-400">
                     <div className="flex items-center justify-between border-b border-stone-300 pb-1">
-                      <span className="font-black text-rose-700">EKO ZENITH BANK · TELLER SLIP</span>
+                      <span className="font-black text-rose-700">EKO CREST BANK · TELLER SLIP</span>
                       <span className="px-1.5 py-0.5 rounded border border-emerald-700 text-emerald-800 font-black text-[10px]">
                         STAMPED
                       </span>

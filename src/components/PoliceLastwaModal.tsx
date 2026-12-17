@@ -2,7 +2,7 @@ import React, { useState } from 'react';
 import { X, Shield, AlertTriangle, CheckCircle2, Car, Truck, DollarSign, FileText, BadgeAlert } from 'lucide-react';
 import { soundEngine } from '../audio/soundEngine';
 
-interface PoliceLastmaModalProps {
+interface PoliceLastwaModalProps {
   isOpen: boolean;
   onClose: () => void;
   walletNaira: number;
@@ -19,7 +19,7 @@ interface PoliceLastmaModalProps {
   onConfiscateAndSettle?: (fineNaira: number) => void;
 }
 
-export const PoliceLastmaModal: React.FC<PoliceLastmaModalProps> = ({
+export const PoliceLastwaModal: React.FC<PoliceLastwaModalProps> = ({
   isOpen,
   onClose,
   walletNaira,
@@ -59,7 +59,7 @@ export const PoliceLastmaModal: React.FC<PoliceLastmaModalProps> = ({
       className="fixed inset-0 z-[95] flex items-center justify-center p-3 bg-black/90 pointer-events-auto"
     >
       <div className="relative w-full max-w-lg bg-stone-950 border-2 border-stone-700 rounded-3xl shadow-2xl overflow-hidden flex flex-col max-h-[90vh]">
-        {/* Top Header: Police Navy (Left) & LASTMA Wine (Right) */}
+        {/* Top Header: Police Navy (Left) & LASTWA Wine (Right) */}
         <div className="bg-gradient-to-r from-blue-950 via-stone-900 to-rose-950 p-4 border-b border-stone-800 flex items-center justify-between shrink-0">
           <div className="flex items-center gap-3">
             <div className="w-12 h-12 rounded-2xl bg-gradient-to-br from-blue-700 via-stone-900 to-rose-800 border-2 border-amber-400/80 flex items-center justify-center text-2xl shadow-lg shrink-0">
@@ -74,7 +74,7 @@ export const PoliceLastmaModal: React.FC<PoliceLastmaModalProps> = ({
               <div className="flex items-center gap-1.5 text-[10px] font-mono text-stone-300">
                 <span className="text-sky-400 font-bold">NPF HIGHWAY PATROL</span>
                 <span>•</span>
-                <span className="text-rose-400 font-bold">LASTMA TRAFFIC OFFICE</span>
+                <span className="text-rose-400 font-bold">LASTWA TRAFFIC OFFICE</span>
               </div>
             </div>
           </div>
@@ -90,12 +90,12 @@ export const PoliceLastmaModal: React.FC<PoliceLastmaModalProps> = ({
         {/* Officer Uniform Visual Badges */}
         <div className="bg-stone-900/90 px-4 py-2 border-b border-stone-800 flex items-center justify-between gap-2 flex-wrap text-[10.5px]">
           <div className="flex items-center gap-2 flex-wrap">
-            {/* LASTMA Officer badge (Cream & Wine) */}
+            {/* LASTWA Officer badge (Cream & Wine) */}
             <div className="flex items-center gap-1.5 bg-rose-950/70 border border-rose-500/50 rounded-lg px-2 py-1">
               <span className="w-3 h-3 rounded-full bg-[#fef08a] border border-[#881337] flex items-center justify-center text-[7px] font-black text-[#881337]">
                 L
               </span>
-              <span className="text-rose-200 font-bold">Marshal Balogun (LASTMA)</span>
+              <span className="text-rose-200 font-bold">Marshal Balogun (LASTWA)</span>
             </div>
 
             {/* Police Officer badge */}
@@ -179,7 +179,7 @@ export const PoliceLastmaModal: React.FC<PoliceLastmaModalProps> = ({
                   </span>
                 </div>
                 <p className="text-[10.5px] text-stone-300 leading-relaxed">
-                  The Joint Nigeria Police Force &amp; LASTMA Task Force enforces expressway order:
+                  The Joint Nigeria Police Force &amp; LASTWA Task Force enforces expressway order:
                   <br />• <strong>Bus Stop Rules:</strong> Always pull cleanly into the newly extended 22m bus stop curbs. Picking passengers in outer expressway lanes attracts instant towing.
                   <br />• <strong>Pedestrian Safety:</strong> Hitting pedestrians crossing near roundabouts triggers immediate impoundment to this yard!
                   <br />• <strong>One-Way Driving:</strong> Driving against traffic flow is strictly prohibited.
@@ -226,7 +226,7 @@ export const PoliceLastmaModal: React.FC<PoliceLastmaModalProps> = ({
                   onClick={() => {
                     try { soundEngine.playCoin(); } catch {}
                     setOfficerDialogue(
-                      'Marshal Balogun: "Well done driver. Make sure your brake fluid is filled. Our LASTMA officers in wine stripes are watching every junction!"'
+                      'Marshal Balogun: "Well done driver. Make sure your brake fluid is filled. Our LASTWA officers in wine stripes are watching every junction!"'
                     );
                     addFeedMessage?.('👮 Officer Adebayo inspected your vehicle particulars: Verified OK!');
                   }}
@@ -243,7 +243,7 @@ export const PoliceLastmaModal: React.FC<PoliceLastmaModalProps> = ({
                   type="button"
                   onClick={() => {
                     setOfficerDialogue(
-                      'Officer Adebayo: "Attention all patrol units! LASTMA Tow Truck Unit 04 dispatched on highway drill!"'
+                      'Officer Adebayo: "Attention all patrol units! LASTWA Tow Truck Unit 04 dispatched on highway drill!"'
                     );
                     onTriggerTestTow?.();
                     setActiveTab('IMPOUND');
@@ -252,7 +252,7 @@ export const PoliceLastmaModal: React.FC<PoliceLastmaModalProps> = ({
                 >
                   <div className="flex items-center gap-1.5 text-xs font-bold text-rose-300">
                     <Truck className="w-3.5 h-3.5" />
-                    <span>Test LASTMA Towing</span>
+                    <span>Test LASTWA Towing</span>
                   </div>
                   <p className="text-[9.5px] text-stone-400">Simulate vehicle impoundment &amp; tow drill</p>
                 </button>
@@ -335,7 +335,7 @@ export const PoliceLastmaModal: React.FC<PoliceLastmaModalProps> = ({
                     🚔 2x Police Hilux Patrol Trucks
                   </div>
                   <div className="p-2 rounded-lg bg-stone-950 border border-stone-800">
-                    🏗️ 1x LASTMA Heavy Tow Crane
+                    🏗️ 1x LASTWA Heavy Tow Crane
                   </div>
                   <div className="p-2 rounded-lg bg-stone-950 border border-stone-800">
                     🚌 3x Impounded Rival Buses
@@ -361,14 +361,14 @@ export const PoliceLastmaModal: React.FC<PoliceLastmaModalProps> = ({
                       OFFICIAL LAGOS STATE ENFORCEMENT CERTIFICATE
                     </span>
                     <h4 className="text-sm font-bold text-white">
-                      LASTMA &amp; Police Road Clearance Pass
+                      LASTWA &amp; Police Road Clearance Pass
                     </h4>
                   </div>
                 </div>
 
                 <p className="text-[11px] text-stone-300 leading-relaxed">
                   Grants official government sticker and clearance immunity:
-                  <br />• <strong>Towing Immunity:</strong> LASTMA tow trucks will not impound your vehicle during minor kerb delays.
+                  <br />• <strong>Towing Immunity:</strong> LASTWA tow trucks will not impound your vehicle during minor kerb delays.
                   <br />• <strong>Priority Corridor Clearance:</strong> Fast lane privilege past Zone 2 checkpoint.
                   <br />• <strong>Validity:</strong> 10,000 meters driving along Expressway.
                 </p>
@@ -388,7 +388,7 @@ export const PoliceLastmaModal: React.FC<PoliceLastmaModalProps> = ({
                     type="button"
                     onClick={() => {
                       if (safeWallet < 5000) {
-                        addFeedMessage?.('⚠️ Need ₦5,000 to purchase official LASTMA Road Clearance Pass.');
+                        addFeedMessage?.('⚠️ Need ₦5,000 to purchase official LASTWA Road Clearance Pass.');
                         return;
                       }
                       onBuyRoadClearancePass?.();

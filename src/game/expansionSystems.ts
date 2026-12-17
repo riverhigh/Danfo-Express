@@ -112,15 +112,15 @@ export interface GasStationSpot {
 }
 
 export const LAGOS_9_GAS_STATIONS: GasStationSpot[] = [
-  { id: 'gs-ml-ikeja', name: 'NNPC Mega — Ikeja Along', region: 'MAINLAND', x: -28, z: 320 },
-  { id: 'gs-ml-maryland', name: 'TotalEnergies — Maryland', region: 'MAINLAND', x: 28, z: 1080 },
+  { id: 'gs-ml-ikeja', name: 'NPMC Mega — Ikeja Along', region: 'MAINLAND', x: -28, z: 320 },
+  { id: 'gs-ml-maryland', name: 'TerraEnergies — Maryland', region: 'MAINLAND', x: 28, z: 1080 },
   { id: 'gs-ml-oshodi', name: 'Mobil Express — Oshodi', region: 'MAINLAND', x: -28, z: 1920 },
-  { id: 'gs-ml-yaba', name: 'Oando Service — Yaba', region: 'MAINLAND', x: 28, z: 3180 },
-  { id: 'gs-ml-mushin', name: 'Conoil Hub — Mushin/Ikorodu', region: 'MAINLAND', x: -28, z: 4320 },
-  { id: 'gs-is-obalende', name: 'TotalEnergies — Obalende', region: 'ISLAND', x: 35, z: 6180 },
-  { id: 'gs-is-vi', name: 'NNPC Retail — Victoria Island', region: 'ISLAND', x: 141, z: 7240 },
-  { id: 'gs-is-lekki1', name: 'Enyo Station — Lekki Phase 1', region: 'ISLAND', x: 35, z: 8360 },
-  { id: 'gs-is-ajah', name: 'Ardova — Ajah Expressway', region: 'ISLAND', x: 141, z: 10320 },
+  { id: 'gs-ml-yaba', name: 'Orando Service — Yaba', region: 'MAINLAND', x: 28, z: 3180 },
+  { id: 'gs-ml-mushin', name: 'KonOil Hub — Mushin/Ikorodu', region: 'MAINLAND', x: -28, z: 4320 },
+  { id: 'gs-is-obalende', name: 'TerraEnergies — Obalende', region: 'ISLAND', x: 35, z: 6180 },
+  { id: 'gs-is-vi', name: 'NPMC Retail — Victoria Island', region: 'ISLAND', x: 141, z: 7240 },
+  { id: 'gs-is-lekki1', name: 'EkoOil Station — Lekki Phase 1', region: 'ISLAND', x: 35, z: 8360 },
+  { id: 'gs-is-ajah', name: 'Arnova — Ajah Expressway', region: 'ISLAND', x: 141, z: 10320 },
 ];
 
 // ── 6. 6 Shared ATM Spots across Lagos ──
@@ -133,12 +133,12 @@ export interface AtmSpot {
 }
 
 export const LAGOS_6_ATMS: AtmSpot[] = [
-  { id: 'atm-1', bankLabel: 'FirstBank ATM — Ikeja Plaza', region: 'MAINLAND', x: -26, z: 480 },
-  { id: 'atm-2', bankLabel: 'GTBank ATM — Maryland Mall', region: 'MAINLAND', x: 26, z: 1220 },
-  { id: 'atm-3', bankLabel: 'Zenith ATM — Oshodi Interchange', region: 'MAINLAND', x: -26, z: 2040 },
+  { id: 'atm-1', bankLabel: 'ForteBank ATM — Ikeja Plaza', region: 'MAINLAND', x: -26, z: 480 },
+  { id: 'atm-2', bankLabel: 'GTrust ATM — Maryland Mall', region: 'MAINLAND', x: 26, z: 1220 },
+  { id: 'atm-3', bankLabel: 'Crest ATM — Oshodi Interchange', region: 'MAINLAND', x: -26, z: 2040 },
   { id: 'atm-4', bankLabel: 'Access ATM — Obalende Roundabout', region: 'ISLAND', x: 48, z: 6020 },
-  { id: 'atm-5', bankLabel: 'UBA ATM — VI Admiralty Way', region: 'ISLAND', x: 130, z: 7020 },
-  { id: 'atm-6', bankLabel: 'GTBank ATM — Lekki Toll Plaza', region: 'ISLAND', x: 48, z: 7690 },
+  { id: 'atm-5', bankLabel: 'UAB ATM — VI Admiralty Way', region: 'ISLAND', x: 130, z: 7020 },
+  { id: 'atm-6', bankLabel: 'GTrust ATM — Lekki Toll Plaza', region: 'ISLAND', x: 48, z: 7690 },
 ];
 
 // ── 7. Phone Repair Shop Bulk Parts Catalog ──
@@ -169,8 +169,8 @@ export interface LagosBankProfile {
 }
 
 export const LAGOS_BANK_PROFILES: LagosBankProfile[] = [
-  { id: 'gtbank', name: 'GTBank Eko', officerNpc: 'Adewale Ogun (Branch Mgr)', savingsAprPct: 7.5, transferFeeNaira: 25, cardNetwork: 'MASTERCARD' },
-  { id: 'zenith', name: 'Zenith Priority', officerNpc: 'Ngozi Okafor (Rel. Officer)', savingsAprPct: 9.0, transferFeeNaira: 50, cardNetwork: 'VISA' },
-  { id: 'firstbank', name: 'FirstBank Marina', officerNpc: 'Babajide Lawal (VP Retail)', savingsAprPct: 6.5, transferFeeNaira: 10, cardNetwork: 'VERVE' },
+  { id: 'gtbank', name: 'GTrust Eko', officerNpc: 'Adewale Ogun (Branch Mgr)', savingsAprPct: 7.5, transferFeeNaira: 25, cardNetwork: 'MASTERCARD' },
+  { id: 'zenith', name: 'Crest Priority', officerNpc: 'Ngozi Okafor (Rel. Officer)', savingsAprPct: 9.0, transferFeeNaira: 50, cardNetwork: 'VISA' },
+  { id: 'firstbank', name: 'ForteBank Marina', officerNpc: 'Babajide Lawal (VP Retail)', savingsAprPct: 6.5, transferFeeNaira: 10, cardNetwork: 'VERVE' },
   { id: 'access', name: 'Access Corporate', officerNpc: 'Kemi Balogun (Acct Officer)', savingsAprPct: 8.2, transferFeeNaira: 35, cardNetwork: 'VERVE' },
 ];

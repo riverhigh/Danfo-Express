@@ -329,14 +329,14 @@ export const MechanicServiceModal: React.FC<MechanicServiceModalProps> = ({
                 🔧 STORY MISSION · BROTHER CHINEDU REFERRAL
               </div>
               <p className="text-[11px] text-amber-100/90 mt-0.5 leading-snug">
-                Complete Baba Suwe&apos;s free Day-1 Keke inspection (or apply any repair) before heading to Conoil Fuel Station.
+                Complete Baba Suwe&apos;s free Day-1 Keke inspection (or apply any repair) before heading to KonOil Fuel Station.
               </p>
             </div>
             <button
               type="button"
               onClick={() => {
                 try { soundEngine.playUpgradeChime(); } catch {}
-                setActiveMessage('“Keke chassis & plug clean! Next stop: Conoil Fuel Station (210m) — fuel dey 44%!”');
+                setActiveMessage('“Keke chassis & plug clean! Next stop: KonOil Fuel Station (210m) — fuel dey 44%!”');
                 onCompleteStoryMechanicIntro?.();
               }}
               className="min-h-[40px] px-3.5 py-2 rounded-xl bg-amber-400 hover:bg-amber-300 text-stone-950 font-['Bungee'] text-[11px] shrink-0 cursor-pointer shadow"

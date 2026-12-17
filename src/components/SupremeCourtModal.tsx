@@ -86,7 +86,7 @@ export const SupremeCourtModal: React.FC<SupremeCourtModalProps> = ({
           <div className="p-3 rounded-xl bg-slate-950 border border-white/10 space-y-2">
             <div className="text-xs font-bold text-amber-200 flex items-center gap-1.5">
               <Gavel className="w-4 h-4" />
-              <span>Case 1: Traffic &amp; LASTMA/Police Citation Appeal</span>
+              <span>Case 1: Traffic &amp; LASTWA/Police Citation Appeal</span>
             </div>
             <p className="text-[11px] text-slate-300">
               Settle outstanding road citations cleanly through the Island Court registry.
@@ -95,7 +95,7 @@ export const SupremeCourtModal: React.FC<SupremeCourtModalProps> = ({
               type="button"
               disabled={bankBalanceNaira < trafficFineSettlement}
               onClick={() => {
-                const res = onPaySettlement(trafficFineSettlement, false, 'LASTMA/Police Citation Settlement');
+                const res = onPaySettlement(trafficFineSettlement, false, 'LASTWA/Police Citation Settlement');
                 setFeedback({ text: res.msg, ok: res.ok });
                 if (res.ok) soundEngine.playCoin();
               }}

@@ -5633,7 +5633,7 @@ export default function App() {
           location: 'Lagos Motor Park',
           title: 'Hustler driver crosses ₦200K in Bank — Brother Chinedu calls with Danfo keys!',
           content:
-            'Word around the park says a gritty Keke rider just stacked ₦200,000 inside their Eko Zenith Bank account. Chairman Chinedu wasted zero time offering a Rustic Danfo Work & Pay deal.',
+            'Word around the park says a gritty Keke rider just stacked ₦200,000 inside their Eko Crest Bank account. Chairman Chinedu wasted zero time offering a Rustic Danfo Work & Pay deal.',
           comments: [
             { user: '@eko_sharp_guy', text: 'From Keke Maruwa straight to Danfo boss! Real Lagos hustle!' },
             { user: '@rasaki_agbero', text: 'I don book front seat as conductor already!' },
@@ -7565,7 +7565,7 @@ export default function App() {
             content:
               'Fresh off finishing a Keke trip and resting at home, a rising street hustler now has a 14-seater Rustic Danfo parked at the Bus Stop — while renting the old Keke for ₦10,000/week.',
             comments: [
-              { user: '@park_chairman', text: 'Na big boy league now! Watch out for Zone 2 LASTMA on express!' },
+              { user: '@park_chairman', text: 'Na big boy league now! Watch out for Zone 2 LASTWA on express!' },
               { user: '@danfo_pilot_01', text: '14-seater capacity go print Naira every trip!' },
             ],
             baseLikes: 5180,
@@ -9694,7 +9694,7 @@ export default function App() {
     ]
   );
 
-  const handleOrderChowdeckFood = useCallback(
+  const handleOrderChowRunFood = useCallback(
     (food: (typeof CHOWDECK_MENU)[number]): boolean => {
       const currentWallet = saveData.walletNaira;
       if (currentWallet < food.price) {
@@ -9709,7 +9709,7 @@ export default function App() {
       );
       if (bagUsed >= BAG_MAX_ITEMS) {
         addFeedMessage(
-          `🎒 DRIVER BAG FULL (${bagUsed}/${BAG_MAX_ITEMS}): Store items in Fridge, Cupboard, or Home Box before ordering Chowdeck!`
+          `🎒 DRIVER BAG FULL (${bagUsed}/${BAG_MAX_ITEMS}): Store items in Fridge, Cupboard, or Home Box before ordering ChowRun!`
         );
         return false;
       }
@@ -9743,7 +9743,7 @@ export default function App() {
         financeLogs: [
           {
             id: `fin-chow-${Date.now()}`,
-            title: `Chowdeck: ${food.name}`,
+            title: `ChowRun: ${food.name}`,
             amount: food.price,
             kind: 'DEBIT' as const,
             category: 'SHOP' as const,
@@ -19911,7 +19911,7 @@ export default function App() {
       setPhoneInitialApp(undefined);
       setRequestedOffice2DId(officeId);
     },
-    onOrderChowdeckFood: handleOrderChowdeckFood,
+    onOrderChowRunFood: handleOrderChowRunFood,
     phoneLeftAtHome: Boolean(saveData.phoneLeftAtHome),
     phoneChargingOnTable: Boolean(saveData.phoneChargingOnTable),
     phoneHealth: saveData.phoneHealth || { battery: 100, chargingPort: 100, screen: 100 },
@@ -20247,7 +20247,7 @@ export default function App() {
           onCompleteStorySafehouseRest={() => {
             if ((saveData.storyQuestStep || 'SIM_UMBRELLA') === 'SAFEHOUSE_REST') {
               updateSave({ storyQuestStep: 'TONY_BANK' });
-              addFeedMessage('📞 TONY CALLED: Drive to Eko Zenith Bank (950m) & walk inside the Banking Hall to pick 1 of 4 starter banks!');
+              addFeedMessage('📞 TONY CALLED: Drive to Eko Crest Bank (950m) & walk inside the Banking Hall to pick 1 of 4 starter banks!');
             }
           }}
           {...homeEcosystemProps}
@@ -21427,7 +21427,7 @@ export default function App() {
                         End-of-Day Bank Deposit Required
                       </div>
                       <p className="text-xs text-stone-200 mt-0.5">
-                        Deposit your ₦{(walletNaira - 5000).toLocaleString()} earnings to Eko Zenith Bank (keeping your ₦5,000 change float) before starting {formatGameDate((saveData.dayNumber || 1) + 1, 'short')}.
+                        Deposit your ₦{(walletNaira - 5000).toLocaleString()} earnings to Eko Crest Bank (keeping your ₦5,000 change float) before starting {formatGameDate((saveData.dayNumber || 1) + 1, 'short')}.
                       </p>
                     </div>
                     <button
@@ -21881,7 +21881,7 @@ export default function App() {
                           {[
                             'No dulling! Clear road o!',
                             'Oshodi straight, who dey lead?',
-                            'LASTMA dey Maryland!',
+                            'LASTWA dey Maryland!',
                             'My Danfo full ground!',
                           ].map((msg) => (
                             <button
@@ -22384,7 +22384,7 @@ export default function App() {
               }
               if (actionId === 'COMPLETE_MECHANIC') {
                 updateSave({ storyQuestStep: 'GAS_FILL' });
-                return { ok: true, msg: '🔧 Mechanic checkup complete! Next: drive to Conoil Fuel Station (210m) to fill your 44% Keke tank!' };
+                return { ok: true, msg: '🔧 Mechanic checkup complete! Next: drive to KonOil Fuel Station (210m) to fill your 44% Keke tank!' };
               }
               if (actionId === 'COMPLETE_GAS_FILL') {
                 updateSave({ storyQuestStep: 'SAFEHOUSE_DRIVE' });
@@ -22392,7 +22392,7 @@ export default function App() {
               }
               if (actionId === 'COMPLETE_SAFEHOUSE_REST') {
                 updateSave({ storyQuestStep: 'TONY_BANK' });
-                return { ok: true, msg: '🏠 Rested! Tony called — drive to Eko Zenith Bank (950m) & pick 1 of 4 starter banks.' };
+                return { ok: true, msg: '🏠 Rested! Tony called — drive to Eko Crest Bank (950m) & pick 1 of 4 starter banks.' };
               }
               if (actionId === 'COMPLETE_TONY_BANK') {
                 const bankName = typeof payload?.bankName === 'string' && payload.bankName ? payload.bankName : 'Starter Bank';
@@ -22796,7 +22796,7 @@ export default function App() {
             onCompleteStorySafehouseRest={() => {
               if ((saveData.storyQuestStep || 'SIM_UMBRELLA') === 'SAFEHOUSE_REST') {
                 updateSave({ storyQuestStep: 'TONY_BANK' });
-                addFeedMessage('📞 TONY CALLED: Drive to Eko Zenith Bank (950m) & walk inside the Banking Hall to pick 1 of 4 starter banks!');
+                addFeedMessage('📞 TONY CALLED: Drive to Eko Crest Bank (950m) & walk inside the Banking Hall to pick 1 of 4 starter banks!');
               }
             }}
             {...homeEcosystemProps}
@@ -24232,7 +24232,7 @@ export default function App() {
         </Suspense>
       )}
 
-      {/* PLAYABLE LASTMA & POLICE DUTY MODAL */}
+      {/* PLAYABLE LASTWA & POLICE DUTY MODAL */}
       {isEnforcementOpen && (
         <Suspense fallback={null}>
           <EnforcementDutyModal

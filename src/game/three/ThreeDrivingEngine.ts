@@ -17,7 +17,7 @@ import {
   createBankQueueDisplayTexture,
   createPosUmbrellaSignTexture,
   createCustomCarShopTexture,
-  createPoliceLastmaSignTexture,
+  createPoliceLastwaSignTexture,
   createHardwoodFloorTexture,
   createBoutiqueRugTexture,
   createBoutiqueSignTexture,
@@ -576,13 +576,13 @@ export class ThreeDrivingEngine {
   private _tmpColorB: THREE.Color = new THREE.Color();
   private _cachedActiveJuncs: JunctionStop[] = [];
   private _cachedActiveJuncLen: number = -1;
-  private lastmaPursuitCar: THREE.Group | null = null;
-  private lastmaPursuitActive: boolean = false;
-  private lastmaPursuitPosX: number = -7.0;
-  private lastmaPursuitPosZ: number = -20.0;
-  private lastmaPursuitYaw: number = 0;
-  private lastmaPursuitSpeedMps: number = 0;
-  private lastmaPursuitWheelRad: number = 0;
+  private lastwaPursuitCar: THREE.Group | null = null;
+  private lastwaPursuitActive: boolean = false;
+  private lastwaPursuitPosX: number = -7.0;
+  private lastwaPursuitPosZ: number = -20.0;
+  private lastwaPursuitYaw: number = 0;
+  private lastwaPursuitSpeedMps: number = 0;
+  private lastwaPursuitWheelRad: number = 0;
   private gasStationPylons: Array<{
     stationId: string;
     brand: string;
@@ -1418,8 +1418,8 @@ export class ThreeDrivingEngine {
     z: number;
     box: THREE.Box3;
   }> = [];
-  // 🚔 Nigeria Police Force & LASTMA Joint Enforcement Command Compound
-  private policeLastmaCompoundZone: {
+  // 🚔 Nigeria Police Force & LASTWA Joint Enforcement Command Compound
+  private policeLastwaCompoundZone: {
     id: string;
     name: string;
     box: THREE.Box3;
@@ -1839,7 +1839,7 @@ export class ThreeDrivingEngine {
     this.setupCommercialBankBranch();
     this.setupPosUmbrellaLadies();
     this.setupCustomCarShop();
-    this.setupPoliceLastmaCompound();
+    this.setupPoliceLastwaCompound();
     this.setupPoliceCheckpoints();
     this.setupNurtwEnforcers();
     this.setupClothingBoutique();
@@ -1856,7 +1856,7 @@ export class ThreeDrivingEngine {
     this.setupDealershipShowrooms();
     this.setupNamedMapNpcs();
 
-    // 8. Overhead Highway Billboards (Flutterwave, OPay, Chowdeck, Custom Ads) & Maryland Corridor
+    // 8. Overhead Highway Billboards (NairaWave, KwikPay, ChowRun, Custom Ads) & Maryland Corridor
     this.setupBillboards();
     this.setupMarylandCorridor();
 
@@ -1877,10 +1877,10 @@ export class ThreeDrivingEngine {
     // 12. Glowing Blue Lane Navigation Chevrons (Portrait GPS Road Path)
     this.setupNavigationChevrons();
 
-    // 13. LASTMA Pursuit Interceptor Car (Hidden until Red-Light / Traffic Pursuit Begins)
-    this.lastmaPursuitCar = this.createLastmaPursuitCar();
-    this.lastmaPursuitCar.visible = false;
-    this.scene.add(this.lastmaPursuitCar);
+    // 13. LASTWA Pursuit Interceptor Car (Hidden until Red-Light / Traffic Pursuit Begins)
+    this.lastwaPursuitCar = this.createLastwaPursuitCar();
+    this.lastwaPursuitCar.visible = false;
+    this.scene.add(this.lastwaPursuitCar);
 
     window.addEventListener('resize', this.onResize);
     window.addEventListener(BILLBOARD_UPDATED_EVENT, this.onBillboardUpdatedHandler);
@@ -2022,7 +2022,7 @@ export class ThreeDrivingEngine {
     ) {
       return 0.035;
     }
-    // 4b. Eko Zenith Commercial Bank Drive-In Car Parks & Banking Halls (Mainland z=950, VI Island z=6420)
+    // 4b. Eko Crest Commercial Bank Drive-In Car Parks & Banking Halls (Mainland z=950, VI Island z=6420)
     if (x >= 13.4 && Math.abs(z - 950) <= 25) {
       if (x >= 39.6 && Math.abs(z - 950) <= 19) return 0.04;
       return 0.025;
@@ -2050,7 +2050,7 @@ export class ThreeDrivingEngine {
     if (x >= 13.0 && x <= 53.5 && Math.abs(z - 1460) <= 22) {
       return 0.025;
     }
-    // 4d. Police & LASTMA Joint Enforcement Compound + Front Visitor Car Park (ground 0.03, entrance porch 0.12)
+    // 4d. Police & LASTWA Joint Enforcement Compound + Front Visitor Car Park (ground 0.03, entrance porch 0.12)
     if (x >= 13.0 && x <= 57.5 && Math.abs(z - 620) <= 31) {
       if (x >= 44.2 && x <= 47.7 && Math.abs(z - 620) <= 3.1) return 0.12;
       return 0.03;
@@ -2320,7 +2320,7 @@ export class ThreeDrivingEngine {
       if (x >= 41.0 && x < 66.5 && (Math.abs(z - 5850) <= 20 || Math.abs(z - 6500) <= 20)) {
         return 0.03;
       }
-      // Post-Toll Shoprite Superstore & Access Bank Skyscraper Commercial Aprons (z = 7622..7798, West -X side)
+      // Post-Toll ShopMax Superstore & Apex Bank Skyscraper Commercial Aprons (z = 7622..7798, West -X side)
       if (x >= 49.5 && x < 66.5 && z >= 7622 && z <= 7798) {
         return 0.03;
       }
@@ -2482,7 +2482,7 @@ export class ThreeDrivingEngine {
     ) {
       return 0.36;
     }
-    // 3. Police & LASTMA Compound raised entrance porch (top Y = 0.12)
+    // 3. Police & LASTWA Compound raised entrance porch (top Y = 0.12)
     if (x >= 44.2 && x <= 47.7 && Math.abs(z - 620) <= 3.1) {
       return 0.12;
     }
@@ -3064,7 +3064,7 @@ export class ThreeDrivingEngine {
       minX = Math.min(minX, -36.3);
       maxX = Math.max(maxX, 27.4);
     }
-    // 2. Gas Station #1 Drive-In/Drive-Out Corridor (Conoil Express at z = 210 on Right -X side)
+    // 2. Gas Station #1 Drive-In/Drive-Out Corridor (KonOil Express at z = 210 on Right -X side)
     if (z >= 166 && z <= 254) {
       minX = Math.min(minX, -41.0);
     }
@@ -3129,7 +3129,7 @@ export class ThreeDrivingEngine {
     if (z >= 2270 && z <= 2320) {
       minX = Math.min(minX, -42.0);
     }
-    // 12. Eko Zenith Commercial Bank Customer Drive-In Car Park (z = 920..980 on Left +X side)
+    // 12. Eko Crest Commercial Bank Customer Drive-In Car Park (z = 920..980 on Left +X side)
     if (z >= 920 && z <= 980) {
       maxX = Math.max(maxX, 38.5);
     }
@@ -3148,7 +3148,7 @@ export class ThreeDrivingEngine {
     if (z >= 1430 && z <= 1490) {
       maxX = Math.max(maxX, 46.5);
     }
-    // 14. Nigeria Police Force & LASTMA Joint Enforcement Command Compound & Front Car Park (z = 585..655 on Left +X side)
+    // 14. Nigeria Police Force & LASTWA Joint Enforcement Command Compound & Front Car Park (z = 585..655 on Left +X side)
     if (z >= 585 && z <= 655) {
       maxX = Math.max(maxX, 55.0);
     }
@@ -3246,7 +3246,7 @@ export class ThreeDrivingEngine {
       const nearWestIslandMech = Math.abs(z - 6960) <= 25;
       const nearEastIslandMech = Math.abs(z - 8760) <= 25;
       const nearWestIslandDealership = Math.abs(z - 5850) <= 18 || Math.abs(z - 6500) <= 18;
-      const nearShopriteOrAccess = z >= 7622 && z <= 7798;
+      const nearShopMaxOrAccess = z >= 7622 && z <= 7798;
       const nearJakandeMall = z >= 8490 && z <= 8590;
       const nearWestIslandGarage = Math.abs(z - 8900) <= 13;
       const nearEastIslandGarage = Math.abs(z - 6565) <= 13;
@@ -3302,7 +3302,7 @@ export class ThreeDrivingEngine {
           minX = Math.min(minX, 50.5);
         } else if (nearWestIslandEyeGym) {
           minX = Math.min(minX, 51.8);
-        } else if (nearShopriteOrAccess) {
+        } else if (nearShopMaxOrAccess) {
           minX = Math.min(minX, 52.0);
         } else if (nearWestIslandPark) {
           minX = Math.min(minX, 53.5);
@@ -3413,7 +3413,7 @@ export class ThreeDrivingEngine {
       spec?.chassisKind === 'EIGHTEEN_WHEELER' ||
         this.currentBusId === 'MACK_18WHEELER' ||
         this.currentBusId === 'MAN_DIESEL_18W' ||
-        this.currentBusId === 'DANGOTE_CEMENT_30T' ||
+        this.currentBusId === 'BANGOTE_CEMENT_30T' ||
         this.currentBusId === 'DAF_XF_TRAILER' ||
         this.currentBusId === 'SCANIA_R500_HAULER' ||
         this.currentBusId === 'VOLVO_FH16_TANKER'
@@ -3767,7 +3767,7 @@ export class ThreeDrivingEngine {
           const atCivicCentrePark = newZ >= 5892 && newZ <= 5938;
           const atTwinTowersPark = newZ >= 6062 && newZ <= 6118;
           const atChevronHub = newZ >= 8975 && newZ <= 9042;
-          const atShopriteOrAccess = newZ >= 7622 && newZ <= 7798;
+          const atShopMaxOrAccess = newZ >= 7622 && newZ <= 7798;
           const atWestIslandMech = Math.abs(newZ - 6960) <= 24;
           const atWestIslandGarage = Math.abs(newZ - 8900) <= 13;
           const atWestIslandEyeGym = EYE_FITNESS_GYMS.some(
@@ -3801,7 +3801,7 @@ export class ThreeDrivingEngine {
               ? 50.5
               : atWestIslandEyeGym
               ? 51.8
-              : atShopriteOrAccess
+              : atShopMaxOrAccess
               ? 52.0
               : atWestIslandPark
               ? 53.5
@@ -3836,8 +3836,8 @@ export class ThreeDrivingEngine {
               ? '💼 Chevron Business Hub Plaza curb!'
               : atWestIslandEyeGym
               ? '🏋️ Eye-Fitness Gym Car Park boundary!'
-              : atShopriteOrAccess
-              ? '🛍️🏦 Shoprite & Access Bank Plaza car park curb!'
+              : atShopMaxOrAccess
+              ? '🛍️🏦 ShopMax & Apex Bank Plaza car park curb!'
               : atWestIslandMech
               ? '🔧 VI Auto Clinic Mechanic Yard & Car Park boundary!'
               : atWestIslandDealership
@@ -4037,7 +4037,7 @@ export class ThreeDrivingEngine {
           }
           }
         } else {
-        // 2.8 Zone 2 Joint Police & LASTMA Compound Containment (z = 589..651, compoundX = 36.0, front visitor car park 15.4..24.5)
+        // 2.8 Zone 2 Joint Police & LASTWA Compound Containment (z = 589..651, compoundX = 36.0, front visitor car park 15.4..24.5)
         const inPoliceZone =
           (targetZ >= 588 && targetZ <= 652 && targetX > 15.0) ||
           (this.lastBusPosZ >= 588 && this.lastBusPosZ <= 652 && this.lastBusPosX > 15.0);
@@ -4047,28 +4047,28 @@ export class ThreeDrivingEngine {
           if (inFrontWallZ && newX > 24.5 && newX < 26.5) {
             newX = this.lastBusPosX >= 25.5 ? 26.5 : 24.5;
             collided = true;
-            collisionMsg = '🚔 Zone 2 Police & LASTMA perimeter wall! Park outside or enter via the archway gate!';
+            collisionMsg = '🚔 Zone 2 Police & LASTWA perimeter wall! Park outside or enter via the archway gate!';
           }
           if (this.lastBusPosX >= 25.5 || newX >= 26.1) {
             if (newZ < 590.5) {
               newZ = 590.5;
               collided = true;
-              collisionMsg = '🚔 Police & LASTMA Compound south boundary wall!';
+              collisionMsg = '🚔 Police & LASTWA Compound south boundary wall!';
             } else if (newZ > 649.5) {
               newZ = 649.5;
               collided = true;
-              collisionMsg = '🚔 Police & LASTMA Compound north boundary wall!';
+              collisionMsg = '🚔 Police & LASTWA Compound north boundary wall!';
             }
             // Station building facade (x = 37.55..46.05, z = 604..636)
             if (newZ >= 603.2 && newZ <= 636.8 && newX > 36.3) {
               newX = 36.3;
               collided = true;
               isHardHit = speedMps > 5.0;
-              collisionMsg = '🏛️ Police & LASTMA Station Building! Step out to enter the Reception Desk!';
+              collisionMsg = '🏛️ Police & LASTWA Station Building! Step out to enter the Reception Desk!';
             } else if (newX > 44.7) {
               newX = 44.7;
               collided = true;
-              collisionMsg = '🚔 Police & LASTMA Compound rear security wall!';
+              collisionMsg = '🚔 Police & LASTWA Compound rear security wall!';
             }
           }
         } else if (
@@ -5215,7 +5215,7 @@ export class ThreeDrivingEngine {
     const isSpecialCompound =
       (x < -14.2 &&
         ((z >= -55 && z <= 150) || // Ikeja Motor Park & Oshodi BRT 0
-          (z >= 165 && z <= 255) || // NNPC Gas 0
+          (z >= 165 && z <= 255) || // NPMC Gas 0
           (z >= 350 && z <= 415) || // House 0
           (z >= 575 && z <= 625) || // Closed bridge ramp
           (z >= 820 && z <= 890) || // Housing agency
@@ -5225,8 +5225,8 @@ export class ThreeDrivingEngine {
           (z >= 3570 && z <= 3630))) || // House 3
       (x > 14.2 &&
         ((z >= -45 && z <= 130) || // Kirikiri Jail & Mechanic 0
-          (z >= 330 && z <= 665) || // Boutique, Lounge, Gas 1, Police/LASTMA
-          (z >= 915 && z <= 985) || // Zenith Bank
+          (z >= 330 && z <= 665) || // Boutique, Lounge, Gas 1, Police/LASTWA
+          (z >= 915 && z <= 985) || // Crest Bank
           (z >= 1315 && z <= 1375) || // House 2
           (z >= 1425 && z <= 1495) || // Custom car shop
           (z >= 1705 && z <= 1795) || // Gas 2
@@ -5289,7 +5289,7 @@ export class ThreeDrivingEngine {
   }
 
   /**
-   * Returns rich Third Mainland Bridge corridor zone telemetry for HUD guidance & Keke LASTMA enforcement.
+   * Returns rich Third Mainland Bridge corridor zone telemetry for HUD guidance & Keke LASTWA enforcement.
    */
   public getThirdMainlandBridgeZone(): {
     onBridge: boolean;
@@ -5662,7 +5662,7 @@ export class ThreeDrivingEngine {
       fog: false,
       toneMapped: false,
       uniforms: {
-        uZenithColor: { value: new THREE.Color(0x0284c7) },
+        uCrestColor: { value: new THREE.Color(0x0284c7) },
         uMidColor: { value: new THREE.Color(0x0ea5e9) },
         uHorizonColor: { value: new THREE.Color(0x7dd3fc) },
         uSunDir: { value: new THREE.Vector3(0, 0.62, 0.78).normalize() },
@@ -5679,7 +5679,7 @@ export class ThreeDrivingEngine {
         }
       `,
       fragmentShader: `
-        uniform vec3 uZenithColor;
+        uniform vec3 uCrestColor;
         uniform vec3 uMidColor;
         uniform vec3 uHorizonColor;
         uniform vec3 uSunDir;
@@ -5692,7 +5692,7 @@ export class ThreeDrivingEngine {
           vec3 dir = normalize(vLocalDir);
           float h = clamp(dir.y, 0.0, 1.0);
           vec3 col = mix(uHorizonColor, uMidColor, smoothstep(0.0, 0.24, h));
-          col = mix(col, uZenithColor, smoothstep(0.18, 0.85, h));
+          col = mix(col, uCrestColor, smoothstep(0.18, 0.85, h));
 
           // Tropical Lagos cloud wisps lit warmly during golden sunrise/sunset
           float cloudWave = sin(dir.x * 7.2 + dir.z * 4.8) * cos(dir.z * 7.6 - dir.x * 4.1);
@@ -6195,7 +6195,7 @@ export class ThreeDrivingEngine {
       if (!this.isNightMode && this.currentRainIntensity < 0.72) {
         const r = Math.max(0, Math.min(1, this.currentRainIntensity));
         const g = goldenFactor;
-        this.skyDomeMat.uniforms.uZenithColor.value
+        this.skyDomeMat.uniforms.uCrestColor.value
           .setHex(0x0284c7)
           .lerp(this._tmpColorB.setHex(0x9a3412), g * 0.45)
           .lerp(this._tmpColorB.setHex(0x1e293b), r * 0.82);
@@ -6293,7 +6293,7 @@ export class ThreeDrivingEngine {
         this.scene.environmentIntensity = 0.58 - r * 0.10;
       }
       if (this.skyDomeMat) {
-        this.skyDomeMat.uniforms.uZenithColor.value.setHex(0x0a1533).lerp(this._tmpColorB.setHex(0x040914), r);
+        this.skyDomeMat.uniforms.uCrestColor.value.setHex(0x0a1533).lerp(this._tmpColorB.setHex(0x040914), r);
         this.skyDomeMat.uniforms.uMidColor.value.setHex(0x13254f).lerp(this._tmpColorB.setHex(0x081124), r);
         this.skyDomeMat.uniforms.uHorizonColor.value.setHex(0x223c6b).lerp(this._tmpColorB.setHex(0x101c34), r);
         this.skyDomeMat.uniforms.uSunColor.value.setHex(0xe0f2fe);
@@ -6343,7 +6343,7 @@ export class ThreeDrivingEngine {
         this.scene.environmentIntensity = 0.9 - r * 0.35;
       }
       if (this.skyDomeMat) {
-        this.skyDomeMat.uniforms.uZenithColor.value.setHex(0x0284c7).lerp(this._tmpColorB.setHex(0x1e293b), r * 0.85);
+        this.skyDomeMat.uniforms.uCrestColor.value.setHex(0x0284c7).lerp(this._tmpColorB.setHex(0x1e293b), r * 0.85);
         this.skyDomeMat.uniforms.uMidColor.value.setHex(0x0ea5e9).lerp(this._tmpColorB.setHex(0x334155), r * 0.88);
         this.skyDomeMat.uniforms.uHorizonColor.value.setHex(0x7dd3fc).lerp(this._tmpColorB.setHex(0x64748b), r * 0.88);
         this.skyDomeMat.uniforms.uSunColor.value.setHex(0xfffbeb).lerp(this._tmpColorB.setHex(0xcbd5e1), r);
@@ -6680,14 +6680,14 @@ export class ThreeDrivingEngine {
         ['MAMA PUT AMALA & EWEDU HQ', '#dc2626', 12, 16],
         ['COMPUTER VILLAGE MEGA PLAZA', '#16a34a', 20, 17],
         ['SLOT SYSTEMS & TELECOMS', '#9333ea', 15, 16],
-        ['FIRST BANK OF NIGERIA PLC', '#1e40af', 24, 17],
-        ['ZENITH BANK CORPORATE HUB', '#991b1b', 18, 16],
-        ['MTN NIGERIA EXPERIENCE CTR', '#b45309', 15, 16],
-        ['SHOPRITE LAGOS CITY MALL', '#065f46', 21, 17],
-        ['GTBANK GUARANTEE PLAZA', '#c2410c', 22, 16],
+        ['FORTE BANK OF NIGERIA PLC', '#1e40af', 24, 17],
+        ['CREST BANK CORPORATE HUB', '#991b1b', 18, 16],
+        ['NTM NIGERIA EXPERIENCE CTR', '#b45309', 15, 16],
+        ['SHOPMAX LAGOS CITY MALL', '#065f46', 21, 17],
+        ['GTRUST GUARANTEE PLAZA', '#c2410c', 22, 16],
         ['BALOGUN LACE & TEXTILE HOUSE', '#4338ca', 17, 16],
-        ['UBA MARINA COMMERCIAL TOWER', '#b91c1c', 26, 17],
-        ['OANDO ENERGY & LUBRICANTS', '#0f766e', 14, 16],
+        ['UAB MARINA COMMERCIAL TOWER', '#b91c1c', 26, 17],
+        ['ORANDO ENERGY & LUBRICANTS', '#0f766e', 14, 16],
       ];
 
       const sharedCarParkSlabMat = new THREE.MeshStandardMaterial({ color: 0x1e293b, roughness: 0.88 });
@@ -8670,7 +8670,7 @@ export class ThreeDrivingEngine {
       });
     });
 
-    // 5. OPEN MERGE-BAY SHOULDER BREAKDOWNS & LASTMA PATROL VANS (parked cleanly inside express shoulders, NEVER blocking service lanes!)
+    // 5. OPEN MERGE-BAY SHOULDER BREAKDOWNS & LASTWA PATROL VANS (parked cleanly inside express shoulders, NEVER blocking service lanes!)
     const breakdownSpots = [
       { x: 56.2, z: 2275, kind: 'DANFO' },
       { x: 56.2, z: 4035, kind: 'CAR' },
@@ -8695,7 +8695,7 @@ export class ThreeDrivingEngine {
       tmb.add(tri, cone1);
     });
 
-    // Parked LASTMA Patrol Vans in Express Merge-Bay Shoulders (service lanes stay 100% open!)
+    // Parked LASTWA Patrol Vans in Express Merge-Bay Shoulders (service lanes stay 100% open!)
     [
       { x: 56.2, z: 2265, yaw: 0 },
       { x: 56.2, z: 5310, yaw: 0 },
@@ -8891,7 +8891,7 @@ export class ThreeDrivingEngine {
     // Broad Street & CMS Financial District Skyscrapers along East Marina Skyline (x = 176..196)
     const cmsTowers = [
       { z: 5625, x: 174, w: 18, h: 36, d: 30, name: 'ADENIJI EXCHANGE HOUSE', accent: '#047857' },
-      { z: 5710, x: 182, w: 20, h: 48, d: 32, name: 'UBA HOUSE • MARINA BROAD ST', accent: '#b91c1c' },
+      { z: 5710, x: 182, w: 20, h: 48, d: 32, name: 'UAB HOUSE • MARINA BROAD ST', accent: '#b91c1c' },
       { z: 5755, x: 184, w: 22, h: 54, d: 34, name: 'CMS MARINA TOWER • LAGOS', accent: '#1d4ed8' },
       { z: 5805, x: 180, w: 20, h: 42, d: 30, name: 'MARINA CENTRAL PLAZA', accent: '#b45309' },
     ];
@@ -9851,7 +9851,7 @@ export class ThreeDrivingEngine {
       { z: 6725, x: 132, w: 20, h: 76, d: 34, name: 'EKO ATLANTIC • BAR BEACH', accent: '#0284c7', isVi: true },
       { z: 7020, x: 135, w: 26, h: 52, d: 44, name: 'LANDMARK CENTRE • ONIRU', accent: '#047857', isVi: true },
       { z: 7565, x: 133, w: 22, h: 28, d: 38, name: 'ADMIRALTY WAY • LEKKI PH 1', accent: '#b45309', isVi: false },
-      { z: 8060, x: 134, w: 24, h: 24, d: 44, name: 'SPAR / CHISCO PLAZA • LEKKI', accent: '#dc2626', isVi: false },
+      { z: 8060, x: 134, w: 24, h: 24, d: 44, name: 'SUPERMART / CHISCO PLAZA • LEKKI', accent: '#dc2626', isVi: false },
       { z: 8820, x: 134, w: 24, h: 28, d: 40, name: 'CHEVRON HQ • CONSERVATION', accent: '#0369a1', isVi: false },
       { z: 9280, x: 140, w: 26, h: 24, d: 46, name: 'AJAH JUBILEE TERMINAL PLAZA', accent: '#15803d', isVi: false },
     ];
@@ -9881,7 +9881,7 @@ export class ThreeDrivingEngine {
       }
     });
 
-    // 🏬 JAKANDE BIG BROWN SHOPRITE MALL (Circle Mall) on East (+X) side OPPOSITE Jakande Bus Stop (z = 8540)
+    // 🏬 JAKANDE BIG BROWN SHOPMAX MALL (Circle Mall) on East (+X) side OPPOSITE Jakande Bus Stop (z = 8540)
     {
       const jMall = new THREE.Group();
       jMall.position.set(0, 0, 8540);
@@ -9919,7 +9919,7 @@ export class ThreeDrivingEngine {
       });
 
       const jSignTex = createSignboardTexture(
-        'SHOPRITE • JAKANDE CIRCLE MALL',
+        'SHOPMAX • JAKANDE CIRCLE MALL',
         'BROWN MEGA-MALL OPPOSITE JAKANDE BUS STOP • SUPERSTORE & CINEMA',
         '#b91c1c'
       );
@@ -10171,7 +10171,7 @@ export class ThreeDrivingEngine {
     // 4. Additional West-Side Real Lagos Island Business Towers & Malls
     const westIslandLandmarks = [
       { z: 6310, x: 47, w: 20, h: 48, d: 38, name: 'MEGA PLAZA & SILVERBIRD GALLERIA • VI', accent: '#7c3aed', isVi: true },
-      { z: 6395, x: 46, w: 20, h: 74, d: 32, name: 'ZENITH HEIGHTS & SAKA TINUBU TOWER • VI', accent: '#dc2626', isVi: true },
+      { z: 6395, x: 46, w: 20, h: 74, d: 32, name: 'CREST HEIGHTS & SAKA TINUBU TOWER • VI', accent: '#dc2626', isVi: true },
       { z: 6820, x: 46, w: 20, h: 78, d: 36, name: 'EKO PEARL TOWERS • VICTORIA ISLAND', accent: '#0284c7', isVi: true },
       { z: 7120, x: 46, w: 22, h: 56, d: 42, name: 'ORIENTAL HOTEL & GRAND BALLROOM • VI', accent: '#d97706', isVi: true },
       { z: 7250, x: 46, w: 24, h: 34, d: 48, name: 'ADMIRALTY PLAZA & GALLERY • LEKKI', accent: '#b91c1c', isVi: true },
@@ -11215,8 +11215,8 @@ export class ThreeDrivingEngine {
     });
     this.addStreetLampFixture(tmb, 102.0, 0.03, 9446, 0, 102.0, 9420, true, { x: 102.0, y: 10.0, z: 9420 });
 
-    // 🛍️🏦 SHOPRITE SUPERSTORE & ACCESS BANK SKYSCRAPER RIGHT AFTER LEKKI TOLL GATE (z = 7660 & 7760, West -X side!)
-    this.setupPostTollShopriteAndAccessTower(tmb);
+    // 🛍️🏦 SHOPMAX SUPERSTORE & APEX BANK SKYSCRAPER RIGHT AFTER LEKKI TOLL GATE (z = 7660 & 7760, West -X side!)
+    this.setupPostTollShopMaxAndAccessTower(tmb);
 
     // 🏭 BANGOTE REFINERY & PETROCHEMICAL COMPLEX (Epe Industrial Corridor z = 11135..11385)
     this.setupBangoteRefineryEpe(tmb);
@@ -12019,10 +12019,10 @@ export class ThreeDrivingEngine {
   }
 
   /**
-   * 🛍️🏦 Builds Shoprite Superstore (z = 7660) & Access Bank Skyscraper (z = 7760)
+   * 🛍️🏦 Builds ShopMax Superstore (z = 7660) & Apex Bank Skyscraper (z = 7760)
    * on the driver's right-hand side (-X West) immediately past Lekki Phase 1 Toll Plaza (7350m).
    */
-  private setupPostTollShopriteAndAccessTower(parentGroup: THREE.Group) {
+  private setupPostTollShopMaxAndAccessTower(parentGroup: THREE.Group) {
     const complex = new THREE.Group();
     const apronMat = new THREE.MeshStandardMaterial({ color: 0x1e293b, roughness: 0.84, metalness: 0.08 });
     const concreteMat = new THREE.MeshStandardMaterial({ color: 0x94a3b8, roughness: 0.82, metalness: 0.1 });
@@ -12030,7 +12030,7 @@ export class ThreeDrivingEngine {
     const glassMat = new THREE.MeshStandardMaterial({ color: 0x0ea5e9, roughness: 0.08, metalness: 0.42 });
     const stripeMat = new THREE.MeshBasicMaterial({ color: 0xf8fafc, polygonOffset: true, polygonOffsetFactor: -2 });
 
-    // --- 1. SHOPRITE SUPERSTORE (z = 7660, x = 26..66 West) ---
+    // --- 1. SHOPMAX SUPERSTORE (z = 7660, x = 26..66 West) ---
     const shopriteGroup = new THREE.Group();
     shopriteGroup.position.set(0, 0, 7660);
 
@@ -12058,7 +12058,7 @@ export class ThreeDrivingEngine {
     shopEntranceGlass.position.set(47.6, 2.0, 0);
 
     const shopMainSignTex = createSignboardTexture(
-      'SHOPRITE • LEKKI SUPERSTORE',
+      'SHOPMAX • LEKKI SUPERSTORE',
       'GROCERIES • BAKERY • ELECTRONICS • AMPLE CAR PARK',
       '#dc2626'
     );
@@ -12105,7 +12105,7 @@ export class ThreeDrivingEngine {
     );
     shopPylonBox.position.set(51.6, 11.4, -28);
 
-    // Parking bay stall stripes on Shoprite apron
+    // Parking bay stall stripes on ShopMax apron
     const bayStripeGeo = new THREE.PlaneGeometry(4.2, 0.16);
     const bayInst = new THREE.InstancedMesh(bayStripeGeo, stripeMat, 14);
     const bDummy = new THREE.Object3D();
@@ -12135,7 +12135,7 @@ export class ThreeDrivingEngine {
     this.addStreetLampFixture(shopriteGroup, 64.2, 0.03, 18, -1, 58.5, 18, true, { x: 58.5, y: 10.0, z: 7678 });
     complex.add(shopriteGroup);
 
-    // --- 2. ACCESS BANK SKYSCRAPER (z = 7760, x = 22..66 West, 68.5m Tall) ---
+    // --- 2. APEX BANK SKYSCRAPER (z = 7760, x = 22..66 West, 68.5m Tall) ---
     const accessGroup = new THREE.Group();
     accessGroup.position.set(0, 0, 7760);
 
@@ -12148,8 +12148,8 @@ export class ThreeDrivingEngine {
     const accPodium = new THREE.Mesh(new THREE.BoxGeometry(24.0, 11.0, 46.0), accPodiumMat);
     accPodium.position.set(36.5, 5.5, 0);
 
-    const accTowerTex = createBuildingFacadeTexture('ACCESS BANK PLC • LEKKI TOWER', '#ea580c');
-    const accTowerEmTex = createBuildingNightEmissiveTexture('ACCESS BANK PLC • LEKKI TOWER', '#ea580c');
+    const accTowerTex = createBuildingFacadeTexture('APEX BANK PLC • LEKKI TOWER', '#ea580c');
+    const accTowerEmTex = createBuildingNightEmissiveTexture('APEX BANK PLC • LEKKI TOWER', '#ea580c');
     const accTowerMat = this.registerNightBuildingMat(
       new THREE.MeshStandardMaterial({
         map: accTowerTex,
@@ -12207,7 +12207,7 @@ export class ThreeDrivingEngine {
     });
 
     const accSignTex = createSignboardTexture(
-      'ACCESS BANK PLC • CORPORATE TOWER',
+      'APEX BANK PLC • CORPORATE TOWER',
       'PERSONAL • PRIVATE • BUSINESS BANKING • 24/7 ATM GALLERY',
       '#ea580c'
     );
@@ -14300,7 +14300,7 @@ export class ThreeDrivingEngine {
 
     [[-66.5, 0, 28], [66.5, 0, 28], [-66.5, 0, -15], [66.5, 0, -15]].forEach(([x, , z], idx) => {
       const h = [26, 32, 22, 28][idx];
-      const title = ['IKEJA CITY MALL', 'ACCESS BANK TOWER', 'MINISTERIAL QUARTERS', 'GTB PLAZA'][idx];
+      const title = ['IKEJA CITY MALL', 'APEX BANK TOWER', 'MINISTERIAL QUARTERS', 'GTB PLAZA'][idx];
       const accent = ['#1e40af', '#dc2626', '#065f46', '#b45309'][idx];
       const bTex = createBuildingFacadeTexture(title, accent);
       const bEmTex = createBuildingNightEmissiveTexture(title, accent);
@@ -16221,11 +16221,11 @@ export class ThreeDrivingEngine {
     this.gasAttendants = [];
     this.gasStationPylons = [];
     const BRAND_COLORS: Record<string, { color: number; accentHex: string }> = {
-      CONOIL: { color: 0x16a34a, accentHex: '#16a34a' },
+      KONOIL: { color: 0x16a34a, accentHex: '#16a34a' },
       TOTAL: { color: 0xdc2626, accentHex: '#dc2626' },
-      OANDO: { color: 0x0284c7, accentHex: '#0284c7' },
-      NNPC: { color: 0x15803d, accentHex: '#15803d' },
-      ARDOVA: { color: 0x7c3aed, accentHex: '#7c3aed' },
+      ORANDO: { color: 0x0284c7, accentHex: '#0284c7' },
+      NPMC: { color: 0x15803d, accentHex: '#15803d' },
+      ARNOVA: { color: 0x7c3aed, accentHex: '#7c3aed' },
       MRS: { color: 0xea580c, accentHex: '#ea580c' },
       MOBIL: { color: 0x2563eb, accentHex: '#2563eb' },
       ETERNA: { color: 0x0d9488, accentHex: '#0d9488' },
@@ -19091,7 +19091,7 @@ export class ThreeDrivingEngine {
   }
 
   /**
-   * 🏛️ Builds the Walk-In Commercial Bank Branch (Eko Zenith Bank) at z = 950m
+   * 🏛️ Builds the Walk-In Commercial Bank Branch (Eko Crest Bank) at z = 950m
    * Featuring a dedicated Danfo customer parking apron, 24/7 outdoor ATM gallery,
    * armed MOPOL security guard, grand double glass entrance, and a FULL WALK-IN BANKING HALL
    * with brass queue stanchions, waiting queue of 3D customers, digital LED queue display board,
@@ -19127,7 +19127,7 @@ export class ThreeDrivingEngine {
     const branches = [
       {
         id: 'bank-branch-ikeja',
-        name: 'Eko Zenith Commercial Bank (Ikeja)',
+        name: 'Eko Crest Commercial Bank (Ikeja)',
         branch: 'Ikeja Commercial Branch',
         bankX: 47.5, // Car park x = 14.0..39.7, Building x = 39.7..55.3
         bankZ: 950,
@@ -19135,7 +19135,7 @@ export class ThreeDrivingEngine {
       },
       {
         id: 'bank-branch-vi',
-        name: 'Eko Zenith Commercial Bank (Victoria Island)',
+        name: 'Eko Crest Commercial Bank (Victoria Island)',
         branch: 'Victoria Island Branch',
         bankX: 132.5, // Car park x = 110.0..124.7, Building x = 124.7..140.3
         bankZ: 6420,
@@ -19217,7 +19217,7 @@ export class ThreeDrivingEngine {
       const mainSignMesh = new THREE.Mesh(
         new THREE.BoxGeometry(0.4, 1.8, 13.8),
         new THREE.MeshStandardMaterial({
-          map: createBankCorporateTexture('EKO ZENITH BANK', `${cfg.branch.toUpperCase()} • CAR PARK`),
+          map: createBankCorporateTexture('EKO CREST BANK', `${cfg.branch.toUpperCase()} • CAR PARK`),
           roughness: 0.3,
         })
       );
@@ -19744,7 +19744,7 @@ export class ThreeDrivingEngine {
         junctionName: 'Ikeja Along Bus Stop',
         z: 720,
         x: 26.8, // Raised East sidewalk cleanly outside the 48m highway
-        umbrellaColor: 0x16a34a, // OPay Green
+        umbrellaColor: 0x16a34a, // KwikPay Green
         fringeColor: 0xf8fafc, // White
         themeHex: '#16a34a',
         isSimHub: false,
@@ -20036,10 +20036,10 @@ export class ThreeDrivingEngine {
   }
 
   /**
-   * 🚔 Builds the NIGERIA POLICE FORCE & LASTMA JOINT ENFORCEMENT COMMAND COMPOUND!
+   * 🚔 Builds the NIGERIA POLICE FORCE & LASTWA JOINT ENFORCEMENT COMMAND COMPOUND!
    * Located at z = 620m on the Left (+X) side of the expressway, shifted back with front visitor car park.
    */
-  private setupPoliceLastmaCompound() {
+  private setupPoliceLastwaCompound() {
     const compoundZ = 620;
     const compoundX = 46.0;
     const group = new THREE.Group();
@@ -20103,7 +20103,7 @@ export class ThreeDrivingEngine {
     group.add(archBeam);
 
     // Archway Master Signboard (Facing Expressway, illuminated at night)
-    const signTex = createPoliceLastmaSignTexture();
+    const signTex = createPoliceLastwaSignTexture();
     const archSign = new THREE.Mesh(
       new THREE.BoxGeometry(0.2, 2.2, 16.5),
       this.registerNightBuildingMat(
@@ -20128,14 +20128,14 @@ export class ThreeDrivingEngine {
     barrierArm.position.set(-9.8, 0.85, -5.2);
     group.add(barrierPost, barrierArm);
 
-    // 4. Two-Wing Joint Command Station Building (Left wing Police, Right wing LASTMA, lit at night)
+    // 4. Two-Wing Joint Command Station Building (Left wing Police, Right wing LASTWA, lit at night)
     const bldgWidth = 8.5;
     const bldgLength = 32;
     const bldgHeight = 6.2;
     const bldgX = 5.8;
 
-    const hqFacadeTex = createBuildingFacadeTexture('NPF & LASTMA ZONE 2 COMMAND', '#1e3a8a');
-    const hqEmissiveTex = createBuildingNightEmissiveTexture('NPF & LASTMA ZONE 2 COMMAND', '#1e3a8a');
+    const hqFacadeTex = createBuildingFacadeTexture('NPF & LASTWA ZONE 2 COMMAND', '#1e3a8a');
+    const hqEmissiveTex = createBuildingNightEmissiveTexture('NPF & LASTWA ZONE 2 COMMAND', '#1e3a8a');
     const stationBldg = new THREE.Mesh(
       new THREE.BoxGeometry(bldgWidth, bldgHeight, bldgLength),
       this.registerNightBuildingMat(
@@ -20172,8 +20172,8 @@ export class ThreeDrivingEngine {
     policeBanner.position.set(bldgX - bldgWidth / 2 - 0.12, 4.8, -8);
     group.add(policeBanner);
 
-    // Right Wing (LASTMA) Fascia Banner (Wine with Night Emissive)
-    const lastmaBanner = new THREE.Mesh(
+    // Right Wing (LASTWA) Fascia Banner (Wine with Night Emissive)
+    const lastwaBanner = new THREE.Mesh(
       new THREE.BoxGeometry(0.2, 1.2, 14),
       this.registerNightBuildingMat(
         new THREE.MeshStandardMaterial({ color: 0x881337, emissive: 0xe11d48, roughness: 0.4 }),
@@ -20181,8 +20181,8 @@ export class ThreeDrivingEngine {
         1.4
       )
     );
-    lastmaBanner.position.set(bldgX - bldgWidth / 2 - 0.12, 4.8, 8);
-    group.add(lastmaBanner);
+    lastwaBanner.position.set(bldgX - bldgWidth / 2 - 0.12, 4.8, 8);
+    group.add(lastwaBanner);
 
     [-16, 16].forEach((lz) => {
       this.addStreetLampFixture(group, -8.8, 0.03, lz, 1, -2.5, lz, true, {
@@ -20215,8 +20215,8 @@ export class ThreeDrivingEngine {
     group.add(desk);
 
     // 5. OFFICERS:
-    // (a) LASTMA Marshal Balogun (Authentic Cream shirt with Wine accents & Wine trousers)
-    const lastmaOfficer = buildStylizedHuman({
+    // (a) LASTWA Marshal Balogun (Authentic Cream shirt with Wine accents & Wine trousers)
+    const lastwaOfficer = buildStylizedHuman({
       topColor: 0xfef08a,
       accentColor: 0x881337,
       pantsColor: 0x881337,
@@ -20225,9 +20225,9 @@ export class ThreeDrivingEngine {
       skinColor: 0x4a2c18,
       lightweight: true,
     });
-    lastmaOfficer.position.set(bldgX - 0.4, 0.03, 1.2);
-    lastmaOfficer.rotation.y = -Math.PI / 2;
-    group.add(lastmaOfficer);
+    lastwaOfficer.position.set(bldgX - 0.4, 0.03, 1.2);
+    lastwaOfficer.rotation.y = -Math.PI / 2;
+    group.add(lastwaOfficer);
 
     // (b) Police Officer Adebayo (Navy/Black uniform with beret)
     const policeOfficer = buildStylizedHuman({
@@ -20271,11 +20271,11 @@ export class ThreeDrivingEngine {
     policeTruck2.rotation.y = Math.PI / 2;
     group.add(policeTruck2);
 
-    // (c) LASTMA Heavy Tow Truck
-    const lastmaTowTruck = this.createLastmaTowTruck();
-    lastmaTowTruck.position.set(-3.2, 0.08, 18);
-    lastmaTowTruck.rotation.y = -Math.PI / 2;
-    group.add(lastmaTowTruck);
+    // (c) LASTWA Heavy Tow Truck
+    const lastwaTowTruck = this.createLastwaTowTruck();
+    lastwaTowTruck.position.set(-3.2, 0.08, 18);
+    lastwaTowTruck.rotation.y = -Math.PI / 2;
+    group.add(lastwaTowTruck);
 
     // (d) Impounded Vehicles Bay (Chalk marked impounded civilian cars)
     const impoundedBus = this.createProceduralDanfo(0xfacc15, 'IMPOUNDED: ONE-WAY');
@@ -20302,9 +20302,9 @@ export class ThreeDrivingEngine {
       new THREE.Vector3(compoundX + bldgX + bldgWidth / 2 + 1.0, 7.0, compoundZ + 8)
     );
 
-    this.policeLastmaCompoundZone = {
-      id: 'police-lastma-zone2',
-      name: 'Joint Police & LASTMA Enforcement Command (Zone 2)',
+    this.policeLastwaCompoundZone = {
+      id: 'police-lastwa-zone2',
+      name: 'Joint Police & LASTWA Enforcement Command (Zone 2)',
       box: zoneBox,
       officeBox,
       compoundX,
@@ -20961,7 +20961,7 @@ export class ThreeDrivingEngine {
         fCtx.fillStyle = '#0d0f13';
         fCtx.fillRect(0, 0, 2048, 320);
         const tenants: Array<{ text: string; bg: string; fg: string; x: number; w: number }> = [
-          { text: 'SHOPRITE U-SAVE', bg: '#e2e8f0', fg: '#b91c1c', x: 34, w: 230 },
+          { text: 'SHOPMAX U-SAVE', bg: '#e2e8f0', fg: '#b91c1c', x: 34, w: 230 },
           { text: 'GENESIS CINEMAS', bg: '#111827', fg: '#ef4444', x: 286, w: 250 },
           { text: 'MINISO', bg: '#dc2626', fg: '#ffffff', x: 558, w: 120 },
           { text: 'PEP', bg: '#0284c7', fg: '#fde047', x: 702, w: 140 },
@@ -26597,8 +26597,8 @@ export class ThreeDrivingEngine {
     return police;
   }
 
-  // 6b. LASTMA PURSUIT INTERCEPTOR PICKUP TRUCK (BIG CREAM & WINE CREW-CAB TRUCK WITH ROOF SIREN LIGHTBAR)
-  private createLastmaPursuitCar(): THREE.Group {
+  // 6b. LASTWA PURSUIT INTERCEPTOR PICKUP TRUCK (BIG CREAM & WINE CREW-CAB TRUCK WITH ROOF SIREN LIGHTBAR)
+  private createLastwaPursuitCar(): THREE.Group {
     const truck = new THREE.Group();
     const creamMat = new THREE.MeshStandardMaterial({ color: 0xfef3c7, roughness: 0.24, metalness: 0.18 });
     const wineMat = new THREE.MeshStandardMaterial({ color: 0x881337, roughness: 0.28, metalness: 0.28 });
@@ -26803,17 +26803,17 @@ export class ThreeDrivingEngine {
     return { x: clampedX, clamped: Math.abs(clampedX - x) > 0.01 };
   }
 
-  public getLastmaPursuitDistance(): number {
-    if (!this.lastmaPursuitActive || !this.busRoot) return 9999;
+  public getLastwaPursuitDistance(): number {
+    if (!this.lastwaPursuitActive || !this.busRoot) return 9999;
     return Math.hypot(
-      this.busRoot.position.x - this.lastmaPursuitPosX,
-      this.busRoot.position.z - this.lastmaPursuitPosZ
+      this.busRoot.position.x - this.lastwaPursuitPosX,
+      this.busRoot.position.z - this.lastwaPursuitPosZ
     );
   }
 
-  public setLastmaChaseActive(active: boolean) {
+  public setLastwaChaseActive(active: boolean) {
     const next = Boolean(active);
-    if (next && !this.lastmaPursuitActive && this.busRoot) {
+    if (next && !this.lastwaPursuitActive && this.busRoot) {
       const bx = Number.isFinite(this.busRoot.position.x) ? this.busRoot.position.x : -7.0;
       const bz = Number.isFinite(this.busRoot.position.z) ? this.busRoot.position.z : 0;
       const by = Number.isFinite(this.busRoot.position.y) ? this.busRoot.position.y - 0.85 : 0;
@@ -26821,14 +26821,14 @@ export class ThreeDrivingEngine {
       const rawSpawnX = bx - Math.sin(this.busHeadingYaw) * 17.5;
       const rawSpawnZ = bz - Math.cos(this.busHeadingYaw) * 17.5;
       const clampedSpawn = this.clampToPursuitCorridor(rawSpawnX, rawSpawnZ, bx, by);
-      this.lastmaPursuitPosX = clampedSpawn.x;
-      this.lastmaPursuitPosZ = rawSpawnZ;
-      this.lastmaPursuitYaw = this.busHeadingYaw;
-      this.lastmaPursuitSpeedMps = Math.max(8.0, Math.min(25.0, this.getPhysicalSpeedKmH() / 3.6));
+      this.lastwaPursuitPosX = clampedSpawn.x;
+      this.lastwaPursuitPosZ = rawSpawnZ;
+      this.lastwaPursuitYaw = this.busHeadingYaw;
+      this.lastwaPursuitSpeedMps = Math.max(8.0, Math.min(25.0, this.getPhysicalSpeedKmH() / 3.6));
     }
-    this.lastmaPursuitActive = next;
-    if (this.lastmaPursuitCar) {
-      this.lastmaPursuitCar.visible = next;
+    this.lastwaPursuitActive = next;
+    if (this.lastwaPursuitCar) {
+      this.lastwaPursuitCar.visible = next;
     }
   }
 
@@ -26837,8 +26837,8 @@ export class ThreeDrivingEngine {
     return this.createProceduralLuxuryCar(colorHex);
   }
 
-  // 7b. LASTMA HEAVY-DUTY TOW TRUCK (WINE & CREAM WITH REAR TOW CRANE BOOM)
-  public createLastmaTowTruck(): THREE.Group {
+  // 7b. LASTWA HEAVY-DUTY TOW TRUCK (WINE & CREAM WITH REAR TOW CRANE BOOM)
+  public createLastwaTowTruck(): THREE.Group {
     const truck = new THREE.Group();
     const wineMat = new THREE.MeshStandardMaterial({ color: 0x881337, roughness: 0.28, metalness: 0.28 });
     const creamMat = new THREE.MeshStandardMaterial({ color: 0xfef08a, roughness: 0.4 });
@@ -26859,7 +26859,7 @@ export class ThreeDrivingEngine {
     chassis.position.set(0, tireR + 0.25, 0);
     truck.add(chassis);
 
-    // Front Cab (LASTMA Wine color) + Chrome Grille + Headlights + Side Mirrors
+    // Front Cab (LASTWA Wine color) + Chrome Grille + Headlights + Side Mirrors
     const cab = new THREE.Mesh(new THREE.BoxGeometry(truckW, 1.45, 2.4), wineMat);
     cab.position.set(0, tireR + 1.05, 1.9);
     const grille = new THREE.Mesh(new THREE.BoxGeometry(1.4, 0.45, 0.08), chromeMat);
@@ -26877,7 +26877,7 @@ export class ThreeDrivingEngine {
       truck.add(m);
     });
 
-    // Cream Side Stripes on Cab Doors ("LASTMA TOW UNIT")
+    // Cream Side Stripes on Cab Doors ("LASTWA TOW UNIT")
     [-truckW / 2 - 0.01, truckW / 2 + 0.01].forEach((sx) => {
       const stripe = new THREE.Mesh(new THREE.BoxGeometry(0.02, 0.32, 2.2), creamMat);
       stripe.position.set(sx, tireR + 1.05, 1.9);
@@ -27085,11 +27085,11 @@ export class ThreeDrivingEngine {
     return bus;
   }
 
-  // 9. HEAVY 18-WHEELER ARTICULATED CONTAINER TRAILER (APAPA FREIGHT / DANGOTE HAULAGE)
+  // 9. HEAVY 18-WHEELER ARTICULATED CONTAINER TRAILER (APAPA FREIGHT / BANGOTE HAULAGE)
   public createProceduralEighteenWheeler(
     cabColorHex: number = 0xb91c1c,
     containerColorHex: number = 0xe2e8f0,
-    haulLabel: string = 'DANGOTE LOGISTICS • LAGOS'
+    haulLabel: string = 'BANGOTE LOGISTICS • LAGOS'
   ): THREE.Group {
     const rig = new THREE.Group();
     const cabMat = new THREE.MeshStandardMaterial({ color: cabColorHex, roughness: 0.35, metalness: 0.4 });
@@ -27799,7 +27799,7 @@ export class ThreeDrivingEngine {
       { type: 'DANFO', lane: 127.5, z: 6210, speed: 13.5, dir: 1, name: 'Obalende-TBS Loop Danfo', slogan: 'CMS / TBS / VI', isMarinaTraffic: true },
       { type: 'SUV', lane: 151.0, z: 6260, speed: 17.0, dir: -1, color: 0x1e3a8a, name: 'Onikan Range Rover', isMarinaTraffic: true },
       { type: 'DANFO', lane: 158.5, z: 6040, speed: 13.8, dir: -1, name: 'CMS-Adeniji Return Danfo', slogan: 'ADENIJI / OSHODI', isMarinaTraffic: true },
-      { type: 'LUXURY_CAR', lane: 151.0, z: 5790, speed: 16.8, dir: -1, color: 0x991b1b, name: 'Marina UBA Executive Car', isMarinaTraffic: true },
+      { type: 'LUXURY_CAR', lane: 151.0, z: 5790, speed: 16.8, dir: -1, color: 0x991b1b, name: 'Marina UAB Executive Car', isMarinaTraffic: true },
     ];
     marinaEastFleet.forEach((mv) => {
       trafficFleetConfig.push(mv);
@@ -28889,9 +28889,9 @@ export class ThreeDrivingEngine {
       (cp.lightBarL.material as THREE.MeshBasicMaterial).color.setHex(strobeOn ? 0x3b82f6 : 0x1e293b);
       (cp.lightBarR.material as THREE.MeshBasicMaterial).color.setHex(strobeOn ? 0x1e293b : 0xef4444);
     }
-    if (this.lastmaPursuitActive && this.lastmaPursuitCar) {
-      const lbL = this.lastmaPursuitCar.userData?.lightBarL as THREE.Mesh | undefined;
-      const lbR = this.lastmaPursuitCar.userData?.lightBarR as THREE.Mesh | undefined;
+    if (this.lastwaPursuitActive && this.lastwaPursuitCar) {
+      const lbL = this.lastwaPursuitCar.userData?.lightBarL as THREE.Mesh | undefined;
+      const lbR = this.lastwaPursuitCar.userData?.lightBarR as THREE.Mesh | undefined;
       if (lbL) (lbL.material as THREE.MeshBasicMaterial).color.setHex(strobeOn ? 0x3b82f6 : 0x1e3a8a);
       if (lbR) (lbR.material as THREE.MeshBasicMaterial).color.setHex(strobeOn ? 0x7f1d1d : 0xef4444);
     }
@@ -29002,33 +29002,33 @@ export class ThreeDrivingEngine {
     this.busRoot.position.z = safeZ;
     this.busRoot.position.y = 0.85 + slopeRide.rideGroundY + this.speedBumpBounce;
 
-    // 2b. Realistic Forward-Kinematics LASTMA Pursuit (steers along heading, respects bridges & never blocks front)
-    if (this.lastmaPursuitActive && this.lastmaPursuitCar) {
-      this.lastmaPursuitCar.visible = true;
-      if (!Number.isFinite(this.lastmaPursuitPosX) || !Number.isFinite(this.lastmaPursuitPosZ)) {
+    // 2b. Realistic Forward-Kinematics LASTWA Pursuit (steers along heading, respects bridges & never blocks front)
+    if (this.lastwaPursuitActive && this.lastwaPursuitCar) {
+      this.lastwaPursuitCar.visible = true;
+      if (!Number.isFinite(this.lastwaPursuitPosX) || !Number.isFinite(this.lastwaPursuitPosZ)) {
         const initX = safeX - Math.sin(this.busHeadingYaw) * 16.0;
         const initZ = safeZ - Math.cos(this.busHeadingYaw) * 16.0;
-        this.lastmaPursuitPosX = this.clampToPursuitCorridor(initX, initZ, safeX, groundOffsetY).x;
-        this.lastmaPursuitPosZ = initZ;
-        this.lastmaPursuitYaw = this.busHeadingYaw;
+        this.lastwaPursuitPosX = this.clampToPursuitCorridor(initX, initZ, safeX, groundOffsetY).x;
+        this.lastwaPursuitPosZ = initZ;
+        this.lastwaPursuitYaw = this.busHeadingYaw;
       }
 
-      const dx = safeX - this.lastmaPursuitPosX;
-      const dz = safeZ - this.lastmaPursuitPosZ;
+      const dx = safeX - this.lastwaPursuitPosX;
+      const dz = safeZ - this.lastwaPursuitPosZ;
       const pursuitDist = Math.hypot(dx, dz);
 
       // Chase toward player from ANY compass direction; if very close (< 6.5m), align with road instead of orbiting
       const desiredYaw = pursuitDist > 6.5 ? Math.atan2(dx, dz) : this.busHeadingYaw;
       const twoPi = Math.PI * 2;
-      const yawDiff = (((desiredYaw - this.lastmaPursuitYaw + Math.PI) % twoPi + twoPi) % twoPi) - Math.PI;
+      const yawDiff = (((desiredYaw - this.lastwaPursuitYaw + Math.PI) % twoPi + twoPi) % twoPi) - Math.PI;
       const maxTurnRate = 2.35; // rad/s realistic car steering lock
       const maxTurnStep = maxTurnRate * Math.min(0.05, dt);
-      this.lastmaPursuitYaw =
-        (((this.lastmaPursuitYaw + THREE.MathUtils.clamp(yawDiff, -maxTurnStep, maxTurnStep) + Math.PI) % twoPi + twoPi) % twoPi) -
+      this.lastwaPursuitYaw =
+        (((this.lastwaPursuitYaw + THREE.MathUtils.clamp(yawDiff, -maxTurnStep, maxTurnStep) + Math.PI) % twoPi + twoPi) % twoPi) -
         Math.PI;
 
       // Speed control: pursue briskly (~98 km/h top cap), NEVER pass or block player's front bumper
-      let targetSpeedMps = 27.2; // ~98 km/h max LASTMA pursuit speed (fast cars & tuned buses can outrun!)
+      let targetSpeedMps = 27.2; // ~98 km/h max LASTWA pursuit speed (fast cars & tuned buses can outrun!)
       if (pursuitDist < 7.2) {
         // Hold safe trailing distance behind player — never overtake or front-block
         targetSpeedMps = Math.max(0, speedMps - 4.5);
@@ -29037,44 +29037,44 @@ export class ThreeDrivingEngine {
       } else {
         targetSpeedMps = Math.min(27.8, Math.max(16.0, speedMps + 4.0));
       }
-      this.lastmaPursuitSpeedMps = THREE.MathUtils.lerp(
-        this.lastmaPursuitSpeedMps,
+      this.lastwaPursuitSpeedMps = THREE.MathUtils.lerp(
+        this.lastwaPursuitSpeedMps,
         targetSpeedMps,
         expAlpha(3.4)
       );
 
       // Integrate strictly along vehicle forward nose vector (zero sideways crabbing!)
-      const moveStep = this.lastmaPursuitSpeedMps * Math.min(0.05, dt);
-      const rawNextX = this.lastmaPursuitPosX + Math.sin(this.lastmaPursuitYaw) * moveStep;
-      const nextZ = this.lastmaPursuitPosZ + Math.cos(this.lastmaPursuitYaw) * moveStep;
+      const moveStep = this.lastwaPursuitSpeedMps * Math.min(0.05, dt);
+      const rawNextX = this.lastwaPursuitPosX + Math.sin(this.lastwaPursuitYaw) * moveStep;
+      const nextZ = this.lastwaPursuitPosZ + Math.cos(this.lastwaPursuitYaw) * moveStep;
       const corridorCheck = this.clampToPursuitCorridor(rawNextX, nextZ, safeX, groundOffsetY);
-      this.lastmaPursuitPosX = corridorCheck.x;
-      this.lastmaPursuitPosZ = nextZ;
+      this.lastwaPursuitPosX = corridorCheck.x;
+      this.lastwaPursuitPosZ = nextZ;
 
       if (corridorCheck.clamped) {
         // Nudge car heading parallel to guardrail/bridge curb rather than sliding sideways
-        const roadAxisYaw = Math.cos(this.lastmaPursuitYaw) >= 0 ? 0 : Math.PI;
-        const axisDiff = (((roadAxisYaw - this.lastmaPursuitYaw + Math.PI) % twoPi + twoPi) % twoPi) - Math.PI;
-        this.lastmaPursuitYaw += axisDiff * 0.35;
+        const roadAxisYaw = Math.cos(this.lastwaPursuitYaw) >= 0 ? 0 : Math.PI;
+        const axisDiff = (((roadAxisYaw - this.lastwaPursuitYaw + Math.PI) % twoPi + twoPi) % twoPi) - Math.PI;
+        this.lastwaPursuitYaw += axisDiff * 0.35;
       }
 
       const pGroundY = this.getSurfaceHeightAt(
-        this.lastmaPursuitPosX,
-        this.lastmaPursuitPosZ,
+        this.lastwaPursuitPosX,
+        this.lastwaPursuitPosZ,
         groundOffsetY
       );
-      this.lastmaPursuitCar.position.set(
-        this.lastmaPursuitPosX,
+      this.lastwaPursuitCar.position.set(
+        this.lastwaPursuitPosX,
         Number.isFinite(pGroundY) ? pGroundY : groundOffsetY,
-        this.lastmaPursuitPosZ
+        this.lastwaPursuitPosZ
       );
-      this.lastmaPursuitCar.rotation.set(0, this.lastmaPursuitYaw, 0);
-      this.lastmaPursuitWheelRad =
-        (this.lastmaPursuitWheelRad + Math.max(0.5, this.lastmaPursuitSpeedMps) * dt * 2.6) % (Math.PI * 200);
-      const pWheels = this.lastmaPursuitCar.userData?.wheels as THREE.Group[] | undefined;
+      this.lastwaPursuitCar.rotation.set(0, this.lastwaPursuitYaw, 0);
+      this.lastwaPursuitWheelRad =
+        (this.lastwaPursuitWheelRad + Math.max(0.5, this.lastwaPursuitSpeedMps) * dt * 2.6) % (Math.PI * 200);
+      const pWheels = this.lastwaPursuitCar.userData?.wheels as THREE.Group[] | undefined;
       if (pWheels) {
         for (let i = 0; i < pWheels.length; i++) {
-          pWheels[i].rotation.x = this.lastmaPursuitWheelRad;
+          pWheels[i].rotation.x = this.lastwaPursuitWheelRad;
         }
       }
     }
@@ -29833,9 +29833,9 @@ export class ThreeDrivingEngine {
           }
         }
 
-        // Zone 2 Police & LASTMA station building & wall collision (porch & reception doorway z=617..623 remain open)
-        if (this.policeLastmaCompoundZone) {
-          const cz = this.policeLastmaCompoundZone.compoundZ;
+        // Zone 2 Police & LASTWA station building & wall collision (porch & reception doorway z=617..623 remain open)
+        if (this.policeLastwaCompoundZone) {
+          const cz = this.policeLastwaCompoundZone.compoundZ;
           if (this.driverWalkPos.x > 30.0 && this.driverWalkPos.z >= cz - 31.5 && this.driverWalkPos.z <= cz + 31.5) {
             this.driverWalkPos.z = Math.max(cz - 30.2, Math.min(cz + 30.2, this.driverWalkPos.z));
             this.driverWalkPos.x = Math.min(50.2, this.driverWalkPos.x);
@@ -30682,7 +30682,7 @@ export class ThreeDrivingEngine {
                   (item.side === 'R' && Math.abs(wz - 2295) <= 26);
                 const blockedByBank = item.side === 'L' && Math.abs(wz - 950) <= 26;
                 const blockedByCustomShop = item.side === 'L' && Math.abs(wz - 1460) <= 24;
-                const blockedByPoliceLastma = item.side === 'L' && Math.abs(wz - 620) <= 33;
+                const blockedByPoliceLastwa = item.side === 'L' && Math.abs(wz - 620) <= 33;
                 const blockedByBridgeRamp =
                   (item.side === 'R' && Math.abs(wz - 600) <= 16) ||
                   (item.side === 'L' && wz >= 2002 && wz <= 2044);
@@ -30803,7 +30803,7 @@ export class ThreeDrivingEngine {
                   blockedByMechanic ||
                   blockedByBank ||
                   blockedByCustomShop ||
-                  blockedByPoliceLastma ||
+                  blockedByPoliceLastwa ||
                   blockedByBridgeRamp ||
                   blockedByThirdMainlandLagoon ||
                   blockedByMainlandTerminus ||
@@ -34133,7 +34133,7 @@ export class ThreeDrivingEngine {
           ctx.font = 'bold 7px sans-serif';
           ctx.textAlign = 'center';
           ctx.textBaseline = 'middle';
-          ctx.fillText('SHOPRITE', ux, uy);
+          ctx.fillText('SHOPMAX', ux, uy);
         });
 
         const abX1 = cx - (66 - mapX) * pxPerMeter;
@@ -34168,7 +34168,7 @@ export class ThreeDrivingEngine {
           ctx.font = 'bold 7px sans-serif';
           ctx.textAlign = 'center';
           ctx.textBaseline = 'middle';
-          ctx.fillText('SHOPRITE', ux, uy);
+          ctx.fillText('SHOPMAX', ux, uy);
         });
       }
     }
@@ -34790,9 +34790,9 @@ export class ThreeDrivingEngine {
     return this.roadManager.getTrafficLightSystem().getJunctions();
   }
 
-  public rerollLastmaPresence() {
+  public rerollLastwaPresence() {
     if (!this.roadManager) return;
-    this.roadManager.getTrafficLightSystem().rerollLastmaOfficers();
+    this.roadManager.getTrafficLightSystem().rerollLastwaOfficers();
   }
 
   public isOnCmsBrtExpressLane(): boolean {
@@ -35144,17 +35144,17 @@ export class ThreeDrivingEngine {
       }
     }
 
-    // 🚔 Joint Nigeria Police Force & LASTMA Compound check
+    // 🚔 Joint Nigeria Police Force & LASTWA Compound check
     let nearbyPolice: { id: string; name: string; dist: number; insideOffice: boolean } | null = null;
-    if (this.policeLastmaCompoundZone) {
-      const cX = this.policeLastmaCompoundZone.compoundX;
-      const cZ = this.policeLastmaCompoundZone.compoundZ;
+    if (this.policeLastwaCompoundZone) {
+      const cX = this.policeLastwaCompoundZone.compoundX;
+      const cZ = this.policeLastwaCompoundZone.compoundZ;
       const dist = Math.hypot(p.x - cX, p.z - cZ);
-      const isInside = this.policeLastmaCompoundZone.officeBox.containsPoint(p);
+      const isInside = this.policeLastwaCompoundZone.officeBox.containsPoint(p);
       if (dist < 32 || isInside) {
         nearbyPolice = {
-          id: this.policeLastmaCompoundZone.id,
-          name: 'LASTMA Marshal Balogun & Officer Adebayo',
+          id: this.policeLastwaCompoundZone.id,
+          name: 'LASTWA Marshal Balogun & Officer Adebayo',
           dist,
           insideOffice: isInside || dist < 12.0,
         };
@@ -39061,23 +39061,23 @@ export class ThreeDrivingEngine {
     return null;
   }
 
-  public getIntersectingPoliceLastmaCompound(): {
+  public getIntersectingPoliceLastwaCompound(): {
     id: string;
     name: string;
     insideOffice: boolean;
     isInsideCompound: boolean;
   } | null {
-    if (!this.policeLastmaCompoundZone) return null;
+    if (!this.policeLastwaCompoundZone) return null;
     const pos = this.wasSteppedDown ? this.driverWalkPos : (this.busRoot ? this.busRoot.position : null);
     if (!pos) return null;
 
-    const isInsideCompound = this.policeLastmaCompoundZone.box.containsPoint(pos);
-    const insideOffice = this.policeLastmaCompoundZone.officeBox.containsPoint(pos);
+    const isInsideCompound = this.policeLastwaCompoundZone.box.containsPoint(pos);
+    const insideOffice = this.policeLastwaCompoundZone.officeBox.containsPoint(pos);
 
     if (isInsideCompound || insideOffice) {
       return {
-        id: this.policeLastmaCompoundZone.id,
-        name: this.policeLastmaCompoundZone.name,
+        id: this.policeLastwaCompoundZone.id,
+        name: this.policeLastwaCompoundZone.name,
         insideOffice,
         isInsideCompound,
       };
@@ -39093,13 +39093,13 @@ export class ThreeDrivingEngine {
     bayZ?: number;
     headingYaw?: number;
   } {
-    if (!this.policeLastmaCompoundZone || !this.busRoot) {
+    if (!this.policeLastwaCompoundZone || !this.busRoot) {
       return { success: false, message: 'Compound not ready', fineNaira };
     }
 
     // Clear holding bay near compound center-front (free of parked patrol/tow/impound vehicles)
-    const bayX = this.policeLastmaCompoundZone.compoundX - 4.2;
-    const bayZ = this.policeLastmaCompoundZone.compoundZ + 5.0;
+    const bayX = this.policeLastwaCompoundZone.compoundX - 4.2;
+    const bayZ = this.policeLastwaCompoundZone.compoundZ + 5.0;
     const bayY = 0.85 + this.getSurfaceHeightAt(bayX, bayZ);
 
     this.busRoot.position.set(bayX, bayY, bayZ);
@@ -39119,7 +39119,7 @@ export class ThreeDrivingEngine {
     soundEngine.playSiren(true);
     return {
       success: true,
-      message: `🚨 VEHICLE IMPOUNDED: Your vehicle was towed to Zone 2 Police & LASTMA Compound for ${reason}! Fine: ₦${fineNaira.toLocaleString()}`,
+      message: `🚨 VEHICLE IMPOUNDED: Your vehicle was towed to Zone 2 Police & LASTWA Compound for ${reason}! Fine: ₦${fineNaira.toLocaleString()}`,
       fineNaira,
       bayX,
       bayZ,
@@ -39292,9 +39292,9 @@ export class ThreeDrivingEngine {
   } {
     const curZ = this.busRoot ? this.busRoot.position.z : 0;
     const gasTargets = [
-      { name: 'Conoil Express Service Bay', x: -17.5, z: 210 },
+      { name: 'KonOil Express Service Bay', x: -17.5, z: 210 },
       { name: 'Total Energies Express Plaza', x: 17.5, z: 520 },
-      { name: 'Oando Mega Petrol Station', x: 17.5, z: 1750 },
+      { name: 'Orando Mega Petrol Station', x: 17.5, z: 1750 },
     ];
     const mechTargets = [
       { name: 'Baba Suwe Mechanic Compound', x: 20.5, z: 95 },
@@ -40240,8 +40240,8 @@ export class ThreeDrivingEngine {
     }
     this.bridgeMedianLightBulbMat = null;
     this.makokoLanternMat = null;
-    this.lastmaPursuitCar = null;
-    this.lastmaPursuitActive = false;
+    this.lastwaPursuitCar = null;
+    this.lastwaPursuitActive = false;
     this.rearMirrorCanvas = null;
     this.rearMirrorCtx = null;
     this.leftMirrorCanvas = null;

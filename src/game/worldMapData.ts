@@ -349,17 +349,17 @@ export const LAGOS_MAP_ZONE_LABELS: MapZoneLabelDef[] = [
 ];
 
 export const WORLD_GAS_STATION_COORDS: Record<string, { x: number; z: number; brand: string }> = {
-  'gas-0': { x: -27.0, z: 210, brand: 'CONOIL' },
+  'gas-0': { x: -27.0, z: 210, brand: 'KONOIL' },
   'gas-1': { x: 27.0, z: 520, brand: 'TOTAL' },
-  'gas-2': { x: 27.0, z: 1750, brand: 'OANDO' },
-  'gas-3': { x: -27.0, z: 2660, brand: 'NNPC' },
-  'gas-4': { x: -27.0, z: 3980, brand: 'ARDOVA' },
+  'gas-2': { x: 27.0, z: 1750, brand: 'ORANDO' },
+  'gas-3': { x: -27.0, z: 2660, brand: 'NPMC' },
+  'gas-4': { x: -27.0, z: 3980, brand: 'ARNOVA' },
   'gas-5': { x: -27.0, z: 4910, brand: 'MRS' },
   'gas-isl-1': { x: 114.5, z: 8920, brand: 'MOBIL' },
   'gas-isl-2': { x: 61.5, z: 6680, brand: 'TOTAL' },
   'gas-isl-3': { x: 61.5, z: 7580, brand: 'ETERNA' },
-  'gas-isl-4': { x: 114.5, z: 8260, brand: 'OANDO' },
-  'gas-isl-5': { x: 61.5, z: 9080, brand: 'NNPC' },
+  'gas-isl-4': { x: 114.5, z: 8260, brand: 'ORANDO' },
+  'gas-isl-5': { x: 61.5, z: 9080, brand: 'NPMC' },
   'gas-isl-shpell': { x: 61.5, z: 9295, brand: 'SHPELL' },
 };
 
@@ -1113,8 +1113,8 @@ export function buildLagosMapPins(params?: {
     },
     {
       id: 'landmark-zenith-bank',
-      name: 'Eko Zenith Bank Corporate Hub (Mainland)',
-      shortLabel: 'Eko Zenith Bank',
+      name: 'Eko Crest Bank Corporate Hub (Mainland)',
+      shortLabel: 'Eko Crest Bank',
       district: 'Alausa / Ikeja • Mainland',
       areaGroup: 'MAINLAND',
       category: 'LANDMARK',
@@ -1127,8 +1127,8 @@ export function buildLagosMapPins(params?: {
     },
     {
       id: 'landmark-zenith-bank-vi',
-      name: 'Eko Zenith Bank Victoria Island Branch',
-      shortLabel: 'Zenith Bank VI',
+      name: 'Eko Crest Bank Victoria Island Branch',
+      shortLabel: 'Crest Bank VI',
       district: 'Adeola Odeku • Victoria Island',
       areaGroup: 'ISLAND',
       category: 'LANDMARK',
@@ -1354,8 +1354,8 @@ export function buildLagosMapPins(params?: {
     },
     {
       id: 'landmark-zenith-access-hq',
-      name: 'Zenith Heights & Access Corporate Tower',
-      shortLabel: 'Zenith & Access HQ',
+      name: 'Crest Heights & Access Corporate Tower',
+      shortLabel: 'Crest & Access HQ',
       district: 'Ajose Adeogun / VI • Island',
       areaGroup: 'ISLAND',
       category: 'LANDMARK',
@@ -1549,9 +1549,9 @@ export function buildLagosMapPins(params?: {
       landmarkTag: 'EPE',
     },
     {
-      id: 'landmark-police-lastma',
-      name: 'Zone 2 Police & LASTMA Command',
-      shortLabel: 'LASTMA / Police HQ',
+      id: 'landmark-police-lastwa',
+      name: 'Zone 2 Police & LASTWA Command',
+      shortLabel: 'LASTWA / Police HQ',
       district: 'Onikan / Ikeja Corridor • Mainland',
       areaGroup: 'MAINLAND',
       category: 'LANDMARK',
