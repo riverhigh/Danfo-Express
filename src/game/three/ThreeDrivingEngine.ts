@@ -2036,30 +2036,32 @@ export class ThreeDrivingEngine {
       if (x >= 41.0 && Math.abs(z - NAHCO_EXPORT_TERMINAL.z) <= 19) return 0.04;
       return 0.025;
     }
-    // 4b3. Computer Village Tech Plaza (Inland Kodesoh St z=1235 +X) & Swirling Back-Loop Flyover Bridge
-    {
-      const cvPts = 20;
+    // 4b3. Computer Village 5-Street Tech District (x=52..152, z=1168..1302) & Swirling Back-Loop Flyover Bridge
+    if (z >= 1164 && z <= 1304 && x >= -52.0 && x <= 60.0) {
+      const cvPts = 36;
       let bestDistSq = 9999;
       let bestY = -1;
       for (let i = 0; i <= cvPts; i++) {
         const t = i / cvPts;
         const mt = 1 - t;
-        // Starts behind Ikeja Train Station (-46, 1170), loops back & rises (-36, 1285), crosses high (10, 1270), swirls into Computer Village (52, 1235)
-        const px = mt * mt * mt * (-46) + 3 * mt * mt * t * (-36) + 3 * mt * t * t * (12) + t * t * t * (52);
-        const pz = mt * mt * mt * (1170) + 3 * mt * mt * t * (1290) + 3 * mt * t * t * (1275) + t * t * t * (1235);
+        // Starts behind Ikeja Train Station (-46, 1170), loops back & climbs (-36, 1292), crosses high (10, 1275), lands at front distributor of all 5 Computer Village streets (54, 1235)
+        const px = mt * mt * mt * -46 + 3 * mt * mt * t * -36 + 3 * mt * t * t * 12 + t * t * t * 54;
+        const pz = mt * mt * mt * 1170 + 3 * mt * mt * t * 1292 + 3 * mt * t * t * 1275 + t * t * t * 1235;
         const dSq = (x - px) * (x - px) + (z - pz) * (z - pz);
         if (dSq < bestDistSq) {
           bestDistSq = dSq;
           bestY = Math.sin(t * Math.PI) * 10.6;
         }
       }
-      if (bestDistSq <= 30.25 && bestY >= 0) {
-        return bestY;
+      if (bestDistSq <= 34.0 && bestY >= 0) {
+        const curY = typeof currentY === 'number' && Number.isFinite(currentY) ? currentY : 0;
+        if (bestY <= 1.85 || curY >= bestY - 2.6) {
+          return bestY;
+        }
       }
     }
-    if (x >= 50.0 && Math.abs(z - COMPUTER_VILLAGE_PLAZA.z) <= 34) {
-      if (x >= 79.5 && Math.abs(z - COMPUTER_VILLAGE_PLAZA.z) <= 25) return 0.04;
-      return 0.025;
+    if (x >= 50.0 && x <= 156.0 && z >= 1165 && z <= 1305) {
+      return 0.03;
     }
     // 4c. Alaba Custom Danfo & Signwriter Compound & Car Park (Y = 0.025)
     if (x >= 13.0 && x <= 53.5 && Math.abs(z - 1460) <= 22) {
@@ -2623,6 +2625,31 @@ export class ThreeDrivingEngine {
       }
       return this.getSurfaceHeightAt(x, z, this.driverWalkPos.y);
     }
+    // 6b2. Computer Village Swirling Flyover Bridge (walkable end-to-end when climbing from either end)
+    if (z >= 1164 && z <= 1304 && x >= -52.0 && x <= 60.0) {
+      const flyY = this.getSurfaceHeightAt(x, z, this.driverWalkPos.y);
+      if (flyY > 0.15) return flyY;
+    }
+    // 6b3. Ikeja Elevated Train Station Skybridge (z=1123, y=8.45m) & Twin Full-Height Stairs (-34.2 & +25.8) + Upper Train Platform
+    if (Math.abs(z - 1123) <= 2.4 && x >= -36.0 && x <= 29.8 && this.driverWalkPos.y >= 5.2) {
+      return 8.45;
+    }
+    if (x >= -33.0 && x <= -25.0 && z >= 1120 && z <= 1200 && this.driverWalkPos.y >= 5.2) {
+      return 8.45;
+    }
+    if (
+      (Math.abs(x + 34.2) <= 1.6 && z >= 1123 && z <= 1139) ||
+      (Math.abs(x - 25.8) <= 1.6 && z >= 1110 && z <= 1124)
+    ) {
+      const t =
+        x < 0
+          ? THREE.MathUtils.clamp((1138 - z) / 14.0, 0, 1)
+          : THREE.MathUtils.clamp((z - 1111) / 12.0, 0, 1);
+      const stairY = t * 8.45;
+      if (stairY <= 1.9 || this.driverWalkPos.y >= stairY - 1.8) {
+        return stairY;
+      }
+    }
     // 6c. Mainland Pedestrian High Bridge Staircases & Overhead Walkways (wide span clearing Mainland service lanes)
     for (const hb of this.pedestrianHighBridges) {
       if (hb.centerX >= 44) continue;
@@ -3152,12 +3179,10 @@ export class ThreeDrivingEngine {
     if (z >= NAHCO_EXPORT_TERMINAL.z - 28 && z <= NAHCO_EXPORT_TERMINAL.z + 28) {
       maxX = Math.max(maxX, 39.5);
     }
-    // 12c. Computer Village Tech Plaza (Inland +X) & Swirling Back-Loop Flyover Bridge from behind Ikeja Train Station
-    if (z >= 1164 && z <= 1298) {
-      minX = Math.min(minX, -50.0);
-      maxX = Math.max(maxX, 79.5);
-    } else if (z >= COMPUTER_VILLAGE_PLAZA.z - 35 && z <= COMPUTER_VILLAGE_PLAZA.z + 35) {
-      maxX = Math.max(maxX, 79.5);
+    // 12c. Computer Village 5-Street Tech District (x=52..150, z=1164..1305) & Swirling Back-Loop Flyover Bridge
+    if (z >= 1164 && z <= 1305) {
+      minX = Math.min(minX, -52.0);
+      maxX = Math.max(maxX, 150.0);
     }
     // 13. Alaba Custom Danfo & Slogan Signwriter Drive-In Car Park (z = 1430..1490 on Left +X side)
     if (z >= 1430 && z <= 1490) {
@@ -4167,7 +4192,7 @@ export class ThreeDrivingEngine {
             Math.abs(newZ - HOUSING_AGENCY_LOCATION.z) <= 22 ||
             Math.abs(newZ - CIVIL_REGISTRY_LOCATION.z) <= 22 ||
             Math.abs(newZ - NAHCO_EXPORT_TERMINAL.z) <= 28 ||
-            Math.abs(newZ - COMPUTER_VILLAGE_PLAZA.z) <= 35 ||
+            (newZ >= 1164 && newZ <= 1305) ||
             MOTOR_PARK_SPAWN_LOCATIONS.some(
               (p) => p.corridor === 'MAINLAND' && (newZ - p.anchorZ) * p.exitDir >= -35 && (newZ - p.anchorZ) * p.exitDir <= 55
             ) ||
@@ -16123,15 +16148,22 @@ export class ThreeDrivingEngine {
 
         for (let stepIdx = 0; stepIdx <= trussSteps; stepIdx++) {
           const sx = trussStart + stepIdx * trussStepW;
-          const post = new THREE.Mesh(trussPostGeo, greenSteelMat);
-          post.position.set(sx, DECK_Y + 1.08, tz);
-          bGroup.add(post);
+          const isStairOpening = tz > 0 && Math.abs(Math.abs(sx) - sideOffset) <= 1.35;
+          if (!isStairOpening) {
+            const post = new THREE.Mesh(trussPostGeo, greenSteelMat);
+            post.position.set(sx, DECK_Y + 1.08, tz);
+            bGroup.add(post);
+          }
 
           if (stepIdx < trussSteps) {
-            const diag = new THREE.Mesh(trussDiagGeo, yellowTrimMat);
-            diag.position.set(sx + trussStepW * 0.5, DECK_Y + 1.08, tz);
-            diag.rotation.z = stepIdx % 2 === 0 ? 0.68 : -0.68;
-            bGroup.add(diag);
+            const diagX = sx + trussStepW * 0.5;
+            const diagBlocked = tz > 0 && Math.abs(Math.abs(diagX) - sideOffset) <= 1.45;
+            if (!diagBlocked) {
+              const diag = new THREE.Mesh(trussDiagGeo, yellowTrimMat);
+              diag.position.set(diagX, DECK_Y + 1.08, tz);
+              diag.rotation.z = stepIdx % 2 === 0 ? 0.68 : -0.68;
+              bGroup.add(diag);
+            }
           }
         }
       });
@@ -18667,7 +18699,7 @@ export class ThreeDrivingEngine {
       const stair = new THREE.Group();
       stair.position.set(xPos, 0, zFoot);
       const runZ = 12.0;
-      const riseY = 5.4;
+      const riseY = 8.45;
       const steps = 15;
       const stairLen = Math.hypot(runZ, riseY);
       const pitch = Math.atan2(riseY, runZ);
@@ -18773,17 +18805,19 @@ export class ThreeDrivingEngine {
         terminalTarmac.position.set(-38.8, 0.02, 0);
         group.add(terminalTarmac);
 
-        const brtDedicatedLane1 = new THREE.Mesh(new THREE.PlaneGeometry(3.8, term.lengthZ + 4), brtLaneBlueMat);
-        brtDedicatedLane1.rotation.x = -Math.PI / 2;
-        brtDedicatedLane1.position.set(-25.8, 0.035, 0);
-        const brtDedicatedLane2 = new THREE.Mesh(new THREE.PlaneGeometry(4.0, term.lengthZ), brtLaneBlueMat);
-        brtDedicatedLane2.rotation.x = -Math.PI / 2;
-        brtDedicatedLane2.position.set(-30.0, 0.035, 0);
-        group.add(brtDedicatedLane1, brtDedicatedLane2);
+        if (term.id !== 'ikeja-rail-station') {
+          const brtDedicatedLane1 = new THREE.Mesh(new THREE.PlaneGeometry(3.8, term.lengthZ + 4), brtLaneBlueMat);
+          brtDedicatedLane1.rotation.x = -Math.PI / 2;
+          brtDedicatedLane1.position.set(-25.8, 0.035, 0);
+          const brtDedicatedLane2 = new THREE.Mesh(new THREE.PlaneGeometry(4.0, term.lengthZ), brtLaneBlueMat);
+          brtDedicatedLane2.rotation.x = -Math.PI / 2;
+          brtDedicatedLane2.position.set(-30.0, 0.035, 0);
+          group.add(brtDedicatedLane1, brtDedicatedLane2);
+        }
 
         const miniMapBrtPad = new THREE.Mesh(
           new THREE.PlaneGeometry(24, term.lengthZ),
-          new THREE.MeshBasicMaterial({ color: 0x0284c7 })
+          new THREE.MeshBasicMaterial({ color: term.id === 'ikeja-rail-station' ? 0x0369a1 : 0x0284c7 })
         );
         miniMapBrtPad.rotation.x = -Math.PI / 2;
         miniMapBrtPad.position.set(-36.8, 6.5, 0);
@@ -18830,48 +18864,50 @@ export class ThreeDrivingEngine {
         upperRailRoof.position.set(-29.0, 12.2, 0);
         group.add(upperRailDeck, upperRailRoof);
 
-        [-22, 2, 26].forEach((bz, bIdx) => {
-          const pidsTex = createSignboardTexture(
-            `BAY 0${bIdx * 2 + 1}: TBS/CMS (BOARDING)  |  BAY 0${bIdx * 2 + 2}: IKORODU (1 MIN)`,
-            'TAP COWRY CARD AT TURNSTILE • QUEUE BEHIND YELLOW LINE',
-            '#0f172a'
-          );
-          const pidsBoard = new THREE.Mesh(
-            new THREE.BoxGeometry(3.2, 0.95, 0.18),
-            new THREE.MeshStandardMaterial({ map: pidsTex, roughness: 0.2 })
-          );
-          pidsBoard.position.set(-32.6, 4.35, bz);
-          group.add(pidsBoard);
-        });
+        if (term.id !== 'ikeja-rail-station') {
+          [-22, 2, 26].forEach((bz, bIdx) => {
+            const pidsTex = createSignboardTexture(
+              `BAY 0${bIdx * 2 + 1}: TBS/CMS (BOARDING)  |  BAY 0${bIdx * 2 + 2}: IKORODU (1 MIN)`,
+              'TAP COWRY CARD AT TURNSTILE • QUEUE BEHIND YELLOW LINE',
+              '#0f172a'
+            );
+            const pidsBoard = new THREE.Mesh(
+              new THREE.BoxGeometry(3.2, 0.95, 0.18),
+              new THREE.MeshStandardMaterial({ map: pidsTex, roughness: 0.2 })
+            );
+            pidsBoard.position.set(-32.6, 4.35, bz);
+            group.add(pidsBoard);
+          });
 
-        for (let tz = -28; tz <= 32; tz += 15) {
-          [-33.0, -33.6, -34.2].forEach((tx) => {
-            const gateBox = new THREE.Mesh(new THREE.BoxGeometry(0.22, 1.05, 0.95), turnstileMat);
-            gateBox.position.set(tx, 0.88, tz);
-            const validator = new THREE.Mesh(new THREE.CylinderGeometry(0.09, 0.09, 0.06, 12), cowryGlowMat);
-            validator.position.set(tx, 1.44, tz + 0.32);
-            group.add(gateBox, validator);
+          for (let tz = -28; tz <= 32; tz += 15) {
+            [-33.0, -33.6, -34.2].forEach((tx) => {
+              const gateBox = new THREE.Mesh(new THREE.BoxGeometry(0.22, 1.05, 0.95), turnstileMat);
+              gateBox.position.set(tx, 0.88, tz);
+              const validator = new THREE.Mesh(new THREE.CylinderGeometry(0.09, 0.09, 0.06, 12), cowryGlowMat);
+              validator.position.set(tx, 1.44, tz + 0.32);
+              group.add(gateBox, validator);
+            });
+          }
+
+          [-36, -13, 10, 33].forEach((bayZ, bIdx) => {
+            const [routeTitle, routeSub] = brtRouteAssignments[bIdx % brtRouteAssignments.length];
+            const brtBus = this.createProceduralBRTLongBus(routeTitle, routeSub, true);
+            brtBus.position.set(-30.0, 0.04, bayZ);
+            brtBus.rotation.y = bIdx % 2 === 0 ? -0.04 : 0.02;
+            group.add(brtBus);
+            this.brtStationShuttleBuses.push({
+              group: brtBus,
+              minZ: term.centerZ + bayZ,
+              maxZ: term.centerZ + bayZ,
+              stopZ: term.centerZ + bayZ,
+              laneX: -30.0,
+              speed: 0,
+              waitTimer: 0,
+              driverName: `Captain Bay ${bIdx + 1} (BRT)`,
+              slogan: routeTitle,
+            });
           });
         }
-
-        [-36, -13, 10, 33].forEach((bayZ, bIdx) => {
-          const [routeTitle, routeSub] = brtRouteAssignments[bIdx % brtRouteAssignments.length];
-          const brtBus = this.createProceduralBRTLongBus(routeTitle, routeSub, true);
-          brtBus.position.set(-30.0, 0.04, bayZ);
-          brtBus.rotation.y = bIdx % 2 === 0 ? -0.04 : 0.02;
-          group.add(brtBus);
-          this.brtStationShuttleBuses.push({
-            group: brtBus,
-            minZ: term.centerZ + bayZ,
-            maxZ: term.centerZ + bayZ,
-            stopZ: term.centerZ + bayZ,
-            laneX: -30.0,
-            speed: 0,
-            waitTimer: 0,
-            driverName: `Captain Bay ${bIdx + 1} (BRT)`,
-            slogan: routeTitle,
-          });
-        });
 
         for (let c = 0; c < 18; c++) {
           spawnCommuter(group, -32.8 - (c % 3) * 0.85, -30 + c * 3.6, Math.PI / 2, c);
@@ -19013,8 +19049,8 @@ export class ThreeDrivingEngine {
         }
       }
 
-      // 6. Animated Live Blue Long BRT Shuttle Buses cruising the Dedicated -X BRT Corridor (x = -25.8)
-      const shuttleCount = tIdx === 0 ? 2 : 1;
+      // 6. Animated Live Blue Long BRT Shuttle Buses (skip Ikeja Railway Station — train only!)
+      const shuttleCount = term.id === 'ikeja-rail-station' ? 0 : tIdx === 0 ? 2 : 1;
       for (let s = 0; s < shuttleCount; s++) {
         const shuttleRoute = s === 0
           ? 'BRT-107 • OSHODI ➔ TBS EXPRESS'
@@ -19568,18 +19604,18 @@ export class ThreeDrivingEngine {
     });
     const stripeMat = new THREE.MeshBasicMaterial({ color: 0x38bdf8 });
 
-    // 0. Swirling Back-Loop Ikeja-Computer Village Flyover Bridge (starts behind Ikeja Train Station, goes back & up, swirls into Computer Village)
+    // 0. Swirling Back-Loop Ikeja-Computer Village Flyover Bridge (starts behind Ikeja Train Station, goes back & up, swirls to front of 5-street Computer Village)
     const bridgeDeckMat = new THREE.MeshStandardMaterial({ color: 0x334155, roughness: 0.8 });
     const bridgePierMat = new THREE.MeshStandardMaterial({ color: 0x94a3b8, roughness: 0.75 });
     const cvBez = (t: number) => {
       const mt = 1 - t;
       return {
-        x: mt * mt * mt * (-46) + 3 * mt * mt * t * (-36) + 3 * mt * t * t * (12) + t * t * t * (52),
-        z: mt * mt * mt * (1170) + 3 * mt * mt * t * (1290) + 3 * mt * t * t * (1275) + t * t * t * (1235),
+        x: mt * mt * mt * -46 + 3 * mt * mt * t * -36 + 3 * mt * t * t * 12 + t * t * t * 54,
+        z: mt * mt * mt * 1170 + 3 * mt * mt * t * 1292 + 3 * mt * t * t * 1275 + t * t * t * 1235,
         y: Math.sin(t * Math.PI) * 10.6,
       };
     };
-    const segCount = 22;
+    const segCount = 24;
     for (let i = 0; i < segCount; i++) {
       const p0 = cvBez(i / segCount);
       const p1 = cvBez((i + 1) / segCount);
@@ -19680,43 +19716,73 @@ export class ThreeDrivingEngine {
     roofBillboard.position.set(-2.5, 11.2, 2);
     group.add(roofBillboard);
 
-    // 3. Bustling Side Phone & Laptop Kiosks Flanking the Mall (-22..-12 and +17..+24)
-    const kioskPalette = [0x0ea5e9, 0x10b981, 0xf59e0b, 0x6366f1];
-    [-21.5, -14.8, 17.8, 23.8].forEach((kz, idx) => {
-      const kioskBody = new THREE.Mesh(new THREE.BoxGeometry(6.8, 3.8, 5.2), navySteelMat);
-      kioskBody.position.set(-0.8, 1.95, kz);
-      const awningMat = new THREE.MeshStandardMaterial({ color: kioskPalette[idx % kioskPalette.length], roughness: 0.45 });
-      const awning = new THREE.Mesh(new THREE.BoxGeometry(2.6, 0.22, 5.6), awningMat);
-      awning.position.set(-5.1, 3.15, kz);
-      awning.rotation.z = 0.22;
-      const counter = new THREE.Mesh(new THREE.BoxGeometry(1.1, 1.05, 4.4), walkwayMat);
-      counter.position.set(-4.5, 0.6, kz);
-      const displayGlow = new THREE.Mesh(new THREE.BoxGeometry(0.2, 1.2, 3.6), neonCyanMat);
-      displayGlow.position.set(-4.25, 2.0, kz);
-      group.add(kioskBody, awning, counter, displayGlow);
-    });
+    // 3. 5-Street Computer Village Tech District (Front Distributor Blvd + 5 Shop-Lined Streets extending to x=150)
+    const frontBlvd = new THREE.Mesh(new THREE.PlaneGeometry(14, 134), tarmacMat);
+    frontBlvd.rotation.x = -Math.PI / 2;
+    frontBlvd.position.set(57 - plazaX, 0.024, 0);
+    group.add(frontBlvd);
 
-    // 4. Bustling Tech Dealers & Customers at the Plaza
-    const npcConfigs = [
-      { z: -2.0, x: -5.8, top: 0x0ea5e9, pants: 0x0f172a, rot: -Math.PI / 2 },
-      { z: 6.0, x: -5.8, top: 0x10b981, pants: 0x1e293b, rot: -Math.PI / 2 },
-      { z: -15.0, x: -5.5, top: 0xf59e0b, pants: 0x111827, rot: -Math.PI / 2 + 0.3 },
-      { z: 18.0, x: -5.5, top: 0x6366f1, pants: 0x0f172a, rot: -Math.PI / 2 - 0.25 },
+    const cvStreets = [
+      { zOff: -54, name: 'OTIGBA PHONE ROW', shop1: 'EYEFON PLUG', shop2: 'SCREEN & BATT', color: 0x0ea5e9 },
+      { zOff: -27, name: 'SIMBIAT LAPTOP ALLEY', shop1: 'SACBOOK LAB', shop2: 'SSD & RAM', color: 0x10b981 },
+      { zOff: 0, name: 'KODESOH MAIN TECH BLVD', shop1: 'PRO PC & GPU', shop2: 'MOTHERBOARD', color: 0xf59e0b },
+      { zOff: 27, name: 'PEPPLE ACCESSORIES ST', shop1: 'CASES & CORDS', shop2: 'POWERBANKS', color: 0x8b5cf6 },
+      { zOff: 54, name: 'OLA-AYENI DRONE & AUDIO', shop1: 'MJI DRONES', shop2: 'AIRPODS & CAM', color: 0xec4899 },
     ];
-    npcConfigs.forEach((cfg, idx) => {
-      const dealer = buildStylizedHuman({
-        topColor: cfg.top,
-        accentColor: 0x22d3ee,
-        pantsColor: cfg.pants,
-        hairStyle: idx % 2 === 0 ? 'CAP' : 'SHORT_FADE',
-        hairColor: 0x0f172a,
-        skinColor: 0x452210,
-        hasTicketBooklet: idx === 0,
-        lightweight: true,
+    const dealerColors = [0x0ea5e9, 0x10b981, 0xf59e0b, 0x8b5cf6, 0xec4899, 0x22d3ee, 0xf97316, 0x14b8a6];
+
+    cvStreets.forEach((st, sIdx) => {
+      const roadStrip = new THREE.Mesh(new THREE.PlaneGeometry(86, 10.5), tarmacMat);
+      roadStrip.rotation.x = -Math.PI / 2;
+      roadStrip.position.set(106 - plazaX, 0.024, st.zOff);
+      group.add(roadStrip);
+
+      // Street Name Arch Sign at front of each street facing the Flyover landing
+      const stSign = new THREE.Mesh(
+        new THREE.BoxGeometry(0.35, 1.4, 9.6),
+        new THREE.MeshStandardMaterial({
+          map: createSignboardTexture(st.name, 'PHONES • LAPTOPS • ACCESSORIES • REPAIRS', '#0f172a'),
+        })
+      );
+      stSign.position.set(62 - plazaX, 4.4, st.zOff);
+      group.add(stSign);
+
+      // Tech & Accessory Shops flanking both sides of every street + distinct NPC dealers
+      [74, 92, 112, 132].forEach((worldSx, kIdx) => {
+        const localSx = worldSx - plazaX;
+        [-8.2, 8.2].forEach((sideZ, sideIdx) => {
+          const shopMat = new THREE.MeshStandardMaterial({
+            color: (sIdx + kIdx + sideIdx) % 2 === 0 ? 0x1e293b : 0x334155,
+            roughness: 0.72,
+          });
+          const shopBody = new THREE.Mesh(new THREE.BoxGeometry(11.5, 4.2, 5.4), shopMat);
+          shopBody.position.set(localSx, 2.1, st.zOff + sideZ);
+          const awning = new THREE.Mesh(
+            new THREE.BoxGeometry(11.8, 0.25, 2.0),
+            new THREE.MeshStandardMaterial({ color: st.color, roughness: 0.45 })
+          );
+          awning.position.set(localSx, 3.2, st.zOff + sideZ - Math.sign(sideZ) * 3.1);
+          const glow = new THREE.Mesh(new THREE.BoxGeometry(8.4, 1.1, 0.2), neonCyanMat);
+          glow.position.set(localSx, 2.0, st.zOff + sideZ - Math.sign(sideZ) * 2.75);
+          group.add(shopBody, awning, glow);
+
+          // Distinct Tech / Accessories Dealer NPC outside each shop
+          const npcIdx = sIdx * 8 + kIdx * 2 + sideIdx;
+          const dealer = buildStylizedHuman({
+            topColor: dealerColors[npcIdx % dealerColors.length],
+            accentColor: st.color,
+            pantsColor: npcIdx % 2 === 0 ? 0x0f172a : 0x1e293b,
+            hairStyle: npcIdx % 3 === 0 ? 'CAP' : npcIdx % 3 === 1 ? 'SHORT_FADE' : 'AFRO',
+            hairColor: 0x0f172a,
+            skinColor: npcIdx % 2 === 0 ? 0x452210 : 0x5c3317,
+            hasTicketBooklet: npcIdx % 4 === 0,
+            lightweight: true,
+          });
+          dealer.position.set(localSx + (sideIdx === 0 ? -1.4 : 1.4), 0.05, st.zOff + sideZ - Math.sign(sideZ) * 3.6);
+          dealer.rotation.y = sideZ > 0 ? Math.PI : 0;
+          group.add(dealer);
+        });
       });
-      dealer.position.set(cfg.x, 0.08, cfg.z);
-      dealer.rotation.y = cfg.rot;
-      group.add(dealer);
     });
 
     // 5. Layer-1 Minimap Beacon
