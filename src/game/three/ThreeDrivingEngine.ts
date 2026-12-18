@@ -9548,12 +9548,12 @@ export class ThreeDrivingEngine {
 
     waterAds.forEach((ad, idx) => {
       const bGroup = new THREE.Group();
-      const bx = 178.0 + (idx % 3) * 6.0; // Clear of widened 86m bridge east parapet over deep lagoon water
+      const bx = 152.0 + (idx % 3) * 5.0; // Clear of widened 86m bridge east parapet (x=131) over lagoon water
       const bz = ad.distanceMarkerMeters;
       const topHeightOffset = (idx % 2) * 2.5;
       const boardCenterY = 27.5 + topHeightOffset;
       bGroup.position.set(bx, 0, bz);
-      bGroup.rotation.y = idx % 2 === 0 ? -0.34 : -0.24;
+      bGroup.rotation.y = idx % 2 === 0 ? 0.36 : 0.26;
 
       // Twin deep-water concrete Lagoon piles + twin heavy steel masts supporting the cabinet
       [-13.0, 13.0].forEach((pxOff) => {
@@ -9578,7 +9578,7 @@ export class ThreeDrivingEngine {
         map: ownedBw.tex,
         emissive: 0xffffff,
         emissiveMap: ownedBw.tex,
-        emissiveIntensity: bwLightsOn ? 0.85 : 0.08,
+        emissiveIntensity: bwLightsOn ? (this.isNightMode ? 0.62 : 0.26) : 0.08,
         roughness: 0.16,
       });
       [-0.92, 0.92].forEach((fz) => {
@@ -20318,8 +20318,9 @@ export class ThreeDrivingEngine {
     ad: BillboardAd,
     badgeText: string
   ): { canvas: HTMLCanvasElement; ctx: CanvasRenderingContext2D; tex: THREE.CanvasTexture } {
-    const w = this.isAndroid || this.isSoftwareGl ? 256 : 384;
-    const h = this.isAndroid || this.isSoftwareGl ? 180 : 268;
+    const isBridgeWater = badgeText === '3RD MAINLAND WATERWAY LED';
+    const w = this.isAndroid || this.isSoftwareGl ? (isBridgeWater ? 320 : 256) : isBridgeWater ? 512 : 384;
+    const h = this.isAndroid || this.isSoftwareGl ? 180 : isBridgeWater ? 280 : 268;
     const canvas = document.createElement('canvas');
     canvas.width = w;
     canvas.height = h;
@@ -20496,7 +20497,7 @@ export class ThreeDrivingEngine {
         );
         bwMesh.tex.needsUpdate = true;
         const lightsOn = nextAd.showLights !== false;
-        bwMesh.boardMat.emissiveIntensity = lightsOn ? (this.isNightMode ? 0.95 : 0.72) : 0.08;
+        bwMesh.boardMat.emissiveIntensity = lightsOn ? (this.isNightMode ? 0.62 : 0.26) : 0.08;
         this._tmpColorA.set(nextAd.accentColor || '#facc15');
         bwMesh.neonMats.forEach((nm) => {
           nm.color.copy(this._tmpColorA);

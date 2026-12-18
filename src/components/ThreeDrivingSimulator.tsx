@@ -7549,7 +7549,7 @@ export const ThreeDrivingSimulator: React.FC<ThreeDrivingSimulatorProps> = ({
             if (p.corridor !== wantCorridor) return false;
             const pc = getParkSpawnCoords(p);
             const dist = Math.hypot(sim.laneOffset - pc.x, sim.distanceTraveled - p.anchorZ);
-            return dist <= 75;
+            return dist <= 95;
           });
           if (matchPark) {
             nextStoryPark = { id: matchPark.id, name: matchPark.name, corridor: matchPark.corridor };
@@ -10391,11 +10391,11 @@ export const ThreeDrivingSimulator: React.FC<ThreeDrivingSimulatorProps> = ({
           }
 
           // Tutorial Drive GPS Arrival Detection ("Drive to your new place" — gated on SAFEHOUSE_DRIVE after SIM, Mechanic & Fuel!)
+          const safehouseZ = currentGameState.tutorialSafehouse?.targetMeters ?? 380;
           if (
-            currentGameState.tutorialSafehouse?.active &&
             storyQuestStepRef.current === 'SAFEHOUSE_DRIVE' &&
             !tutorialSafehouseDoneRef.current &&
-            Math.abs(sim.distanceTraveled - currentGameState.tutorialSafehouse.targetMeters) <= 18 &&
+            (Math.abs(sim.distanceTraveled - safehouseZ) <= 24 || Math.hypot(sim.laneOffset + 52.5, sim.distanceTraveled - 380) <= 32) &&
             sim.speed <= 26
           ) {
             tutorialSafehouseDoneRef.current = true;
@@ -10604,19 +10604,22 @@ export const ThreeDrivingSimulator: React.FC<ThreeDrivingSimulatorProps> = ({
           setHudHeat(rHeat);
         }
         if (lastHudRef.current.fuel !== rFuel) {
+          const prevFuelSynced = lastHudRef.current.fuel;
           lastHudRef.current.fuel = rFuel;
           setHudFuel(rFuel);
-          setGameStateRef.current?.((prev) =>
-            prev.bus.fuelPercent === rFuel
-              ? prev
-              : {
-                  ...prev,
-                  bus: {
-                    ...prev.bus,
-                    fuelPercent: rFuel,
-                  },
-                }
-          );
+          if (Math.abs(rFuel - prevFuelSynced) >= 5 || rFuel <= 15) {
+            setGameStateRef.current?.((prev) =>
+              Math.abs(prev.bus.fuelPercent - rFuel) < 2 && rFuel > 15
+                ? prev
+                : {
+                    ...prev,
+                    bus: {
+                      ...prev.bus,
+                      fuelPercent: rFuel,
+                    },
+                  }
+            );
+          }
         }
         if (lastHudRef.current.health !== rHealth) {
           lastHudRef.current.health = rHealth;
@@ -13429,6 +13432,20 @@ export const ThreeDrivingSimulator: React.FC<ThreeDrivingSimulatorProps> = ({
                       ⛽ Pump Fuel
                     </button>
                   )}
+                  {storyQuestStep === 'SAFEHOUSE_DRIVE' && distToTarget !== null && distToTarget <= 45 && (
+                    <button
+                      type="button"
+                      onClick={() => {
+                        if (!tutorialSafehouseDoneRef.current) {
+                          tutorialSafehouseDoneRef.current = true;
+                          onCompleteTutorialDriveRef.current?.();
+                        }
+                      }}
+                      className="px-2.5 py-1 rounded-lg bg-emerald-400 hover:bg-emerald-300 text-slate-950 font-black text-[9.5px] cursor-pointer shadow"
+                    >
+                      🏠 Arrive at Safehouse
+                    </button>
+                  )}
                   {storyQuestStep === 'SAFEHOUSE_REST' && onGoHome && (parkedHouse || walkInteractTarget?.type === 'HOUSE' || (distToTarget !== null && distToTarget <= 45)) && (
                     <button
                       type="button"
@@ -13438,7 +13455,7 @@ export const ThreeDrivingSimulator: React.FC<ThreeDrivingSimulatorProps> = ({
                       🏠 Go Inside &amp; Rest
                     </button>
                   )}
-                  {storyQuestStep === 'TONY_BANK' && walkInteractTarget?.type === 'BANK' && (
+                  {storyQuestStep === 'TONY_BANK' && (walkInteractTarget?.type === 'BANK' || parkedBay?.type === 'BANK' || (distToTarget !== null && distToTarget <= 55)) && (
                     <button
                       type="button"
                       onClick={() => onOpenPosOrBank?.('BANK_HALL', true)}
