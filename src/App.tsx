@@ -19656,6 +19656,7 @@ export default function App() {
               onLoadGame={() => setStartMenuScreen('LOAD_SLOTS')}
               onCoopRace={() => setIsCoopModalOpen(true)}
               onOpenPwaInstall={() => setShowPwaModal(true)}
+              onOpenDeveloperMode={() => setIsDeveloperModeOpen(true)}
             />
           </ErrorBoundary>
           {isCoopModalOpen && (
@@ -19682,6 +19683,41 @@ export default function App() {
                 </ErrorBoundary>
               </div>
             </div>
+          )}
+          {isDeveloperModeOpen && (
+            <Suspense fallback={null}>
+              <DeveloperModeModal
+                isOpen={isDeveloperModeOpen}
+                onClose={() => setIsDeveloperModeOpen(false)}
+                playerName={saveData.playerName || 'Lagos Driver'}
+                walletNaira={walletNaira}
+                bankBalanceNaira={bankBalanceNaira}
+                usdBalance={saveData.usdBalance ?? 0}
+                onlinePlayers={(mpRoomSnapshot?.players || []).map((p) => ({
+                  id: p.playerId,
+                  name: p.name,
+                  placeName: p.placeName,
+                }))}
+                submittedAds={saveData.submittedAds || []}
+                onVerifyAd={(adId, approve) => {
+                  const nextAds = (saveData.submittedAds || []).map((a: any) =>
+                    a.id === adId ? { ...a, status: approve ? 'APPROVED_LIVE' : 'REJECTED' } : a
+                  );
+                  updateSave({ submittedAds: nextAds });
+                  addFeedMessage(approve ? '✅ Admin approved Paystack ad — now live!' : '❌ Admin rejected submitted ad.');
+                }}
+                onAdjustPlayerFunds={(deltaBank, deltaUsd) => {
+                  const nextBank = Math.max(0, bankBalanceNaira + deltaBank);
+                  const nextUsd = Math.max(0, (saveData.usdBalance ?? 0) + deltaUsd);
+                  updateSave({ bankBalanceNaira: nextBank, usdBalance: nextUsd });
+                  setGameState((prev) => ({ ...prev, bankBalanceNaira: nextBank }));
+                }}
+                onUnlockIkoyiInviteDev={() => {
+                  updateSave({ ikoyiUnlocked: true, hasMetBangote: true });
+                  addFeedMessage('🏰 Developer Mode: Bangote Ikoyi Mansion Invite unlocked!');
+                }}
+              />
+            </Suspense>
           )}
         </>
       );
@@ -20985,25 +21021,25 @@ export default function App() {
             : 'bg-stone-900/95 border-stone-800 shadow-xl'
         }`}
       >
-        {/* Zone 1: Brand Wordmark */}
-        <div className="flex items-center gap-2.5 sm:gap-3 shrink-0 order-1">
+        {/* Zone 1: Brand Wordmark (10 taps on logo or title opens Admin Panel) */}
+        <div
+          onClick={() => {
+            const next = lagosTitleTapCount + 1;
+            if (next >= 10) {
+              setLagosTitleTapCount(0);
+              setIsDeveloperModeOpen(true);
+              soundEngine.playUpgradeChime();
+            } else {
+              setLagosTitleTapCount(next);
+            }
+          }}
+          className="flex items-center gap-2.5 sm:gap-3 shrink-0 order-1 cursor-pointer select-none"
+        >
           <div className="w-9 h-9 sm:w-10 sm:h-10 bg-amber-400 rounded-xl border-2 border-stone-950 flex items-center justify-center font-black font-['Bungee'] text-stone-950 text-base sm:text-lg shadow-md">
             🚌
           </div>
           <div>
-            <h1
-              onClick={() => {
-                const next = lagosTitleTapCount + 1;
-                if (next >= 10) {
-                  setLagosTitleTapCount(0);
-                  setIsDeveloperModeOpen(true);
-                  soundEngine.playUpgradeChime();
-                } else {
-                  setLagosTitleTapCount(next);
-                }
-              }}
-              className="font-black text-sm sm:text-lg tracking-wide text-amber-400 font-['Bungee'] leading-none whitespace-nowrap cursor-pointer select-none"
-            >
+            <h1 className="font-black text-sm sm:text-lg tracking-wide text-amber-400 font-['Bungee'] leading-none whitespace-nowrap">
               LAGOS EXPRESS
             </h1>
             <div className="text-[10px] sm:text-[11px] font-mono text-stone-400 mt-0.5 tabular-nums">

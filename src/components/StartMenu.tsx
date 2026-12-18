@@ -44,6 +44,7 @@ interface StartMenuProps {
   onLoadGame: () => void;
   onCoopRace?: () => void;
   onOpenPwaInstall: () => void;
+  onOpenDeveloperMode?: () => void;
 }
 
 interface ArcadePlaqueButtonProps {
@@ -155,7 +156,9 @@ export const StartMenu: React.FC<StartMenuProps> = ({
   onLoadGame,
   onCoopRace,
   onOpenPwaInstall,
+  onOpenDeveloperMode,
 }) => {
+  const [logoTapCount, setLogoTapCount] = useState<number>(0);
   const [musicOn, setMusicOn] = useState<boolean>(() => afrobeatRadio.isRadioPlaying());
   const [radioStation, setRadioStation] = useState<'WAZOBIA_95' | 'EKO_FUJI' | 'HIGHLIFE'>(() =>
     afrobeatRadio.getStation()
@@ -350,8 +353,21 @@ export const StartMenu: React.FC<StartMenuProps> = ({
 
       {/* Center Column: Large Stylized Game Title + Stacked New / Load / Settings */}
       <div className="relative z-20 flex-1 flex flex-col items-center justify-center px-4 pb-12 sm:pb-16">
-        {/* Stylized Arcade Game Title */}
-        <div className="text-center mb-6 sm:mb-9 max-w-3xl">
+        {/* Stylized Arcade Game Title (10 taps opens Developer/Admin Mode) */}
+        <div
+          onClick={() => {
+            if (!onOpenDeveloperMode) return;
+            const next = logoTapCount + 1;
+            if (next >= 10) {
+              setLogoTapCount(0);
+              soundEngine.playUpgradeChime();
+              onOpenDeveloperMode();
+            } else {
+              setLogoTapCount(next);
+            }
+          }}
+          className="text-center mb-6 sm:mb-9 max-w-3xl cursor-pointer select-none"
+        >
           <h1
             className="text-4xl sm:text-6xl md:text-7xl font-black font-['Bungee'] tracking-wider leading-none text-amber-400 uppercase"
             style={{

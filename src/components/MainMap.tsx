@@ -50,6 +50,13 @@ import {
   WorldPoint,
 } from '../game/worldMapData';
 import { IKOYI_LINK_APEX } from '../game/three/IkoyiLinkBridge';
+import {
+  BILLBOARD_UPDATED_EVENT,
+  getCustomBillboards,
+  getBridgeWaterBillboards,
+  getTollGateBillboards,
+  getMallNetworkBillboards,
+} from '../game/billboards';
 import { BLUE_LINE_STATIONS, getBlueTrainTrackX } from '../game/config';
 
 export interface MainMapProps {
@@ -147,6 +154,14 @@ function getPinVisualStyle(pin: LagosMapPin): PinVisualStyle {
       borderClass: 'border-[#DFBEFC]',
       labelTextClass: 'text-[#C58AF9]',
       Icon: Landmark,
+    };
+  }
+  if (tag === 'AD_BOARD') {
+    return {
+      bgClass: 'bg-[#F59E0B] text-[#1C1917]',
+      borderClass: 'border-[#FDE68A]',
+      labelTextClass: 'text-[#FCD34D]',
+      Icon: Sparkles,
     };
   }
   if (pin.category === 'HOTEL' || tag === 'HOTEL_LANDMARK' || tag === 'CLUB' || tag === 'PARK_ENTERTAINMENT') {
@@ -318,6 +333,13 @@ export const MainMap: React.FC<MainMapProps> = ({
   const [searchQuery, setSearchQuery] = useState('');
   const [activeTab, setActiveTab] = useState<BottomTab>('explore');
   const [showTraffic, setShowTraffic] = useState(true);
+  const [adRefreshTick, setAdRefreshTick] = useState(0);
+
+  useEffect(() => {
+    const onAdsUpdated = () => setAdRefreshTick((t) => t + 1);
+    window.addEventListener(BILLBOARD_UPDATED_EVENT, onAdsUpdated);
+    return () => window.removeEventListener(BILLBOARD_UPDATED_EVENT, onAdsUpdated);
+  }, []);
 
   const canvasRef = useRef<HTMLCanvasElement | null>(null);
   const viewportRef = useRef<HTMLDivElement | null>(null);
@@ -431,8 +453,80 @@ export const MainMap: React.FC<MainMapProps> = ({
         landmarkTag: 'VIP',
       });
     }
+    const customAds = getCustomBillboards();
+    customAds.forEach((ad, idx) => {
+      const bz = ad.distanceMarkerMeters || 600 + idx * 500;
+      const bx = bz >= 5500 ? 88 : bz >= 2020 ? 88 : 0;
+      extraPins.push({
+        id: `map-ad-hw-${ad.id}`,
+        name: `📺 Billboard: ${ad.brandName}`,
+        shortLabel: ad.brandName.slice(0, 14),
+        district: `Highway Skyboard · ${Math.round(bz)}m`,
+        areaGroup: bz >= 5500 ? 'ISLAND' : bz >= 2020 ? 'BRIDGE' : 'MAINLAND',
+        category: 'LANDMARK',
+        x: bx,
+        z: bz,
+        icon: '📺',
+        description: `${ad.tagline}${ad.ownerName ? ` · Sponsor: ${ad.ownerName}` : ''}`,
+        priority: 62,
+        landmarkTag: 'AD_BOARD',
+      });
+    });
+    const bridgeAds = getBridgeWaterBillboards();
+    bridgeAds.forEach((ad, idx) => {
+      if (idx % 3 !== 0 && !ad.isCustomOwner) return;
+      const bz = ad.distanceMarkerMeters || 2260 + idx * 215;
+      extraPins.push({
+        id: `map-ad-3mb-${ad.id}`,
+        name: `📺 3MB Lagoon Ad: ${ad.brandName}`,
+        shortLabel: ad.brandName.slice(0, 14),
+        district: `3rd Mainland Waterway · ${Math.round(bz)}m`,
+        areaGroup: 'BRIDGE',
+        category: 'LANDMARK',
+        x: 152 + (idx % 3) * 5,
+        z: bz,
+        icon: '📺',
+        description: `${ad.tagline}${ad.ownerName ? ` · Sponsor: ${ad.ownerName}` : ''}`,
+        priority: 60,
+        landmarkTag: 'AD_BOARD',
+      });
+    });
+    const tollAds = getTollGateBillboards();
+    if (tollAds[0]) {
+      extraPins.push({
+        id: `map-ad-toll-1`,
+        name: `📺 Toll Plaza Ad: ${tollAds[0].brandName}`,
+        shortLabel: tollAds[0].brandName.slice(0, 14),
+        district: 'Admiralty Toll Gate · Lekki',
+        areaGroup: 'ISLAND',
+        category: 'LANDMARK',
+        x: 88,
+        z: 7350,
+        icon: '📺',
+        description: tollAds[0].tagline,
+        priority: 64,
+        landmarkTag: 'AD_BOARD',
+      });
+    }
+    const mallAds = getMallNetworkBillboards();
+    if (mallAds[0]) {
+      extraPins.push({
+        id: `map-ad-mall-1`,
+        name: `📺 Mall LED Ad: ${mallAds[0].brandName}`,
+        shortLabel: mallAds[0].brandName.slice(0, 14),
+        district: 'Purple Maryland Mall LED Network',
+        areaGroup: 'MAINLAND',
+        category: 'LANDMARK',
+        x: -36,
+        z: 2780,
+        icon: '📺',
+        description: mallAds[0].tagline,
+        priority: 63,
+        landmarkTag: 'AD_BOARD',
+      });
+    }
     return [...extraPins, ...basePins];
-  }, [junctions, gasStations, homeTierIndex, ownedGarageIds, garageStoredVehicles, supplierErrand, activeSupplierDrop, darkwebOrders, ikoyiUnlocked]);
+  }, [junctions, gasStations, homeTierIndex, ownedGarageIds, garageStoredVehicles, supplierErrand, activeSupplierDrop, darkwebOrders, ikoyiUnlocked, adRefreshTick]);
 
   const trafficSegments = useMemo(
     () => buildLiveTrafficSegments(isNightTrip, worldMinutes),
