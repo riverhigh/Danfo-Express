@@ -5505,6 +5505,21 @@ export default function App() {
     pendingNewSlotId !== null ||
     storyCutsceneMode !== null;
 
+  // Auto-complete Computer Village 8-month Phone Repair & 14-month Laptop Repair apprenticeships when term ends
+  useEffect(() => {
+    const curDay = saveData.dayNumber || 1;
+    const phoneDue = saveData.phoneRepairTrainingCompleteDay ?? 0;
+    const laptopDue = saveData.laptopRepairTrainingCompleteDay ?? 0;
+    if (!saveData.phoneRepairTrained && phoneDue > 0 && curDay >= phoneDue) {
+      updateSave({ phoneRepairTrained: true });
+      addFeedMessage('🎓 COMPUTER VILLAGE GRADUATION: Your 8-month Phone Repair apprenticeship is complete!');
+    }
+    if (!saveData.laptopRepairTrained && laptopDue > 0 && curDay >= laptopDue) {
+      updateSave({ laptopRepairTrained: true });
+      addFeedMessage('🎓 COMPUTER VILLAGE GRADUATION: Your 14-month Laptop Repair apprenticeship is complete!');
+    }
+  }, [saveData.dayNumber, saveData.phoneRepairTrained, saveData.laptopRepairTrained, saveData.phoneRepairTrainingCompleteDay, saveData.laptopRepairTrainingCompleteDay, updateSave, addFeedMessage]);
+
   // Story Milestone Triggers: ₦200k Island Park, ₦300k Wire Cole Bag, 7-day Oniru Beach, & ₦1M Legit Chinedu DM
   useEffect(() => {
     const step = saveData.storyQuestStep || 'SIM_UMBRELLA';
@@ -13913,7 +13928,8 @@ export default function App() {
         return { ok: false, btcEarned: 0, traceAdded, msg, brokeLaptop: brokeNow };
       }
 
-      const btcEarned = usdToBtc(cappedRewardUsd);
+      const safeFraudUsd = Math.min(1200, Math.max(0, cappedRewardUsd));
+      const btcEarned = usdToBtc(safeFraudUsd);
       const traceAdded = Math.max(4, Math.round(baseTraceGain * tierMult * 1.15));
       const nextBtc = Number(((saveData.laptopBtcBalance ?? 0) + btcEarned).toFixed(6));
       const nextTrace = Math.min(100, (saveData.efccTraceMeter ?? 0) + traceAdded);
@@ -14072,6 +14088,8 @@ export default function App() {
       const nextWallet = payFrom === 'WALLET' ? safeWallet - fee : safeWallet;
       const nextBank = payFrom === 'BANK' ? safeBank - fee : safeBank;
       const currentDay = saveData.dayNumber || gameState.dayNumber || 1;
+      const durationDays = skill === 'PHONE' ? 240 : 420; // 8 months (240d) Phone, 14 months (420d) Laptop
+      const completeDay = currentDay + durationDays;
       const logEntry: FinanceLogEntry = {
         id: `fin-train-${skill.toLowerCase()}-${Date.now()}`,
         title: `Computer Village Masterclass: ${skill === 'PHONE' ? 'Phone Hardware Repair' : 'Laptop Board & SSD Repair'}`,
@@ -14085,7 +14103,7 @@ export default function App() {
       updateSave({
         walletNaira: nextWallet,
         bankBalanceNaira: nextBank,
-        ...(skill === 'PHONE' ? { phoneRepairTrained: true } : { laptopRepairTrained: true }),
+        ...(skill === 'PHONE' ? { phoneRepairTrainingCompleteDay: completeDay } : { laptopRepairTrainingCompleteDay: completeDay }),
         financeLogs: nextLogs,
       });
       setGameState((prev) => ({
@@ -14097,8 +14115,8 @@ export default function App() {
       soundEngine.playUpgradeChime();
       const msg =
         skill === 'PHONE'
-          ? `Phone Repair Certified (-₦${fee.toLocaleString()})! Buy a Phone Repair Kit + parts to swap batteries, charging ports & screens yourself.`
-          : `Laptop Repair Certified (-₦${fee.toLocaleString()})! Buy a Laptop Repair Kit + motherboard module to fix laptops yourself.`;
+          ? `Enrolled in Phone Repair Apprenticeship (-₦${fee.toLocaleString()})! Takes 8 months (graduating Day ${completeDay}).`
+          : `Enrolled in Laptop Repair Apprenticeship (-₦${fee.toLocaleString()})! Takes 14 months (graduating Day ${completeDay}).`;
       addFeedMessage(`🎓 ${msg}`);
       return { ok: true, msg };
     },
@@ -17245,6 +17263,7 @@ export default function App() {
           ...cur,
           activeDegreeId: degreeId,
           progressByDegree: { ...cur.progressByDegree, [degreeId]: 0 },
+          enrolledDayByDegree: { ...(cur.enrolledDayByDegree || {}), [degreeId]: currentDay },
         },
         walletNaira: nextWallet,
         bankBalanceNaira: nextBank,
@@ -17290,7 +17309,11 @@ export default function App() {
       const nextBank = payFrom === 'BANK' ? bankBalanceNaira - spec.studyFeePerSessionNaira : bankBalanceNaira;
       const prevProg = cur.progressByDegree[cur.activeDegreeId] || 0;
       const nextProg = Math.min(spec.studySessionsRequired, prevProg + 1);
-      const graduated = nextProg >= spec.studySessionsRequired;
+      const currentStudyDay = saveData.dayNumber || gameState.dayNumber || 1;
+      const enrolledDay = cur.enrolledDayByDegree?.[cur.activeDegreeId] ?? currentStudyDay;
+      const minGradDay = enrolledDay + (spec.durationMonths || 6) * 30;
+      const timeReady = currentStudyDay >= minGradDay;
+      const graduated = nextProg >= spec.studySessionsRequired && timeReady;
       const nextCompleted = graduated
         ? Array.from(new Set([...cur.completedDegrees, cur.activeDegreeId]))
         : cur.completedDegrees;
@@ -17323,9 +17346,13 @@ export default function App() {
       }));
       handleAdvanceWorldTime(90, false, false);
       soundEngine.playUpgradeChime();
-      const msg = graduated
-        ? `🎓 CONVOCATION! You graduated UNILAG ${spec.title}! Unlocked legit career: ${spec.careerTitle} (+${spec.credReward} Street Cred)!`
-        : `📚 Completed UNILAG Lecture ${nextProg}/${spec.studySessionsRequired} for ${spec.title}.`;
+      const daysLeft = Math.max(0, minGradDay - currentStudyDay);
+      const msg =
+        graduated
+          ? `🎓 CONVOCATION! You graduated UNILAG ${spec.title}! Unlocked legit career: ${spec.careerTitle} (+${spec.credReward} Street Cred)!`
+          : nextProg >= spec.studySessionsRequired && !timeReady
+          ? `📚 All ${spec.studySessionsRequired} exams passed for ${spec.title}! Term finishes in ${daysLeft} days (Day ${minGradDay}).`
+          : `📚 Completed UNILAG Lecture ${nextProg}/${spec.studySessionsRequired} for ${spec.title} (Term ends Day ${minGradDay}).`;
       addFeedMessage(msg);
       return { ok: true, graduated, msg };
     },
@@ -19716,6 +19743,21 @@ export default function App() {
                   updateSave({ ikoyiUnlocked: true, hasMetBangote: true });
                   addFeedMessage('🏰 Developer Mode: Bangote Ikoyi Mansion Invite unlocked!');
                 }}
+              sponsoredPhoneApps={saveData.sponsoredPhoneApps || []}
+              onCreateSponsoredApp={(app) => {
+                const next = [
+                  { ...app, id: `biz-app-${Date.now()}`, status: 'APPROVED_LIVE' as const },
+                  ...(saveData.sponsoredPhoneApps || []),
+                ];
+                updateSave({ sponsoredPhoneApps: next });
+                addFeedMessage(`📱 Published Paid Business App: ${app.name} is now live on DanfoOS!`);
+              }}
+              onToggleSponsoredAppStatus={(appId, status) => {
+                const next = (saveData.sponsoredPhoneApps || []).map((a) =>
+                  a.id === appId ? { ...a, status } : a
+                );
+                updateSave({ sponsoredPhoneApps: next });
+              }}
               />
             </Suspense>
           )}
@@ -20435,6 +20477,48 @@ export default function App() {
                 handleStartShift(false);
               }}
               onOpenLeaderboard={() => setIsLeaderboardOpen(true)}
+              sponsoredPhoneApps={saveData.sponsoredPhoneApps || []}
+              pikpokPosts={saveData.pikpokPosts || []}
+              pikpokFollowing={saveData.pikpokFollowing || []}
+              onTogglePikpokFollow={(handle) => {
+                const cur = saveData.pikpokFollowing || [];
+                const exists = cur.includes(handle);
+                const next = exists ? cur.filter((h) => h !== handle) : [...cur, handle];
+                updateSave({ pikpokFollowing: next });
+              }}
+              onCreatePikpokPost={(caption, compressedImageDataUrl) => {
+                const newPost = {
+                  id: `pikpok-${Date.now()}`,
+                  authorName: saveData.playerName || 'Lagos Driver',
+                  authorHandle: `@${(saveData.playerName || 'driver').toLowerCase().replace(/[^a-z0-9]+/g, '_')}`,
+                  authorPhone: saveData.phoneNumber7Digit || '482-9104',
+                  caption,
+                  imageDataUrl: compressedImageDataUrl,
+                  likes: 1,
+                  likedByMe: true,
+                  createdAt: 'Just now',
+                };
+                updateSave({ pikpokPosts: [newPost, ...(saveData.pikpokPosts || [])].slice(0, 40) });
+              }}
+              onTogglePikpokLike={(postId) => {
+                const cur = saveData.pikpokPosts || [];
+                const next = cur.map((p) =>
+                  p.id === postId
+                    ? { ...p, likedByMe: !p.likedByMe, likes: Math.max(0, p.likes + (p.likedByMe ? -1 : 1)) }
+                    : p
+                );
+                updateSave({ pikpokPosts: next });
+              }}
+              onCompleteDroneCareerGig={(_gigId, gigTitle, payoutNaira, batteryCost) => {
+                const curBat = saveData.droneBatteryPercent ?? 100;
+                if (curBat < batteryCost) return { ok: false, msg: 'Drone battery too low! Charge drone first.' };
+                const nextBat = Math.max(0, curBat - batteryCost);
+                const nextBank = bankBalanceNaira + payoutNaira;
+                updateSave({ droneBatteryPercent: nextBat, bankBalanceNaira: nextBank });
+                setGameState((prev) => ({ ...prev, bankBalanceNaira: nextBank }));
+                soundEngine.playCoin();
+                return { ok: true, msg: `🚁 Completed ${gigTitle}! +₦${payoutNaira.toLocaleString()} paid to Bank (-${batteryCost}% battery)` };
+              }}
               ownedVehicles={saveData.ownedVehicles || ['KEKE_NAPEP']}
               isUberRegistered={Boolean(saveData.isUberRegistered)}
               uberTripsCompleted={saveData.uberTripsCompleted ?? 0}
@@ -22612,6 +22696,8 @@ export default function App() {
             phoneIssues={saveData.phoneIssues || { battery: false, chargingPort: false, screen: false }}
             phoneRepairTrained={Boolean(saveData.phoneRepairTrained)}
             laptopRepairTrained={Boolean(saveData.laptopRepairTrained)}
+            phoneRepairTrainingCompleteDay={saveData.phoneRepairTrainingCompleteDay ?? 0}
+            laptopRepairTrainingCompleteDay={saveData.laptopRepairTrainingCompleteDay ?? 0}
             bagInventory={Array.isArray(saveData.bagInventory) ? saveData.bagInventory : gameState.inventory || []}
             tabletOwned={Boolean(saveData.tabletOwned)}
             tabletInBag={Boolean(saveData.tabletInBag)}
@@ -23061,6 +23147,48 @@ export default function App() {
               handleStartShift(false);
             }}
             onOpenLeaderboard={() => setIsLeaderboardOpen(true)}
+              sponsoredPhoneApps={saveData.sponsoredPhoneApps || []}
+              pikpokPosts={saveData.pikpokPosts || []}
+              pikpokFollowing={saveData.pikpokFollowing || []}
+              onTogglePikpokFollow={(handle) => {
+                const cur = saveData.pikpokFollowing || [];
+                const exists = cur.includes(handle);
+                const next = exists ? cur.filter((h) => h !== handle) : [...cur, handle];
+                updateSave({ pikpokFollowing: next });
+              }}
+              onCreatePikpokPost={(caption, compressedImageDataUrl) => {
+                const newPost = {
+                  id: `pikpok-${Date.now()}`,
+                  authorName: saveData.playerName || 'Lagos Driver',
+                  authorHandle: `@${(saveData.playerName || 'driver').toLowerCase().replace(/[^a-z0-9]+/g, '_')}`,
+                  authorPhone: saveData.phoneNumber7Digit || '482-9104',
+                  caption,
+                  imageDataUrl: compressedImageDataUrl,
+                  likes: 1,
+                  likedByMe: true,
+                  createdAt: 'Just now',
+                };
+                updateSave({ pikpokPosts: [newPost, ...(saveData.pikpokPosts || [])].slice(0, 40) });
+              }}
+              onTogglePikpokLike={(postId) => {
+                const cur = saveData.pikpokPosts || [];
+                const next = cur.map((p) =>
+                  p.id === postId
+                    ? { ...p, likedByMe: !p.likedByMe, likes: Math.max(0, p.likes + (p.likedByMe ? -1 : 1)) }
+                    : p
+                );
+                updateSave({ pikpokPosts: next });
+              }}
+              onCompleteDroneCareerGig={(_gigId, gigTitle, payoutNaira, batteryCost) => {
+                const curBat = saveData.droneBatteryPercent ?? 100;
+                if (curBat < batteryCost) return { ok: false, msg: 'Drone battery too low! Charge drone first.' };
+                const nextBat = Math.max(0, curBat - batteryCost);
+                const nextBank = bankBalanceNaira + payoutNaira;
+                updateSave({ droneBatteryPercent: nextBat, bankBalanceNaira: nextBank });
+                setGameState((prev) => ({ ...prev, bankBalanceNaira: nextBank }));
+                soundEngine.playCoin();
+                return { ok: true, msg: `🚁 Completed ${gigTitle}! +₦${payoutNaira.toLocaleString()} paid to Bank (-${batteryCost}% battery)` };
+              }}
             ownedVehicles={saveData.ownedVehicles || ['KEKE_NAPEP']}
             isUberRegistered={Boolean(saveData.isUberRegistered)}
             uberTripsCompleted={saveData.uberTripsCompleted ?? 0}
@@ -24478,6 +24606,21 @@ export default function App() {
               updateSave({ ikoyiUnlocked: true, hasMetBangote: true });
               addFeedMessage('🏰 Developer Mode: Bangote Ikoyi Mansion Invite unlocked!');
             }}
+              sponsoredPhoneApps={saveData.sponsoredPhoneApps || []}
+              onCreateSponsoredApp={(app) => {
+                const next = [
+                  { ...app, id: `biz-app-${Date.now()}`, status: 'APPROVED_LIVE' as const },
+                  ...(saveData.sponsoredPhoneApps || []),
+                ];
+                updateSave({ sponsoredPhoneApps: next });
+                addFeedMessage(`📱 Published Paid Business App: ${app.name} is now live on DanfoOS!`);
+              }}
+              onToggleSponsoredAppStatus={(appId, status) => {
+                const next = (saveData.sponsoredPhoneApps || []).map((a) =>
+                  a.id === appId ? { ...a, status } : a
+                );
+                updateSave({ sponsoredPhoneApps: next });
+              }}
           />
         </Suspense>
       )}

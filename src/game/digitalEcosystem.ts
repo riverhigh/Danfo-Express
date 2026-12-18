@@ -28,7 +28,8 @@ export type DownloadableAppId =
   | 'pump'
   | 'ads_app'
   | 'spaces'
-  | 'ytube';
+  | 'ytube'
+  | 'pikpok';
 
 export const STARTER_PHONE_APP_IDS = [
   'DIALER',
@@ -67,6 +68,7 @@ export const HOME_APP_TO_MARKET_ID: Record<string, DownloadableAppId | undefined
   MY_ADS: 'ads_app',
   SERVER_CONNECT: 'spaces',
   YTUBE: 'ytube',
+  PIKPOK: 'pikpok',
 };
 
 export const MARKET_ID_TO_HOME_APP: Record<DownloadableAppId, string> = {
@@ -98,6 +100,7 @@ export const MARKET_ID_TO_HOME_APP: Record<DownloadableAppId, string> = {
   ads_app: 'MY_ADS',
   spaces: 'SERVER_CONNECT',
   ytube: 'YTUBE',
+  pikpok: 'PIKPOK',
 };
 
 export function isValidDownloadableAppId(value: unknown): value is DownloadableAppId {
@@ -553,6 +556,15 @@ export const APP_MARKET_CATALOG: AppMarketItem[] = [
     description: 'Watch Lagos Afrobeat mixes, street skits & danfo highlights (+Fun).',
     accent: 'from-rose-500 to-orange-500',
     badge: 'VIDEO',
+  },
+  {
+    id: 'pikpok',
+    name: 'PikPok',
+    category: 'Social',
+    sizeMb: 32,
+    description: 'Lagos short-feed social app: follow creators, post compressed snaps & like posts.',
+    accent: 'from-fuchsia-500 to-cyan-500',
+    badge: 'SOCIAL',
   },
 ];
 

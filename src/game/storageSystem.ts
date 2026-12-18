@@ -12,6 +12,19 @@ import { DRUG_MAP } from './economyData';
 
 export const BAG_MAX_ITEMS = 30;
 export const VEHICLE_STORAGE_MAX_ITEMS = 10;
+
+export function getVehicleStorageCapacity(busId?: string): number {
+  if (busId === 'SPRINTER_CARGO_MAXI') return 60;
+  if (busId === 'TURBO_SPRINTER') return 25;
+  if (busId === 'HIGH_RISER_COASTER' || busId === 'OSHODI_BEAST') return 30;
+  return VEHICLE_STORAGE_MAX_ITEMS;
+}
+
+export function getVehicleHiddenStorageCapacity(busId?: string): number {
+  if (busId === 'SPRINTER_CARGO_MAXI') return 30;
+  if (busId === 'TURBO_SPRINTER') return 15;
+  return 10;
+}
 export const HOME_BOX_MAX_ITEMS = 100;
 export const MAX_HOME_STORAGE_BOXES = 6;
 export const HOME_STORAGE_BOX_PRICE_NAIRA = 500_000;
@@ -215,7 +228,8 @@ export function getVehicleStorageFree(
   vehicleHiddenStorage: Record<string, Partial<Record<DrugItemId, number>>> = {},
   vehicleStorageItems: Record<string, StoredItemRecord[]> = {}
 ): number {
-  return Math.max(0, VEHICLE_STORAGE_MAX_ITEMS - getVehicleStorageUsed(busId, vehicleHiddenStorage, vehicleStorageItems));
+  const cap = getVehicleStorageCapacity(busId);
+  return Math.max(0, cap - getVehicleStorageUsed(busId, vehicleHiddenStorage, vehicleStorageItems));
 }
 
 export function getBoxUsedItems(box: HomeStorageBox): number {
@@ -369,7 +383,8 @@ export function executeStorageTransfer(
     }
     destFree = getVehicleStorageFree(to.busId, state.vehicleHiddenStorage, state.vehicleStorageItems);
     if (destFree <= 0) {
-      return fail(`Vehicle storage is full (${VEHICLE_STORAGE_MAX_ITEMS}/${VEHICLE_STORAGE_MAX_ITEMS} items)!`);
+      const vCap = getVehicleStorageCapacity(to.busId);
+      return fail(`Vehicle storage is full (${vCap}/${vCap} items)!`);
     }
   } else if (to.kind === 'HOME_BOX') {
     const targetBox = state.homeStorageBoxes.find((b) => b.id === to.boxId);

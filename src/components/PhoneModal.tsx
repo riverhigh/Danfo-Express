@@ -119,6 +119,8 @@ import { useDanfoStore } from '../game/store/useDanfoStore';
 import { useMultiplayerStore } from '../game/multiplayer/socketClient';
 import { BillboardAdminModal } from './BillboardAdminModal';
 import { Bonkia3310Phone } from './Bonkia3310Phone';
+import { PikPokView } from './PikPokView';
+import { SponsoredPhoneApp, PikPokPost } from '../types/game';
 import type { MultiplayerCompetitionMode } from '../types/multiplayer';
 import {
   CURATED_LAGOS_GIST,
@@ -699,6 +701,13 @@ interface PhoneModalProps {
     payFrom: 'BANK' | 'WALLET';
   }) => { ok: boolean; msg: string; record?: PumpDeliveryRecord };
   ikoyiUnlocked?: boolean;
+  sponsoredPhoneApps?: SponsoredPhoneApp[];
+  pikpokPosts?: PikPokPost[];
+  pikpokFollowing?: string[];
+  onTogglePikpokFollow?: (handle: string) => void;
+  onCreatePikpokPost?: (caption: string, compressedImageDataUrl?: string) => void;
+  onTogglePikpokLike?: (postId: string) => void;
+  onCompleteDroneCareerGig?: (gigId: string, gigTitle: string, payoutNaira: number, batteryCost: number) => { ok: boolean; msg: string };
 }
 
 export type PhoneApp =
@@ -735,7 +744,9 @@ export type PhoneApp =
   | 'DARKWEB'
   | 'YTUBE'
   | 'FLEET_HIRE'
-  | 'VEHICLE_CARE';
+  | 'VEHICLE_CARE'
+  | 'PIKPOK'
+  | 'SPONSORED_BIZ';
 
 type HomeAppId =
   | 'DIALER'
@@ -771,7 +782,8 @@ type HomeAppId =
   | 'MY_ADS'
   | 'SERVER_CONNECT'
   | 'SOLAR_FIRST'
-  | 'DARKWEB';
+  | 'DARKWEB'
+  | 'PIKPOK';
 
 const PHONE_APP_ORDER_STORAGE_KEY = 'lagos_phone_app_order_v3';
 const HOME_APPS_PER_PAGE = 8;
@@ -810,6 +822,7 @@ const DEFAULT_HOME_APP_ORDER: HomeAppId[] = [
   'SERVER_CONNECT',
   'SOLAR_FIRST',
   'DARKWEB',
+  'PIKPOK',
 ];
 
 function loadSavedHomeAppOrder(): HomeAppId[] {
@@ -877,6 +890,13 @@ export const PhoneModal: React.FC<PhoneModalProps> = ({
   droneBatteryPercent = 100,
   onUpdateDroneBattery,
   onChargeDroneBattery,
+  sponsoredPhoneApps = [],
+  pikpokPosts = [],
+  pikpokFollowing = [],
+  onTogglePikpokFollow,
+  onCreatePikpokPost,
+  onTogglePikpokLike,
+  onCompleteDroneCareerGig,
   phoneModel = 'BONKIA_3310',
   onBuyEyefon15,
   onBuyMjiDrone,
@@ -1119,6 +1139,7 @@ export const PhoneModal: React.FC<PhoneModalProps> = ({
   const storeOnFoot = useDanfoStore((s) => s.isPlayerOnFoot);
   const activeGpsTarget = useDanfoStore((s) => s.activeGpsTarget);
   const [activeApp, setActiveApp] = useState<PhoneApp>('HOME');
+  const [selectedSponsoredApp, setSelectedSponsoredApp] = useState<SponsoredPhoneApp | null>(null);
   const [missingAppPrompt, setMissingAppPrompt] = useState<DownloadableAppId | null>(null);
   const [homeAppOrder, setHomeAppOrder] = useState<HomeAppId[]>(() => loadSavedHomeAppOrder());
   const [homePageIndex, setHomePageIndex] = useState<number>(0);
@@ -2579,6 +2600,15 @@ export const PhoneModal: React.FC<PhoneModalProps> = ({
                     </div>
                   );
                   break;
+                case 'PIKPOK':
+                  label = 'PikPok';
+                  labelClass = 'text-fuchsia-700 font-semibold';
+                  iconNode = (
+                    <div className="w-14 h-14 rounded-2xl bg-gradient-to-br from-fuchsia-500 via-rose-500 to-cyan-500 flex items-center justify-center shadow-md shadow-fuchsia-200">
+                      <Sparkles className="w-7 h-7 text-white" />
+                    </div>
+                  );
+                  break;
                 case 'DARKWEB': {
                   label = darkwebDownloaded ? 'EkoDarkNet' : 'Get Darkweb';
                   labelClass = 'text-rose-700 font-semibold';
@@ -2910,6 +2940,31 @@ export const PhoneModal: React.FC<PhoneModalProps> = ({
                   ))}
                 </div>
               </div>
+
+              {/* Live Paid Real-Business Sponsored Apps */}
+              {sponsoredPhoneApps.filter((a) => a.status === 'APPROVED_LIVE').length > 0 && (
+                <div className="px-2 pb-1.5">
+                  <div className="text-[9px] font-black uppercase text-slate-500 mb-1">Partner Business Apps</div>
+                  <div className="flex gap-2 overflow-x-auto pb-1">
+                    {sponsoredPhoneApps
+                      .filter((a) => a.status === 'APPROVED_LIVE')
+                      .map((sApp) => (
+                        <button
+                          key={sApp.id}
+                          type="button"
+                          onClick={() => {
+                            setSelectedSponsoredApp(sApp);
+                            setActiveApp('SPONSORED_BIZ');
+                          }}
+                          className="shrink-0 px-2.5 py-1.5 rounded-xl bg-white border border-emerald-200 shadow-xs flex items-center gap-1.5 cursor-pointer hover:bg-emerald-50"
+                        >
+                          <span className="text-sm">{sApp.icon}</span>
+                          <span className="text-[10px] font-black text-slate-800">{sApp.name}</span>
+                        </button>
+                      ))}
+                  </div>
+                </div>
+              )}
 
               {/* Screen Indicator Dots + Arrow Controls */}
               {totalPages > 1 && (
@@ -4058,6 +4113,36 @@ export const PhoneModal: React.FC<PhoneModalProps> = ({
                   );
                 })}
               </div>
+
+              {ownedMjiDroneId && onCompleteDroneCareerGig && (
+                <div className="pt-2 border-t border-white/10 space-y-2">
+                  <div className="text-xs font-black text-cyan-300">🎥 Drone Careers &amp; Aerial Gigs</div>
+                  {[
+                    { id: 'stream', title: 'Aerial Live Stream (Creator+ Boost)', payout: 45_000, cost: 18 },
+                    { id: 'survey', title: 'Ikoyi / Lekki 3D Real Estate Survey', payout: 95_000, cost: 25 },
+                    { id: 'traffic', title: 'Third Mainland Traffic Recon Feed', payout: 35_000, cost: 15 },
+                    { id: 'cinema', title: 'VIP Wedding / Event Cinematography', payout: 140_000, cost: 35 },
+                  ].map((gig) => (
+                    <div key={gig.id} className="p-2 rounded-xl bg-slate-900 border border-white/10 flex items-center justify-between gap-2">
+                      <div className="min-w-0">
+                        <div className="text-[11px] font-bold truncate">{gig.title}</div>
+                        <div className="text-[9.5px] text-slate-400">Pays ₦{gig.payout.toLocaleString()} · -{gig.cost}% Battery</div>
+                      </div>
+                      <button
+                        type="button"
+                        disabled={safeDroneBattery < gig.cost}
+                        onClick={() => {
+                          const r = onCompleteDroneCareerGig(gig.id, gig.title, gig.payout, gig.cost);
+                          addFeedMessage(r.msg);
+                        }}
+                        className="px-2.5 py-1 rounded-lg bg-cyan-400 disabled:bg-slate-800 disabled:text-slate-500 text-slate-950 font-black text-[10px] shrink-0 cursor-pointer"
+                      >
+                        Fly Gig
+                      </button>
+                    </div>
+                  ))}
+                </div>
+              )}
 
               <div className="pt-2 border-t border-white/10 space-y-2">
                 <div className="text-xs font-black text-amber-300">☀️ EV / Solar Car Portable Charging Gear</div>
@@ -10834,6 +10919,57 @@ export const PhoneModal: React.FC<PhoneModalProps> = ({
             </>
           )}
         </div>
+
+          {activeApp === 'PIKPOK' && (
+            <PikPokView
+              playerName={playerName}
+              playerPhone={phoneNumber7Digit}
+              posts={pikpokPosts}
+              following={pikpokFollowing}
+              onlinePlayers={mpOnlinePlayers}
+              onToggleFollow={(h) => onTogglePikpokFollow?.(h)}
+              onCreatePost={(cap, img) => onCreatePikpokPost?.(cap, img)}
+              onToggleLike={(id) => onTogglePikpokLike?.(id)}
+            />
+          )}
+
+          {activeApp === 'SPONSORED_BIZ' && selectedSponsoredApp && (
+            <div className="flex-1 bg-slate-50 p-4 flex flex-col justify-between overflow-y-auto">
+              <div className="space-y-3">
+                <div className="p-4 rounded-2xl bg-white border border-emerald-200 shadow-sm text-center space-y-2">
+                  <div className="text-4xl">{selectedSponsoredApp.icon}</div>
+                  <div className="text-base font-black text-slate-900">{selectedSponsoredApp.name}</div>
+                  <div className="text-xs text-slate-600">{selectedSponsoredApp.tagline}</div>
+                  {selectedSponsoredApp.promoCode && (
+                    <div className="inline-block px-3 py-1 rounded-full bg-emerald-100 text-emerald-800 text-[11px] font-mono font-black">
+                      PROMO: {selectedSponsoredApp.promoCode}
+                    </div>
+                  )}
+                  {selectedSponsoredApp.whatsappOrContact && (
+                    <div className="text-[11px] font-bold text-slate-700">
+                      📞 Contact: {selectedSponsoredApp.whatsappOrContact}
+                    </div>
+                  )}
+                </div>
+                <a
+                  href={selectedSponsoredApp.businessUrl}
+                  target="_blank"
+                  rel="noopener noreferrer"
+                  className="w-full py-3 rounded-xl bg-emerald-600 hover:bg-emerald-500 text-white font-black text-xs flex items-center justify-center gap-2 shadow"
+                >
+                  <ExternalLink className="w-4 h-4" />
+                  <span>Visit Real Business Website</span>
+                </a>
+              </div>
+              <button
+                type="button"
+                onClick={() => setActiveApp('HOME')}
+                className="w-full py-2 rounded-xl bg-slate-200 text-slate-800 font-bold text-xs cursor-pointer"
+              >
+                Back to Home
+              </button>
+            </div>
+          )}
 
         {/* Bottom Home Indicator Bar */}
         <div className="h-6 bg-white border-t border-slate-200 flex items-center justify-center shrink-0">

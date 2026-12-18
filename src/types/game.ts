@@ -238,6 +238,7 @@ export interface MissionGoal {
 export type BusModelId =
   | 'RUSTIC_VAN'
   | 'TURBO_SPRINTER'
+  | 'SPRINTER_CARGO_MAXI'
   | 'HIGH_RISER_COASTER'
   | 'KEKE_NAPEP'
   | 'HONDA_CIVIC'
@@ -1680,9 +1681,35 @@ export interface UnilagDegreeSpec {
   description: string;
 }
 
+export interface SponsoredPhoneApp {
+  id: string;
+  name: string;
+  icon: string;
+  accentColor: string;
+  tagline: string;
+  businessUrl: string;
+  whatsappOrContact?: string;
+  promoCode?: string;
+  pricePaidNaira: number;
+  status: 'PENDING' | 'APPROVED_LIVE' | 'REJECTED';
+}
+
+export interface PikPokPost {
+  id: string;
+  authorName: string;
+  authorHandle: string;
+  authorPhone: string;
+  caption: string;
+  imageDataUrl?: string;
+  likes: number;
+  likedByMe?: boolean;
+  createdAt: string;
+}
+
 export interface UnilagEnrollmentState {
   activeDegreeId: UnilagDegreeId | null;
   progressByDegree: Partial<Record<UnilagDegreeId, number>>;
+  enrolledDayByDegree?: Partial<Record<UnilagDegreeId, number>>;
   completedDegrees: UnilagDegreeId[];
   activeCareerId: UnilagDegreeId | null;
   careerShiftsCompleted: number;

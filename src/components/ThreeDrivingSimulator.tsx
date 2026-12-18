@@ -802,6 +802,8 @@ interface ThreeDrivingSimulatorProps {
   phoneIssues?: PhoneHardwareIssues;
   phoneRepairTrained?: boolean;
   laptopRepairTrained?: boolean;
+  phoneRepairTrainingCompleteDay?: number;
+  laptopRepairTrainingCompleteDay?: number;
   bagInventory?: InventoryItem[];
   tabletOwned?: boolean;
   tabletInBag?: boolean;
@@ -1099,6 +1101,8 @@ export const ThreeDrivingSimulator: React.FC<ThreeDrivingSimulatorProps> = ({
   phoneIssues = { battery: false, chargingPort: false, screen: false },
   phoneRepairTrained = false,
   laptopRepairTrained = false,
+  phoneRepairTrainingCompleteDay = 0,
+  laptopRepairTrainingCompleteDay = 0,
   bagInventory = [],
   tabletOwned = false,
   tabletInBag = false,
@@ -17353,6 +17357,9 @@ export const ThreeDrivingSimulator: React.FC<ThreeDrivingSimulatorProps> = ({
           phoneIssues={phoneIssues}
           phoneRepairTrained={phoneRepairTrained}
           laptopRepairTrained={laptopRepairTrained}
+          dayNumber={gameState.dayNumber || 1}
+          phoneRepairTrainingCompleteDay={phoneRepairTrainingCompleteDay}
+          laptopRepairTrainingCompleteDay={laptopRepairTrainingCompleteDay}
           bagInventory={bagInventory.length > 0 ? bagInventory : gameState.inventory}
           tabletOwned={tabletOwned}
           onTrainRepairSkill={onTrainRepairSkill}

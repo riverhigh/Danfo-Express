@@ -45,6 +45,9 @@ interface ComputerVillageRepairModalProps {
   phoneIssues?: PhoneHardwareIssues;
   phoneRepairTrained?: boolean;
   laptopRepairTrained?: boolean;
+  dayNumber?: number;
+  phoneRepairTrainingCompleteDay?: number;
+  laptopRepairTrainingCompleteDay?: number;
   bagInventory?: InventoryItem[];
   tabletOwned?: boolean;
   onTrainRepairSkill?: (skill: 'PHONE' | 'LAPTOP', payFrom?: 'WALLET' | 'BANK') => { ok: boolean; msg: string };
@@ -74,6 +77,9 @@ export const ComputerVillageRepairModal: React.FC<ComputerVillageRepairModalProp
   phoneIssues = { battery: false, chargingPort: false, screen: false },
   phoneRepairTrained = false,
   laptopRepairTrained = false,
+  dayNumber = 1,
+  phoneRepairTrainingCompleteDay = 0,
+  laptopRepairTrainingCompleteDay = 0,
   bagInventory = [],
   tabletOwned = false,
   onTrainRepairSkill,
@@ -482,6 +488,10 @@ export const ComputerVillageRepairModal: React.FC<ComputerVillageRepairModalProp
                   <div className="inline-flex items-center gap-1.5 px-3 py-1.5 rounded-xl bg-emerald-500/20 border border-emerald-400/40 text-emerald-300 text-xs font-black">
                     <CheckCircle2 className="w-4 h-4" /> Phone Repair Certified
                   </div>
+                ) : phoneRepairTrainingCompleteDay > dayNumber ? (
+                  <div className="inline-flex items-center gap-1.5 px-3 py-1.5 rounded-xl bg-amber-500/20 border border-amber-400/40 text-amber-200 text-xs font-black">
+                    ⏳ In Training (8 Months): {phoneRepairTrainingCompleteDay - dayNumber} days left
+                  </div>
                 ) : (
                   <button
                     type="button"
@@ -508,6 +518,10 @@ export const ComputerVillageRepairModal: React.FC<ComputerVillageRepairModalProp
                 {laptopRepairTrained ? (
                   <div className="inline-flex items-center gap-1.5 px-3 py-1.5 rounded-xl bg-emerald-500/20 border border-emerald-400/40 text-emerald-300 text-xs font-black">
                     <CheckCircle2 className="w-4 h-4" /> Laptop Repair Certified
+                  </div>
+                ) : laptopRepairTrainingCompleteDay > dayNumber ? (
+                  <div className="inline-flex items-center gap-1.5 px-3 py-1.5 rounded-xl bg-amber-500/20 border border-amber-400/40 text-amber-200 text-xs font-black">
+                    ⏳ In Training (14 Months): {laptopRepairTrainingCompleteDay - dayNumber} days left
                   </div>
                 ) : (
                   <button

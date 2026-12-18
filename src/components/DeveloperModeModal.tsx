@@ -1,6 +1,7 @@
 import React, { useState } from 'react';
-import { ShieldAlert, X, Users, CheckCircle2, XCircle, Terminal } from 'lucide-react';
+import { ShieldAlert, X, Users, CheckCircle2, XCircle, Terminal, Smartphone } from 'lucide-react';
 import { soundEngine } from '../audio/soundEngine';
+import { SponsoredPhoneApp } from '../types/game';
 
 export interface SubmittedAdRecord {
   id: string;
@@ -27,6 +28,9 @@ export interface DeveloperModeModalProps {
   onVerifyAd: (adId: string, approve: boolean) => void;
   onAdjustPlayerFunds: (deltaBankNaira: number, deltaUsd: number) => void;
   onUnlockIkoyiInviteDev?: () => void;
+  sponsoredPhoneApps?: SponsoredPhoneApp[];
+  onCreateSponsoredApp?: (app: Omit<SponsoredPhoneApp, 'id' | 'status'>) => void;
+  onToggleSponsoredAppStatus?: (appId: string, status: SponsoredPhoneApp['status']) => void;
 }
 
 export const DeveloperModeModal: React.FC<DeveloperModeModalProps> = ({
@@ -41,8 +45,18 @@ export const DeveloperModeModal: React.FC<DeveloperModeModalProps> = ({
   onVerifyAd,
   onAdjustPlayerFunds,
   onUnlockIkoyiInviteDev,
+  sponsoredPhoneApps = [],
+  onCreateSponsoredApp,
+  onToggleSponsoredAppStatus,
 }) => {
-  const [tab, setTab] = useState<'PLAYERS' | 'ADS'>('PLAYERS');
+  const [tab, setTab] = useState<'PLAYERS' | 'ADS' | 'APPS'>('PLAYERS');
+  const [bizName, setBizName] = useState('');
+  const [bizIcon, setBizIcon] = useState('🛍️');
+  const [bizTagline, setBizTagline] = useState('');
+  const [bizUrl, setBizUrl] = useState('https://');
+  const [bizContact, setBizContact] = useState('');
+  const [bizPromo, setBizPromo] = useState('');
+  const [bizPrice, setBizPrice] = useState('250000');
   if (!isOpen) return null;
 
   return (
@@ -85,7 +99,17 @@ export const DeveloperModeModal: React.FC<DeveloperModeModalProps> = ({
             }`}
           >
             <ShieldAlert className="w-3.5 h-3.5" />
-            Verify Paystack Ads ({submittedAds.filter((a) => a.status === 'PENDING_ADMIN_REVIEW').length})
+            Ads ({submittedAds.filter((a) => a.status === 'PENDING_ADMIN_REVIEW').length})
+          </button>
+          <button
+            type="button"
+            onClick={() => setTab('APPS')}
+            className={`flex-1 py-1.5 rounded-xl text-xs font-bold cursor-pointer flex items-center justify-center gap-1.5 ${
+              tab === 'APPS' ? 'bg-emerald-400 text-slate-950' : 'bg-white/5 text-slate-300'
+            }`}
+          >
+            <Smartphone className="w-3.5 h-3.5" />
+            Biz Apps ({sponsoredPhoneApps.length})
           </button>
         </div>
 
@@ -154,6 +178,64 @@ export const DeveloperModeModal: React.FC<DeveloperModeModalProps> = ({
                 )}
               </div>
             </>
+          ) : tab === 'APPS' ? (
+            <div className="space-y-3">
+              <div className="p-3 rounded-xl bg-slate-950 border border-emerald-500/35 space-y-2">
+                <div className="text-xs font-black text-emerald-300">📱 Add Paid Real-Business Phone App</div>
+                <div className="grid grid-cols-4 gap-1.5">
+                  <input value={bizIcon} onChange={(e) => setBizIcon(e.target.value)} maxLength={4} placeholder="Icon" className="col-span-1 px-2 py-1.5 rounded-lg bg-slate-900 border border-white/15 text-xs text-center" />
+                  <input value={bizName} onChange={(e) => setBizName(e.target.value)} placeholder="Business App Name" className="col-span-3 px-2.5 py-1.5 rounded-lg bg-slate-900 border border-white/15 text-xs" />
+                </div>
+                <input value={bizTagline} onChange={(e) => setBizTagline(e.target.value)} placeholder="Short tagline / offer (e.g. 20% off suya & drinks)" className="w-full px-2.5 py-1.5 rounded-lg bg-slate-900 border border-white/15 text-xs" />
+                <input value={bizUrl} onChange={(e) => setBizUrl(e.target.value)} placeholder="https://real-business-link.com" className="w-full px-2.5 py-1.5 rounded-lg bg-slate-900 border border-white/15 text-xs" />
+                <div className="grid grid-cols-3 gap-1.5">
+                  <input value={bizContact} onChange={(e) => setBizContact(e.target.value)} placeholder="WhatsApp / Tel" className="px-2 py-1.5 rounded-lg bg-slate-900 border border-white/15 text-xs" />
+                  <input value={bizPromo} onChange={(e) => setBizPromo(e.target.value)} placeholder="Promo Code" className="px-2 py-1.5 rounded-lg bg-slate-900 border border-white/15 text-xs" />
+                  <input value={bizPrice} onChange={(e) => setBizPrice(e.target.value)} placeholder="Fee ₦" className="px-2 py-1.5 rounded-lg bg-slate-900 border border-white/15 text-xs" />
+                </div>
+                <button
+                  type="button"
+                  onClick={() => {
+                    if (!bizName.trim() || !onCreateSponsoredApp) return;
+                    soundEngine.playUpgradeChime();
+                    onCreateSponsoredApp({
+                      name: bizName.trim(),
+                      icon: bizIcon.trim() || '🏪',
+                      accentColor: '#10b981',
+                      tagline: bizTagline.trim() || 'Official Lagos Partner App',
+                      businessUrl: bizUrl.trim() || 'https://example.com',
+                      whatsappOrContact: bizContact.trim(),
+                      promoCode: bizPromo.trim(),
+                      pricePaidNaira: Math.max(0, Number(bizPrice) || 250000),
+                    });
+                    setBizName('');
+                    setBizTagline('');
+                    setBizContact('');
+                    setBizPromo('');
+                  }}
+                  className="w-full py-2 rounded-xl bg-emerald-400 hover:bg-emerald-300 text-slate-950 font-black text-xs cursor-pointer"
+                >
+                  + Publish Paid Business App to DanfoOS Phone
+                </button>
+              </div>
+              {sponsoredPhoneApps.map((app) => (
+                <div key={app.id} className="p-2.5 rounded-xl bg-slate-950 border border-white/10 flex items-center justify-between gap-2">
+                  <div className="min-w-0">
+                    <div className="text-xs font-black truncate">{app.icon} {app.name} <span className="text-[10px] text-emerald-300">({app.status})</span></div>
+                    <div className="text-[10px] text-slate-400 truncate">{app.businessUrl} · ₦{app.pricePaidNaira.toLocaleString()}</div>
+                  </div>
+                  {onToggleSponsoredAppStatus && (
+                    <button
+                      type="button"
+                      onClick={() => onToggleSponsoredAppStatus(app.id, app.status === 'APPROVED_LIVE' ? 'REJECTED' : 'APPROVED_LIVE')}
+                      className="px-2 py-1 rounded-lg bg-slate-800 hover:bg-slate-700 text-[10px] font-bold shrink-0 cursor-pointer"
+                    >
+                      {app.status === 'APPROVED_LIVE' ? 'Disable' : 'Publish'}
+                    </button>
+                  )}
+                </div>
+              ))}
+            </div>
           ) : (
             <div className="space-y-2.5">
               {submittedAds.length === 0 ? (

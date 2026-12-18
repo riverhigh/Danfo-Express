@@ -268,6 +268,25 @@ const BASE_39_VEHICLES: DealershipVehicleSpec[] = [
     desc: 'High-roof Japanese microbus built for comfort and big luggage.',
   },
   {
+    id: 'SPRINTER_CARGO_MAXI',
+    name: 'Sprinter Cargo Maxi 3500 (60 Cargo + 30 Hidden)',
+    dealershipId: 'LADIPO',
+    category: 'DANFO',
+    chassisKind: 'DANFO',
+    price: 22500000,
+    weeklyRentalRate: 320000,
+    speed: 162,
+    acceleration: 0.55,
+    handling: 0.78,
+    capacity: 22,
+    maxDurability: 160,
+    fuelCapacityLiters: 90,
+    defaultColorHex: '#e2e8f0',
+    defaultStripeHex: '#0f172a',
+    tag: '60 CARGO VAN',
+    desc: 'Long-wheelbase Sprinter Cargo van holding 60 cargo items plus 30 hidden installable stash slots.',
+  },
+  {
     id: 'TURBO_SPRINTER',
     name: 'Turbo Sprinter 240D',
     dealershipId: 'LADIPO',
@@ -1011,6 +1030,8 @@ export function getVehicleTankCapacityLiters(vehicleId?: string): number {
       return 65;
     case 'TOYOTA_TOWNACE':
       return 65;
+    case 'SPRINTER_CARGO_MAXI':
+      return 90;
     case 'TURBO_SPRINTER':
       return 75;
     case 'HIGH_RISER_COASTER':

@@ -366,6 +366,11 @@ export interface SaveData {
   phoneIssues?: { battery: boolean; chargingPort: boolean; screen: boolean };
   phoneRepairTrained?: boolean;
   laptopRepairTrained?: boolean;
+  phoneRepairTrainingCompleteDay?: number;
+  laptopRepairTrainingCompleteDay?: number;
+  sponsoredPhoneApps?: import('../types/game').SponsoredPhoneApp[];
+  pikpokFollowing?: string[];
+  pikpokPosts?: import('../types/game').PikPokPost[];
   phoneHotspotEnabled?: boolean;
   hotspotConnectedLaptop?: boolean;
   hotspotConnectedTablet?: boolean;
@@ -739,6 +744,11 @@ export const DEFAULT_SAVE: SaveData = {
   phoneIssues: { battery: false, chargingPort: false, screen: false },
   phoneRepairTrained: false,
   laptopRepairTrained: false,
+  phoneRepairTrainingCompleteDay: 0,
+  laptopRepairTrainingCompleteDay: 0,
+  sponsoredPhoneApps: [],
+  pikpokFollowing: ['@lagos_vibes', '@ikoyi_drip'],
+  pikpokPosts: [],
   phoneHotspotEnabled: false,
   hotspotConnectedLaptop: false,
   hotspotConnectedTablet: false,
@@ -1881,6 +1891,11 @@ function normalizeSave(raw: any): SaveData {
     })(),
     phoneRepairTrained: Boolean(parsed.phoneRepairTrained),
     laptopRepairTrained: Boolean(parsed.laptopRepairTrained),
+    phoneRepairTrainingCompleteDay: typeof parsed.phoneRepairTrainingCompleteDay === 'number' ? Math.max(0, parsed.phoneRepairTrainingCompleteDay) : 0,
+    laptopRepairTrainingCompleteDay: typeof parsed.laptopRepairTrainingCompleteDay === 'number' ? Math.max(0, parsed.laptopRepairTrainingCompleteDay) : 0,
+    sponsoredPhoneApps: Array.isArray(parsed.sponsoredPhoneApps) ? parsed.sponsoredPhoneApps.slice(0, 24) : [],
+    pikpokFollowing: Array.isArray(parsed.pikpokFollowing) ? parsed.pikpokFollowing.filter((x: unknown): x is string => typeof x === 'string').slice(0, 100) : ['@lagos_vibes', '@ikoyi_drip'],
+    pikpokPosts: Array.isArray(parsed.pikpokPosts) ? parsed.pikpokPosts.slice(0, 40) : [],
     phoneHotspotEnabled: Boolean(parsed.phoneHotspotEnabled),
     hotspotConnectedLaptop: Boolean(parsed.hotspotConnectedLaptop),
     hotspotConnectedTablet: Boolean(parsed.hotspotConnectedTablet),

@@ -32,19 +32,26 @@ export function evaluateBankTransferCompliance(params: {
   const recent60s = params.recentTransferTimestampsMs.filter((ts) => now - ts < 60_000);
   const memoLower = (params.memo || '').trim().toLowerCase();
 
-  if (recent10s.length >= 4 || recent60s.length >= 10) {
+  if (!Number.isFinite(params.amountNaira) || params.amountNaira <= 0) {
+    return {
+      standing: 'UNDER_REVIEW',
+      blocked: true,
+      reason: 'Invalid transfer amount.',
+    };
+  }
+  if (recent10s.length >= 3 || recent60s.length >= 7) {
     return {
       standing: 'FLAGGED_OR_FROZEN',
       blocked: true,
-      reason: 'Velocity / Spam Trigger: Too many rapid transfers detected. Cooling off required.',
+      reason: 'Velocity / Spam Trigger: Too many rapid transfers detected. Account cooling off required.',
     };
   }
-  const nearThreshold = params.amountNaira >= 1_900_000 && params.amountNaira < 2_000_000;
+  const nearThreshold = params.amountNaira >= 1_850_000 && params.amountNaira < 2_000_000;
   if (nearThreshold && recent60s.length >= 2) {
     return {
-      standing: 'UNDER_REVIEW',
-      blocked: false,
-      reason: 'Structuring alert logged for LFCC review (repeated near-limit transfers).',
+      standing: 'FLAGGED_OR_FROZEN',
+      blocked: true,
+      reason: 'Structuring Blocked: Repeated near-limit transfers flagged for LFCC audit.',
     };
   }
   const suspiciousMemo =
