@@ -1611,6 +1611,7 @@ export default function App() {
   const [isKoloOpen, setIsKoloOpen] = useState<boolean>(false);
   const [isAjoOpen, setIsAjoOpen] = useState<boolean>(false);
   const [isHome2DOpen, setIsHome2DOpen] = useState<boolean>(false);
+  const [visitedHouseTierIndex, setVisitedHouseTierIndex] = useState<number | null>(null);
   const [isLaptopOpen, setIsLaptopOpen] = useState<boolean>(false);
   const [isTabletOpen, setIsTabletOpen] = useState<boolean>(false);
   const [pendingEfccRaid, setPendingEfccRaid] = useState<EfccRaidRecord | null>(null);
@@ -7513,13 +7514,14 @@ export default function App() {
   };
 
   const handleGoHomeFromDrive = useCallback(
-    (_summary?: ShiftLedgerSummary) => {
+    (_summary?: ShiftLedgerSummary, visitedTierIndex?: number) => {
       soundEngine.stopEngine();
       updateSave({
         walletNaira: gameStateRef.current.walletNaira,
         streetCred: gameStateRef.current.streetCred,
         needsEndOfDayDeposit: false,
       });
+      setVisitedHouseTierIndex(typeof visitedTierIndex === 'number' ? visitedTierIndex : null);
       setIsBankModalOpen(false);
       setIsHome2DOpen(true);
 
@@ -20199,7 +20201,7 @@ export default function App() {
             bankBalanceNaira: saveData.bankBalanceNaira ?? 0,
             streetCred: saveData.streetCred,
           }}
-          homeTierIndex={saveData.homeTierIndex ?? 0}
+          homeTierIndex={visitedHouseTierIndex ?? saveData.homeTierIndex ?? 0}
           ownedFurniture={saveData.ownedFurniture ?? []}
           playerGender={saveData.playerGender || 'MALE'}
           equippedOutfitId={saveData.equippedOutfitId || 'lagos_hustler'}
@@ -20332,6 +20334,7 @@ export default function App() {
           onBackToMenu={() => {
             setShowHomeSpawnStopModal(false);
             setIsLaptopOpen(false);
+            setVisitedHouseTierIndex(null);
             setIsHome2DOpen(false);
             setGameState((prev) => ({ ...prev, screen: 'MENU' }));
           }}
@@ -20728,7 +20731,7 @@ export default function App() {
               onRefuelGeneratorWithJerrycan={handleRefuelHomeGenerator}
               onBuyLadipoAcCompressor={handleBuyLadipoAcCompressor}
               onUseRepairKit={handleUseRepairKitFromPhone}
-              homeTierIndex={saveData.homeTierIndex ?? 0}
+              homeTierIndex={visitedHouseTierIndex ?? saveData.homeTierIndex ?? 0}
               solarBatteryType={saveData.solarBatteryType ?? 'CHEAP_LEAD_ACID'}
               solarBatteryCount={saveData.solarBatteryCount ?? 0}
               apartmentUnitType={saveData.apartmentUnitType ?? '1BED'}

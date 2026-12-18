@@ -422,7 +422,7 @@ interface ThreeDrivingSimulatorProps {
   onOpenWallet?: () => void;
   walletCardCount?: number;
   onOpenMap?: () => void;
-  onGoHome?: (summary?: ShiftLedgerSummary) => void;
+  onGoHome?: (summary?: ShiftLedgerSummary, visitedTierIndex?: number) => void;
   onUpdateSave?: (updates: any) => void;
   onOpenPosOrBank?: (mode: 'POS_KIOSK' | 'BANK_HALL', allowBankHall?: boolean) => void;
   actionFeed: string[];
@@ -6473,7 +6473,7 @@ export const ThreeDrivingSimulator: React.FC<ThreeDrivingSimulatorProps> = ({
             onToggleHomeGenerator?.();
             return;
           } else if (target?.type === 'HOUSE') {
-            onGoHomeRef.current?.(getShiftSummaryRef.current());
+            onGoHomeRef.current?.(getShiftSummaryRef.current(), typeof target.data?.tierIndex === 'number' ? target.data.tierIndex : undefined);
             return;
           } else if (target?.type === 'HOUSING_AGENCY') {
             setIsHousingAgencyOpen(true);
@@ -7811,7 +7811,7 @@ export const ThreeDrivingSimulator: React.FC<ThreeDrivingSimulatorProps> = ({
             walkJoyRef.current.x = 0;
             walkJoyRef.current.y = 0;
             setWalkJoyVisual({ x: 0, y: 0 });
-            onGoHomeRef.current(getShiftSummaryRef.current());
+            onGoHomeRef.current(getShiftSummaryRef.current(), typeof h.tierIndex === 'number' ? h.tierIndex : undefined);
           }
         } else if (entities.nearbySpawnedDanfo) {
           nextWalkTarget = {
@@ -12833,7 +12833,7 @@ export const ThreeDrivingSimulator: React.FC<ThreeDrivingSimulatorProps> = ({
                 )}
                 {onGoHome && (
                   <button
-                    onClick={() => onGoHome(getShiftSummary())}
+                    onClick={() => onGoHome(getShiftSummary(), typeof parkedHouse?.tierIndex === 'number' ? parkedHouse.tierIndex : undefined)}
                     className="px-2 py-1 bg-emerald-400 hover:bg-emerald-300 active:scale-95 text-stone-950 font-black text-[10px] rounded-lg flex items-center gap-1 transition cursor-pointer"
                   >
                     <span>🏠 Enter</span>
@@ -14593,7 +14593,7 @@ export const ThreeDrivingSimulator: React.FC<ThreeDrivingSimulatorProps> = ({
           })()}
           {walkInteractTarget.type === 'HOUSE' && onGoHome && (
             <button
-              onClick={() => onGoHome(getShiftSummary())}
+              onClick={() => onGoHome(getShiftSummary(), typeof walkInteractTarget?.data?.tierIndex === 'number' ? walkInteractTarget.data.tierIndex : undefined)}
               className="px-3.5 py-1.5 bg-emerald-400 hover:bg-emerald-300 active:scale-95 text-stone-950 font-black text-[11px] rounded-xl shadow-lg border border-emerald-200 flex items-center gap-1.5 cursor-pointer whitespace-nowrap"
             >
               <span>🏠 Enter {walkInteractTarget.name}</span>
