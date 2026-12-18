@@ -7513,6 +7513,67 @@ export default function App() {
     });
   };
 
+  const handleCreatePikpokPost = useCallback(
+    (caption: string, compressedImageDataUrl?: string) => {
+      const newPost = {
+        id: `pikpok-${Date.now()}`,
+        authorName: saveData.playerName || 'Lagos Driver',
+        authorHandle: `@${(saveData.playerName || 'driver').toLowerCase().replace(/[^a-z0-9]+/g, '_')}`,
+        authorPhone: saveData.phoneNumber7Digit || '482-9104',
+        caption,
+        imageDataUrl: compressedImageDataUrl,
+        likes: 1,
+        likedByMe: true,
+        createdAt: 'Just now',
+      };
+      updateSave({ pikpokPosts: [newPost, ...(saveData.pikpokPosts || [])].slice(0, 40) });
+    },
+    [saveData.playerName, saveData.phoneNumber7Digit, saveData.pikpokPosts, updateSave]
+  );
+
+  const handleSprayCash = useCallback(
+    (amountNaira: number, contextLabel: string = 'Lagos'): boolean => {
+      const cost = Math.max(500, Math.round(amountNaira));
+      if (walletNaira < cost) {
+        addFeedMessage(`💸 Need ₦${cost.toLocaleString()} pocket cash to spray at ${contextLabel}!`);
+        return false;
+      }
+      const nextWallet = walletNaira - cost;
+      const nextCred = (saveData.streetCred || 0) + 2;
+      const nextKarma = Math.min(100, (saveData.karmaScore ?? 10) + 1);
+      updateSave({ walletNaira: nextWallet, streetCred: nextCred, karmaScore: nextKarma });
+      setGameState((prev) => ({
+        ...prev,
+        walletNaira: nextWallet,
+        streetCred: nextCred,
+        needs: { ...prev.needs, fun: Math.min(100, prev.needs.fun + 10), social: Math.min(100, prev.needs.social + 10) },
+      }));
+      addFeedMessage(`💸 SPRAYED ₦${cost.toLocaleString()} at ${contextLabel}! (+2 Street Cred, +Fun)`);
+      return true;
+    },
+    [walletNaira, saveData.streetCred, saveData.karmaScore, updateSave, addFeedMessage]
+  );
+
+  const handleHostHousePartyBroadcast = useCallback(
+    (houseTitle: string) => {
+      addFeedMessage(`🎉 HOUSE PARTY LIVE at ${houseTitle}! Guests pulling up!`);
+      useDanfoStore.getState().pushTundaPost(
+        {
+          eventKey: `party-${Date.now()}`,
+          category: 'PLAYER SPOTLIGHT',
+          statusBadge: 'LIVE PARTY',
+          location: houseTitle,
+          title: `${saveData.playerName || 'Lagos Boss'} is hosting a wild House Party at ${houseTitle}!`,
+          content: 'Music blasting, Hexflix rolling, and cash spraying inside the compound. Pull up!',
+          comments: [{ user: '@lagos_vibes', text: 'Send location sharp sharp!! 🎉🔥' }],
+          baseLikes: 1850,
+        },
+        60000
+      );
+    },
+    [saveData.playerName, addFeedMessage]
+  );
+
   const handleGoHomeFromDrive = useCallback(
     (_summary?: ShiftLedgerSummary, visitedTierIndex?: number) => {
       soundEngine.stopEngine();
@@ -20282,6 +20343,8 @@ export default function App() {
           onAdvanceTime={handleAdvanceWorldTime}
           onConsumeNoodles={handleConsumeNoodlesFromHome}
           onUpdateNeeds={handleUpdateNeeds}
+          onSprayCash={handleSprayCash}
+          onHostHousePartyBroadcast={handleHostHousePartyBroadcast}
           ctaLabel="🚌 Go To Work"
           danfoSpawnedAtBusStop={Boolean(saveData.danfoSpawnedAtBusStop)}
           powerBand={saveData.powerBand ?? 'C'}
@@ -22361,6 +22424,8 @@ export default function App() {
             homeTierIndex={saveData.homeTierIndex ?? 0}
             unlockedHouses={saveData.unlockedHouses || ['FACE_ME_I_SLAP_YOU']}
             ikoyiUnlocked={Boolean(saveData.hasMetBangote || saveData.ikoyiUnlocked)}
+            onCreatePikpokPost={handleCreatePikpokPost}
+            onSprayCash={handleSprayCash}
             onRentHouseViaAgency={handleRentHouseViaAgency}
             isUberRegistered={Boolean(saveData.isUberRegistered)}
             onRecordUberTrip={(fare) => {
@@ -22876,6 +22941,8 @@ export default function App() {
             onAdvanceTime={handleAdvanceWorldTime}
             onConsumeNoodles={handleConsumeNoodlesFromHome}
             onUpdateNeeds={handleUpdateNeeds}
+            onSprayCash={handleSprayCash}
+            onHostHousePartyBroadcast={handleHostHousePartyBroadcast}
             ctaLabel="🚌 Back to Bus"
             danfoSpawnedAtBusStop={Boolean(saveData.danfoSpawnedAtBusStop)}
             powerBand={saveData.powerBand ?? 'C'}

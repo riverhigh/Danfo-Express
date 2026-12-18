@@ -152,6 +152,8 @@ interface PlayerHome2DProps {
   onAdvanceTime?: (deltaOrTargetMinutes: number, isAbsoluteTarget?: boolean, advanceDay?: boolean) => void;
   onConsumeNoodles?: (pieces: number) => void;
   onUpdateNeeds?: (updates: Partial<GameState['needs']>) => void;
+  onSprayCash?: (amountNaira: number, contextLabel?: string) => boolean;
+  onHostHousePartyBroadcast?: (houseTitle: string) => void;
   ctaLabel?: string;
   danfoSpawnedAtBusStop?: boolean;
   powerBand?: PowerBandId;
@@ -685,6 +687,8 @@ export const PlayerHome2D: React.FC<PlayerHome2DProps> = ({
   onAdvanceTime,
   onConsumeNoodles,
   onUpdateNeeds,
+  onSprayCash,
+  onHostHousePartyBroadcast,
   ctaLabel,
   danfoSpawnedAtBusStop = false,
   powerBand,
@@ -839,6 +843,8 @@ export const PlayerHome2D: React.FC<PlayerHome2DProps> = ({
   const [webglUnavailable, setWebglUnavailable] = useState<boolean>(false);
   const [hexflixStreaming, setHexflixStreaming] = useState<boolean>(false);
   const [hexflixShowIdx, setHexflixShowIdx] = useState<number>(0);
+  const [housePartyActive, setHousePartyActive] = useState<boolean>(false);
+  const [partySprayFlash, setPartySprayFlash] = useState<boolean>(false);
   const [showPhonePlugMiniGame, setShowPhonePlugMiniGame] = useState<boolean>(false);
   const funRef = useRef<number>(fun);
   funRef.current = fun;
@@ -5931,6 +5937,29 @@ export const PlayerHome2D: React.FC<PlayerHome2DProps> = ({
                 <button
                   type="button"
                   onClick={() => {
+                    const next = !housePartyActive;
+                    setHousePartyActive(next);
+                    setShowActionsDrawer(false);
+                    if (next) {
+                      onHostHousePartyBroadcast?.(activeTier.name);
+                      onUpdateNeeds?.({ fun: Math.min(100, (gameState.needs?.fun ?? 50) + 25), social: Math.min(100, (gameState.needs?.social ?? 50) + 30) });
+                      setStatusToast(`🎉 House Party LIVE at ${activeTier.name}! Friends & neighbors pulling up!`);
+                    } else {
+                      setStatusToast('🔇 House Party ended.');
+                    }
+                  }}
+                  className={`col-span-2 min-h-[38px] px-3 rounded-xl border text-xs font-black flex items-center justify-center gap-2 cursor-pointer ${
+                    housePartyActive
+                      ? 'border-fuchsia-400 bg-fuchsia-500/30 text-fuchsia-200'
+                      : 'border-amber-400/40 bg-[#1D2857] hover:bg-[#25336B] text-amber-200'
+                  }`}
+                >
+                  <span>{housePartyActive ? '🎉 House Party LIVE (Tap to End)' : '🎉 Host House Party (Invite Friends)'}</span>
+                </button>
+
+                <button
+                  type="button"
+                  onClick={() => {
                     setShowHouseTools(false);
                     setShowSleepPicker(false);
                     setShowTopStatsDropdown(false);
@@ -5942,6 +5971,27 @@ export const PlayerHome2D: React.FC<PlayerHome2DProps> = ({
                   <span>Wall &amp; Trim Paint (10 Options)</span>
                 </button>
               </div>
+            </div>
+          )}
+
+          {housePartyActive && (
+            <div className="pointer-events-auto mt-1.5 mx-auto max-w-xl bg-gradient-to-r from-fuchsia-950/95 via-indigo-950/95 to-amber-950/95 border border-fuchsia-400/70 rounded-2xl px-3 py-2 shadow-2xl flex items-center justify-between gap-2">
+              <div className="text-[11px] text-fuchsia-100 leading-snug min-w-0 font-bold">
+                🎉 HOUSE PARTY LIVE · {Math.max(4, (unlockedTierIndex + 1) * 3)} Guests Vibing · {partySprayFlash ? '💸💸 NAIRA RAINING! 💵' : 'Music & Drinks Flowing'}
+              </div>
+              <button
+                type="button"
+                onClick={() => {
+                  const ok = onSprayCash ? onSprayCash(5000, `House Party @ ${activeTier.name}`) : false;
+                  if (ok) {
+                    setPartySprayFlash(true);
+                    window.setTimeout(() => setPartySprayFlash(false), 2200);
+                  }
+                }}
+                className="px-2.5 py-1 rounded-xl bg-emerald-400 hover:bg-emerald-300 text-slate-950 font-black text-[10.5px] cursor-pointer shrink-0"
+              >
+                💸 Spray ₦5k
+              </button>
             </div>
           )}
 

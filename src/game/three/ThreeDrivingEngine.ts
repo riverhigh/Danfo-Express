@@ -1585,15 +1585,15 @@ export class ThreeDrivingEngine {
             this.isRealAndroid
               ? Math.min(0.95, qCfgInit.maxPixelRatio)
               : this.isAndroid
-                ? Math.min(1.15, qCfgInit.maxPixelRatio)
-                : qCfgInit.maxPixelRatio
+                ? Math.min(1.1, qCfgInit.maxPixelRatio)
+                : Math.min(1.45, qCfgInit.maxPixelRatio)
           )
     );
     this.renderer.setSize(width, height);
     this.renderer.clear();
     this.renderer.toneMapping = this.isRealAndroid ? THREE.NoToneMapping : THREE.ACESFilmicToneMapping;
     this.renderer.toneMappingExposure = 1.16;
-    this.renderer.shadowMap.enabled = Boolean(qCfgInit.shadowsEnabled && !this.isSoftwareGl && !this.isRealAndroid);
+    this.renderer.shadowMap.enabled = Boolean(this.graphicsQuality === 'ULTRA_60FPS' && qCfgInit.shadowsEnabled && !this.isSoftwareGl && !this.isRealAndroid);
     this.renderer.shadowMap.type = this.isAndroid ? THREE.BasicShadowMap : THREE.PCFSoftShadowMap;
     this.renderer.domElement.addEventListener('webglcontextlost', this.onWebglContextLost);
     this.renderer.domElement.addEventListener('webglcontextrestored', this.onWebglContextRestored);
@@ -33486,7 +33486,8 @@ export class ThreeDrivingEngine {
       const speedCadence = Math.abs(speedKmH) < 1.0 ? Math.max(18, baseCadence * 2) : baseCadence;
       const rearCadence = Math.min(40, speedCadence + this.rearMirrorSlowStrikeCount * 4);
 
-      if (!this.rearMirrorPboPending && this.mirrorRenderTick % rearCadence === 0) {
+      const allowRearMirrorRender = this.graphicsQuality === 'HIGH_45FPS' || this.graphicsQuality === 'ULTRA_60FPS';
+      if (allowRearMirrorRender && !this.rearMirrorPboPending && this.mirrorRenderTick % rearCadence === 0) {
         if (!this.rearMirrorTarget || this.rearMirrorPboW !== rmW || this.rearMirrorPboH !== rmH) {
           this.disposeRearMirrorResources();
           this.rearMirrorTarget = new THREE.WebGLRenderTarget(rmW, rmH, {
@@ -39949,6 +39950,27 @@ export class ThreeDrivingEngine {
         } catch {}
         this.coopRivalMeshes.delete(cid);
       }
+    }
+  }
+
+  public captureSnapshotDataUrl(): string | null {
+    try {
+      if (this.isDisposed || this.isContextLost) return null;
+      this.renderer.render(this.scene, this.camera);
+      const srcCanvas = this.renderer.domElement;
+      const maxDim = 280;
+      const scale = Math.min(1, maxDim / Math.max(srcCanvas.width || 1, srcCanvas.height || 1));
+      const w = Math.max(64, Math.round((srcCanvas.width || 280) * scale));
+      const h = Math.max(64, Math.round((srcCanvas.height || 180) * scale));
+      const out = document.createElement('canvas');
+      out.width = w;
+      out.height = h;
+      const ctx = out.getContext('2d');
+      if (!ctx) return null;
+      ctx.drawImage(srcCanvas, 0, 0, w, h);
+      return out.toDataURL('image/jpeg', 0.48);
+    } catch {
+      return null;
     }
   }
 

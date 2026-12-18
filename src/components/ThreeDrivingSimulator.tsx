@@ -438,6 +438,8 @@ interface ThreeDrivingSimulatorProps {
   homeTierIndex?: number;
   unlockedHouses?: string[];
   ikoyiUnlocked?: boolean;
+  onCreatePikpokPost?: (caption: string, compressedImageDataUrl?: string) => void;
+  onSprayCash?: (amountNaira: number, contextLabel?: string) => boolean;
   onRentHouseViaAgency?: (houseId: string, payFrom: 'WALLET' | 'BANK') => boolean;
   isUberRegistered?: boolean;
   onRecordUberTrip?: (fareNaira: number) => void;
@@ -876,6 +878,8 @@ export const ThreeDrivingSimulator: React.FC<ThreeDrivingSimulatorProps> = ({
   homeTierIndex = 0,
   unlockedHouses = ['FACE_ME_I_SLAP_YOU'],
   ikoyiUnlocked = false,
+  onCreatePikpokPost,
+  onSprayCash,
   onRentHouseViaAgency,
   isUberRegistered = false,
   onRecordUberTrip,
@@ -1648,6 +1652,8 @@ export const ThreeDrivingSimulator: React.FC<ThreeDrivingSimulatorProps> = ({
   const [showAlertsDrawer, setShowAlertsDrawer] = useState<boolean>(false);
   const [showPassengersDrawer, setShowPassengersDrawer] = useState<boolean>(false);
   const [showNeedsDrawer, setShowNeedsDrawer] = useState<boolean>(false);
+  const [showEmoteBar, setShowEmoteBar] = useState<boolean>(false);
+  const [floatingViralFx, setFloatingViralFx] = useState<{ id: number; text: string; isCash?: boolean } | null>(null);
   const [showCarActionsMenu, setShowCarActionsMenu] = useState<boolean>(false);
   const [activeDrivingMode, setActiveDrivingMode] = useState<DrivingControlMode>(() =>
     isValidDrivingControlMode(drivingControlMode) ? drivingControlMode : getStoredDrivingControlMode()
@@ -11288,6 +11294,45 @@ export const ThreeDrivingSimulator: React.FC<ThreeDrivingSimulatorProps> = ({
             {/* 1. Single Clean Top Status Bar (Zero overlap/clipping on 360px portrait) */}
             <div className="pointer-events-auto h-10 px-1.5 rounded-2xl bg-stone-950/92 border border-white/15 shadow-xl flex items-center justify-between gap-1.5 overflow-hidden">
               <div className="flex items-center gap-1 min-w-0 flex-1 overflow-hidden">
+                {onCreatePikpokPost && (
+                  <button
+                    type="button"
+                    onClick={(e) => {
+                      e.stopPropagation();
+                      const snapUrl = engineRef.current?.captureSnapshotDataUrl?.() || undefined;
+                      const locName = currentStreetLabel || 'Lagos';
+                      const cap = droneModeActive
+                        ? `Aerial drone shot over ${locName} 🚁📸 #LagosExpress`
+                        : isSteppedDown
+                        ? `Outside in ${locName} 🚶🏾‍♂️🔥 #LagosLife`
+                        : `Cruising ${locName} in my ${gameState.bus.name} 🚌🌅 #LagosExpress`;
+                      onCreatePikpokPost(cap, snapUrl);
+                      soundEngine.playCoin();
+                      setFloatingViralFx({ id: Date.now(), text: '📸 Snapped & posted to PikPok!' });
+                      window.setTimeout(() => setFloatingViralFx(null), 2400);
+                      addFeedMessage('📸 PikPok Snap posted from live 3D camera!');
+                    }}
+                    className="w-7 h-7 rounded-xl bg-fuchsia-500/25 hover:bg-fuchsia-500/45 border border-fuchsia-400/50 flex items-center justify-center text-fuchsia-200 active:scale-95 transition-transform shrink-0 cursor-pointer"
+                    title="Snap 3D Camera directly to PikPok!"
+                  >
+                    <span className="text-xs">📸</span>
+                  </button>
+                )}
+                <button
+                  type="button"
+                  onClick={(e) => {
+                    e.stopPropagation();
+                    setShowEmoteBar((v) => !v);
+                  }}
+                  className={`w-7 h-7 rounded-xl border flex items-center justify-center active:scale-95 transition-transform shrink-0 cursor-pointer ${
+                    showEmoteBar
+                      ? 'bg-amber-400 text-slate-950 border-amber-200'
+                      : 'bg-white/5 hover:bg-white/15 border-white/10 text-amber-300'
+                  }`}
+                  title="Lagos Emotes & Spray Cash"
+                >
+                  <span className="text-xs">💃</span>
+                </button>
                 {onGoHome && (
                   <button
                     onClick={() => onGoHome(getShiftSummary())}
@@ -15373,6 +15418,66 @@ export const ThreeDrivingSimulator: React.FC<ThreeDrivingSimulatorProps> = ({
 
 
 
+
+        {showEmoteBar && (
+          <div
+            onPointerDown={(e) => e.stopPropagation()}
+            className="absolute top-14 left-1/2 -translate-x-1/2 z-50 pointer-events-auto bg-slate-950/92 border border-amber-400/50 rounded-2xl px-2.5 py-1.5 shadow-2xl flex items-center gap-1.5 flex-wrap justify-center max-w-[94vw]"
+          >
+            <button
+              type="button"
+              onClick={() => {
+                const ok = onSprayCash ? onSprayCash(5000, currentStreetLabel || 'Lagos Street') : false;
+                if (ok) {
+                  soundEngine.playCoin();
+                  setFloatingViralFx({ id: Date.now(), text: '💸💸 SPRAYED ₦5,000! OMO!! 💸💸', isCash: true });
+                  window.setTimeout(() => setFloatingViralFx(null), 2600);
+                  if (mpConnected) mpSendChat?.('💸 just sprayed ₦5,000 in Lagos!!');
+                }
+              }}
+              className="px-2.5 py-1 rounded-xl bg-emerald-400 hover:bg-emerald-300 text-slate-950 font-black text-[10px] cursor-pointer shadow"
+            >
+              💸 Spray ₦5k
+            </button>
+            {[
+              { emoji: '💃', label: 'Shaku Dance' },
+              { emoji: '🙌', label: 'Omo!!' },
+              { emoji: '🙏', label: 'Beg Officer' },
+              { emoji: '🔥', label: 'Flex' },
+            ].map((em) => (
+              <button
+                key={em.label}
+                type="button"
+                onClick={() => {
+                  soundEngine.playHorn(false);
+                  setFloatingViralFx({ id: Date.now(), text: `${em.emoji} ${em.label.toUpperCase()}!` });
+                  window.setTimeout(() => setFloatingViralFx(null), 2200);
+                  if (mpConnected) mpSendChat?.(`${em.emoji} *${em.label}*`);
+                }}
+                className="px-2 py-1 rounded-xl bg-white/10 hover:bg-white/20 text-white font-bold text-[10px] cursor-pointer"
+              >
+                {em.emoji} {em.label}
+              </button>
+            ))}
+          </div>
+        )}
+
+        {floatingViralFx && (
+          <div className="pointer-events-none fixed inset-x-0 top-24 z-[120] flex flex-col items-center gap-1 animate-bounce">
+            <div
+              className={`px-4 py-1.5 rounded-full font-black text-xs shadow-2xl border ${
+                floatingViralFx.isCash
+                  ? 'bg-emerald-500 text-slate-950 border-emerald-200'
+                  : 'bg-fuchsia-600 text-white border-fuchsia-300'
+              }`}
+            >
+              {floatingViralFx.text}
+            </div>
+            {floatingViralFx.isCash && (
+              <div className="text-lg tracking-widest">💵 💸 💵 💸 💵</div>
+            )}
+          </div>
+        )}
 
       {/* ═══════ PORTRAIT RIGHT-HAND COLUMN (MINI-MAP TOP + ACTION RAIL + TELEMETRY + PEDALS) ═══════ */}
       {!hideDrivingHud && !isSteppedDown && !isBoutiqueOpen && cameraMode !== 'DRONE' && (
