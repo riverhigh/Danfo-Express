@@ -1162,6 +1162,7 @@ export const PhoneModal: React.FC<PhoneModalProps> = ({
     lockedAxis: 'NONE' | 'H' | 'V';
   }>({ active: false, pointerId: -1, startX: 0, startY: 0, lockedAxis: 'NONE' });
   const suppressNextAppTapRef = useRef<boolean>(false);
+  const longPressTimerRef = useRef<number | null>(null);
   const [selectedMessage, setSelectedMessage] = useState<PhoneMessage | null>(null);
   const [contactsTab, setContactsTab] = useState<'ALL' | 'FRIENDS' | 'DISCOVER'>('ALL');
 
@@ -1820,11 +1821,13 @@ export const PhoneModal: React.FC<PhoneModalProps> = ({
       {/* PHONE CONTAINER */}
       <div className="relative w-[360px] sm:w-[390px] h-[720px] max-h-[94vh] bg-slate-900 border-[6px] border-slate-800 rounded-[48px] shadow-[0_25px_60px_rgba(15,23,42,0.55)] flex flex-col overflow-hidden ring-2 ring-white/20">
         
-        {/* Dynamic Island Pill */}
-        <div className="absolute top-3 left-1/2 -translate-x-1/2 z-50 w-28 h-7 bg-slate-900 rounded-full flex items-center justify-between px-2.5 shadow-md">
-          <div className="w-2.5 h-2.5 rounded-full bg-emerald-400" />
-          <span className="text-[10px] font-bold text-slate-300">DanfoOS</span>
-          <div className="w-3 h-3 rounded-full bg-slate-800 border border-slate-700" />
+        {/* Top Bezel EyeOS Pill (Above Status Bar so it never blocks SIM, Data, or Network) */}
+        <div className="h-6 bg-slate-900 flex items-center justify-center shrink-0 z-50">
+          <div className="w-28 h-5 bg-slate-950 border border-slate-800 rounded-full flex items-center justify-between px-2.5 shadow-sm">
+            <div className="w-2 h-2 rounded-full bg-emerald-400" />
+            <span className="text-[9.5px] font-bold tracking-wide text-slate-200">EyeOS</span>
+            <div className="w-2.5 h-2.5 rounded-full bg-slate-800 border border-slate-700" />
+          </div>
         </div>
 
         {/* Top Status Bar (Bright Screen Header) */}
@@ -1835,7 +1838,7 @@ export const PhoneModal: React.FC<PhoneModalProps> = ({
             isHomeBroadbandActive(effectiveBroadband, gameState.dayNumber || 1, computedPowerSummary.effectivePowerOn);
           const sig = getCarrierSignalAtPlace(mobileCarrierId, currentPlaceName);
           return (
-            <div className="h-10 pt-2 px-7 flex items-center justify-between text-xs bg-sky-50 text-slate-900 z-40 shrink-0 font-medium select-none border-b border-slate-200/70">
+            <div className="h-9 px-5 flex items-center justify-between text-xs bg-sky-50 text-slate-900 z-40 shrink-0 font-medium select-none border-b border-slate-200/70">
               <span className="font-bold text-[12px] tracking-tight tabular-nums text-slate-900">
                 {gameState.shiftClockDisplay || '08:00 AM'}
               </span>
@@ -2702,10 +2705,35 @@ export const PhoneModal: React.FC<PhoneModalProps> = ({
                 }
               }
 
+              const clearLongPress = () => {
+                if (longPressTimerRef.current !== null) {
+                  window.clearTimeout(longPressTimerRef.current);
+                  longPressTimerRef.current = null;
+                }
+              };
               return (
                 <button
                   key={appId}
                   type="button"
+                  onPointerDown={() => {
+                    clearLongPress();
+                    longPressTimerRef.current = window.setTimeout(() => {
+                      longPressTimerRef.current = null;
+                      suppressNextAppTapRef.current = true;
+                      setIsReorderingApps(true);
+                      setSelectedMoveAppId(appId);
+                      soundEngine.playCoin();
+                    }, 460);
+                  }}
+                  onPointerUp={clearLongPress}
+                  onPointerLeave={clearLongPress}
+                  onPointerCancel={clearLongPress}
+                  onContextMenu={(e) => {
+                    e.preventDefault();
+                    clearLongPress();
+                    setIsReorderingApps(true);
+                    setSelectedMoveAppId(appId);
+                  }}
                   onClick={runAppAction}
                   className={`flex flex-col items-center gap-1.5 active:scale-95 transition-all relative cursor-pointer select-none ${
                     isSelectedForMove
@@ -2805,8 +2833,8 @@ export const PhoneModal: React.FC<PhoneModalProps> = ({
                     </p>
                   </div>
 
-                  <div className="flex items-center gap-1.5 pt-1 shrink-0">
-                    {isReorderingApps && (
+                  {isReorderingApps && (
+                    <div className="flex items-center gap-1.5 pt-1 shrink-0 mr-10">
                       <button
                         type="button"
                         onClick={() => {
@@ -2820,24 +2848,20 @@ export const PhoneModal: React.FC<PhoneModalProps> = ({
                         <RotateCcw className="w-3 h-3" />
                         <span>Reset</span>
                       </button>
-                    )}
-                    <button
-                      type="button"
-                      onClick={() => {
-                        setIsReorderingApps((v) => !v);
-                        setSelectedMoveAppId(null);
-                      }}
-                      className={`mr-20 h-7 px-2.5 rounded-lg border text-[10px] font-bold flex items-center gap-1 transition-colors cursor-pointer shadow-xs ${
-                        isReorderingApps
-                          ? 'bg-orange-500 border-orange-500 text-white'
-                          : 'bg-white hover:bg-slate-50 border-slate-200 text-slate-700'
-                      }`}
-                      title="Reorder or uninstall apps across screens"
-                    >
-                      <ArrowLeftRight className="w-3 h-3" />
-                      <span>{isReorderingApps ? 'Done' : 'Edit Apps'}</span>
-                    </button>
-                  </div>
+                      <button
+                        type="button"
+                        onClick={() => {
+                          setIsReorderingApps(false);
+                          setSelectedMoveAppId(null);
+                        }}
+                        className="h-7 px-2.5 rounded-lg border bg-orange-500 border-orange-500 text-white text-[10px] font-bold flex items-center gap-1 transition-colors cursor-pointer shadow-xs"
+                        title="Finish editing apps"
+                      >
+                        <ArrowLeftRight className="w-3 h-3" />
+                        <span>Done</span>
+                      </button>
+                    </div>
+                  )}
                 </div>
 
                 {isReorderingApps && (
@@ -3003,89 +3027,31 @@ export const PhoneModal: React.FC<PhoneModalProps> = ({
                 </div>
               )}
 
-              {/* Bottom App Dock (Only shows installed quick-access apps; hidden for new users until installed) */}
+              {/* Bottom App Dock (Fixed 4 quick-access apps: Phone, Contact, Network, Bank) */}
               {(() => {
-                const dockCandidates: Array<{
-                  id: 'TOW' | 'CHOWDECK' | 'BANK' | 'OUT_DRIVE' | 'MJI_DRONE';
-                  marketId: DownloadableAppId | 'mji_drone';
-                  label: string;
-                  bg: string;
-                  icon: React.ReactNode;
-                }> = [
-                  {
-                    id: 'TOW',
-                    marketId: 'tow_service',
-                    label: 'Tow',
-                    bg: 'from-orange-500 to-rose-500',
-                    icon: <Truck className="w-6 h-6 text-white" />,
-                  },
-                  {
-                    id: 'MJI_DRONE',
-                    marketId: 'mji_drone',
-                    label: 'MJI Drone',
-                    bg: 'from-cyan-500 to-blue-700',
-                    icon: <span className="text-xl leading-none">🚁</span>,
-                  },
-                  {
-                    id: 'CHOWDECK',
-                    marketId: 'chowdeck',
-                    label: 'ChowRun',
-                    bg: 'from-orange-400 to-orange-600',
-                    icon: <Utensils className="w-6 h-6 text-white" />,
-                  },
-                  {
-                    id: 'BANK',
-                    marketId: 'bank_app',
-                    label: 'Bank',
-                    bg: 'from-sky-500 to-blue-600',
-                    icon: <Building2 className="w-6 h-6 text-white" />,
-                  },
-                  {
-                    id: 'OUT_DRIVE',
-                    marketId: 'indrive',
-                    label: 'OutDrive',
-                    bg: 'from-emerald-400 to-green-600',
-                    icon: <Car className="w-6 h-6 text-white" />,
-                  },
+                const dockApps = [
+                  { id: 'DIALER' as const, label: 'Phone', bg: 'from-emerald-400 to-green-600', icon: <Phone className="w-5 h-5 text-white" /> },
+                  { id: 'CONTACTS' as const, label: 'Contact', bg: 'from-amber-400 to-orange-500', icon: <Users className="w-5 h-5 text-white" /> },
+                  { id: 'DATA_SETTINGS' as const, label: 'Network', bg: 'from-cyan-500 to-sky-600', icon: <Signal className="w-5 h-5 text-white" /> },
+                  { id: 'BANK' as const, label: 'Bank', bg: 'from-sky-500 to-blue-700', icon: <Building2 className="w-5 h-5 text-white" /> },
                 ];
-                const installedDockApps = dockCandidates.filter(
-                  (d) => (d.id === 'MJI_DRONE' || downloadedSet.has(d.marketId as DownloadableAppId)) && !uninstalledHomeSet.has(d.id)
-                );
-                if (installedDockApps.length === 0) {
-                  return (
-                    <div className="w-full rounded-2xl bg-white/90 border border-sky-200 p-3 flex items-center justify-between gap-2 shadow-sm shrink-0">
-                      <div className="min-w-0">
-                        <div className="text-[11px] font-bold text-slate-900">Get More Apps</div>
-                        <div className="text-[10px] text-slate-500 truncate">
-                          Install 9jaBank, ChowRun, Maps, OutDrive &amp; more in App Market.
-                        </div>
-                      </div>
-                      <button
-                        type="button"
-                        onClick={() => setActiveApp('APP_MARKET')}
-                        className="px-3 py-1.5 rounded-xl bg-sky-500 hover:bg-sky-600 text-white text-[11px] font-bold shrink-0 cursor-pointer"
-                      >
-                        Open Market
-                      </button>
-                    </div>
-                  );
-                }
                 return (
-                  <div className="w-full bg-white/90 border border-slate-200 rounded-3xl p-3 flex items-center justify-around shadow-md shrink-0">
-                    {installedDockApps.map((dockApp) => (
+                  <div className="w-full bg-white/90 border border-slate-200 rounded-3xl px-2 py-2.5 grid grid-cols-4 gap-1 shadow-md shrink-0">
+                    {dockApps.map((dockApp) => (
                       <button
                         key={dockApp.id}
                         type="button"
                         onClick={() => {
                           soundEngine.playCoin();
+                          if (dockApp.id === 'CONTACTS') setSelectedContactId(null);
                           setActiveApp(dockApp.id);
                         }}
                         className="flex flex-col items-center gap-1 active:scale-95 transition-transform cursor-pointer"
                       >
-                        <div className={`w-12 h-12 rounded-2xl bg-gradient-to-br ${dockApp.bg} flex items-center justify-center shadow-sm`}>
+                        <div className={`w-11 h-11 rounded-2xl bg-gradient-to-br ${dockApp.bg} flex items-center justify-center shadow-sm`}>
                           {dockApp.icon}
                         </div>
-                        <span className="text-[10px] font-semibold text-slate-700">{dockApp.label}</span>
+                        <span className="text-[10px] font-semibold text-slate-700 truncate">{dockApp.label}</span>
                       </button>
                     ))}
                   </div>
@@ -10386,13 +10352,13 @@ export const PhoneModal: React.FC<PhoneModalProps> = ({
                     />
                     <div className="mt-3 p-3.5 rounded-2xl bg-slate-900 text-white border border-slate-700 space-y-2">
                       <div className="flex items-center justify-between">
-                        <div className="text-xs font-black text-sky-300">Raple Hardware &amp; Phone Trade-In</div>
+                        <div className="text-xs font-black text-sky-300">Pineapple Hardware &amp; Phone Trade-In</div>
                         <span className="px-2 py-0.5 rounded bg-sky-500/20 text-sky-200 text-[10px] font-mono">
                           Gen {1 + Math.floor((gameState.dayNumber || 1) / (365 * 5))} (5-Yr Cycle)
                         </span>
                       </div>
                       <p className="text-[11px] text-slate-300">
-                        Every 5 in-game years Raple drops a new Eyefon &amp; Sacbook upgrade. Swap/trade in your current phone for +25% battery life &amp; faster chip.
+                        Every 5 in-game years Pineapple drops a new Eyefon &amp; Sacbook upgrade. Swap/trade in your current phone for +25% battery life &amp; faster chip.
                       </p>
                       <button
                         type="button"
@@ -10405,7 +10371,7 @@ export const PhoneModal: React.FC<PhoneModalProps> = ({
                           onUpdateBalances?.(
                             gameState.walletNaira,
                             nextBank,
-                            '📱 Traded in current phone for Raple Eyefon Gen Upgrade (₦350,000 via Bank)!'
+                            '📱 Traded in current phone for Pineapple Eyefon Gen Upgrade (₦350,000 via Bank)!'
                           );
                           setGameState((prev) => ({ ...prev, bankBalanceNaira: nextBank }));
                         }}

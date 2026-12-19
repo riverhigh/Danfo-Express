@@ -12592,17 +12592,12 @@ export const ThreeDrivingSimulator: React.FC<ThreeDrivingSimulatorProps> = ({
                 ? 'Pull Left to Right-Curb Green Sky-Beam & Stop'
                 : 'Follow Green Road Arrows & Green Sky-Beam';
             return (
-              <div className="w-full rounded-2xl px-3 py-2 shadow-xl flex items-center justify-between gap-2 bg-emerald-950/95 border border-emerald-400/80 text-white">
-                <div className="flex items-center gap-2 min-w-0">
-                  <span className="text-base shrink-0">🏠</span>
-                  <div className="min-w-0">
-                    <div className="text-[10px] font-black uppercase tracking-wider text-emerald-300">
-                      Objective: Drive to Mushin Compound
-                    </div>
-                    <div className="text-xs font-bold truncate">{cueText}</div>
-                  </div>
+              <div className="max-w-[250px] rounded-xl px-2.5 py-1 shadow-lg flex items-center justify-between gap-2 bg-emerald-950/90 border border-emerald-400/70 text-white">
+                <div className="flex items-center gap-1.5 min-w-0">
+                  <span className="text-xs shrink-0">🏠</span>
+                  <span className="text-[10px] font-bold truncate">Mushin Compound</span>
                 </div>
-                <span className="text-xs font-mono font-black text-emerald-300 shrink-0 tabular-nums">
+                <span className="text-[10px] font-mono font-black text-emerald-300 shrink-0 tabular-nums">
                   {remDist}m
                 </span>
               </div>
@@ -12720,32 +12715,26 @@ export const ThreeDrivingSimulator: React.FC<ThreeDrivingSimulatorProps> = ({
             </div>
           )}
 
-          {/* NPC Waybill Offer Dialog */}
+          {/* NPC Waybill Offer Dialog (Compact) */}
           {gameState.availableDelivery && (
-            <div className="w-full bg-stone-950/95 border-2 border-emerald-400 rounded-2xl p-3 shadow-2xl flex flex-col gap-2 pointer-events-auto animate-in fade-in zoom-in-95 duration-200">
-              <div className="flex items-center gap-2.5">
-                <span className="text-2xl">{gameState.availableDelivery.itemIcon || '📦'}</span>
-                <div className="flex-1 min-w-0">
-                  <div className="text-[9px] font-mono font-black text-emerald-400 uppercase">
-                    WAYBILL DELIVERY REQUEST • {gameState.availableDelivery.senderRole}
+            <div className="w-full max-w-[270px] bg-stone-950/92 border border-emerald-400/80 rounded-xl p-2 shadow-xl flex flex-col gap-1.5 pointer-events-auto animate-in fade-in zoom-in-95 duration-150">
+              <div className="flex items-center justify-between gap-2">
+                <div className="flex items-center gap-1.5 min-w-0">
+                  <span className="text-base shrink-0">{gameState.availableDelivery.itemIcon || '📦'}</span>
+                  <div className="min-w-0">
+                    <div className="text-[9px] font-mono font-black text-emerald-400 truncate">
+                      WAYBILL → {gameState.availableDelivery.destinationName}
+                    </div>
+                    <div className="text-[10px] font-bold text-white truncate">
+                      {gameState.availableDelivery.itemName} · {Math.max(0, Math.round(gameState.availableDelivery.destinationMarkerMeters - currentDist))}m
+                    </div>
                   </div>
-                  <div className="text-xs font-bold text-white truncate">{gameState.availableDelivery.senderName}</div>
                 </div>
-                <div className="text-right">
-                  <div className="text-xs font-mono font-black text-emerald-400">
-                    +₦{gameState.availableDelivery.rewardNaira.toLocaleString()}
-                  </div>
-                  <div className="text-[8px] font-mono text-stone-400">Cash on Delivery</div>
-                </div>
+                <span className="text-[10px] font-mono font-black text-emerald-300 shrink-0">
+                  +₦{gameState.availableDelivery.rewardNaira.toLocaleString()}
+                </span>
               </div>
-              <p className="text-[10px] text-stone-300 leading-snug">
-                "{gameState.availableDelivery.description}"
-              </p>
-              <div className="flex items-center justify-between text-[9px] font-mono text-amber-300 bg-stone-900/80 px-2 py-1 rounded-lg border border-stone-800">
-                <span>📍 Destination: <strong>{gameState.availableDelivery.destinationName}</strong></span>
-                <span>🎯 {Math.max(0, Math.round(gameState.availableDelivery.destinationMarkerMeters - currentDist))}m down expressway</span>
-              </div>
-              <div className="flex gap-2 pt-1">
+              <div className="flex gap-1.5">
                 <button
                   onClick={() => {
                     const job = gameState.availableDelivery!;
@@ -12784,21 +12773,16 @@ export const ThreeDrivingSimulator: React.FC<ThreeDrivingSimulatorProps> = ({
             </div>
           )}
 
-          {/* "Driver owa oo!" Passenger Approach Callout */}
+          {/* "Driver owa oo!" Compact Pill */}
           {owaCalloutBanner && !isBoutiqueOpen && !isSteppedDown && (
             <div
               key={owaCalloutBanner.id}
-              className="w-full rounded-2xl px-3.5 py-2.5 shadow-2xl border-2 border-emerald-400 bg-emerald-950/96 text-white flex items-center gap-2.5 animate-in fade-in zoom-in-95 duration-150"
+              className="max-w-[235px] rounded-full px-2.5 py-1 shadow-lg border border-emerald-400/75 bg-emerald-950/90 text-white flex items-center gap-1.5 animate-in fade-in zoom-in-95 duration-150"
             >
-              <span className="text-xl shrink-0 leading-none">🗣️</span>
-              <div className="min-w-0 flex-1">
-                <div className="text-[10px] font-mono font-black uppercase tracking-wider text-emerald-300 truncate">
-                  {owaCalloutBanner.speakerNames[0]} • APPROACHING BUS STOP
-                </div>
-                <div className="text-xs font-black text-white leading-snug truncate">
-                  &ldquo;Driver owa oo! {owaCalloutBanner.stopNames.join(' / ')}!&rdquo;
-                </div>
-              </div>
+              <span className="text-xs shrink-0 leading-none">🗣️</span>
+              <span className="text-[10px] font-bold text-emerald-100 truncate">
+                Owa oo! {owaCalloutBanner.stopNames.join(' / ')}
+              </span>
             </div>
           )}
 
@@ -13339,10 +13323,6 @@ export const ThreeDrivingSimulator: React.FC<ThreeDrivingSimulatorProps> = ({
                   </button>
                 </div>
               </div>
-            ) : !sideStreetCornerSpot && !isSteppedDown && hudSpeed < 5 ? (
-              <div className="w-full pointer-events-auto bg-stone-950/90 border border-stone-700 rounded-xl px-2.5 py-1.5 text-[10px] text-stone-300 font-mono">
-                🌿 {kushGrams + Object.values(drugInventory || {}).reduce((s, n) => s + (n || 0), 0)} units on hand — Pull into a quiet <span className="text-emerald-300 font-bold">Residential Street / Close</span> &amp; slow down to sell.
-              </div>
             ) : null
           )}
 
@@ -13438,20 +13418,18 @@ export const ThreeDrivingSimulator: React.FC<ThreeDrivingSimulatorProps> = ({
             const bankBal = gameState.bankBalanceNaira ?? 0;
 
             return (
-              <div className="w-full pointer-events-auto bg-slate-950/92 border border-amber-400/75 rounded-xl px-2.5 py-1.5 shadow-xl flex items-center justify-between gap-2">
+              <div className="w-full max-w-[270px] pointer-events-auto bg-slate-950/88 border border-amber-400/65 rounded-xl px-2 py-1 shadow-lg flex items-center justify-between gap-1.5">
                 <div className="min-w-0 flex-1">
-                  <div className="flex items-center gap-1.5">
-                    <span className="text-[9px] font-mono font-black text-amber-300 truncate">
-                      {meta.stageLabel} · {meta.title}
-                    </span>
+                  <div className="text-[9.5px] font-bold text-amber-300 truncate">
+                    {meta.title}{distToTarget !== null ? ` · ${distToTarget}m` : ''}
                   </div>
-                  <div className="text-[10px] text-white font-semibold truncate">
-                    {storyQuestStep === 'GRIND_200K'
-                      ? `Bank: ₦${bankBal.toLocaleString()} / ₦200,000 (${Math.min(100, Math.round((bankBal / 200_000) * 100))}%)`
-                      : storyQuestStep === 'GRIND_300K'
-                      ? `Bank: ₦${bankBal.toLocaleString()} / ₦300,000 (${Math.min(100, Math.round((bankBal / 300_000) * 100))}%)`
-                      : meta.instruction}
-                  </div>
+                  {(storyQuestStep === 'GRIND_200K' || storyQuestStep === 'GRIND_300K') && (
+                    <div className="text-[9px] text-white/90 font-semibold truncate">
+                      {storyQuestStep === 'GRIND_200K'
+                        ? `Bank: ₦${bankBal.toLocaleString()} / ₦200k`
+                        : `Bank: ₦${bankBal.toLocaleString()} / ₦300k`}
+                    </div>
+                  )}
                 </div>
                 <div className="flex items-center gap-1 shrink-0">
                   {storyQuestStep === 'SIM_UMBRELLA' && atPosStand && (

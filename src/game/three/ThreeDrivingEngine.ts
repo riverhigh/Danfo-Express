@@ -1937,7 +1937,9 @@ export class ThreeDrivingEngine {
     const width = this.container.clientWidth;
     const height = this.container.clientHeight;
     if (!Number.isFinite(width) || !Number.isFinite(height) || width <= 0 || height <= 0) return;
-    this.camera.aspect = Math.max(0.1, width / height);
+    const aspect = Math.max(0.1, width / height);
+    this.camera.aspect = aspect;
+    this.camera.fov = aspect < 0.72 ? 68 : aspect < 1.0 ? 63 : 58;
     this.camera.updateProjectionMatrix();
     this.renderer.setSize(width, height);
   };
@@ -1971,6 +1973,36 @@ export class ThreeDrivingEngine {
    * rest flush on expressway asphalt, bus park concrete, jail yard, or gas station forecourt
    * without ever sinking underground or floating.
    */
+  private evalComputerVillageFlyover(x: number, z: number): { distSq: number; y: number } {
+    const samples = 64;
+    const evalPt = (t: number) => {
+      const mt = 1 - t;
+      return {
+        x: mt * mt * mt * -48 + 3 * mt * mt * t * -38 + 3 * mt * t * t * 14 + t * t * t * 56,
+        z: mt * mt * mt * 1172 + 3 * mt * mt * t * 1292 + 3 * mt * t * t * 1274 + t * t * t * 1235,
+        y: Math.sin(t * Math.PI) * 7.2,
+      };
+    };
+    let bestDistSq = 99999;
+    let bestY = -1;
+    let prev = evalPt(0);
+    for (let i = 1; i <= samples; i++) {
+      const cur = evalPt(i / samples);
+      const vx = cur.x - prev.x;
+      const vz = cur.z - prev.z;
+      const lenSq = vx * vx + vz * vz;
+      const proj = lenSq > 1e-6 ? Math.max(0, Math.min(1, ((x - prev.x) * vx + (z - prev.z) * vz) / lenSq)) : 0;
+      const cx = prev.x + proj * vx;
+      const cz = prev.z + proj * vz;
+      const dSq = (x - cx) * (x - cx) + (z - cz) * (z - cz);
+      if (dSq < bestDistSq) {
+        bestDistSq = dSq;
+        bestY = prev.y + proj * (cur.y - prev.y);
+      }
+      prev = cur;
+    }
+    return { distSq: bestDistSq, y: bestY };
+  }
   public getSurfaceHeightAt(x: number, z: number, currentY?: number): number {
     // 1. All 6 Lagos Motor Park Tarmac Yards (top Y = 0.06)
     for (const park of MOTOR_PARK_SPAWN_LOCATIONS) {
@@ -2036,31 +2068,17 @@ export class ThreeDrivingEngine {
       if (x >= 41.0 && Math.abs(z - NAHCO_EXPORT_TERMINAL.z) <= 19) return 0.04;
       return 0.025;
     }
-    // 4b3. Computer Village 5-Street Tech District (x=52..152, z=1168..1302) & Swirling Back-Loop Flyover Bridge
-    if (z >= 1164 && z <= 1304 && x >= -52.0 && x <= 60.0) {
-      const cvPts = 36;
-      let bestDistSq = 9999;
-      let bestY = -1;
-      for (let i = 0; i <= cvPts; i++) {
-        const t = i / cvPts;
-        const mt = 1 - t;
-        // Starts behind Ikeja Train Station (-46, 1170), loops back & climbs (-36, 1292), crosses high (10, 1275), lands at front distributor of all 5 Computer Village streets (54, 1235)
-        const px = mt * mt * mt * -46 + 3 * mt * mt * t * -36 + 3 * mt * t * t * 12 + t * t * t * 54;
-        const pz = mt * mt * mt * 1170 + 3 * mt * mt * t * 1292 + 3 * mt * t * t * 1275 + t * t * t * 1235;
-        const dSq = (x - px) * (x - px) + (z - pz) * (z - pz);
-        if (dSq < bestDistSq) {
-          bestDistSq = dSq;
-          bestY = Math.sin(t * Math.PI) * 10.6;
-        }
-      }
-      if (bestDistSq <= 34.0 && bestY >= 0) {
+    // 4b3. Computer Village 5-Street Tech District (x=46..154, z=1164..1305), Street Approach & Smooth Flyover Bridge
+    if (z >= 1156 && z <= 1308 && x >= -58.0 && x <= 64.0) {
+      const { distSq, y: bestY } = this.evalComputerVillageFlyover(x, z);
+      if (distSq <= 27.0 && bestY >= 0) {
         const curY = typeof currentY === 'number' && Number.isFinite(currentY) ? currentY : 0;
-        if (bestY <= 1.85 || curY >= bestY - 2.6) {
+        if (bestY <= 2.4 || curY >= bestY - 3.2) {
           return bestY;
         }
       }
     }
-    if (x >= 50.0 && x <= 156.0 && z >= 1165 && z <= 1305) {
+    if ((x >= -56.0 && x <= -12.0 && z >= 1162 && z <= 1184) || (x >= 44.0 && x <= 156.0 && z >= 1164 && z <= 1306)) {
       return 0.03;
     }
     // 4c. Alaba Custom Danfo & Signwriter Compound & Car Park (Y = 0.025)
@@ -2626,9 +2644,11 @@ export class ThreeDrivingEngine {
       return this.getSurfaceHeightAt(x, z, this.driverWalkPos.y);
     }
     // 6b2. Computer Village Swirling Flyover Bridge (walkable end-to-end when climbing from either end)
-    if (z >= 1164 && z <= 1304 && x >= -52.0 && x <= 60.0) {
-      const flyY = this.getSurfaceHeightAt(x, z, this.driverWalkPos.y);
-      if (flyY > 0.15) return flyY;
+    if (z >= 1156 && z <= 1308 && x >= -58.0 && x <= 64.0) {
+      const { distSq, y: flyY } = this.evalComputerVillageFlyover(x, z);
+      if (distSq <= 27.0 && flyY > 0.06 && (flyY <= 2.4 || this.driverWalkPos.y >= flyY - 3.2)) {
+        return flyY;
+      }
     }
     // 6b3. Ikeja Elevated Train Station Skybridge (z=1123, y=8.45m) & Twin Full-Height Stairs (-34.2 & +25.8) + Upper Train Platform
     if (Math.abs(z - 1123) <= 2.4 && x >= -36.0 && x <= 29.8 && this.driverWalkPos.y >= 5.2) {
@@ -3179,10 +3199,10 @@ export class ThreeDrivingEngine {
     if (z >= NAHCO_EXPORT_TERMINAL.z - 28 && z <= NAHCO_EXPORT_TERMINAL.z + 28) {
       maxX = Math.max(maxX, 39.5);
     }
-    // 12c. Computer Village 5-Street Tech District (x=52..150, z=1164..1305) & Swirling Back-Loop Flyover Bridge
-    if (z >= 1164 && z <= 1305) {
-      minX = Math.min(minX, -52.0);
-      maxX = Math.max(maxX, 150.0);
+    // 12c. Computer Village 5-Street Tech District, Street Approach & Swirling Flyover Bridge
+    if (z >= 1152 && z <= 1308) {
+      minX = Math.min(minX, -58.0);
+      maxX = Math.max(maxX, 154.0);
     }
     // 13. Alaba Custom Danfo & Slogan Signwriter Drive-In Car Park (z = 1430..1490 on Left +X side)
     if (z >= 1430 && z <= 1490) {
@@ -19607,15 +19627,29 @@ export class ThreeDrivingEngine {
     // 0. Swirling Back-Loop Ikeja-Computer Village Flyover Bridge (starts behind Ikeja Train Station, goes back & up, swirls to front of 5-street Computer Village)
     const bridgeDeckMat = new THREE.MeshStandardMaterial({ color: 0x334155, roughness: 0.8 });
     const bridgePierMat = new THREE.MeshStandardMaterial({ color: 0x94a3b8, roughness: 0.75 });
+    // Street-like approach road connecting Mainland Service Lane (x=-13.4) to the Flyover On-Ramp (-48, 1172)
+    const approachRoad = new THREE.Mesh(new THREE.PlaneGeometry(46, 11.5), tarmacMat);
+    approachRoad.rotation.x = -Math.PI / 2;
+    approachRoad.position.set(-34 - plazaX, 0.024, 1172 - plazaZ);
+    group.add(approachRoad);
+    const approachLine = new THREE.Mesh(new THREE.PlaneGeometry(44, 0.22), new THREE.MeshBasicMaterial({ color: 0xfacc15 }));
+    approachLine.rotation.x = -Math.PI / 2;
+    approachLine.position.set(-34 - plazaX, 0.032, 1172 - plazaZ);
+    group.add(approachLine);
+    // Front Distributor Boulevard connecting Flyover Landing (56, 1235) to all 5 Computer Village streets
+    const cvFlyoverLandingBlvd = new THREE.Mesh(new THREE.PlaneGeometry(16, 132), tarmacMat);
+    cvFlyoverLandingBlvd.rotation.x = -Math.PI / 2;
+    cvFlyoverLandingBlvd.position.set(55 - plazaX, 0.025, 0);
+    group.add(cvFlyoverLandingBlvd);
     const cvBez = (t: number) => {
       const mt = 1 - t;
       return {
-        x: mt * mt * mt * -46 + 3 * mt * mt * t * -36 + 3 * mt * t * t * 12 + t * t * t * 54,
-        z: mt * mt * mt * 1170 + 3 * mt * mt * t * 1292 + 3 * mt * t * t * 1275 + t * t * t * 1235,
-        y: Math.sin(t * Math.PI) * 10.6,
+        x: mt * mt * mt * -48 + 3 * mt * mt * t * -38 + 3 * mt * t * t * 14 + t * t * t * 56,
+        z: mt * mt * mt * 1172 + 3 * mt * mt * t * 1292 + 3 * mt * t * t * 1274 + t * t * t * 1235,
+        y: Math.sin(t * Math.PI) * 7.2,
       };
     };
-    const segCount = 24;
+    const segCount = 40;
     for (let i = 0; i < segCount; i++) {
       const p0 = cvBez(i / segCount);
       const p1 = cvBez((i + 1) / segCount);
@@ -19634,15 +19668,15 @@ export class ThreeDrivingEngine {
       segHolder.rotation.order = 'YXZ';
       segHolder.rotation.y = yaw;
       segHolder.rotation.z = pitch;
-      const segMesh = new THREE.Mesh(new THREE.BoxGeometry(segLen + 0.45, 0.55, 8.8), bridgeDeckMat);
+      const segMesh = new THREE.Mesh(new THREE.BoxGeometry(segLen + 0.55, 0.55, 9.6), bridgeDeckMat);
       segHolder.add(segMesh);
-      [-4.2, 4.2].forEach((pz) => {
-        const rail = new THREE.Mesh(new THREE.BoxGeometry(segLen + 0.45, 0.85, 0.32), bridgePierMat);
+      [-4.6, 4.6].forEach((pz) => {
+        const rail = new THREE.Mesh(new THREE.BoxGeometry(segLen + 0.55, 0.85, 0.34), bridgePierMat);
         rail.position.set(0, 0.65, pz);
         segHolder.add(rail);
       });
       group.add(segHolder);
-      if (i % 4 === 2 && midY > 1.2) {
+      if (i % 6 === 3 && midY > 1.2) {
         const pier = new THREE.Mesh(new THREE.BoxGeometry(1.4, midY, 5.2), bridgePierMat);
         pier.position.set(midX - plazaX, midY * 0.5 - 0.25, midZ - plazaZ);
         pier.rotation.y = yaw;
@@ -19730,6 +19764,11 @@ export class ThreeDrivingEngine {
       { zOff: 54, name: 'OLA-AYENI DRONE & AUDIO', shop1: 'MJI DRONES', shop2: 'AIRPODS & CAM', color: 0xec4899 },
     ];
     const dealerColors = [0x0ea5e9, 0x10b981, 0xf59e0b, 0x8b5cf6, 0xec4899, 0x22d3ee, 0xf97316, 0x14b8a6];
+    const sharedShopMats = [
+      new THREE.MeshStandardMaterial({ color: 0x1e293b, roughness: 0.72 }),
+      new THREE.MeshStandardMaterial({ color: 0x334155, roughness: 0.72 }),
+    ];
+    const sharedAwningMats = cvStreets.map((st) => new THREE.MeshStandardMaterial({ color: st.color, roughness: 0.45 }));
 
     cvStreets.forEach((st, sIdx) => {
       const roadStrip = new THREE.Mesh(new THREE.PlaneGeometry(86, 10.5), tarmacMat);
@@ -19751,16 +19790,9 @@ export class ThreeDrivingEngine {
       [74, 92, 112, 132].forEach((worldSx, kIdx) => {
         const localSx = worldSx - plazaX;
         [-8.2, 8.2].forEach((sideZ, sideIdx) => {
-          const shopMat = new THREE.MeshStandardMaterial({
-            color: (sIdx + kIdx + sideIdx) % 2 === 0 ? 0x1e293b : 0x334155,
-            roughness: 0.72,
-          });
-          const shopBody = new THREE.Mesh(new THREE.BoxGeometry(11.5, 4.2, 5.4), shopMat);
+          const shopBody = new THREE.Mesh(new THREE.BoxGeometry(11.5, 4.2, 5.4), sharedShopMats[(sIdx + kIdx + sideIdx) % 2]);
           shopBody.position.set(localSx, 2.1, st.zOff + sideZ);
-          const awning = new THREE.Mesh(
-            new THREE.BoxGeometry(11.8, 0.25, 2.0),
-            new THREE.MeshStandardMaterial({ color: st.color, roughness: 0.45 })
-          );
+          const awning = new THREE.Mesh(new THREE.BoxGeometry(11.8, 0.25, 2.0), sharedAwningMats[sIdx]);
           awning.position.set(localSx, 3.2, st.zOff + sideZ - Math.sign(sideZ) * 3.1);
           const glow = new THREE.Mesh(new THREE.BoxGeometry(8.4, 1.1, 0.2), neonCyanMat);
           glow.position.set(localSx, 2.0, st.zOff + sideZ - Math.sign(sideZ) * 2.75);
@@ -33340,32 +33372,34 @@ export class ThreeDrivingEngine {
         const nowSec = performance.now() * 0.005;
         const hasSafehouseTarget = typeof params.tutorialSafehouseZ === 'number' && params.tutorialSafehouseZ > 0;
         const safehouseZ = hasSafehouseTarget ? (params.tutorialSafehouseZ as number) : 0;
-        const stTarget = !hasSafehouseTarget ? params.storyTargetCoords : null;
-        const hasStoryBeacon = Boolean(stTarget && stTarget.z >= this.busRoot.position.z - 15);
+        const stTarget = !hasSafehouseTarget ? (params.storyTargetCoords || params.activeGpsTarget || null) : null;
+        const hasStoryBeacon = Boolean(stTarget);
         const activeJ = params.junctions?.[params.activeJunctionIndex];
         const distToStop = activeJ ? activeJ.distanceMarkerMeters - this.busRoot.position.z : 999;
+        const targetDirZ = hasSafehouseTarget
+          ? (safehouseZ >= this.busRoot.position.z - 5 ? 1 : -1)
+          : hasStoryBeacon && stTarget
+            ? (stTarget.z >= this.busRoot.position.z - 5 ? 1 : -1)
+            : 1;
 
         let targetLaneX = -7.0;
         if (hasSafehouseTarget) {
           const distToHome = safehouseZ - this.busRoot.position.z;
           if (this.busRoot.position.z < 26 && this.busRoot.position.x > 12.5) {
             targetLaneX = 12.5; // Guide cleanly out Kirikiri Station gate
-          } else if (distToHome > 0 && distToHome < 95) {
-            targetLaneX = -12.2; // Pull left straight into the Mushin Safehouse green zone
+          } else if (Math.abs(distToHome) < 95) {
+            targetLaneX = -52.5;
           } else {
             targetLaneX = -10.5;
           }
         } else if (hasStoryBeacon && stTarget) {
-          const distToStory = stTarget.z - this.busRoot.position.z;
+          const distToStory = Math.abs(stTarget.z - this.busRoot.position.z);
           if (this.busRoot.position.z < 26 && this.busRoot.position.x > 12.5) {
             targetLaneX = 12.5; // Guide cleanly out Kirikiri Station gate
-          } else if (distToStory < 75) {
-            // Guide smoothly to the side of the road where the story landmark sits
-            const isIslandTarget = stTarget.z >= 5600 || stTarget.x >= 45;
-            const centerRef = isIslandTarget ? 88 : 0;
-            targetLaneX = stTarget.x >= centerRef ? centerRef + 14.5 : centerRef - 14.5;
+          } else if (distToStory < 85) {
+            targetLaneX = stTarget.x;
           } else {
-            targetLaneX = stTarget.x >= 45 ? 76.0 : 12.0;
+            targetLaneX = stTarget.z >= 5600 || stTarget.x >= 45 ? 76.0 : (targetDirZ > 0 ? 10.5 : -10.5);
           }
         } else if (this.busRoot.position.z < 36) {
           targetLaneX = -10.5;
@@ -33380,13 +33414,14 @@ export class ThreeDrivingEngine {
         for (let i = 0; i < this.navChevrons.length; i++) {
           const chev = this.navChevrons[i];
           const t = (i + 1) / this.navChevrons.length;
-          const worldZ = startZ + 4.8 + i * 2.9;
+          const worldZ = startZ + targetDirZ * (4.8 + i * 2.9);
           const curvedX = THREE.MathUtils.lerp(startX, targetLaneX, Math.min(1, t * 1.15));
           chev.position.set(curvedX, 0.095, worldZ);
+          chev.rotation.z = targetDirZ > 0 ? 0 : Math.PI;
           chev.scale.setScalar(hasSafehouseTarget || hasStoryBeacon ? 1.55 : 1.0);
-          if (hasSafehouseTarget && worldZ > safehouseZ + 2) {
+          if (hasSafehouseTarget && targetDirZ > 0 && worldZ > safehouseZ + 2) {
             chev.visible = false;
-          } else if (hasStoryBeacon && stTarget && worldZ > stTarget.z + 2) {
+          } else if (hasStoryBeacon && stTarget && ((targetDirZ > 0 && worldZ > stTarget.z + 2) || (targetDirZ < 0 && worldZ < stTarget.z - 2))) {
             chev.visible = false;
           } else {
             chev.visible = true;
@@ -33687,7 +33722,8 @@ export class ThreeDrivingEngine {
         isSteppedDown,
         params.homeTierIndex ?? this.activeHomeTierIndex,
         params.unlockedHouses,
-        params.activeGpsTarget
+        params.activeGpsTarget,
+        params.storyTargetCoords
       );
     }
 
@@ -33734,7 +33770,8 @@ export class ThreeDrivingEngine {
     isSteppedDown?: boolean,
     homeTierIndex?: number,
     unlockedHouses?: string[],
-    activeGpsTarget?: { id: string; name: string; x: number; z: number } | null
+    activeGpsTarget?: { id: string; name: string; x: number; z: number } | null,
+    storyTargetCoords?: { x: number; z: number } | null
   ) {
     if (!this.miniMapCanvas || !this.busRoot) return;
     const ctx = this.miniMapCtx || this.miniMapCanvas.getContext('2d');
@@ -34715,7 +34752,9 @@ export class ThreeDrivingEngine {
     }
 
     // Locked GPS Route Guidance Polyline & In-Range Target Halo (rotates cleanly with roads!)
-    if (activeGpsTarget) {
+    const effectiveMiniTarget = activeGpsTarget || (typeof tutorialSafehouseZ === 'number' && tutorialSafehouseZ > 0 ? { x: -52.5, z: tutorialSafehouseZ } : storyTargetCoords || null);
+    if (effectiveMiniTarget) {
+      const activeGpsTarget = effectiveMiniTarget;
       const gpsRoute = computeLagosRoutePath(mapX, mapZ, activeGpsTarget.x, activeGpsTarget.z);
       if (gpsRoute.points.length >= 2) {
         ctx.save();
@@ -34784,8 +34823,8 @@ export class ThreeDrivingEngine {
     if (isSteppedDown) {
       drawEdgePointer(busX, busZ, '#facc15', '#09090b', 5.5);
     }
-    if (activeGpsTarget) {
-      drawEdgePointer(activeGpsTarget.x, activeGpsTarget.z, LAGOS_MAP_THEME.activeGpsRoute, '#09090b', 6.5);
+    if (effectiveMiniTarget) {
+      drawEdgePointer(effectiveMiniTarget.x, effectiveMiniTarget.z, LAGOS_MAP_THEME.activeGpsRoute, '#09090b', 6.5);
     }
 
     // Tactical Radar Concentric Range Rings + Upward View FOV Cone + Rotating 'N' Compass Needle

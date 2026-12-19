@@ -24,6 +24,7 @@ import {
   Plus,
   Search,
   ShoppingCart,
+  Sparkles,
   Store,
   Sun,
   Trees,

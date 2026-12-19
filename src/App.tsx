@@ -1806,8 +1806,14 @@ export default function App() {
     ];
   });
 
+  const lastFeedMsgRef = useRef<{ msg: string; at: number }>({ msg: '', at: 0 });
   const addFeedMessage = useCallback((msg: string) => {
-    setActionFeed((prev) => [msg, ...prev.slice(0, 4)]);
+    const now = Date.now();
+    if (lastFeedMsgRef.current.msg === msg && now - lastFeedMsgRef.current.at < 1500) {
+      return;
+    }
+    lastFeedMsgRef.current = { msg, at: now };
+    setActionFeed((prev) => (prev[0] === msg ? prev : [msg, ...prev.slice(0, 3)]));
   }, []);
 
   const openPosOrBank = useCallback((mode: BankingHallMode, allowBankHall: boolean = true) => {
@@ -19813,7 +19819,7 @@ export default function App() {
                   ...(saveData.sponsoredPhoneApps || []),
                 ];
                 updateSave({ sponsoredPhoneApps: next });
-                addFeedMessage(`📱 Published Paid Business App: ${app.name} is now live on DanfoOS!`);
+                addFeedMessage(`📱 Published Paid Business App: ${app.name} is now live on EyeOS!`);
               }}
               onToggleSponsoredAppStatus={(appId, status) => {
                 const next = (saveData.sponsoredPhoneApps || []).map((a) =>
@@ -24683,7 +24689,7 @@ export default function App() {
                   ...(saveData.sponsoredPhoneApps || []),
                 ];
                 updateSave({ sponsoredPhoneApps: next });
-                addFeedMessage(`📱 Published Paid Business App: ${app.name} is now live on DanfoOS!`);
+                addFeedMessage(`📱 Published Paid Business App: ${app.name} is now live on EyeOS!`);
               }}
               onToggleSponsoredAppStatus={(appId, status) => {
                 const next = (saveData.sponsoredPhoneApps || []).map((a) =>

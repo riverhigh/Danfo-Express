@@ -215,7 +215,7 @@ export const DeveloperModeModal: React.FC<DeveloperModeModalProps> = ({
                   }}
                   className="w-full py-2 rounded-xl bg-emerald-400 hover:bg-emerald-300 text-slate-950 font-black text-xs cursor-pointer"
                 >
-                  + Publish Paid Business App to DanfoOS Phone
+                  + Publish Paid Business App to EyeOS Phone
                 </button>
               </div>
               {sponsoredPhoneApps.map((app) => (
