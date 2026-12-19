@@ -1655,6 +1655,7 @@ export const ThreeDrivingSimulator: React.FC<ThreeDrivingSimulatorProps> = ({
   const [showEmoteBar, setShowEmoteBar] = useState<boolean>(false);
   const [floatingViralFx, setFloatingViralFx] = useState<{ id: number; text: string; isCash?: boolean } | null>(null);
   const [showCarActionsMenu, setShowCarActionsMenu] = useState<boolean>(false);
+  const [showRearMirrorToggle, setShowRearMirrorToggle] = useState<boolean>(false);
   const [activeDrivingMode, setActiveDrivingMode] = useState<DrivingControlMode>(() =>
     isValidDrivingControlMode(drivingControlMode) ? drivingControlMode : getStoredDrivingControlMode()
   );
@@ -8083,7 +8084,7 @@ export const ThreeDrivingSimulator: React.FC<ThreeDrivingSimulatorProps> = ({
           setParkedHouse(houseZone);
           addFeedMessage(`🏠 OUTSIDE ${houseZone.name.toUpperCase()} (${houseZone.locationName}): Step out & walk right inside your house!`);
         }
-      } else if (parkedHouseRef.current && (!houseZone || sim.isSteppedDown || sim.speed >= 8)) {
+      } else if (parkedHouseRef.current && (!houseZone || (!sim.isSteppedDown && sim.speed >= 8))) {
         parkedHouseRef.current = null;
         setParkedHouse(null);
       }
@@ -11305,7 +11306,7 @@ export const ThreeDrivingSimulator: React.FC<ThreeDrivingSimulatorProps> = ({
       )}
 
       {/* Rear-View Mirror (Always visible while driving, including Minimal Eye View) */}
-      {!hideDrivingHud && !isSteppedDown && !isBoutiqueOpen && (
+      {!hideDrivingHud && !isSteppedDown && !isBoutiqueOpen && (gear === 'R' || showRearMirrorToggle) && (
         <div
           className={`fixed left-1/2 -translate-x-1/2 z-[62] pointer-events-none transition-all duration-200 ${
             !isDashHidden && showTopHUD ? 'top-[44px]' : 'top-[max(6px,env(safe-area-inset-top,6px))]'
@@ -11313,7 +11314,7 @@ export const ThreeDrivingSimulator: React.FC<ThreeDrivingSimulatorProps> = ({
         >
               <div className="flex justify-center pointer-events-none">
                 <div
-                  className={`relative w-[148px] sm:w-[180px] h-[36px] sm:h-[44px] rounded-lg overflow-hidden bg-stone-950 border shadow-[0_8px_18px_rgba(0,0,0,0.85)] pointer-events-auto ring-1 ring-white/10 ${
+                  className={`relative w-[136px] sm:w-[164px] h-[30px] sm:h-[36px] rounded-full overflow-hidden bg-stone-950/70 backdrop-blur-sm border shadow-lg pointer-events-auto ${
                     lastwaChase
                       ? 'border-rose-500 shadow-[0_0_14px_rgba(244,63,94,0.85)]'
                       : 'border-stone-500/80'
@@ -11352,13 +11353,13 @@ export const ThreeDrivingSimulator: React.FC<ThreeDrivingSimulatorProps> = ({
           }`}
         >
           <div className="max-w-[520px] mx-auto w-full flex flex-col gap-1">
-            {/* 1. Single Clean Top Status Bar (Compact, no redundant Data pill) */}
-            <div className="pointer-events-auto h-9 px-1.5 rounded-2xl bg-stone-950/92 border border-white/15 shadow-xl flex items-center justify-between gap-1 overflow-hidden">
+            {/* 1. Clean Translucent Floating Top Pills (No heavy dark bar, no duplicate Phone) */}
+            <div className="pointer-events-auto h-8 px-0.5 flex items-center justify-between gap-1 overflow-hidden">
               <div className="flex items-center gap-1 min-w-0 flex-1 overflow-hidden">
                 {onGoHome && (
                   <button
                     onClick={() => onGoHome(getShiftSummary())}
-                    className="w-7 h-7 rounded-xl bg-white/5 hover:bg-white/15 border border-white/10 flex items-center justify-center text-white active:scale-95 transition-transform shrink-0"
+                    className="w-7 h-7 rounded-full bg-stone-950/60 backdrop-blur-sm hover:bg-stone-900/80 border border-white/15 flex items-center justify-center text-white active:scale-95 transition-transform shrink-0 shadow"
                     title="Go Home (Accumulate Shift Totals & End)"
                   >
                     <Home className="w-3.5 h-3.5" />
@@ -11376,7 +11377,7 @@ export const ThreeDrivingSimulator: React.FC<ThreeDrivingSimulatorProps> = ({
                           ? 'bg-rose-950/90 border-rose-400 text-rose-200 animate-pulse'
                           : showNeedsDrawer
                           ? 'bg-amber-400 text-stone-950 border-amber-200'
-                          : 'bg-white/5 border-white/10 text-stone-200 hover:bg-white/10'
+                          : 'bg-stone-950/60 backdrop-blur-sm border-white/15 text-stone-200 hover:bg-stone-900/80 shadow'
                       }`}
                       title="Check Driver Needs (Energy, Hunger, Hygiene)"
                     >
@@ -11389,40 +11390,6 @@ export const ThreeDrivingSimulator: React.FC<ThreeDrivingSimulatorProps> = ({
               </div>
 
               <div className="flex items-center gap-1 shrink-0">
-                <button
-                  type="button"
-                  onClick={(e) => {
-                    e.stopPropagation();
-                    onOpenPhone();
-                  }}
-                  className={`relative h-7 px-1.5 sm:px-2 rounded-xl flex items-center gap-1 text-[10.5px] font-bold active:scale-95 transition-transform shrink-0 cursor-pointer ${
-                    phoneLeftAtHome
-                      ? 'bg-stone-800/95 hover:bg-stone-700 border border-amber-400/60 text-amber-200'
-                      : 'bg-violet-300 hover:bg-violet-200 text-stone-950'
-                  }`}
-                  title={
-                    phoneLeftAtHome
-                      ? 'Phone left on table at home — return home to pick it up'
-                      : 'Open Lagos Smartphone & Bank App (P)'
-                  }
-                >
-                  <Smartphone className="w-3.5 h-3.5 stroke-[2.25] shrink-0" />
-                  <span className="hidden sm:inline whitespace-nowrap">
-                    {phoneLeftAtHome ? 'Home' : 'Phone'}
-                  </span>
-                  {phoneLeftAtHome ? (
-                    <span className="px-1 rounded bg-amber-400/20 text-amber-300 text-[8px] font-black">
-                      @H
-                    </span>
-                  ) : (
-                    unreadMessagesCount > 0 && (
-                      <span className="absolute -top-0.5 -right-0.5 w-3.5 h-3.5 rounded-full bg-rose-500 text-white text-[8px] font-black flex items-center justify-center">
-                        {unreadMessagesCount}
-                      </span>
-                    )
-                  )}
-                </button>
-
                 {laptopOwned && laptopInBag && onOpenLaptop && (
                   <button
                     type="button"
@@ -11765,7 +11732,7 @@ export const ThreeDrivingSimulator: React.FC<ThreeDrivingSimulatorProps> = ({
             )}
 
             {/* 2. Compact Top-Left Navigation & Active Run Cluster (clear below Rear-View Mirror) */}
-            <div className="flex items-start justify-between gap-2 mt-9">
+            <div className="flex items-start justify-between gap-2 mt-0.5">
               <div className="flex flex-col items-start gap-1 min-w-0 flex-1 max-w-[50%] sm:max-w-[235px] pointer-events-auto">
                 {/* Unified Compact Navigation Card: Destination · Turn/Side-St · At-Stop */}
                 {(() => {
@@ -11796,7 +11763,7 @@ export const ThreeDrivingSimulator: React.FC<ThreeDrivingSimulatorProps> = ({
                   const gpsEtaMin = Math.max(1, Math.round(Math.max(0, gpsDistMeters) / 450));
 
                   return (
-                    <div className="w-full rounded-xl bg-stone-950/92 border border-emerald-400/35 shadow-lg overflow-hidden">
+                    <div className="w-full rounded-xl bg-stone-950/75 backdrop-blur-sm border border-emerald-400/35 shadow-lg overflow-hidden">
                       <div className="flex items-stretch">
                         <button
                           onClick={onOpenMap}
@@ -11890,6 +11857,50 @@ export const ThreeDrivingSimulator: React.FC<ThreeDrivingSimulatorProps> = ({
                         )}
                       </div>
 
+                      {/* Inline 1-Line Story Mission Strip inside GPS Card (Clears Center Horizon) */}
+                      {storyQuestStep && storyQuestStep !== 'DONE' && onAdvanceStoryQuest && (() => {
+                        const meta = getStoryQuestMeta(storyQuestStep);
+                        const liveX = simRef.current.laneOffset;
+                        const liveZ = simRef.current.distanceTraveled;
+                        const distToTarget = meta.target ? Math.round(Math.hypot(liveX - meta.target.x, liveZ - meta.target.z)) : null;
+                        const bankBal = gameState.bankBalanceNaira ?? 0;
+                        const atPosStand = Boolean(nearbyPosUmbrella || walkInteractTarget?.type === 'POS_LADY');
+                        const atBeachMeet = parkedIslandBeach?.id === 'beach-oniru' || Math.hypot(liveX - 132, liveZ - 6740) <= 75;
+                        const atMuiloxClub = Boolean(parkedLounge && parkedLounge.name.toLowerCase().includes('muilox')) || Math.hypot(liveX - 129, liveZ - 7435) <= 65;
+                        const atCmsChurch = nearCmsChurch || Math.hypot(liveX - 178, liveZ - 5890) <= 75;
+                        return (
+                          <div className="px-2 py-0.5 bg-amber-950/55 border-t border-amber-400/30 flex items-center justify-between gap-1 text-[9px]">
+                            <span className="font-bold text-amber-200 truncate">
+                              {storyQuestStep === 'GRIND_200K'
+                                ? `Save ₦${bankBal.toLocaleString()} / ₦200k`
+                                : storyQuestStep === 'GRIND_300K'
+                                ? `Save ₦${bankBal.toLocaleString()} / ₦300k`
+                                : `${meta.title}${distToTarget !== null ? ` · ${distToTarget}m` : ''}`}
+                            </span>
+                            {storyQuestStep === 'SIM_UMBRELLA' && atPosStand && (
+                              <button type="button" onClick={() => setIsSimRegModalOpen(true)} className="px-1.5 py-0.5 rounded bg-emerald-400 text-slate-950 font-black text-[8.5px] shrink-0 cursor-pointer">SIM</button>
+                            )}
+                            {storyQuestStep === 'MECHANIC_INTRO' && (parkedBay?.type === 'MECHANIC' || walkInteractTarget?.type === 'MECHANIC') && (
+                              <button type="button" onClick={() => setIsMechanicModalOpen(true)} className="px-1.5 py-0.5 rounded bg-sky-400 text-slate-950 font-black text-[8.5px] shrink-0 cursor-pointer">Check</button>
+                            )}
+                            {storyQuestStep === 'GAS_FILL' && (parkedBay?.type === 'GAS' || walkInteractTarget?.type === 'GAS' || walkInteractTarget?.type === 'FUEL_PUMP') && (
+                              <button type="button" onClick={() => setIsGasModalOpen(true)} className="px-1.5 py-0.5 rounded bg-emerald-400 text-slate-950 font-black text-[8.5px] shrink-0 cursor-pointer">Fuel</button>
+                            )}
+                            {storyQuestStep === 'SAFEHOUSE_DRIVE' && distToTarget !== null && distToTarget <= 45 && (
+                              <button type="button" onClick={() => { if (!tutorialSafehouseDoneRef.current) { tutorialSafehouseDoneRef.current = true; onCompleteTutorialDriveRef.current?.(); } }} className="px-1.5 py-0.5 rounded bg-emerald-400 text-slate-950 font-black text-[8.5px] shrink-0 cursor-pointer">Arrive</button>
+                            )}
+                            {storyQuestStep === 'WIRE_BEACH_MEET' && atBeachMeet && (
+                              <button type="button" onClick={() => setStoryBeachPromptOpen(true)} className="px-1.5 py-0.5 rounded bg-amber-400 text-slate-950 font-black text-[8.5px] shrink-0 cursor-pointer">Meet</button>
+                            )}
+                            {storyQuestStep === 'MUILOX_BARTENDER' && atMuiloxClub && (
+                              <button type="button" onClick={() => setStoryMuiloxPromptOpen(true)} className="px-1.5 py-0.5 rounded bg-fuchsia-400 text-slate-950 font-black text-[8.5px] shrink-0 cursor-pointer">Enter</button>
+                            )}
+                            {storyQuestStep === 'FATHER_JOSH' && atCmsChurch && (
+                              <button type="button" onClick={() => { const r = onAdvanceStoryQuest('FATHER_JOSH_DROP'); addFeedMessage(r.msg); }} className="px-1.5 py-0.5 rounded bg-amber-300 text-slate-950 font-black text-[8.5px] shrink-0 cursor-pointer">Drop</button>
+                            )}
+                          </div>
+                        );
+                      })()}
                       {/* Inline Traffic Signal Strip for U-Turns, Street Turns & Intersections */}
                       {streetTelemetry?.trafficLightAhead?.hasLightAhead &&
                         streetTelemetry.trafficLightAhead.distanceToStopLineM <= 65 &&
@@ -12049,143 +12060,48 @@ export const ThreeDrivingSimulator: React.FC<ThreeDrivingSimulatorProps> = ({
                   </div>
                 )}
 
-                {/* Compact Quick Action / Load Chips */}
-                <div className="flex items-center flex-wrap gap-1">
-                  {gameState.tutorialSafehouse?.active ? (
-                    <div className="h-[22px] px-2 rounded-lg bg-stone-950/90 border border-amber-400/35 shadow-sm flex items-center gap-1 text-[10px] font-semibold text-amber-300 leading-none whitespace-nowrap">
-                      <Car className="w-2.5 h-2.5 text-amber-400 shrink-0" />
-                      <span>Story · 0 Pax</span>
-                    </div>
-                  ) : (() => {
-                    const hasFurious = passengersList.some((p) => p.angstLevel === 'FURIOUS');
-                    const hasAngsty = passengersList.some((p) => p.angstLevel === 'ANGSTY');
+                {/* Single Ultra-Compact Status Chip under GPS (Passengers · AC; Boost/Cam/ODO inside Car Menu) */}
+                <div className="flex items-center gap-1">
+                  {!gameState.tutorialSafehouse?.active && (
+                    <button
+                      type="button"
+                      onClick={() => setShowPassengersDrawer((v) => !v)}
+                      className="h-[20px] px-1.5 rounded-full bg-stone-950/70 backdrop-blur-sm border border-white/15 text-white text-[9.5px] font-bold flex items-center gap-1 cursor-pointer active:scale-95"
+                    >
+                      <Car className="w-2.5 h-2.5 text-emerald-400 shrink-0" />
+                      <span className="tabular-nums">{passengersList.length}/{busCapacity}</span>
+                    </button>
+                  )}
+                  {!isSteppedDown && DEALERSHIP_VEHICLE_MAP[gameState.bus.id]?.hasAC !== false && onToggleAc && (() => {
+                    const isAcRunning = acActive && isEngineRunning && hudFuel > 0;
                     return (
                       <button
-                        onClick={() => setShowPassengersDrawer((v) => !v)}
-                        className={`h-[22px] px-2 rounded-lg border shadow-sm flex items-center gap-1 text-[10px] font-semibold leading-none whitespace-nowrap hover:bg-stone-900 active:scale-95 transition-transform ${
-                          hasFurious
-                            ? 'bg-rose-950/95 border-rose-400 text-rose-200'
-                            : hasAngsty
-                            ? 'bg-amber-950/95 border-amber-400 text-amber-200'
-                            : 'bg-stone-950/90 border-white/15 text-white'
+                        type="button"
+                        onClick={() => {
+                          if (!inputsRef.current.isEngineRunning || simRef.current.fuel <= 0) {
+                            triggerCashToast(0, '🔑 Start engine first!');
+                            return;
+                          }
+                          onToggleAc();
+                        }}
+                        className={`h-[20px] px-1.5 rounded-full border text-[9.5px] font-bold flex items-center gap-1 cursor-pointer active:scale-95 ${
+                          isAcRunning ? 'bg-sky-500/85 border-sky-300 text-stone-950' : 'bg-stone-950/70 backdrop-blur-sm border-white/15 text-stone-300'
                         }`}
                       >
-                        <Car className={`w-2.5 h-2.5 shrink-0 ${hasFurious ? 'text-rose-400' : hasAngsty ? 'text-amber-400' : 'text-emerald-400'}`} />
-                        <span className="tabular-nums">
-                          Passengers ({passengersList.length}/{busCapacity})
-                          {hasFurious ? ' 🤬' : hasAngsty ? ' 😤' : ''}
-                        </span>
+                        <Snowflake className="w-2.5 h-2.5 shrink-0" />
+                        <span>{isAcRunning ? 'AC ON' : 'AC Off'}</span>
                       </button>
                     );
                   })()}
-
-                  {!isSteppedDown && (
-                    <>
-                      <button
-                        onClick={triggerOvertakeBoost}
-                        className={`h-[22px] px-2 rounded-lg border shadow-sm flex items-center gap-1 text-[10px] font-semibold leading-none whitespace-nowrap active:scale-95 transition-transform ${
-                          isBoosting
-                            ? 'bg-emerald-500 text-stone-950 border-emerald-300 animate-pulse'
-                            : 'bg-stone-950/90 border-white/15 text-white hover:bg-stone-900'
-                        }`}
-                        title="Fire Nitro Boost (Shift)"
-                      >
-                        <Zap className="w-2.5 h-2.5 text-emerald-400 shrink-0" />
-                        <span className="tabular-nums">Boost ({gameState.boostCanisters ?? 0})</span>
-                      </button>
-                      {(gameState.boostCanisters ?? 0) === 0 && (
-                        <button
-                          onClick={() => handleBuyBoost(1)}
-                          className="h-[22px] px-1.5 rounded-lg bg-amber-400 text-stone-950 text-[9.5px] font-black leading-none shadow-sm active:scale-95 whitespace-nowrap"
-                        >
-                          +₦500
-                        </button>
-                      )}
-                    </>
-                  )}
-
                   {repairKitCount > 0 && hudHealth < 100 && (
                     <button
                       type="button"
                       onClick={handleUseRepairKit}
-                      className="h-[22px] px-2 rounded-lg border border-sky-400/60 bg-sky-950/90 hover:bg-sky-900 text-sky-200 shadow-sm flex items-center gap-1 text-[10px] font-semibold leading-none whitespace-nowrap active:scale-95 transition-transform cursor-pointer"
-                      title={`Use 1 Roadside Repair Kit (+${REPAIR_KIT_REPAIR_PERCENT}% Vehicle Health)`}
+                      className="h-[20px] px-1.5 rounded-full bg-sky-950/85 border border-sky-400/50 text-sky-200 text-[9px] font-bold cursor-pointer"
                     >
-                      <span>🧰</span>
-                      <span className="tabular-nums">Repair +{REPAIR_KIT_REPAIR_PERCENT}% ({repairKitCount})</span>
+                      🧰 Fix
                     </button>
                   )}
-
-                  {(activeMissionMeta ||
-                    gameState.tutorialSafehouse?.active ||
-                    activeNamedNpcTask ||
-                    gameState.activeDelivery ||
-                    activeOutDriveJob) && (
-                    <button
-                      type="button"
-                      onClick={() => setShowObjectivesModal((v) => !v)}
-                      className="h-[22px] px-2 rounded-lg border border-cyan-400/65 bg-cyan-950/90 hover:bg-cyan-900 text-cyan-200 shadow-sm flex items-center gap-1 text-[10px] font-semibold leading-none whitespace-nowrap active:scale-95 transition-transform cursor-pointer"
-                      title="Review Active Mission & Step-by-Step Objectives"
-                    >
-                      <ClipboardList className="w-2.5 h-2.5 text-cyan-300 shrink-0" />
-                      <span>Objectives</span>
-                    </button>
-                  )}
-
-                  {!isSteppedDown &&
-                    DEALERSHIP_VEHICLE_MAP[gameState.bus.id]?.hasAC !== false &&
-                    onToggleAc && (() => {
-                      const compHealth = Math.round(
-                        vehicleMaintenance[gameState.bus.id]?.acCompressorHealth ??
-                          (vehicleMaintenance[gameState.bus.id]?.acWorking === false ? 0 : 100)
-                      );
-                      const isAcBlown =
-                        vehicleMaintenance[gameState.bus.id]?.acWorking === false ||
-                        compHealth <= AC_COMPRESSOR_FAIL_THRESHOLD;
-                      const isAcRunning = acActive && isEngineRunning && hudFuel > 0;
-                      return (
-                        <button
-                          type="button"
-                          onClick={() => {
-                            if (!inputsRef.current.isEngineRunning || simRef.current.fuel <= 0) {
-                              triggerCashToast(0, '🔑 Start engine first before turning on AC!');
-                              addFeedMessage(
-                                '❄️ ENGINE REQUIRED: Start your vehicle engine (with fuel) before turning ON the cabin AC.'
-                              );
-                              if (acActiveRef.current) {
-                                acActiveRef.current = false;
-                                onSetAcActive?.(false);
-                              }
-                              return;
-                            }
-                            onToggleAc();
-                          }}
-                          className={`h-[22px] px-2 rounded-lg border shadow-sm flex items-center gap-1 text-[10px] font-semibold leading-none whitespace-nowrap active:scale-95 transition-transform cursor-pointer ${
-                            isAcBlown
-                              ? 'bg-rose-950/90 border-rose-500/50 text-rose-300'
-                              : isAcRunning
-                                ? 'bg-sky-500/90 border-sky-300 text-stone-950'
-                                : 'bg-stone-950/90 border-white/15 text-stone-300'
-                          }`}
-                          title={
-                            isAcBlown
-                              ? 'AC Compressor Blown — Buy a brand-new AC Compressor at Ladipo (1210m)'
-                              : !isEngineRunning
-                                ? 'Start vehicle engine first to run Cabin AC'
-                                : `Toggle Cabin AC (Compressor Health: ${compHealth}%)`
-                          }
-                        >
-                          <Snowflake className="w-2.5 h-2.5 shrink-0" />
-                          <span className="tabular-nums">
-                            {isAcBlown
-                              ? 'AC Blown (Ladipo)'
-                              : isAcRunning
-                                ? `AC ON ${compHealth}%`
-                                : `AC OFF ${compHealth}%`}
-                          </span>
-                        </button>
-                      );
-                    })()}
                 </div>
 
                 {activeOutDriveJob && (
@@ -12759,52 +12675,6 @@ export const ThreeDrivingSimulator: React.FC<ThreeDrivingSimulatorProps> = ({
               </button>
             </div>
           )}
-
-          {/* Parked outside Player House Compound Prompt */}
-          {parkedHouse && !isSteppedDown && (() => {
-            const homeSlotIds = getHomeParkingSlotIds(parkedHouse.houseId as HouseTierId, apartmentUnitType);
-            const usedHomeSlots = homeSlotIds.filter((sid) => Boolean(garageStoredVehicles[sid])).length;
-            return (
-            <div className="w-full pointer-events-auto bg-stone-950/92 border border-emerald-400/70 rounded-xl px-2.5 py-1.5 shadow-lg flex items-center justify-between gap-2">
-              <div className="flex items-center gap-1.5 min-w-0 flex-1">
-                <span className="text-sm shrink-0">🏠</span>
-                <div className="min-w-0">
-                  <div className="text-[9px] font-mono font-bold text-emerald-400 uppercase truncate">
-                    {parkedHouse.name} ({parkedHouse.z}m)
-                  </div>
-                  <div className="text-[10.5px] text-white font-semibold truncate">
-                    {parkedHouse.locationName}
-                    {homeSlotIds.length > 0 ? ` · 🅿️ ${usedHomeSlots}/${homeSlotIds.length}` : ''}
-                  </div>
-                </div>
-              </div>
-              <div className="flex items-center gap-1 shrink-0">
-                {homeSlotIds.length > 0 && (
-                  <button
-                    onClick={() => setIsHomeParkingOpen(true)}
-                    className="px-2 py-1 bg-sky-400 hover:bg-sky-300 active:scale-95 text-stone-950 font-black text-[10px] rounded-lg flex items-center gap-1 transition cursor-pointer"
-                  >
-                    <span>🅿️ {usedHomeSlots}/{homeSlotIds.length}</span>
-                  </button>
-                )}
-                {onGoHome && (
-                  <button
-                    onClick={() => onGoHome(getShiftSummary(), typeof parkedHouse?.tierIndex === 'number' ? parkedHouse.tierIndex : undefined)}
-                    className="px-2 py-1 bg-emerald-400 hover:bg-emerald-300 active:scale-95 text-stone-950 font-black text-[10px] rounded-lg flex items-center gap-1 transition cursor-pointer"
-                  >
-                    <span>🏠 Enter</span>
-                  </button>
-                )}
-                <button
-                  onClick={toggleStepDown}
-                  className="px-2 py-1 bg-stone-800 hover:bg-stone-700 active:scale-95 text-emerald-300 border border-emerald-400/40 font-black text-[10px] rounded-lg flex items-center gap-1 transition cursor-pointer"
-                >
-                  <span>🚶 Walk</span>
-                </button>
-              </div>
-            </div>
-            );
-          })()}
 
           {/* Parked outside Eko Homes & Tenancy Agency Prompt */}
           {parkedHousingAgency && !isSteppedDown && (
@@ -15545,6 +15415,23 @@ export const ThreeDrivingSimulator: React.FC<ThreeDrivingSimulatorProps> = ({
                             <span>{bootState === 'OPEN' ? 'Close Boot' : 'Boot'}</span>
                           </button>
                         )}
+                        <button type="button" onClick={() => { triggerConductorShout(); onConductorAction('CALLING'); }} className="px-2 py-1.5 rounded-lg bg-amber-500/15 hover:bg-amber-500/25 text-amber-200 text-[10px] font-bold flex items-center gap-1 cursor-pointer">
+                          <Megaphone className="w-3 h-3 shrink-0" /><span>Shout</span>
+                        </button>
+                        <button type="button" onClick={triggerOvertakeBoost} className="px-2 py-1.5 rounded-lg bg-emerald-500/15 hover:bg-emerald-500/25 text-emerald-200 text-[10px] font-bold flex items-center gap-1 cursor-pointer">
+                          <Zap className="w-3 h-3 shrink-0" /><span>Boost ({gameState.boostCanisters ?? 0})</span>
+                        </button>
+                        <button type="button" onClick={() => setShowRearMirrorToggle((v) => !v)} className={`px-2 py-1.5 rounded-lg text-[10px] font-bold flex items-center gap-1 cursor-pointer ${showRearMirrorToggle ? 'bg-sky-400 text-stone-950' : 'bg-white/5 hover:bg-white/10 text-stone-200'}`}>
+                          <span>🪞</span><span>{showRearMirrorToggle ? 'Mirror ON' : 'Mirror (R)'}</span>
+                        </button>
+                        {onCreatePikpokPost && (
+                          <button type="button" onClick={() => { const snapUrl = engineRef.current?.captureSnapshotDataUrl?.() || undefined; onCreatePikpokPost(`Cruising ${roadLabel || 'Lagos'} #LagosExpress`, snapUrl); soundEngine.playCoin(); addFeedMessage('📸 PikPok Snap posted!'); }} className="px-2 py-1.5 rounded-lg bg-fuchsia-500/15 hover:bg-fuchsia-500/25 text-fuchsia-200 text-[10px] font-bold flex items-center gap-1 cursor-pointer">
+                            <span>📸</span><span>Snap</span>
+                          </button>
+                        )}
+                        <button type="button" onClick={() => { setShowCarActionsMenu(false); setShowEmoteBar((v) => !v); }} className="px-2 py-1.5 rounded-lg bg-white/5 hover:bg-white/10 text-amber-200 text-[10px] font-bold flex items-center gap-1 cursor-pointer">
+                          <span>💃</span><span>Emote</span>
+                        </button>
                         <button
                           type="button"
                           onClick={cycleCameraMode}
@@ -15603,64 +15490,15 @@ export const ThreeDrivingSimulator: React.FC<ThreeDrivingSimulatorProps> = ({
                           <span>{isAudioMuted ? 'Muted' : 'Audio'}</span>
                         </button>
                       </div>
+                      <div className="pt-1 mt-1 border-t border-white/10 text-[9px] font-mono text-stone-400 flex items-center justify-between gap-1 px-1">
+                        <span className="truncate">{roadLabel}</span>
+                        <span className="shrink-0 tabular-nums">ODO {hudMileageKm.toFixed(1)}km</span>
+                      </div>
                     </div>
                   )}
 
-                  <div className="pointer-events-auto w-9 rounded-xl bg-stone-950/92 border border-white/15 shadow-2xl py-1 flex flex-col items-center gap-0.5 shrink-0">
-                    {onCreatePikpokPost && (
-                      <button
-                        type="button"
-                        onClick={(e) => {
-                          e.stopPropagation();
-                          const snapUrl = engineRef.current?.captureSnapshotDataUrl?.() || undefined;
-                          const locName = roadLabel || 'Lagos';
-                          const cap = `Cruising ${locName} in my ${gameState.bus.name} 🚌🌅 #LagosExpress`;
-                          onCreatePikpokPost(cap, snapUrl);
-                          soundEngine.playCoin();
-                          setFloatingViralFx({ id: Date.now(), text: '📸 Snapped & posted to PikPok!' });
-                          window.setTimeout(() => setFloatingViralFx(null), 2400);
-                          addFeedMessage('📸 PikPok Snap posted from live 3D camera!');
-                        }}
-                        className="w-7 h-7 rounded-lg text-fuchsia-300 hover:bg-white/10 flex flex-col items-center justify-center transition-all active:scale-90 shrink-0 cursor-pointer"
-                        title="Snap 3D Camera to PikPok"
-                      >
-                        <span className="text-[11px] leading-none">📸</span>
-                      </button>
-                    )}
-                    <button
-                      type="button"
-                      onClick={(e) => {
-                        e.stopPropagation();
-                        setShowEmoteBar((v) => !v);
-                      }}
-                      className={`w-7 h-7 rounded-lg flex flex-col items-center justify-center transition-all active:scale-90 shrink-0 cursor-pointer ${
-                        showEmoteBar
-                          ? 'bg-amber-400 text-slate-950'
-                          : 'text-amber-300 hover:bg-white/10'
-                      }`}
-                      title="Lagos Emotes & Spray Cash"
-                    >
-                      <span className="text-[11px] leading-none">💃</span>
-                    </button>
-                    {/* Shout for Passengers */}
-                    <button
-                      type="button"
-                      onClick={() => {
-                        triggerConductorShout();
-                        onConductorAction('CALLING');
-                      }}
-                      className={`w-7 h-7 rounded-lg flex flex-col items-center justify-center transition-all active:scale-90 shrink-0 ${
-                        conductorShoutText
-                          ? 'bg-amber-400 text-stone-950 shadow-[0_0_10px_rgba(250,204,21,0.55)] animate-pulse'
-                          : 'text-amber-300 hover:bg-white/10'
-                      }`}
-                      title="Shout for Passengers & Summon Commuters (Q)"
-                    >
-                      <Megaphone className="w-3 h-3" />
-                      <span className="text-[6.5px] font-bold leading-none mt-0.5">Shout</span>
-                    </button>
-
-                    {/* Vehicle Horn */}
+                  <div className="pointer-events-auto w-9 rounded-xl bg-stone-950/75 backdrop-blur-sm border border-white/15 shadow-xl py-1 flex flex-col items-center gap-0.5 shrink-0">
+                    {/* 1. Vehicle Horn */}
                     <button
                       type="button"
                       onClick={handleHorn}
@@ -15670,54 +15508,46 @@ export const ThreeDrivingSimulator: React.FC<ThreeDrivingSimulatorProps> = ({
                       <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2.1" strokeLinecap="round" strokeLinejoin="round" className="w-3 h-3">
                         <path d="M3 10v4a1 1 0 0 0 1 1h3l7 4V5L7 9H4a1 1 0 0 0-1 1z" />
                         <path d="M17.5 8.5a5 5 0 0 1 0 7" />
-                        <path d="M20 6a8.5 8.5 0 0 1 0 12" />
                       </svg>
                       <span className="text-[6.5px] font-bold leading-none mt-0.5">Horn</span>
                     </button>
 
-                    {/* Open Smartphone */}
-                    <button
-                      type="button"
-                      onClick={(e) => {
-                        e.stopPropagation();
-                        onOpenPhone();
-                      }}
-                      className="relative w-7 h-7 rounded-lg bg-violet-300/95 hover:bg-violet-200 text-stone-950 flex flex-col items-center justify-center transition-all active:scale-90 shrink-0 cursor-pointer shadow"
-                      title="Open Lagos Smartphone & Bank App (P)"
-                    >
-                      <Smartphone className="w-3 h-3 stroke-[2.25]" />
-                      <span className="text-[6.5px] font-black leading-none mt-0.5">Phone</span>
-                      {unreadMessagesCount > 0 && (
-                        <span className="absolute -top-1 -right-1 w-3.5 h-3.5 rounded-full bg-rose-500 text-white text-[8px] font-black flex items-center justify-center">
-                          {unreadMessagesCount}
-                        </span>
-                      )}
-                    </button>
-
-                    {/* Step Out / Walk Mode */}
+                    {/* 2. Step Out / Exit */}
                     <button
                       type="button"
                       onClick={toggleStepDown}
-                      className="w-7 h-7 rounded-lg text-stone-200 hover:bg-white/10 flex flex-col items-center justify-center transition-all active:scale-90 shrink-0"
+                      className="w-7 h-7 rounded-lg text-stone-200 hover:bg-white/10 flex flex-col items-center justify-center transition-all active:scale-90 shrink-0 cursor-pointer"
                       title="Step Out of Vehicle (F)"
                     >
                       <Footprints className="w-3 h-3" />
                       <span className="text-[6.5px] font-bold leading-none mt-0.5">Exit</span>
                     </button>
 
-                    {/* Collapsible Car Actions Menu Toggle */}
+                    {/* 3. Phone (EyeOS) */}
+                    <button
+                      type="button"
+                      onClick={(e) => { e.stopPropagation(); onOpenPhone(); }}
+                      className="relative w-7 h-7 rounded-lg text-violet-300 hover:bg-white/10 flex flex-col items-center justify-center transition-all active:scale-90 shrink-0 cursor-pointer"
+                      title="Open EyeOS Smartphone (P)"
+                    >
+                      <Smartphone className="w-3 h-3" />
+                      <span className="text-[6.5px] font-bold leading-none mt-0.5">Phone</span>
+                      {unreadMessagesCount > 0 && (
+                        <span className="absolute -top-0.5 -right-0.5 w-3 h-3 rounded-full bg-rose-500 text-white text-[7px] font-black flex items-center justify-center">{unreadMessagesCount}</span>
+                      )}
+                    </button>
+
+                    {/* 4. More / Car Controls */}
                     <button
                       type="button"
                       onClick={() => setShowCarActionsMenu((v) => !v)}
                       className={`w-7 h-7 rounded-lg flex flex-col items-center justify-center transition-all active:scale-90 shrink-0 cursor-pointer ${
-                        showCarActionsMenu
-                          ? 'bg-amber-400 text-stone-950'
-                          : 'text-stone-200 hover:bg-white/10'
+                        showCarActionsMenu ? 'bg-amber-400 text-stone-950' : 'text-stone-200 hover:bg-white/10'
                       }`}
-                      title="More Vehicle Controls (Door, Boot, Cam, Engine, Steer Mode)"
+                      title="More (Shout, Boost, Cam, Rear Mirror, Doors, ODO)"
                     >
                       <MoreVertical className="w-3.5 h-3.5" />
-                      <span className="text-[6.5px] font-bold leading-none mt-0.5">Car</span>
+                      <span className="text-[6.5px] font-bold leading-none mt-0.5">More</span>
                     </button>
                   </div>
                 </div>
@@ -15746,60 +15576,27 @@ export const ThreeDrivingSimulator: React.FC<ThreeDrivingSimulatorProps> = ({
                   </button>
                 )}
 
-                {/* Crisp Dark Telemetry Card: Compact Speed · Street Name · Fuel & Condition */}
-                <div className="pointer-events-auto rounded-lg bg-stone-950/90 border border-white/15 px-1.5 py-0.5 shadow-lg flex flex-col items-end shrink-0 max-w-[118px]">
-                  <div className="flex items-center gap-1.5">
-                    <button
-                      type="button"
-                      onClick={() => setSpeedLimiterOn((v) => !v)}
-                      title={`Speed Limiter (${speedLimiterOn ? 'ON' : 'OFF'}): Cap speed at ${currentRoadSpeedLimit} km/h`}
-                      className={`px-1.5 py-0.5 rounded-full border text-[8.5px] font-black tabular-nums cursor-pointer transition ${
-                        hudSpeed > currentRoadSpeedLimit
-                          ? 'bg-rose-500/25 border-rose-400 text-rose-200 animate-pulse'
-                          : speedLimiterOn
-                          ? 'bg-emerald-500/25 border-emerald-400 text-emerald-200'
-                          : 'bg-white/10 border-rose-400/70 text-white'
-                      }`}
-                    >
-                      {currentRoadSpeedLimit}{speedLimiterOn ? ' LIM' : ''}
-                    </button>
-                    <div className="flex items-baseline gap-1">
-                      <span className={`text-sm sm:text-base font-black tabular-nums leading-none ${hudSpeed > currentRoadSpeedLimit ? 'text-rose-400' : 'text-white'}`}>
-                        {hudSpeed}
-                      </span>
-                      <span className="text-[7.5px] font-bold text-stone-300">km/h</span>
-                    </div>
-                  </div>
-                  <div className="text-[9px] font-semibold text-stone-200 truncate w-full text-right mt-0.5">
-                    {roadLabel}
-                  </div>
-                  <div className="flex items-center gap-1 text-[9px] font-mono font-bold mt-0.5 tabular-nums">
-                    <span className={hudFuel < 20 ? 'text-rose-400 animate-pulse' : 'text-emerald-300'}>
-                      {isElectricRide
-                        ? `🔋 ${hudFuel}%`
-                        : (() => {
-                            const capGal = litersToGallons(getVehicleTankCapacityLiters(gameState.bus.id));
-                            const curGal = (hudFuel / 100) * capGal;
-                            return `⛽ ${hudFuel}% · ${curGal.toFixed(1)}/${capGal.toFixed(0)}g`;
-                          })()}
-                    </span>
-                    <span className="text-stone-500">·</span>
-                    <span
-                      className={
-                        hudHealth <= 30
-                          ? 'text-rose-400 animate-pulse'
-                          : hudHealth <= 65
-                          ? 'text-amber-300'
-                          : 'text-emerald-300'
-                      }
-                      title="Vehicle Health (Smokes at <=30%)"
-                    >
-                      🛠️ {hudHealth}%
-                    </span>
-                  </div>
-                  <div className="text-[8.5px] font-mono font-bold text-stone-400 tabular-nums mt-0.5">
-                    ODO {hudMileageKm.toFixed(1)} km
-                  </div>
+                {/* Minimalist Translucent Speedometer Strip */}
+                <div className="pointer-events-auto rounded-full bg-stone-950/65 backdrop-blur-sm border border-white/15 px-2.5 py-1 shadow-lg flex items-center gap-2 shrink-0">
+                  <button
+                    type="button"
+                    onClick={() => setSpeedLimiterOn((v) => !v)}
+                    title={`Speed Limiter (${speedLimiterOn ? 'ON' : 'OFF'}): ${currentRoadSpeedLimit} km/h`}
+                    className={`px-1.5 py-0.5 rounded-full border text-[8px] font-black tabular-nums cursor-pointer ${
+                      hudSpeed > currentRoadSpeedLimit ? 'bg-rose-500/30 border-rose-400 text-rose-200 animate-pulse' : speedLimiterOn ? 'bg-emerald-500/25 border-emerald-400 text-emerald-200' : 'bg-white/10 border-white/20 text-stone-200'
+                    }`}
+                  >
+                    {currentRoadSpeedLimit}{speedLimiterOn ? 'L' : ''}
+                  </button>
+                  <span className={`text-xs font-black tabular-nums ${hudSpeed > currentRoadSpeedLimit ? 'text-rose-400' : 'text-white'}`}>
+                    {hudSpeed} <span className="text-[8px] font-semibold text-stone-300">km/h</span>
+                  </span>
+                  <span className={`text-[9px] font-mono font-bold tabular-nums ${hudFuel < 20 ? 'text-rose-400 animate-pulse' : 'text-emerald-300'}`}>
+                    {isElectricRide ? '🔋' : '⛽'}{hudFuel}%
+                  </span>
+                  <span className={`text-[9px] font-mono font-bold tabular-nums ${hudHealth <= 30 ? 'text-rose-400 animate-pulse' : 'text-emerald-300'}`}>
+                    🛠️{hudHealth}%
+                  </span>
                 </div>
 
                 </>
@@ -15860,7 +15657,7 @@ export const ThreeDrivingSimulator: React.FC<ThreeDrivingSimulatorProps> = ({
                     className={`w-[56px] min-[400px]:w-[64px] sm:w-[74px] h-[72px] sm:h-[86px] rounded-xl flex flex-col items-center justify-end pb-2 px-1 select-none touch-none transition-all cursor-pointer border-2 shadow-xl ${
                       isBrakePressed
                         ? 'bg-rose-600/95 border-rose-200 scale-95 shadow-[0_0_20px_rgba(244,63,94,0.85)]'
-                        : 'bg-rose-950/88 border-rose-400/75 hover:bg-rose-900/90'
+                        : 'bg-rose-950/70 backdrop-blur-xs border-rose-400/75 hover:bg-rose-900/90'
                     }`}
                   >
                     <span className="text-[11px] font-black tracking-wider text-white pointer-events-none">
@@ -15921,7 +15718,7 @@ export const ThreeDrivingSimulator: React.FC<ThreeDrivingSimulatorProps> = ({
                           : 'bg-amber-950/88 border-amber-400/80 hover:bg-amber-900/85'
                         : isGasPressed
                         ? 'bg-emerald-500/95 border-emerald-200 scale-95 shadow-[0_0_20px_rgba(16,185,129,0.9)]'
-                        : 'bg-emerald-950/88 border-emerald-400/75 hover:bg-emerald-900/85'
+                        : 'bg-emerald-950/70 backdrop-blur-xs border-emerald-400/75 hover:bg-emerald-900/85'
                     }`}
                   >
                     <span className="text-[11px] sm:text-xs font-black tracking-wider text-white pointer-events-none">
@@ -16359,7 +16156,40 @@ export const ThreeDrivingSimulator: React.FC<ThreeDrivingSimulatorProps> = ({
         <div className="max-w-[520px] mx-auto w-full flex items-end justify-between gap-2">
           {/* ── BOTTOM-LEFT: Eye HUD Toggle, Wipers Pill, Left/Right Steering Buttons OR Walk Joystick ── */}
           {!isSteppedDown ? (
-            <div className="flex flex-col items-start gap-1.5 pointer-events-auto">
+          <div className="flex flex-col items-start gap-1.5 pointer-events-auto">
+            {/* Contextual Home / Garage Park & Switch Car Pill (Tucked at Bottom-Left, Clear of Horizon) */}
+            {(parkedHouse || parkedGarage) && hudSpeed < 5 && (
+              <div className="flex items-center gap-1 rounded-full bg-stone-950/85 backdrop-blur-sm border border-emerald-400/60 px-2 py-1 shadow-lg">
+                {parkedHouse && (() => {
+                  const homeSlotIds = getHomeParkingSlotIds(parkedHouse.houseId as HouseTierId, apartmentUnitType);
+                  const usedHomeSlots = homeSlotIds.filter((sid) => Boolean(garageStoredVehicles[sid])).length;
+                  return (
+                    <>
+                      {homeSlotIds.length > 0 && (
+                        <button type="button" onClick={() => setIsHomeParkingOpen(true)} className="px-2 py-0.5 rounded-full bg-sky-400 hover:bg-sky-300 text-stone-950 font-black text-[9.5px] cursor-pointer">
+                          🅿️ {usedHomeSlots}/{homeSlotIds.length} · Switch
+                        </button>
+                      )}
+                      {onGoHome && (
+                        <button type="button" onClick={() => onGoHome(getShiftSummary(), typeof parkedHouse?.tierIndex === 'number' ? parkedHouse.tierIndex : undefined)} className="px-2 py-0.5 rounded-full bg-emerald-400 hover:bg-emerald-300 text-stone-950 font-black text-[9.5px] cursor-pointer">
+                          🏠 Enter
+                        </button>
+                      )}
+                    </>
+                  );
+                })()}
+                {parkedGarage && (() => {
+                  const isOwned = ownedGarageIds.includes(parkedGarage.id);
+                  const storedId = garageStoredVehicles[parkedGarage.id] || null;
+                  return (
+                    <button type="button" onClick={() => { if (!isOwned) onBuyGarage?.(parkedGarage.id, parkedGarage.priceNaira); else if (storedId) onRetrieveGarageVehicle?.(parkedGarage.id, storedId, isActiveVehicleParkedInGarage ? null : gameState.bus.id); else onStoreCurrentVehicleInGarage?.(parkedGarage.id, gameState.bus.id); }} className="px-2 py-0.5 rounded-full bg-amber-400 hover:bg-amber-300 text-stone-950 font-black text-[9.5px] cursor-pointer">
+                      {!isOwned ? `Buy ₦${(parkedGarage.priceNaira / 1e6).toFixed(1)}M` : storedId ? '🔄 Switch Car' : '🅿️ Park Here'}
+                    </button>
+                  );
+                })()}
+              </div>
+            )}
+
               {/* HUD Hide/Show Eye & Compact Wipers Row */}
               <div className="flex items-center gap-1.5">
                 <button
@@ -16456,7 +16286,7 @@ export const ThreeDrivingSimulator: React.FC<ThreeDrivingSimulatorProps> = ({
               )}
 
               {activeDrivingMode !== 'STEERING_WHEEL' && (
-                <div className="relative w-[168px] min-[400px]:w-[188px] sm:w-[216px] h-[72px] sm:h-[82px] rounded-xl bg-stone-950/90 border border-white/18 shadow-xl flex items-center justify-between gap-2.5 p-1.5 select-none touch-none">
+                <div className="relative w-[168px] min-[400px]:w-[188px] sm:w-[216px] h-[72px] sm:h-[82px] rounded-xl bg-stone-950/65 backdrop-blur-xs border border-white/15 shadow-xl flex items-center justify-between gap-2.5 p-1.5 select-none touch-none">
                   {/* Steer Left Button */}
                   <button
                     type="button"
@@ -16522,6 +16352,28 @@ export const ThreeDrivingSimulator: React.FC<ThreeDrivingSimulatorProps> = ({
           ) : (
             /* ── ON-FOOT WALK MODE JOYSTICK, SPRINT TOGGLE & HUD TOGGLE (BOTTOM-LEFT) ── */
             <div className="flex flex-col items-start gap-1.5 pointer-events-auto">
+              {(parkedHouse || parkedGarage) && (
+                <div className="flex items-center gap-1 rounded-full bg-stone-950/85 backdrop-blur-sm border border-emerald-400/60 px-2 py-1 shadow-lg">
+                  {parkedHouse && (() => {
+                    const homeSlotIds = getHomeParkingSlotIds(parkedHouse.houseId as HouseTierId, apartmentUnitType);
+                    const usedHomeSlots = homeSlotIds.filter((sid) => Boolean(garageStoredVehicles[sid])).length;
+                    return (
+                      <>
+                        {homeSlotIds.length > 0 && (
+                          <button type="button" onClick={() => setIsHomeParkingOpen(true)} className="px-2 py-0.5 rounded-full bg-sky-400 hover:bg-sky-300 text-stone-950 font-black text-[9.5px] cursor-pointer">
+                            🅿️ {usedHomeSlots}/{homeSlotIds.length} · Switch
+                          </button>
+                        )}
+                        {onGoHome && (
+                          <button type="button" onClick={() => onGoHome(getShiftSummary(), typeof parkedHouse?.tierIndex === 'number' ? parkedHouse.tierIndex : undefined)} className="px-2 py-0.5 rounded-full bg-emerald-400 hover:bg-emerald-300 text-stone-950 font-black text-[9.5px] cursor-pointer">
+                            🏠 Enter
+                          </button>
+                        )}
+                      </>
+                    );
+                  })()}
+                </div>
+              )}
               <div className="flex items-center gap-1.5">
                 <button
                   type="button"
