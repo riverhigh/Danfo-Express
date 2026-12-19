@@ -11355,45 +11355,6 @@ export const ThreeDrivingSimulator: React.FC<ThreeDrivingSimulatorProps> = ({
             {/* 1. Single Clean Top Status Bar (Compact, no redundant Data pill) */}
             <div className="pointer-events-auto h-9 px-1.5 rounded-2xl bg-stone-950/92 border border-white/15 shadow-xl flex items-center justify-between gap-1 overflow-hidden">
               <div className="flex items-center gap-1 min-w-0 flex-1 overflow-hidden">
-                {onCreatePikpokPost && (
-                  <button
-                    type="button"
-                    onClick={(e) => {
-                      e.stopPropagation();
-                      const snapUrl = engineRef.current?.captureSnapshotDataUrl?.() || undefined;
-                      const locName = currentStreetLabel || 'Lagos';
-                      const cap = droneModeActive
-                        ? `Aerial drone shot over ${locName} 🚁📸 #LagosExpress`
-                        : isSteppedDown
-                        ? `Outside in ${locName} 🚶🏾‍♂️🔥 #LagosLife`
-                        : `Cruising ${locName} in my ${gameState.bus.name} 🚌🌅 #LagosExpress`;
-                      onCreatePikpokPost(cap, snapUrl);
-                      soundEngine.playCoin();
-                      setFloatingViralFx({ id: Date.now(), text: '📸 Snapped & posted to PikPok!' });
-                      window.setTimeout(() => setFloatingViralFx(null), 2400);
-                      addFeedMessage('📸 PikPok Snap posted from live 3D camera!');
-                    }}
-                    className="w-7 h-7 rounded-xl bg-fuchsia-500/25 hover:bg-fuchsia-500/45 border border-fuchsia-400/50 flex items-center justify-center text-fuchsia-200 active:scale-95 transition-transform shrink-0 cursor-pointer"
-                    title="Snap 3D Camera directly to PikPok!"
-                  >
-                    <span className="text-xs">📸</span>
-                  </button>
-                )}
-                <button
-                  type="button"
-                  onClick={(e) => {
-                    e.stopPropagation();
-                    setShowEmoteBar((v) => !v);
-                  }}
-                  className={`w-7 h-7 rounded-xl border flex items-center justify-center active:scale-95 transition-transform shrink-0 cursor-pointer ${
-                    showEmoteBar
-                      ? 'bg-amber-400 text-slate-950 border-amber-200'
-                      : 'bg-white/5 hover:bg-white/15 border-white/10 text-amber-300'
-                  }`}
-                  title="Lagos Emotes & Spray Cash"
-                >
-                  <span className="text-xs">💃</span>
-                </button>
                 {onGoHome && (
                   <button
                     onClick={() => onGoHome(getShiftSummary())}
@@ -11403,33 +11364,6 @@ export const ThreeDrivingSimulator: React.FC<ThreeDrivingSimulatorProps> = ({
                     <Home className="w-3.5 h-3.5" />
                   </button>
                 )}
-
-                <button
-                  onClick={() => setShowAlertsDrawer((v) => !v)}
-                  className="h-7 px-1.5 sm:px-2 rounded-xl bg-white/5 hover:bg-white/10 border border-white/10 flex items-center gap-1 text-[10.5px] sm:text-[11px] font-semibold text-white active:scale-95 transition-transform min-w-0 max-w-[140px] sm:max-w-[200px] overflow-hidden"
-                  title={`${formatGameDate(gameState.dayNumber || 1, 'full')} · ${gameState.shiftClockDisplay || '08:00 AM'} (Tap for Alerts, Radio & Steering Mode)`}
-                >
-                  {gameState.isNightTrip ? (
-                    <Moon className="w-3 h-3 text-indigo-300 shrink-0" />
-                  ) : (
-                    <Sun className="w-3 h-3 text-amber-400 shrink-0" />
-                  )}
-                  <span className="hidden sm:inline text-stone-300 whitespace-nowrap truncate">
-                    {formatGameDate(gameState.dayNumber || 1, 'compact')} ·
-                  </span>
-                  <span className="tabular-nums whitespace-nowrap truncate">{gameState.shiftClockDisplay || '08:00 AM'}</span>
-                  {(actionFeed.length > 0 || unreadMessagesCount > 0) && (
-                    <span className="min-w-[14px] h-3.5 px-1 rounded-full bg-violet-300 text-stone-950 text-[8.5px] font-black flex items-center justify-center tabular-nums shrink-0">
-                      {Math.min(9, actionFeed.length + unreadMessagesCount)}
-                    </span>
-                  )}
-                  {showAlertsDrawer ? (
-                    <ChevronUp className="w-3 h-3 text-stone-400 shrink-0" />
-                  ) : (
-                    <ChevronDown className="w-3 h-3 text-stone-400 shrink-0" />
-                  )}
-                </button>
-
                 {(() => {
                   const n = gameState.needs;
                   const minNeed = Math.min(n.hunger, n.energy, n.hygiene, n.bladder, n.fun, n.social);
@@ -11830,9 +11764,9 @@ export const ThreeDrivingSimulator: React.FC<ThreeDrivingSimulatorProps> = ({
               </div>
             )}
 
-            {/* 2. Compact Top-Left Navigation & Active Run Cluster (max-w 58%, zero overlap with Mini-Map or Shout Banner) */}
-            <div className="flex items-start justify-between gap-2">
-              <div className="flex flex-col items-start gap-1 min-w-0 flex-1 max-w-[58%] sm:max-w-[270px] pointer-events-auto">
+            {/* 2. Compact Top-Left Navigation & Active Run Cluster (clear below Rear-View Mirror) */}
+            <div className="flex items-start justify-between gap-2 mt-9">
+              <div className="flex flex-col items-start gap-1 min-w-0 flex-1 max-w-[50%] sm:max-w-[235px] pointer-events-auto">
                 {/* Unified Compact Navigation Card: Destination · Turn/Side-St · At-Stop */}
                 {(() => {
                   const currentX = simRef.current.laneOffset;
@@ -12527,7 +12461,7 @@ export const ThreeDrivingSimulator: React.FC<ThreeDrivingSimulatorProps> = ({
       {/* ═══════ CONTEXTUAL ALERTS & ACTION PROMPTS (CLEAR OF RIGHT RAIL & TOP-LEFT STACK) ═══════ */}
       {!hideDrivingHud && (
         <div
-          className="absolute left-2.5 right-[98px] sm:left-1/2 sm:-translate-x-1/2 sm:right-auto z-50 pointer-events-none flex flex-col items-start sm:items-center gap-1 sm:w-[300px]"
+          className="absolute left-2.5 sm:left-1/2 sm:-translate-x-1/2 z-50 pointer-events-none flex flex-col items-start sm:items-center gap-1 w-[min(210px,calc(100vw-118px))] sm:w-[235px]"
           style={{
             top:
               showTopHUD && !isDashHidden
@@ -13411,7 +13345,7 @@ export const ThreeDrivingSimulator: React.FC<ThreeDrivingSimulatorProps> = ({
             const bankBal = gameState.bankBalanceNaira ?? 0;
 
             return (
-              <div className="w-full max-w-[270px] pointer-events-auto bg-slate-950/88 border border-amber-400/65 rounded-xl px-2 py-1 shadow-lg flex items-center justify-between gap-1.5">
+              <div className="w-full max-w-[210px] sm:max-w-[235px] pointer-events-auto bg-slate-950/88 border border-amber-400/65 rounded-xl px-2 py-1 shadow-lg flex items-center justify-between gap-1.5">
                 <div className="min-w-0 flex-1">
                   <div className="text-[9.5px] font-bold text-amber-300 truncate">
                     {meta.title}{distToTarget !== null ? ` · ${distToTarget}m` : ''}
@@ -15486,75 +15420,55 @@ export const ThreeDrivingSimulator: React.FC<ThreeDrivingSimulatorProps> = ({
         <div
           onPointerDown={(e) => e.stopPropagation()}
           onPointerMove={(e) => e.stopPropagation()}
-          className="absolute inset-x-0 top-[max(106px,calc(env(safe-area-inset-top,8px)+98px))] sm:top-[max(114px,calc(env(safe-area-inset-top,8px)+106px))] bottom-[max(10px,env(safe-area-inset-bottom,10px))] z-50 pointer-events-none px-2.5"
+          className="absolute inset-x-0 top-[max(44px,calc(env(safe-area-inset-top,4px)+42px))] bottom-[max(10px,env(safe-area-inset-bottom,10px))] z-50 pointer-events-none px-2"
         >
           <div className="max-w-[520px] mx-auto w-full h-full flex flex-col items-end justify-between gap-2">
-            {/* Top-Right: Tactical Lagos GPS Radar Mini-Map */}
+            {/* Top-Right: Compact Circular Tactical Lagos GPS Radar Mini-Map */}
             {!isDashHidden ? (
-              <div
-                onClick={onOpenMap}
-                className={`relative w-[94px] h-[110px] sm:w-[108px] sm:h-[124px] rounded-xl overflow-hidden bg-stone-950/95 border shadow-[0_10px_24px_rgba(0,0,0,0.85)] cursor-pointer pointer-events-auto shrink-0 flex flex-col active:scale-[0.98] transition-all ${
-                  lastwaChase
-                    ? 'border-rose-500/90 ring-1 ring-rose-400/50'
-                    : activeGpsTarget
-                    ? 'border-cyan-400/80 ring-1 ring-cyan-400/35'
-                    : 'border-amber-400/45 ring-1 ring-white/10'
-                }`}
-                title="Lagos GPS Radar (Tap for Full Map)"
-              >
-                <div className="flex items-center justify-between px-1.5 py-0.5 bg-stone-950/95 border-b border-white/10 shrink-0">
-                  <div className="flex items-center gap-1 min-w-0">
-                    <span className={`w-1.5 h-1.5 rounded-full shrink-0 ${activeGpsTarget ? 'bg-cyan-400 animate-ping' : 'bg-emerald-400 animate-pulse'}`} />
-                    <span className="text-[7.5px] font-mono font-black text-amber-300">HDG</span>
-                    <span className="text-[7.5px] font-mono font-bold text-stone-300 truncate">
-                      {streetTelemetry?.roadTier
-                        ? `T${streetTelemetry.roadTier}`
-                        : streetTelemetry?.currentCorridor && streetTelemetry.currentCorridor !== 'MAIN_EXPRESSWAY'
-                        ? 'T2'
-                        : Math.round(currentDist) >= 5400
-                        ? 'ISL'
-                        : 'T4'}
-                    </span>
-                  </div>
-                  <button
-                    type="button"
-                    onClick={(e) => {
-                      e.stopPropagation();
-                      setMiniMapZoom((z) => (z === 'CLOSE' ? 'WIDE' : 'CLOSE'));
-                    }}
-                    className="px-1 py-0.5 rounded bg-white/10 hover:bg-white/20 text-[7.5px] font-mono font-black text-cyan-300 leading-none"
-                    title="Toggle Radar Range (1x / 0.6x)"
-                  >
-                    {miniMapZoom === 'WIDE' ? '0.6x' : '1x'}
-                  </button>
-                </div>
-                <div className="relative flex-1 min-h-0">
+              <div className="relative shrink-0 pointer-events-auto">
+                <div
+                  onClick={onOpenMap}
+                  className={`relative w-[76px] h-[76px] sm:w-[86px] sm:h-[86px] rounded-full overflow-hidden bg-stone-950/95 border-2 shadow-[0_8px_20px_rgba(0,0,0,0.85)] cursor-pointer active:scale-[0.97] transition-all ${
+                    lastwaChase
+                      ? 'border-rose-500/90 ring-1 ring-rose-400/50'
+                      : activeGpsTarget
+                      ? 'border-cyan-400/80 ring-1 ring-cyan-400/35'
+                      : 'border-amber-400/55 ring-1 ring-white/10'
+                  }`}
+                  title="Lagos GPS Radar (Tap for Full Map)"
+                >
                   <canvas
                     ref={miniMapCanvasRef}
                     width={240}
                     height={240}
                     className="w-full h-full object-cover block"
                   />
-                  <div className="pointer-events-none absolute inset-0 shadow-[inset_0_0_12px_rgba(0,0,0,0.45)]" />
-                </div>
-                <div className="bg-stone-950/95 px-1.5 py-0.5 flex items-center justify-between gap-1 text-[7.5px] font-mono text-stone-200 border-t border-white/10 shrink-0">
-                  <span className="truncate text-cyan-300 font-bold max-w-[54px]">
-                    {activeGpsTarget
-                      ? activeGpsTarget.name
-                      : gameState.junctions?.[activeJuncIndex]?.name || 'Lagos'}
-                  </span>
-                  <span className="tabular-nums font-black text-amber-300 shrink-0">
+                  <div className="pointer-events-none absolute inset-0 rounded-full shadow-[inset_0_0_12px_rgba(0,0,0,0.45)]" />
+                  <span className="pointer-events-none absolute bottom-1 left-1/2 -translate-x-1/2 px-1.5 rounded-full bg-stone-950/85 text-[7px] font-mono font-black text-amber-300 tabular-nums">
                     {Math.round(currentDist)}m
                   </span>
                 </div>
+                <button
+                  type="button"
+                  onClick={(e) => {
+                    e.stopPropagation();
+                    setMiniMapZoom((z) => (z === 'CLOSE' ? 'WIDE' : 'CLOSE'));
+                  }}
+                  className="absolute -bottom-1 -right-1 px-1.5 py-0.5 rounded-full bg-stone-900 border border-white/20 hover:bg-stone-800 text-[7px] font-mono font-black text-cyan-300 leading-none shadow cursor-pointer"
+                  title="Toggle Radar Range (1x / 0.6x)"
+                >
+                  {miniMapZoom === 'WIDE' ? '0.6x' : '1x'}
+                </button>
               </div>
             ) : (
               <div />
             )}
 
             {/* Bottom-Right Aligned Cluster: Vertical Action Rail + Telemetry Card + D/R + BRAKE/GAS */}
-            {!isDashHidden && !(coopActive && coopRole === 'CONDUCTOR') && (
+            {!(coopActive && coopRole === 'CONDUCTOR') && (
               <div className="flex flex-col items-end gap-1.5 min-h-0 flex-1 justify-end">
+                {!isDashHidden && (
+                <>
                 {/* Compact Driving Rail (Shout, Horn, Exit + Collapsible Car Actions Menu) */}
                 <div className="relative flex items-end gap-1.5">
                   {showCarActionsMenu && (
@@ -15693,6 +15607,41 @@ export const ThreeDrivingSimulator: React.FC<ThreeDrivingSimulatorProps> = ({
                   )}
 
                   <div className="pointer-events-auto w-9 rounded-xl bg-stone-950/92 border border-white/15 shadow-2xl py-1 flex flex-col items-center gap-0.5 shrink-0">
+                    {onCreatePikpokPost && (
+                      <button
+                        type="button"
+                        onClick={(e) => {
+                          e.stopPropagation();
+                          const snapUrl = engineRef.current?.captureSnapshotDataUrl?.() || undefined;
+                          const locName = roadLabel || 'Lagos';
+                          const cap = `Cruising ${locName} in my ${gameState.bus.name} 🚌🌅 #LagosExpress`;
+                          onCreatePikpokPost(cap, snapUrl);
+                          soundEngine.playCoin();
+                          setFloatingViralFx({ id: Date.now(), text: '📸 Snapped & posted to PikPok!' });
+                          window.setTimeout(() => setFloatingViralFx(null), 2400);
+                          addFeedMessage('📸 PikPok Snap posted from live 3D camera!');
+                        }}
+                        className="w-7 h-7 rounded-lg text-fuchsia-300 hover:bg-white/10 flex flex-col items-center justify-center transition-all active:scale-90 shrink-0 cursor-pointer"
+                        title="Snap 3D Camera to PikPok"
+                      >
+                        <span className="text-[11px] leading-none">📸</span>
+                      </button>
+                    )}
+                    <button
+                      type="button"
+                      onClick={(e) => {
+                        e.stopPropagation();
+                        setShowEmoteBar((v) => !v);
+                      }}
+                      className={`w-7 h-7 rounded-lg flex flex-col items-center justify-center transition-all active:scale-90 shrink-0 cursor-pointer ${
+                        showEmoteBar
+                          ? 'bg-amber-400 text-slate-950'
+                          : 'text-amber-300 hover:bg-white/10'
+                      }`}
+                      title="Lagos Emotes & Spray Cash"
+                    >
+                      <span className="text-[11px] leading-none">💃</span>
+                    </button>
                     {/* Shout for Passengers */}
                     <button
                       type="button"
@@ -15797,8 +15746,8 @@ export const ThreeDrivingSimulator: React.FC<ThreeDrivingSimulatorProps> = ({
                   </button>
                 )}
 
-                {/* Crisp Dark Telemetry Card: Speed · Street Name · Fuel & Condition */}
-                <div className="pointer-events-auto rounded-xl bg-stone-950/92 border border-white/15 px-2 py-1 shadow-xl flex flex-col items-end shrink-0 max-w-[148px]">
+                {/* Crisp Dark Telemetry Card: Compact Speed · Street Name · Fuel & Condition */}
+                <div className="pointer-events-auto rounded-lg bg-stone-950/90 border border-white/15 px-1.5 py-0.5 shadow-lg flex flex-col items-end shrink-0 max-w-[118px]">
                   <div className="flex items-center gap-1.5">
                     <button
                       type="button"
@@ -15815,10 +15764,10 @@ export const ThreeDrivingSimulator: React.FC<ThreeDrivingSimulatorProps> = ({
                       {currentRoadSpeedLimit}{speedLimiterOn ? ' LIM' : ''}
                     </button>
                     <div className="flex items-baseline gap-1">
-                      <span className={`text-lg sm:text-xl font-black tabular-nums leading-none ${hudSpeed > currentRoadSpeedLimit ? 'text-rose-400' : 'text-white'}`}>
+                      <span className={`text-sm sm:text-base font-black tabular-nums leading-none ${hudSpeed > currentRoadSpeedLimit ? 'text-rose-400' : 'text-white'}`}>
                         {hudSpeed}
                       </span>
-                      <span className="text-[9px] font-bold text-stone-300">km/h</span>
+                      <span className="text-[7.5px] font-bold text-stone-300">km/h</span>
                     </div>
                   </div>
                   <div className="text-[9px] font-semibold text-stone-200 truncate w-full text-right mt-0.5">
@@ -15853,6 +15802,8 @@ export const ThreeDrivingSimulator: React.FC<ThreeDrivingSimulatorProps> = ({
                   </div>
                 </div>
 
+                </>
+                )}
                 {/* Clean Drive (D) / Reverse (R) Gear Toggle above Pedals */}
                 <div className="pointer-events-auto bg-stone-950/90 border border-white/20 rounded-full p-0.5 flex items-center gap-0.5 shadow-lg shrink-0">
                   <button
@@ -16034,63 +15985,43 @@ export const ThreeDrivingSimulator: React.FC<ThreeDrivingSimulatorProps> = ({
         <div
           onPointerDown={(e) => e.stopPropagation()}
           onPointerMove={(e) => e.stopPropagation()}
-          className="absolute inset-x-0 top-[max(56px,calc(env(safe-area-inset-top,8px)+48px))] bottom-[max(10px,env(safe-area-inset-bottom,10px))] z-50 pointer-events-none px-2.5"
+          className="absolute inset-x-0 top-[max(44px,calc(env(safe-area-inset-top,4px)+42px))] bottom-[max(10px,env(safe-area-inset-bottom,10px))] z-50 pointer-events-none px-2"
         >
           <div className="max-w-[520px] mx-auto w-full h-full flex flex-col items-end justify-between gap-2">
-            {/* Top-Right: Tactical Walk Mode GPS Radar Mini-Map */}
+            {/* Top-Right: Compact Circular Walk Mode GPS Radar Mini-Map */}
             {!isDashHidden ? (
-              <div
-                onClick={onOpenMap}
-                className={`relative w-[94px] h-[110px] sm:w-[108px] sm:h-[124px] rounded-xl overflow-hidden bg-stone-950/95 border shadow-[0_10px_24px_rgba(0,0,0,0.85)] cursor-pointer pointer-events-auto shrink-0 flex flex-col active:scale-[0.98] transition-all ${
-                  activeGpsTarget
-                    ? 'border-cyan-400/85 ring-1 ring-cyan-400/35'
-                    : 'border-emerald-400/55 ring-1 ring-white/10'
-                }`}
-                title="Lagos GPS Radar (Tap for Full Map)"
-              >
-                <div className="flex items-center justify-between px-1.5 py-0.5 bg-stone-950/95 border-b border-white/10 shrink-0">
-                  <div className="flex items-center gap-1 min-w-0">
-                    <span className="w-1.5 h-1.5 rounded-full bg-emerald-400 animate-pulse shrink-0" />
-                    <span className="text-[7.5px] font-mono font-black text-emerald-300">N</span>
-                    <span className="text-[7.5px] font-mono font-bold text-stone-300 truncate">
-                      {streetTelemetry?.roadTier
-                        ? `T${streetTelemetry.roadTier}`
-                        : streetTelemetry?.currentCorridor && streetTelemetry.currentCorridor !== 'MAIN_EXPRESSWAY'
-                        ? 'T2'
-                        : Math.round(currentDist) >= 5400
-                        ? 'ISL'
-                        : 'T4'}
-                    </span>
-                  </div>
-                  <button
-                    type="button"
-                    onClick={(e) => {
-                      e.stopPropagation();
-                      setMiniMapZoom((z) => (z === 'CLOSE' ? 'WIDE' : 'CLOSE'));
-                    }}
-                    className="px-1 py-0.5 rounded bg-white/10 hover:bg-white/20 text-[7.5px] font-mono font-black text-emerald-300 leading-none"
-                    title="Toggle Radar Range (1x / 0.6x)"
-                  >
-                    {miniMapZoom === 'WIDE' ? '0.6x' : '1x'}
-                  </button>
-                </div>
-                <div className="relative flex-1 min-h-0">
+              <div className="relative shrink-0 pointer-events-auto">
+                <div
+                  onClick={onOpenMap}
+                  className={`relative w-[76px] h-[76px] sm:w-[86px] sm:h-[86px] rounded-full overflow-hidden bg-stone-950/95 border-2 shadow-[0_8px_20px_rgba(0,0,0,0.85)] cursor-pointer active:scale-[0.97] transition-all ${
+                    activeGpsTarget
+                      ? 'border-cyan-400/85 ring-1 ring-cyan-400/35'
+                      : 'border-emerald-400/60 ring-1 ring-white/10'
+                  }`}
+                  title="Lagos GPS Radar (Tap for Full Map)"
+                >
                   <canvas
                     ref={miniMapCanvasRef}
                     width={240}
                     height={240}
                     className="w-full h-full object-cover block"
                   />
-                  <div className="pointer-events-none absolute inset-0 shadow-[inset_0_0_12px_rgba(0,0,0,0.45)]" />
-                </div>
-                <div className="bg-stone-950/95 px-1.5 py-0.5 flex items-center justify-between gap-1 text-[7.5px] font-mono text-stone-200 border-t border-white/10 shrink-0">
-                  <span className="truncate text-emerald-300 font-bold max-w-[54px]">
-                    {activeGpsTarget ? activeGpsTarget.name : 'ON FOOT'}
-                  </span>
-                  <span className="tabular-nums font-black text-stone-100 shrink-0">
+                  <div className="pointer-events-none absolute inset-0 rounded-full shadow-[inset_0_0_12px_rgba(0,0,0,0.45)]" />
+                  <span className="pointer-events-none absolute bottom-1 left-1/2 -translate-x-1/2 px-1.5 rounded-full bg-stone-950/85 text-[7px] font-mono font-black text-emerald-300 tabular-nums">
                     {Math.round(currentDist)}m
                   </span>
                 </div>
+                <button
+                  type="button"
+                  onClick={(e) => {
+                    e.stopPropagation();
+                    setMiniMapZoom((z) => (z === 'CLOSE' ? 'WIDE' : 'CLOSE'));
+                  }}
+                  className="absolute -bottom-1 -right-1 px-1.5 py-0.5 rounded-full bg-stone-900 border border-white/20 hover:bg-stone-800 text-[7px] font-mono font-black text-emerald-300 leading-none shadow cursor-pointer"
+                  title="Toggle Radar Range (1x / 0.6x)"
+                >
+                  {miniMapZoom === 'WIDE' ? '0.6x' : '1x'}
+                </button>
               </div>
             ) : (
               <div />
@@ -16439,22 +16370,6 @@ export const ThreeDrivingSimulator: React.FC<ThreeDrivingSimulatorProps> = ({
                 >
                   {isDashHidden ? <Eye className="w-3.5 h-3.5 text-amber-300" /> : <EyeOff className="w-3.5 h-3.5" />}
                 </button>
-                {!isDashHidden && (
-                  <button
-                    type="button"
-                    onClick={toggleWipers}
-                    className={`w-8 h-8 rounded-full border shadow-lg flex items-center justify-center active:scale-90 transition-all ${
-                      wipersActive
-                        ? 'bg-sky-400 text-stone-950 border-sky-200'
-                        : weatherState.isRaining
-                        ? 'bg-sky-950/95 border-sky-400 text-sky-300 animate-pulse'
-                        : 'bg-stone-950/90 border-white/15 text-stone-300 hover:text-white'
-                    }`}
-                    title="Toggle Wipers"
-                  >
-                    <CloudRain className="w-3.5 h-3.5" />
-                  </button>
-                )}
               </div>
 
               {activeDrivingMode === 'STEERING_WHEEL' && (

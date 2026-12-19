@@ -1584,7 +1584,7 @@ export class ThreeDrivingEngine {
         : Math.min(
             window.devicePixelRatio || 1,
             this.isRealAndroid
-              ? Math.min(0.95, qCfgInit.maxPixelRatio)
+              ? Math.min(0.8, qCfgInit.maxPixelRatio)
               : this.isAndroid
                 ? Math.min(1.1, qCfgInit.maxPixelRatio)
                 : Math.min(1.45, qCfgInit.maxPixelRatio)
@@ -1979,9 +1979,9 @@ export class ThreeDrivingEngine {
     const evalPt = (t: number) => {
       const mt = 1 - t;
       return {
-        x: mt * mt * mt * -48 + 3 * mt * mt * t * -38 + 3 * mt * t * t * 14 + t * t * t * 56,
-        z: mt * mt * mt * 1172 + 3 * mt * mt * t * 1292 + 3 * mt * t * t * 1274 + t * t * t * 1235,
-        y: Math.sin(t * Math.PI) * 7.2,
+        x: mt * mt * mt * -24 + 3 * mt * mt * t * -82 + 3 * mt * t * t * -22 + t * t * t * 56,
+        z: mt * mt * mt * 1156 + 3 * mt * mt * t * 1222 + 3 * mt * t * t * 1292 + t * t * t * 1235,
+        y: Math.sin(t * Math.PI) * 7.4,
       };
     };
     let bestDistSq = 99999;
@@ -2069,8 +2069,8 @@ export class ThreeDrivingEngine {
       if (x >= 41.0 && Math.abs(z - NAHCO_EXPORT_TERMINAL.z) <= 19) return 0.04;
       return 0.025;
     }
-    // 4b3. Computer Village 5-Street Tech District (x=46..154, z=1164..1305), Street Approach & Smooth Flyover Bridge
-    if (z >= 1156 && z <= 1308 && x >= -58.0 && x <= 64.0) {
+    // 4b3. Computer Village 5-Street Tech District, Street Approach & Smooth Flyover Bridge
+    if (z >= 1148 && z <= 1312 && x >= -82.0 && x <= 64.0) {
       const { distSq, y: bestY } = this.evalComputerVillageFlyover(x, z);
       if (distSq <= 27.0 && bestY >= 0) {
         const curY = typeof currentY === 'number' && Number.isFinite(currentY) ? currentY : 0;
@@ -2079,7 +2079,7 @@ export class ThreeDrivingEngine {
         }
       }
     }
-    if ((x >= -56.0 && x <= -12.0 && z >= 1162 && z <= 1184) || (x >= 44.0 && x <= 156.0 && z >= 1164 && z <= 1306)) {
+    if ((x >= -36.0 && x <= -12.0 && z >= 1146 && z <= 1170) || (x >= 44.0 && x <= 156.0 && z >= 1164 && z <= 1306)) {
       return 0.03;
     }
     // 4c. Alaba Custom Danfo & Signwriter Compound & Car Park (Y = 0.025)
@@ -2645,7 +2645,7 @@ export class ThreeDrivingEngine {
       return this.getSurfaceHeightAt(x, z, this.driverWalkPos.y);
     }
     // 6b2. Computer Village Swirling Flyover Bridge (walkable end-to-end when climbing from either end)
-    if (z >= 1156 && z <= 1308 && x >= -58.0 && x <= 64.0) {
+    if (z >= 1148 && z <= 1312 && x >= -82.0 && x <= 64.0) {
       const { distSq, y: flyY } = this.evalComputerVillageFlyover(x, z);
       if (distSq <= 27.0 && flyY > 0.06 && (flyY <= 2.4 || this.driverWalkPos.y >= flyY - 3.2)) {
         return flyY;
@@ -3201,8 +3201,8 @@ export class ThreeDrivingEngine {
       maxX = Math.max(maxX, 39.5);
     }
     // 12c. Computer Village 5-Street Tech District, Street Approach & Swirling Flyover Bridge
-    if (z >= 1152 && z <= 1308) {
-      minX = Math.min(minX, -58.0);
+    if (z >= 1148 && z <= 1312) {
+      minX = Math.min(minX, -82.0);
       maxX = Math.max(maxX, 154.0);
     }
     // 13. Alaba Custom Danfo & Slogan Signwriter Drive-In Car Park (z = 1430..1490 on Left +X side)
@@ -4213,7 +4213,7 @@ export class ThreeDrivingEngine {
             Math.abs(newZ - HOUSING_AGENCY_LOCATION.z) <= 22 ||
             Math.abs(newZ - CIVIL_REGISTRY_LOCATION.z) <= 22 ||
             Math.abs(newZ - NAHCO_EXPORT_TERMINAL.z) <= 28 ||
-            (newZ >= 1164 && newZ <= 1305) ||
+            (newZ >= 1148 && newZ <= 1312) ||
             MOTOR_PARK_SPAWN_LOCATIONS.some(
               (p) => p.corridor === 'MAINLAND' && (newZ - p.anchorZ) * p.exitDir >= -35 && (newZ - p.anchorZ) * p.exitDir <= 55
             ) ||
@@ -4267,7 +4267,8 @@ export class ThreeDrivingEngine {
     // Solid collision against business buildings (stores, supermarkets, restaurants, gyms)
     for (let i = 0; i < this.businessWallBoxes.length; i++) {
       const box = this.businessWallBoxes[i];
-      if (newX > box.minX - 1.35 && newX < box.maxX + 1.35 && newZ > box.minZ - 2.4 && newZ < box.maxZ + 2.4) {
+      const busRelYNow = (this.busRoot?.position.y ?? 0.85) - 0.85;
+      if (busRelYNow < 2.2 && newX > box.minX - 1.35 && newX < box.maxX + 1.35 && newZ > box.minZ - 2.4 && newZ < box.maxZ + 2.4) {
         const dxLeft = Math.abs(newX - (box.minX - 1.35));
         const dxRight = Math.abs((box.maxX + 1.35) - newX);
         const dzBack = Math.abs(newZ - (box.minZ - 2.4));
@@ -17869,7 +17870,7 @@ export class ThreeDrivingEngine {
         : Math.min(
             window.devicePixelRatio || 1,
             this.isRealAndroid
-              ? Math.min(1.0, cfg.maxPixelRatio)
+              ? Math.min(0.8, cfg.maxPixelRatio)
               : this.isAndroid
                 ? Math.min(1.25, cfg.maxPixelRatio)
                 : cfg.maxPixelRatio
@@ -19628,14 +19629,14 @@ export class ThreeDrivingEngine {
     // 0. Swirling Back-Loop Ikeja-Computer Village Flyover Bridge (starts behind Ikeja Train Station, goes back & up, swirls to front of 5-street Computer Village)
     const bridgeDeckMat = new THREE.MeshStandardMaterial({ color: 0x334155, roughness: 0.8 });
     const bridgePierMat = new THREE.MeshStandardMaterial({ color: 0x94a3b8, roughness: 0.75 });
-    // Street-like approach road connecting Mainland Service Lane (x=-13.4) to the Flyover On-Ramp (-48, 1172)
-    const approachRoad = new THREE.Mesh(new THREE.PlaneGeometry(46, 11.5), tarmacMat);
+    // Street-like approach road connecting Mainland Service Lane (x=-13.4) to the Flyover On-Ramp (-24, 1156)
+    const approachRoad = new THREE.Mesh(new THREE.PlaneGeometry(24, 11.5), tarmacMat);
     approachRoad.rotation.x = -Math.PI / 2;
-    approachRoad.position.set(-34 - plazaX, 0.024, 1172 - plazaZ);
+    approachRoad.position.set(-19 - plazaX, 0.024, 1156 - plazaZ);
     group.add(approachRoad);
-    const approachLine = new THREE.Mesh(new THREE.PlaneGeometry(44, 0.22), new THREE.MeshBasicMaterial({ color: 0xfacc15 }));
+    const approachLine = new THREE.Mesh(new THREE.PlaneGeometry(22, 0.22), new THREE.MeshBasicMaterial({ color: 0xfacc15 }));
     approachLine.rotation.x = -Math.PI / 2;
-    approachLine.position.set(-34 - plazaX, 0.032, 1172 - plazaZ);
+    approachLine.position.set(-19 - plazaX, 0.032, 1156 - plazaZ);
     group.add(approachLine);
     // Front Distributor Boulevard connecting Flyover Landing (56, 1235) to all 5 Computer Village streets
     const cvFlyoverLandingBlvd = new THREE.Mesh(new THREE.PlaneGeometry(16, 132), tarmacMat);
@@ -19645,9 +19646,9 @@ export class ThreeDrivingEngine {
     const cvBez = (t: number) => {
       const mt = 1 - t;
       return {
-        x: mt * mt * mt * -48 + 3 * mt * mt * t * -38 + 3 * mt * t * t * 14 + t * t * t * 56,
-        z: mt * mt * mt * 1172 + 3 * mt * mt * t * 1292 + 3 * mt * t * t * 1274 + t * t * t * 1235,
-        y: Math.sin(t * Math.PI) * 7.2,
+        x: mt * mt * mt * -24 + 3 * mt * mt * t * -82 + 3 * mt * t * t * -22 + t * t * t * 56,
+        z: mt * mt * mt * 1156 + 3 * mt * mt * t * 1222 + 3 * mt * t * t * 1292 + t * t * t * 1235,
+        y: Math.sin(t * Math.PI) * 7.4,
       };
     };
     const segCount = 40;
@@ -19690,7 +19691,7 @@ export class ThreeDrivingEngine {
         map: createSignboardTexture('🌉 COMPUTER VILLAGE FLYOVER LOOP', 'BEHIND IKEJA STATION ➔ SWIRL TO OTIGBA ST', '#0f766e'),
       })
     );
-    flyoverSign.position.set(-45 - plazaX, 3.6, 1172 - plazaZ);
+    flyoverSign.position.set(-24 - plazaX, 3.6, 1156 - plazaZ);
     flyoverSign.rotation.y = -0.75;
     group.add(flyoverSign);
 
@@ -30658,8 +30659,10 @@ export class ThreeDrivingEngine {
     const activeDrawDist = GRAPHICS_QUALITY_PRESETS[this.graphicsQuality]?.drawDistanceMeters || 210;
     if (Number.isFinite(streamZ)) {
       const worldCullMargin = isLowQualityMode
-        ? Math.max(130, activeDrawDist + 25)
-        : Math.max(300, activeDrawDist + 120);
+        ? Math.max(125, activeDrawDist + 20)
+        : this.isRealAndroid
+          ? Math.min(175, Math.max(135, activeDrawDist + 25))
+          : Math.max(300, activeDrawDist + 120);
       this.updateWorldZBandCulling(streamZ, worldCullMargin);
     }
 
@@ -30859,7 +30862,7 @@ export class ThreeDrivingEngine {
                       ((h.side === 'RIGHT' && item.side === 'R') || (h.side === 'LEFT' && item.side === 'L')) &&
                       Math.abs(wz - h.z) <= 22
                   );
-                const blockedBySafehouse = false;
+                const blockedBySafehouse = wz >= 1148 && wz <= 1312;
 
                 const blockedByJunctionCurb =
                   (item.kind === 'CURB' || item.kind === 'DIVIDER_CURB' || item.kind === 'BUILDING') &&
@@ -31937,7 +31940,9 @@ export class ThreeDrivingEngine {
     const trafficDrawDist = GRAPHICS_QUALITY_PRESETS[this.graphicsQuality]?.drawDistanceMeters || 210;
     const trafficCullDist = isLowTrafficQuality
       ? Math.max(92, trafficDrawDist - 5)
-      : Math.min(340, Math.max(130, trafficDrawDist + 15));
+      : this.isRealAndroid
+        ? Math.min(145, Math.max(95, trafficDrawDist))
+        : Math.min(340, Math.max(130, trafficDrawDist + 15));
     const inMainlandTrafficZone = streamZ <= 5650;
     const inBridgeTrafficZone = streamZ >= 1750 && streamZ <= 5850;
     const inMarinaTrafficZone = streamZ >= 5300 && streamZ <= 6700;
