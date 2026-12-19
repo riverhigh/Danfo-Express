@@ -743,6 +743,7 @@ export type PhoneApp =
   | 'NAIJA_VEST'
   | 'STREET_PLUG'
   | 'MJI_DRONE'
+  | 'GIGS'
   | 'DARKWEB'
   | 'YTUBE'
   | 'FLEET_HIRE'
@@ -2107,7 +2108,19 @@ export const PhoneModal: React.FC<PhoneModalProps> = ({
                     soundEngine.playCoin();
                     setActiveApp('9JA_STOCKS');
                     break;
-                  case 'JOBS':
+                  case 'GIGS':
+                    soundEngine.playCoin();
+                    setActiveApp('GIGS');
+                    break;
+                  case 'GIGS':
+                  label = '9jaGigs';
+                  iconNode = (
+                    <div className="w-14 h-14 rounded-2xl bg-gradient-to-br from-indigo-500 to-violet-700 flex items-center justify-center shadow-md shadow-indigo-200">
+                      <Sparkles className="w-7 h-7 text-white" />
+                    </div>
+                  );
+                  break;
+                case 'JOBS':
                     setActiveApp('JOBS');
                     break;
                   case 'MESSAGES':
@@ -3969,6 +3982,87 @@ export const PhoneModal: React.FC<PhoneModalProps> = ({
           {/* ======================================================== */}
           {/* APP: TOW SERVICE (ROADSIDE ASSIST TO NEAREST GAS / MECHANIC) */}
           {/* ======================================================== */}
+          {activeApp === 'GIGS' && (() => {
+            const completedDegs = new Set(unilagEnrollment?.completedDegrees || []);
+            const droneMult = (ownedMjiDroneId || '').includes('Inspire') ? 1.75 : (ownedMjiDroneId || '').includes('Air') ? 1.35 : 1.0;
+            const safeDroneBat = Math.max(0, Math.min(100, Math.round(droneBatteryPercent ?? 100)));
+            const energyNow = Math.round(gameState.needs?.energy ?? 100);
+            const contractGigs: Array<{
+              id: string;
+              title: string;
+              field: string;
+              payout: number;
+              energyCost: number;
+              dataMb: number;
+              reqDegree?: UnilagDegreeId;
+              reqLabel?: string;
+              isDrone?: boolean;
+              droneBatCost?: number;
+            }> = [
+              { id: 'gig-phone-tech', title: 'Express Phone Screen & Battery Swap', field: 'Hardware Tech', payout: gameState.phoneRepairTrained ? 65_000 : 28_000, energyCost: 12, dataMb: 2, reqLabel: gameState.phoneRepairTrained ? 'Certified Bonus Active' : 'Open (2x Pay w/ Phone Training)' },
+              { id: 'gig-social-reel', title: 'Lagos Brand Event Photo & Reel', field: 'Media', payout: 45_000, energyCost: 10, dataMb: 4, reqLabel: 'Open Street Gig' },
+              { id: 'gig-drone-stream', title: 'Aerial Live Stream (Creator+ Boost)', field: 'Drone Ops', payout: Math.round(45_000 * droneMult), energyCost: 8, dataMb: 5, isDrone: true, droneBatCost: 18, reqLabel: ownedMjiDroneId ? `${ownedMjiDroneId} (${droneMult}x)` : 'Requires MJI Drone' },
+              { id: 'gig-drone-survey', title: 'Ikoyi / Lekki 3D Real Estate Survey', field: 'Drone Survey', payout: Math.round(95_000 * droneMult), energyCost: 10, dataMb: 5, isDrone: true, droneBatCost: 25, reqLabel: ownedMjiDroneId ? `${ownedMjiDroneId} (${droneMult}x)` : 'Requires MJI Drone' },
+              { id: 'gig-drone-cinema', title: 'VIP Wedding / Concert Aerial Cinema', field: 'Drone Cinema', payout: Math.round(145_000 * droneMult), energyCost: 12, dataMb: 6, isDrone: true, droneBatCost: 35, reqLabel: ownedMjiDroneId ? `${ownedMjiDroneId} (${droneMult}x)` : 'Requires MJI Drone' },
+              { id: 'gig-cs-fintech', title: 'Fintech API Security & Patch Audit', field: 'Computer Science', payout: 195_000, energyCost: 16, dataMb: 6, reqDegree: 'COMPUTER_SCIENCE', reqLabel: 'Requires: B.Sc Computer Science (UNILAG)' },
+              { id: 'gig-fin-treasury', title: 'Victoria Island Treasury Reconciliation', field: 'Finance', payout: 235_000, energyCost: 16, dataMb: 4, reqDegree: 'FINANCE', reqLabel: 'Requires: B.Sc Finance & Banking (UNILAG)' },
+              { id: 'gig-law-maritime', title: 'Maritime Charter & Contract Review', field: 'Law', payout: 310_000, energyCost: 18, dataMb: 4, reqDegree: 'LAW', reqLabel: 'Requires: LL.B Law (UNILAG)' },
+              { id: 'gig-med-triage', title: 'Executive Telemedicine & Triage Shift', field: 'Medicine', payout: 365_000, energyCost: 20, dataMb: 5, reqDegree: 'DOCTOR', reqLabel: 'Requires: MBBS Medicine (UNILAG)' },
+              { id: 'gig-pilot-charter', title: 'Private Charter Flight Plan & Dispatch', field: 'Aviation', payout: 480_000, energyCost: 20, dataMb: 5, reqDegree: 'PILOT', reqLabel: 'Requires: Commercial Pilot License (UNILAG)' },
+            ];
+            return (
+              <div className="flex-1 overflow-y-auto p-3.5 pt-14 space-y-3 bg-slate-950 text-white">
+                <div className="flex items-center gap-2">
+                  <button type="button" onClick={() => setActiveApp('HOME')} className="w-8 h-8 rounded-full bg-white/10 flex items-center justify-center cursor-pointer">
+                    <ArrowLeft className="w-4 h-4" />
+                  </button>
+                  <div>
+                    <div className="text-sm font-black text-indigo-300">💼 9jaGigs — Contract &amp; Drone Hub</div>
+                    <div className="text-[10px] text-slate-400">Freelance, Drone &amp; Degree-Certified Lagos Contracts</div>
+                  </div>
+                </div>
+                <div className="space-y-2">
+                  {contractGigs.map((g) => {
+                    const missingDegree = Boolean(g.reqDegree && !completedDegs.has(g.reqDegree));
+                    const missingDrone = Boolean(g.isDrone && !ownedMjiDroneId);
+                    const lowDroneBat = Boolean(g.isDrone && g.droneBatCost && safeDroneBat < g.droneBatCost);
+                    const lowEnergy = energyNow < g.energyCost;
+                    const locked = missingDegree || missingDrone || lowDroneBat || lowEnergy;
+                    return (
+                      <div key={g.id} className="p-2.5 rounded-xl bg-slate-900 border border-white/10 flex items-center justify-between gap-2">
+                        <div className="min-w-0">
+                          <div className="text-[11px] font-black text-white truncate">{g.title}</div>
+                          <div className="text-[9.5px] text-emerald-300 font-bold">Pays ₦{g.payout.toLocaleString()} · -{g.energyCost}⚡ · -{g.dataMb}MB</div>
+                          <div className={`text-[9px] truncate ${missingDegree || missingDrone ? 'text-amber-300' : 'text-slate-400'}`}>{g.reqLabel}</div>
+                        </div>
+                        <button
+                          type="button"
+                          disabled={locked}
+                          onClick={() => {
+                            if (g.isDrone && onCompleteDroneCareerGig) {
+                              const r = onCompleteDroneCareerGig(g.id, g.title, g.payout, g.droneBatCost || 20);
+                              addFeedMessage(r.msg);
+                              return;
+                            }
+                            const nextBank = (gameState.bankBalanceNaira ?? 0) + g.payout;
+                            const nextNeeds = { ...gameState.needs, energy: Math.max(0, (gameState.needs?.energy ?? 100) - g.energyCost) };
+                            onUpdateBalances?.(gameState.walletNaira, nextBank, `💼 9jaGigs Payout: +₦${g.payout.toLocaleString()} for ${g.title}!`);
+                            setGameState((prev) => ({ ...prev, bankBalanceNaira: nextBank, needs: nextNeeds }));
+                            onConsumeMobileData?.(g.dataMb);
+                            soundEngine.playCoin();
+                          }}
+                          className="px-2.5 py-1.5 rounded-lg bg-indigo-400 hover:bg-indigo-300 disabled:bg-slate-800 disabled:text-slate-500 text-slate-950 font-black text-[10px] shrink-0 cursor-pointer"
+                        >
+                          {missingDegree ? 'Edu Req' : missingDrone ? 'Need Drone' : 'Take Gig'}
+                        </button>
+                      </div>
+                    );
+                  })}
+                </div>
+              </div>
+            );
+          })()}
+
           {activeApp === 'MJI_DRONE' && (
             <div className="flex-1 overflow-y-auto p-3.5 pt-14 space-y-3 bg-slate-950 text-white">
               <div className="flex items-center justify-between">
@@ -4055,9 +4149,9 @@ export const PhoneModal: React.FC<PhoneModalProps> = ({
 
               <div className="space-y-2">
                 {[
-                  { id: 'MJI Mini 4K', price: 7_500_000, desc: 'Official MJI Store (Cheaper on Ramazon!)' },
-                  { id: 'MJI Air 3S', price: 14_000_000, desc: 'Dual-Camera Long-Range Pro Drone' },
-                  { id: 'MJI Inspire Pro', price: 25_000_000, desc: 'Cinema-Grade Carbon Quadcopter' },
+                  { id: 'MJI Mini 4K', price: 7_500_000, desc: '24m/s · 95m Max Alt · Standard Battery (1.0x Gig Pay)' },
+                  { id: 'MJI Air 3S', price: 14_000_000, desc: '36m/s · 145m Max Alt · +45% Battery Life (1.35x Gig Pay)' },
+                  { id: 'MJI Inspire Pro', price: 25_000_000, desc: '52m/s · 220m Max Alt · 2.2x Endurance (1.75x Gig Pay)' },
                 ].map((d) => {
                   const owned = ownedMjiDroneId === d.id;
                   return (
@@ -4081,36 +4175,6 @@ export const PhoneModal: React.FC<PhoneModalProps> = ({
                   );
                 })}
               </div>
-
-              {ownedMjiDroneId && onCompleteDroneCareerGig && (
-                <div className="pt-2 border-t border-white/10 space-y-2">
-                  <div className="text-xs font-black text-cyan-300">🎥 Drone Careers &amp; Aerial Gigs</div>
-                  {[
-                    { id: 'stream', title: 'Aerial Live Stream (Creator+ Boost)', payout: 45_000, cost: 18 },
-                    { id: 'survey', title: 'Ikoyi / Lekki 3D Real Estate Survey', payout: 95_000, cost: 25 },
-                    { id: 'traffic', title: 'Third Mainland Traffic Recon Feed', payout: 35_000, cost: 15 },
-                    { id: 'cinema', title: 'VIP Wedding / Event Cinematography', payout: 140_000, cost: 35 },
-                  ].map((gig) => (
-                    <div key={gig.id} className="p-2 rounded-xl bg-slate-900 border border-white/10 flex items-center justify-between gap-2">
-                      <div className="min-w-0">
-                        <div className="text-[11px] font-bold truncate">{gig.title}</div>
-                        <div className="text-[9.5px] text-slate-400">Pays ₦{gig.payout.toLocaleString()} · -{gig.cost}% Battery</div>
-                      </div>
-                      <button
-                        type="button"
-                        disabled={safeDroneBattery < gig.cost}
-                        onClick={() => {
-                          const r = onCompleteDroneCareerGig(gig.id, gig.title, gig.payout, gig.cost);
-                          addFeedMessage(r.msg);
-                        }}
-                        className="px-2.5 py-1 rounded-lg bg-cyan-400 disabled:bg-slate-800 disabled:text-slate-500 text-slate-950 font-black text-[10px] shrink-0 cursor-pointer"
-                      >
-                        Fly Gig
-                      </button>
-                    </div>
-                  ))}
-                </div>
-              )}
 
               <div className="pt-2 border-t border-white/10 space-y-2">
                 <div className="text-xs font-black text-amber-300">☀️ EV / Solar Car Portable Charging Gear</div>

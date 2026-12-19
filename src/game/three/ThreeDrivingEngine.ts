@@ -246,6 +246,7 @@ export interface SceneUpdateParams {
   dayNumber?: number;
   activeGpsTarget?: { id: string; name: string; x: number; z: number } | null;
   storyTargetCoords?: { x: number; z: number } | null;
+  ownedMjiDroneId?: string | null;
   activeOutDrivePickup?: { x: number; z: number; riderCount?: number; status?: 'PICKING_UP' | 'EN_ROUTE' } | null;
   isRaining?: boolean;
   rainIntensity?: number;
@@ -414,6 +415,7 @@ export class ThreeDrivingEngine {
   private muiloxGateOpen: boolean = false;
   private parkedNeighborCarBoxes: Array<{ minX: number; maxX: number; minZ: number; maxZ: number }> = [];
   private businessWallBoxes: Array<{ minX: number; maxX: number; minZ: number; maxZ: number; label: string }> = [];
+  private activeMjiDroneId: string = 'MJI Mini 4K';
   private droneState = { active: false, x: 0, y: 18, z: 0, yaw: 0 };
   private droneInput = { forward: 0, right: 0, up: 0, yawRate: 0 };
   private droneMesh: THREE.Group | null = null;
@@ -489,7 +491,11 @@ export class ThreeDrivingEngine {
     const fwdZ = Math.cos(this.droneState.yaw);
     const rightX = -Math.cos(this.droneState.yaw);
     const rightZ = Math.sin(this.droneState.yaw);
-    const moveSpeed = 34 * dt;
+    const droneId = this.activeMjiDroneId || '';
+    const isInspire = droneId.includes('Inspire');
+    const isAir3S = droneId.includes('Air 3S') || droneId.includes('Air');
+    const moveSpeed = (isInspire ? 52 : isAir3S ? 36 : 24) * dt;
+    const maxDroneAlt = isInspire ? 220 : isAir3S ? 145 : 95;
     this.droneState.x = Math.max(
       -260,
       Math.min(420, this.droneState.x + (fwdX * safeFwd + rightX * safeRight) * moveSpeed)
@@ -498,7 +504,7 @@ export class ThreeDrivingEngine {
       -180,
       Math.min(11500, this.droneState.z + (fwdZ * safeFwd + rightZ * safeRight) * moveSpeed)
     );
-    this.droneState.y = Math.max(3, Math.min(115, this.droneState.y + safeUp * 16 * dt));
+    this.droneState.y = Math.max(3, Math.min(maxDroneAlt, this.droneState.y + safeUp * (isInspire ? 24 : isAir3S ? 18 : 14) * dt));
     this.droneMesh.position.set(this.droneState.x, this.droneState.y, this.droneState.z);
     this.droneMesh.rotation.y = this.droneState.yaw;
     for (let r = 0; r < this.droneRotors.length; r++) {
@@ -2072,7 +2078,7 @@ export class ThreeDrivingEngine {
     // 4b3. Computer Village 5-Street Tech District, Street Approach & Smooth Flyover Bridge
     if (z >= 1148 && z <= 1312 && x >= -82.0 && x <= 64.0) {
       const { distSq, y: bestY } = this.evalComputerVillageFlyover(x, z);
-      if (distSq <= 27.0 && bestY >= 0) {
+      if (distSq <= 49.0 && bestY >= 0) {
         const curY = typeof currentY === 'number' && Number.isFinite(currentY) ? currentY : 0;
         if (bestY <= 2.4 || curY >= bestY - 3.2) {
           return bestY;
@@ -2647,27 +2653,27 @@ export class ThreeDrivingEngine {
     // 6b2. Computer Village Swirling Flyover Bridge (walkable end-to-end when climbing from either end)
     if (z >= 1148 && z <= 1312 && x >= -82.0 && x <= 64.0) {
       const { distSq, y: flyY } = this.evalComputerVillageFlyover(x, z);
-      if (distSq <= 27.0 && flyY > 0.06 && (flyY <= 2.4 || this.driverWalkPos.y >= flyY - 3.2)) {
+      if (distSq <= 49.0 && flyY > 0.06 && (flyY <= 2.4 || this.driverWalkPos.y >= flyY - 3.2)) {
         return flyY;
       }
     }
     // 6b3. Ikeja Elevated Train Station Skybridge (z=1123, y=8.45m) & Twin Full-Height Stairs (-34.2 & +25.8) + Upper Train Platform
-    if (Math.abs(z - 1123) <= 2.4 && x >= -36.0 && x <= 29.8 && this.driverWalkPos.y >= 5.2) {
+    if (z >= 1119.5 && z <= 1127.0 && x >= -36.5 && x <= 30.2 && this.driverWalkPos.y >= 4.8) {
       return 8.45;
     }
-    if (x >= -33.0 && x <= -25.0 && z >= 1120 && z <= 1200 && this.driverWalkPos.y >= 5.2) {
+    if (x >= -33.5 && x <= -24.5 && z >= 1119.5 && z <= 1202 && this.driverWalkPos.y >= 4.8) {
       return 8.45;
     }
     if (
-      (Math.abs(x + 34.2) <= 1.6 && z >= 1123 && z <= 1139) ||
-      (Math.abs(x - 25.8) <= 1.6 && z >= 1110 && z <= 1124)
+      (Math.abs(x + 34.2) <= 2.2 && z >= 1122.5 && z <= 1139.5) ||
+      (Math.abs(x - 25.8) <= 2.2 && z >= 1109.5 && z <= 1125.5)
     ) {
       const t =
         x < 0
-          ? THREE.MathUtils.clamp((1138 - z) / 14.0, 0, 1)
-          : THREE.MathUtils.clamp((z - 1111) / 12.0, 0, 1);
+          ? THREE.MathUtils.clamp((1138.0 - z) / 12.0, 0, 1)
+          : THREE.MathUtils.clamp((z - 1111.0) / 12.0, 0, 1);
       const stairY = t * 8.45;
-      if (stairY <= 1.9 || this.driverWalkPos.y >= stairY - 1.8) {
+      if (stairY <= 2.2 || this.driverWalkPos.y >= stairY - 2.2) {
         return stairY;
       }
     }
@@ -19630,7 +19636,7 @@ export class ThreeDrivingEngine {
     const bridgeDeckMat = new THREE.MeshStandardMaterial({ color: 0x334155, roughness: 0.8 });
     const bridgePierMat = new THREE.MeshStandardMaterial({ color: 0x94a3b8, roughness: 0.75 });
     // Street-like approach road connecting Mainland Service Lane (x=-13.4) to the Flyover On-Ramp (-24, 1156)
-    const approachRoad = new THREE.Mesh(new THREE.PlaneGeometry(24, 11.5), tarmacMat);
+    const approachRoad = new THREE.Mesh(new THREE.PlaneGeometry(28, 14.5), tarmacMat);
     approachRoad.rotation.x = -Math.PI / 2;
     approachRoad.position.set(-19 - plazaX, 0.024, 1156 - plazaZ);
     group.add(approachRoad);
@@ -19670,10 +19676,10 @@ export class ThreeDrivingEngine {
       segHolder.rotation.order = 'YXZ';
       segHolder.rotation.y = yaw;
       segHolder.rotation.z = pitch;
-      const segMesh = new THREE.Mesh(new THREE.BoxGeometry(segLen + 0.55, 0.55, 9.6), bridgeDeckMat);
+      const segMesh = new THREE.Mesh(new THREE.BoxGeometry(segLen + 0.65, 0.55, 14.0), bridgeDeckMat);
       segHolder.add(segMesh);
-      [-4.6, 4.6].forEach((pz) => {
-        const rail = new THREE.Mesh(new THREE.BoxGeometry(segLen + 0.55, 0.85, 0.34), bridgePierMat);
+      [-6.7, 6.7].forEach((pz) => {
+        const rail = new THREE.Mesh(new THREE.BoxGeometry(segLen + 0.65, 0.85, 0.4), bridgePierMat);
         rail.position.set(0, 0.65, pz);
         segHolder.add(rail);
       });
@@ -30392,7 +30398,8 @@ export class ThreeDrivingEngine {
       );
       const rideCamBoost = activeHorse ? 0.92 + saddleRideBob : 0;
 
-      if (params.cameraMode === 'DRONE') {
+      if (params.ownedMjiDroneId) this.activeMjiDroneId = params.ownedMjiDroneId;
+    if (params.cameraMode === 'DRONE') {
         this.updateDroneCamera(dt, modeJustChanged, true, portraitFovBoost);
       } else {
         if (this.droneState.active) {

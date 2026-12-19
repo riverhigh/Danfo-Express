@@ -537,6 +537,9 @@ interface ThreeDrivingSimulatorProps {
   ownedPoloHorseIds?: string[];
   bronzeCrossEquipped?: boolean;
   storyQuestStep?: string;
+  wireColeRideStage?: 'NONE' | 'WAITING_PICKUP' | 'ONBOARD';
+  onSetWireColeRideStage?: (stage: 'NONE' | 'WAITING_PICKUP' | 'ONBOARD') => void;
+  onTriggerWireBagEvent?: () => void;
   onAdvanceStoryQuest?: (actionId: string, payload?: Record<string, any>) => { ok: boolean; msg: string };
   ownedMjiDroneId?: string | null;
   requestedDroneLaunchNonce?: number;
@@ -954,6 +957,9 @@ export const ThreeDrivingSimulator: React.FC<ThreeDrivingSimulatorProps> = ({
   ownedPoloHorseIds = [],
   bronzeCrossEquipped = false,
   storyQuestStep = 'SIM_UMBRELLA',
+  wireColeRideStage = 'NONE',
+  onSetWireColeRideStage,
+  onTriggerWireBagEvent,
   onAdvanceStoryQuest,
   oshodiCourierRun = null,
   kushGrams = 0,
@@ -2923,6 +2929,12 @@ export const ThreeDrivingSimulator: React.FC<ThreeDrivingSimulatorProps> = ({
     onCompleteTutorialDriveRef.current = onCompleteTutorialDrive;
   }, [onCompleteTutorialDrive]);
   const storyQuestStepRef = useRef(storyQuestStep);
+  const wireColeRideStageRef = useRef(wireColeRideStage);
+  wireColeRideStageRef.current = wireColeRideStage;
+  const onSetWireColeRideStageRef = useRef(onSetWireColeRideStage);
+  onSetWireColeRideStageRef.current = onSetWireColeRideStage;
+  const onTriggerWireBagEventRef = useRef(onTriggerWireBagEvent);
+  onTriggerWireBagEventRef.current = onTriggerWireBagEvent;
   storyQuestStepRef.current = storyQuestStep;
   const onAdvanceStoryQuestRef = useRef(onAdvanceStoryQuest);
   onAdvanceStoryQuestRef.current = onAdvanceStoryQuest;
@@ -8631,6 +8643,10 @@ export const ThreeDrivingSimulator: React.FC<ThreeDrivingSimulatorProps> = ({
           }
 
           const droppedIds = new Set(matchedDrops.map((m) => m.p.id));
+          const droppedWireCole = matchedDrops.some((m) => m.p.id.startsWith('wire-cole-pax-') || m.p.name === 'Mr. Cole');
+          if (droppedWireCole && storyQuestStepRef.current === 'GRIND_300K' && wireColeRideStageRef.current === 'ONBOARD') {
+            onTriggerWireBagEventRef.current?.();
+          }
           matchedDrops.forEach((m) => alightedProcessedIdsRef.current.add(m.p.id));
           const touchedStopUids = new Set(matchedDrops.map((m) => m.stop.uid));
           const stopNameByPaxId = new Map(matchedDrops.map((m) => [m.p.id, m.stop.name]));
@@ -9272,8 +9288,17 @@ export const ThreeDrivingSimulator: React.FC<ThreeDrivingSimulatorProps> = ({
                   const fareToCharge = seatFare + cargoFee;
 
                   const isReturnTripPax = targetStop.distanceMarkerMeters < activeJ.distanceMarkerMeters;
+                  const isWireColeBoarding = storyQuestStepRef.current === 'GRIND_300K' && wireColeRideStageRef.current === 'WAITING_PICKUP';
+                  if (isWireColeBoarding) {
+                    chosenArch = 'CORPORATE';
+                    archLabel = '💼 Sharp VIP (Leather Bag)';
+                    randomName = 'Mr. Cole';
+                    wireColeRideStageRef.current = 'ONBOARD';
+                    onSetWireColeRideStageRef.current?.('ONBOARD');
+                    feedMsgs.push(`🧳 Mr. Cole boarded your ride heading to ${targetStop.name}! Drop him off to continue.`);
+                  }
                   const offer = {
-                    id: `${isReturnTripPax ? 'p-ret-' : 'p-'}${Date.now()}-${Math.random().toString(36).slice(2, 6)}`,
+                    id: `${isWireColeBoarding ? 'wire-cole-pax-' : isReturnTripPax ? 'p-ret-' : 'p-'}${Date.now()}-${Math.random().toString(36).slice(2, 6)}`,
                     stopUid: activeJ.uid,
                     stopName: activeJ.name,
                     passengerName: randomName,
@@ -10303,6 +10328,7 @@ export const ThreeDrivingSimulator: React.FC<ThreeDrivingSimulatorProps> = ({
             currentGameState.tutorialSafehouse?.active && isSafehouseDriveStep
               ? currentGameState.tutorialSafehouse.targetMeters
               : null;
+          suParams.ownedMjiDroneId = ownedMjiDroneId;
           suParams.storyTargetCoords =
             activeStoryMeta.target && !isSafehouseDriveStep
               ? { x: activeStoryMeta.target.x, z: activeStoryMeta.target.z }

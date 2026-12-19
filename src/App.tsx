@@ -5534,9 +5534,9 @@ export default function App() {
     if (step === 'GRIND_200K' && (bankBalanceNaira >= 200_000 || saveData.danfoDealAccepted)) {
       updateSave({ storyQuestStep: 'ISLAND_PARK' });
       addFeedMessage('🚐 ₦200k TARGET HIT! Drive to an Island Motor Park (Lekki Phase 1) for your ₦15,000 Island Work Permit!');
-    } else if (step === 'GRIND_300K' && bankBalanceNaira >= 300_000) {
-      updateSave({ storyQuestStep: 'WIRE_BAG_EVENT' });
-      addFeedMessage('💼 STORY EVENT: A passenger forgot a bag with $200 inside your bus!');
+    } else if (step === 'GRIND_300K' && bankBalanceNaira >= 300_000 && (!saveData.wireColeRideStage || saveData.wireColeRideStage === 'NONE')) {
+      updateSave({ wireColeRideStage: 'WAITING_PICKUP' });
+      addFeedMessage('💼 ₦300k HIT! Pick up commuters at any bus stop — a sharp passenger with a leather bag is waiting!');
     } else if (step === 'WIRE_BEACH_WAIT' && (saveData.wireColeBagDay ?? 0) > 0 && curDay >= (saveData.wireColeBagDay ?? 0) + 7) {
       updateSave({ storyQuestStep: 'WIRE_BEACH_MEET' });
       addFeedMessage('🏖️ WIRE COLE CALL: Pull up to Oniru Beach — Don Kulio bottle OR learn real money!');
@@ -22613,6 +22613,12 @@ export default function App() {
             ownedPoloHorseIds={saveData.ownedPoloHorseIds || []}
             bronzeCrossEquipped={Boolean(saveData.bronzeCrossEquipped)}
             storyQuestStep={saveData.storyQuestStep || 'SIM_UMBRELLA'}
+            wireColeRideStage={saveData.wireColeRideStage || 'NONE'}
+            onSetWireColeRideStage={(stage) => updateSave({ wireColeRideStage: stage })}
+            onTriggerWireBagEvent={() => {
+              updateSave({ storyQuestStep: 'WIRE_BAG_EVENT', wireColeRideStage: 'NONE' });
+              addFeedMessage('💼 FORGOT BAG: Mr. Cole just dropped off and left his bag ($200 inside) on your bus!');
+            }}
             onAdvanceStoryQuest={(actionId, payload) => {
               const curDay = saveData.dayNumber || gameState.dayNumber || 1;
               if (actionId === 'COMPLETE_SIM_UMBRELLA') {
