@@ -29,6 +29,8 @@ const EV_GRID_PRICE_PER_KWH = 180;
 const CAR_WASH_PRICE_NAIRA = 3500;
 const LPG_6KG_PRICE_NAIRA = 4800;
 const LPG_12_5KG_PRICE_NAIRA = 9800;
+const LPG_CYLINDER_6KG_PRICE = 14500;
+const LPG_CYLINDER_12_5KG_PRICE = 24000;
 
 interface GasStationServiceModalProps {
   station: {
@@ -52,6 +54,8 @@ interface GasStationServiceModalProps {
   onBuyPortableSolarGen?: () => boolean;
   washShinePercent?: number;
   onWashVehicle?: (costNaira: number) => boolean;
+  hasGasCylinder?: boolean;
+  onBuyGasCylinder?: (kgAmount: number, costNaira: number) => boolean;
   onRefillCookingGas?: (kgAmount: number, costNaira: number) => boolean;
   onBuyStationGrocery?: (item: (typeof BOKUAA_CATALOG)[number], eatNow: boolean) => void;
   isOpen: boolean;
@@ -76,6 +80,8 @@ export const GasStationServiceModal: React.FC<GasStationServiceModalProps> = ({
   onBuyPortableSolarGen,
   washShinePercent = 100,
   onWashVehicle,
+  hasGasCylinder = false,
+  onBuyGasCylinder,
   onRefillCookingGas,
   onBuyStationGrocery,
   isOpen,
@@ -685,10 +691,47 @@ export const GasStationServiceModal: React.FC<GasStationServiceModalProps> = ({
               </div>
               <span className="text-[10px] font-mono text-stone-400">Home &amp; Kitchen Cylinder</span>
             </div>
+            {!hasGasCylinder && onBuyGasCylinder && (
+              <div className="p-2.5 rounded-xl bg-amber-950/40 border border-amber-500/40 space-y-2">
+                <div className="text-[10px] font-bold text-amber-200">
+                  🛢️ You need an LPG Gas Cylinder first (6kg minimum) before filling cooking gas:
+                </div>
+                <div className="grid grid-cols-2 gap-2">
+                  <button
+                    type="button"
+                    disabled={walletNaira < LPG_CYLINDER_6KG_PRICE}
+                    onClick={() => {
+                      if (onBuyGasCylinder(6, LPG_CYLINDER_6KG_PRICE)) {
+                        soundEngine.playCoin();
+                        setGasRefillFeedback('🛢️ Bought 6kg LPG Cylinder! Now tap 6kg below to fill it.');
+                      }
+                    }}
+                    className="p-2 rounded-lg bg-stone-900 hover:bg-stone-800 disabled:opacity-40 border border-amber-400/50 text-left cursor-pointer"
+                  >
+                    <div className="text-[10px] font-black text-amber-300">Buy 6kg Cylinder</div>
+                    <div className="text-[9.5px] font-mono text-stone-300">₦{LPG_CYLINDER_6KG_PRICE.toLocaleString()}</div>
+                  </button>
+                  <button
+                    type="button"
+                    disabled={walletNaira < LPG_CYLINDER_12_5KG_PRICE}
+                    onClick={() => {
+                      if (onBuyGasCylinder(12.5, LPG_CYLINDER_12_5KG_PRICE)) {
+                        soundEngine.playCoin();
+                        setGasRefillFeedback('🛢️ Bought 12.5kg LPG Cylinder! Now tap 12.5kg below to fill it.');
+                      }
+                    }}
+                    className="p-2 rounded-lg bg-stone-900 hover:bg-stone-800 disabled:opacity-40 border border-amber-400/50 text-left cursor-pointer"
+                  >
+                    <div className="text-[10px] font-black text-amber-300">Buy 12.5kg Cylinder</div>
+                    <div className="text-[9.5px] font-mono text-stone-300">₦{LPG_CYLINDER_12_5KG_PRICE.toLocaleString()}</div>
+                  </button>
+                </div>
+              </div>
+            )}
             <div className="grid grid-cols-2 gap-2">
               <button
                 type="button"
-                disabled={walletNaira < LPG_6KG_PRICE_NAIRA}
+                disabled={!hasGasCylinder || walletNaira < LPG_6KG_PRICE_NAIRA}
                 onClick={() => {
                   if (onRefillCookingGas(6, LPG_6KG_PRICE_NAIRA)) {
                     soundEngine.playCoin();
@@ -702,7 +745,7 @@ export const GasStationServiceModal: React.FC<GasStationServiceModalProps> = ({
               </button>
               <button
                 type="button"
-                disabled={walletNaira < LPG_12_5KG_PRICE_NAIRA}
+                disabled={!hasGasCylinder || walletNaira < LPG_12_5KG_PRICE_NAIRA}
                 onClick={() => {
                   if (onRefillCookingGas(12.5, LPG_12_5KG_PRICE_NAIRA)) {
                     soundEngine.playCoin();

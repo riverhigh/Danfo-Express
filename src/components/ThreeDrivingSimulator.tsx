@@ -3994,7 +3994,30 @@ export const ThreeDrivingSimulator: React.FC<ThreeDrivingSimulatorProps> = ({
       const pieces = Math.max(1, Math.min(item.quantity, Math.floor(requestedPieces || 1)));
       soundEngine.playCoin();
       const n = snap.needs;
-      const isIndomie = item.id === 'item-indomie' || item.name.toLowerCase().includes('indomie');
+      const lowerName = item.name.toLowerCase();
+      const isIndomie = item.id === 'item-indomie' || lowerName.includes('indomie');
+      const isRawCookable =
+        !item.name.toLowerCase().includes('cooked') &&
+        (item.category === 'GROCERY' ||
+          isIndomie ||
+          ['rice', 'beans', 'beef', 'chicken', 'meat', 'fish', 'egg', 'pasta', 'spaghetti', 'yam', 'plantain', 'semo', 'flour'].some((k) => lowerName.includes(k)));
+      if (isRawCookable) {
+        const nextNeeds = {
+          ...n,
+          hunger: Math.min(100, n.hunger + 3 * pieces),
+          energy: Math.max(0, n.energy - 16 * pieces),
+          hygiene: Math.max(0, n.hygiene - 10 * pieces),
+          fun: Math.max(0, n.fun - 10 * pieces),
+        };
+        const updatedInv = snap.inventory
+          .map((i) => (i.id === itemId ? { ...i, quantity: Math.max(0, i.quantity - pieces) } : i))
+          .filter((i) => i.quantity > 0);
+        gameStateRef.current = { ...snap, inventory: updatedInv, needs: nextNeeds };
+        onUpdateSave?.({ needs: nextNeeds, bagInventory: updatedInv });
+        setGameState((prev) => ({ ...prev, inventory: updatedInv, needs: nextNeeds }));
+        addFeedMessage(`🤢 STOMACH UPSET: Ate raw ${item.name} without cooking! (-${16 * pieces} Health/Energy) — Cook on a stove first!`);
+        return;
+      }
       const isDrink = item.name.toLowerCase().includes('water') || item.name.toLowerCase().includes('drink');
       const hungerGain =
         typeof item.hungerGain === 'number'
@@ -11281,18 +11304,56 @@ export const ThreeDrivingSimulator: React.FC<ThreeDrivingSimulatorProps> = ({
         </div>
       )}
 
+      {/* Rear-View Mirror (Always visible while driving, including Minimal Eye View) */}
+      {!hideDrivingHud && !isSteppedDown && !isBoutiqueOpen && (
+        <div
+          className={`fixed left-1/2 -translate-x-1/2 z-[62] pointer-events-none transition-all duration-200 ${
+            !isDashHidden && showTopHUD ? 'top-[44px]' : 'top-[max(6px,env(safe-area-inset-top,6px))]'
+          }`}
+        >
+              <div className="flex justify-center pointer-events-none">
+                <div
+                  className={`relative w-[148px] sm:w-[180px] h-[36px] sm:h-[44px] rounded-lg overflow-hidden bg-stone-950 border shadow-[0_8px_18px_rgba(0,0,0,0.85)] pointer-events-auto ring-1 ring-white/10 ${
+                    lastwaChase
+                      ? 'border-rose-500 shadow-[0_0_14px_rgba(244,63,94,0.85)]'
+                      : 'border-stone-500/80'
+                  }`}
+                  title="Rear-View Mirror (Live traffic & LASTWA behind)"
+                >
+                  <canvas
+                    ref={rearMirrorCanvasRef}
+                    width={256}
+                    height={76}
+                    className="w-full h-full object-cover block"
+                  />
+                  <div className="pointer-events-none absolute inset-0 bg-gradient-to-br from-white/10 via-transparent to-black/25" />
+                  <div className="pointer-events-none absolute inset-x-0 top-0 flex items-center justify-between px-1.5 py-0.5 bg-gradient-to-b from-black/80 to-transparent">
+                    <span className="inline-flex items-center gap-1 text-[6.5px] font-mono font-bold tracking-widest text-stone-200 uppercase">
+                      <span className={`w-1 h-1 rounded-full ${lastwaChase ? 'bg-rose-500 animate-ping' : 'bg-emerald-400 animate-pulse'}`} />
+                      REAR VIEW
+                    </span>
+                    {lastwaChase && (
+                      <span className="text-[6.5px] font-mono font-black text-rose-400 animate-pulse">
+                        SIREN
+                      </span>
+                    )}
+                  </div>
+                </div>
+              </div>
+        </div>
+      )}
       {/* ═══════ PORTRAIT TOP HUD CLUSTER (CLEAN SINGLE TOP BAR + COMPACT LEFT NAV STACK) ═══════ */}
       {!hideDrivingHud && !isDashHidden && (
         <div
           onPointerDown={(e) => e.stopPropagation()}
           onPointerMove={(e) => e.stopPropagation()}
-          className={`absolute top-0 inset-x-0 z-[60] pointer-events-none px-2.5 pt-[max(8px,env(safe-area-inset-top,8px))] transition-all duration-300 ${
+          className={`absolute top-0 inset-x-0 z-[60] pointer-events-none px-2 pt-[max(4px,env(safe-area-inset-top,4px))] transition-all duration-300 ${
             showTopHUD ? 'opacity-100 translate-y-0' : 'opacity-0 -translate-y-6'
           }`}
         >
-          <div className="max-w-[520px] mx-auto w-full flex flex-col gap-2">
-            {/* 1. Single Clean Top Status Bar (Zero overlap/clipping on 360px portrait) */}
-            <div className="pointer-events-auto h-10 px-1.5 rounded-2xl bg-stone-950/92 border border-white/15 shadow-xl flex items-center justify-between gap-1.5 overflow-hidden">
+          <div className="max-w-[520px] mx-auto w-full flex flex-col gap-1">
+            {/* 1. Single Clean Top Status Bar (Compact, no redundant Data pill) */}
+            <div className="pointer-events-auto h-9 px-1.5 rounded-2xl bg-stone-950/92 border border-white/15 shadow-xl flex items-center justify-between gap-1 overflow-hidden">
               <div className="flex items-center gap-1 min-w-0 flex-1 overflow-hidden">
                 {onCreatePikpokPost && (
                   <button
@@ -11394,21 +11455,6 @@ export const ThreeDrivingSimulator: React.FC<ThreeDrivingSimulatorProps> = ({
               </div>
 
               <div className="flex items-center gap-1 shrink-0">
-                <button
-                  type="button"
-                  onClick={() => (onOpenDataTopUp ? onOpenDataTopUp() : onOpenPhone())}
-                  title={`${MOBILE_CARRIERS[mobileCarrierId].name} SIM Data (${formatMbCompact(mobileDataMb)}) — Tap to Top Up`}
-                  className={`h-7 px-1.5 rounded-xl border flex items-center gap-1 text-[10px] font-mono font-bold tabular-nums active:scale-95 transition-transform shrink-0 max-w-[82px] overflow-hidden cursor-pointer ${
-                    mobileDataMb <= 0
-                      ? 'bg-rose-950/90 border-rose-400 text-rose-200 animate-pulse'
-                      : 'bg-white/5 border-white/10 text-sky-200 hover:bg-white/10'
-                  }`}
-                >
-                  <Signal className={`w-3 h-3 shrink-0 ${mobileDataMb <= 0 ? 'text-rose-400' : 'text-amber-300'}`} />
-                  <span className="hidden md:inline truncate">{MOBILE_CARRIERS[mobileCarrierId].name}</span>
-                  <span className="whitespace-nowrap truncate">{formatMbCompact(mobileDataMb)}</span>
-                </button>
-
                 <button
                   type="button"
                   onClick={(e) => {
@@ -11525,39 +11571,6 @@ export const ThreeDrivingSimulator: React.FC<ThreeDrivingSimulatorProps> = ({
                 </div>
               </div>
             </div>
-
-            {/* 1B. Top-Middle Rear-View Mirror (Driving Mode: live view behind vehicle & approaching traffic) */}
-            {!isSteppedDown && !isBoutiqueOpen && (
-              <div className="flex justify-center pointer-events-none">
-                <div
-                  className={`relative w-[148px] sm:w-[180px] h-[36px] sm:h-[44px] rounded-lg overflow-hidden bg-stone-950 border shadow-[0_8px_18px_rgba(0,0,0,0.85)] pointer-events-auto ring-1 ring-white/10 ${
-                    lastwaChase
-                      ? 'border-rose-500 shadow-[0_0_14px_rgba(244,63,94,0.85)]'
-                      : 'border-stone-500/80'
-                  }`}
-                  title="Rear-View Mirror (Live traffic & LASTWA behind)"
-                >
-                  <canvas
-                    ref={rearMirrorCanvasRef}
-                    width={256}
-                    height={76}
-                    className="w-full h-full object-cover block"
-                  />
-                  <div className="pointer-events-none absolute inset-0 bg-gradient-to-br from-white/10 via-transparent to-black/25" />
-                  <div className="pointer-events-none absolute inset-x-0 top-0 flex items-center justify-between px-1.5 py-0.5 bg-gradient-to-b from-black/80 to-transparent">
-                    <span className="inline-flex items-center gap-1 text-[6.5px] font-mono font-bold tracking-widest text-stone-200 uppercase">
-                      <span className={`w-1 h-1 rounded-full ${lastwaChase ? 'bg-rose-500 animate-ping' : 'bg-emerald-400 animate-pulse'}`} />
-                      REAR VIEW
-                    </span>
-                    {lastwaChase && (
-                      <span className="text-[6.5px] font-mono font-black text-rose-400 animate-pulse">
-                        SIREN
-                      </span>
-                    )}
-                  </div>
-                </div>
-              </div>
-            )}
 
             {/* Expandable Street Alerts & Feed Drawer */}
             {showAlertsDrawer && (
@@ -12583,26 +12596,6 @@ export const ThreeDrivingSimulator: React.FC<ThreeDrivingSimulatorProps> = ({
               </div>
             </div>
           )}
-
-          {/* Tutorial Safehouse GPS Objective Banner (Only when SAFEHOUSE_DRIVE is active) */}
-          {gameState.tutorialSafehouse?.active && storyQuestStep === 'SAFEHOUSE_DRIVE' && (() => {
-            const remDist = Math.max(0, Math.round(gameState.tutorialSafehouse.targetMeters - currentDist));
-            const cueText =
-              remDist <= 70
-                ? 'Pull Left to Right-Curb Green Sky-Beam & Stop'
-                : 'Follow Green Road Arrows & Green Sky-Beam';
-            return (
-              <div className="max-w-[250px] rounded-xl px-2.5 py-1 shadow-lg flex items-center justify-between gap-2 bg-emerald-950/90 border border-emerald-400/70 text-white">
-                <div className="flex items-center gap-1.5 min-w-0">
-                  <span className="text-xs shrink-0">🏠</span>
-                  <span className="text-[10px] font-bold truncate">Mushin Compound</span>
-                </div>
-                <span className="text-[10px] font-mono font-black text-emerald-300 shrink-0 tabular-nums">
-                  {remDist}m
-                </span>
-              </div>
-            );
-          })()}
 
           {/* Active Named NPC Intro or Driving Task Tracker */}
           {activeNamedNpcTask && (
@@ -14977,6 +14970,37 @@ export const ThreeDrivingSimulator: React.FC<ThreeDrivingSimulatorProps> = ({
                 }
                 return ok;
               }}
+              hasGasCylinder={(gameState.inventory || []).some((i) => i.id === 'item-lpg-cylinder-empty' || i.id === 'item-lpg-gas')}
+              onBuyGasCylinder={(kg, cost) => {
+                const snap = gameStateRef.current;
+                if (!(snap.inventory || []).some((i) => i.id === 'item-lpg-cylinder-empty' || i.id === 'item-lpg-gas')) {
+                  addFeedMessage('🛢️ Buy a 6kg or 12.5kg LPG Gas Cylinder first before filling cooking gas!');
+                  return false;
+                }
+                if ((snap.walletNaira ?? 0) < cost) {
+                  addFeedMessage(`⚠️ Need ₦${cost.toLocaleString()} cash to buy ${kg}kg LPG Gas Cylinder!`);
+                  return false;
+                }
+                const nextWallet = Math.max(0, snap.walletNaira - cost);
+                const cylItem = {
+                  id: 'item-lpg-cylinder-empty',
+                  name: `Empty ${kg}kg LPG Gas Cylinder`,
+                  category: 'GROCERY' as const,
+                  quantity: 1,
+                  icon: '🛢️',
+                  description: `${kg}kg empty LPG cylinder. Fill with cooking gas at any fuel station skid.`,
+                  effect: 'Required for Gas Refill',
+                };
+                const nextInv = [...(snap.inventory || []), cylItem];
+                gameStateRef.current = { ...snap, walletNaira: nextWallet, inventory: nextInv };
+                onUpdateSave?.({ walletNaira: nextWallet, inventory: nextInv });
+                setGameState((prev) => ({ ...prev, walletNaira: nextWallet, inventory: nextInv }));
+                appendFinanceLog({ title: `Purchased ${kg}kg LPG Cylinder`, amount: cost, kind: 'DEBIT', category: 'SHOP' });
+                soundEngine.playCoin();
+                triggerCashToast(-cost, `🛢️ Bought ${kg}kg Gas Cylinder`);
+                addFeedMessage(`🛢️ Bought ${kg}kg LPG Gas Cylinder (-₦${cost.toLocaleString()}). You can now fill it with cooking gas!`);
+                return true;
+              }}
               onRefillCookingGas={(kg, cost) => {
                 const snap = gameStateRef.current;
                 if ((snap.walletNaira ?? 0) < cost) {
@@ -16415,24 +16439,6 @@ export const ThreeDrivingSimulator: React.FC<ThreeDrivingSimulatorProps> = ({
                 >
                   {isDashHidden ? <Eye className="w-3.5 h-3.5 text-amber-300" /> : <EyeOff className="w-3.5 h-3.5" />}
                 </button>
-                {isDashHidden && (
-                  <button
-                    type="button"
-                    onClick={(e) => {
-                      e.stopPropagation();
-                      onOpenPhone();
-                    }}
-                    className="relative w-8 h-8 rounded-full bg-violet-300 hover:bg-violet-200 border border-violet-100 text-stone-950 shadow-lg flex items-center justify-center active:scale-90 transition-all cursor-pointer"
-                    title="Open Lagos Smartphone & Bank App (P)"
-                  >
-                    <Smartphone className="w-3.5 h-3.5 stroke-[2.25]" />
-                    {unreadMessagesCount > 0 && (
-                      <span className="absolute -top-1 -right-1 w-3.5 h-3.5 rounded-full bg-rose-500 text-white text-[8px] font-black flex items-center justify-center">
-                        {unreadMessagesCount}
-                      </span>
-                    )}
-                  </button>
-                )}
                 {!isDashHidden && (
                   <button
                     type="button"
@@ -16451,7 +16457,7 @@ export const ThreeDrivingSimulator: React.FC<ThreeDrivingSimulatorProps> = ({
                 )}
               </div>
 
-              {!isDashHidden && activeDrivingMode === 'STEERING_WHEEL' && (
+              {activeDrivingMode === 'STEERING_WHEEL' && (
                 <div
                   onPointerDown={(e) => {
                     e.stopPropagation();
@@ -16534,7 +16540,7 @@ export const ThreeDrivingSimulator: React.FC<ThreeDrivingSimulatorProps> = ({
                 </div>
               )}
 
-              {!isDashHidden && activeDrivingMode !== 'STEERING_WHEEL' && (
+              {activeDrivingMode !== 'STEERING_WHEEL' && (
                 <div className="relative w-[168px] min-[400px]:w-[188px] sm:w-[216px] h-[72px] sm:h-[82px] rounded-xl bg-stone-950/90 border border-white/18 shadow-xl flex items-center justify-between gap-2.5 p-1.5 select-none touch-none">
                   {/* Steer Left Button */}
                   <button
@@ -16610,24 +16616,6 @@ export const ThreeDrivingSimulator: React.FC<ThreeDrivingSimulatorProps> = ({
                 >
                   {isDashHidden ? <Eye className="w-3.5 h-3.5 text-amber-300" /> : <EyeOff className="w-3.5 h-3.5" />}
                 </button>
-                {isDashHidden && (
-                  <button
-                    type="button"
-                    onClick={(e) => {
-                      e.stopPropagation();
-                      onOpenPhone();
-                    }}
-                    className="relative w-8 h-8 rounded-full bg-violet-300 hover:bg-violet-200 border border-violet-100 text-stone-950 shadow-lg flex items-center justify-center active:scale-90 transition-all cursor-pointer"
-                    title="Open Lagos Smartphone & Bank App (P)"
-                  >
-                    <Smartphone className="w-3.5 h-3.5 stroke-[2.25]" />
-                    {unreadMessagesCount > 0 && (
-                      <span className="absolute -top-1 -right-1 w-3.5 h-3.5 rounded-full bg-rose-500 text-white text-[8px] font-black flex items-center justify-center">
-                        {unreadMessagesCount}
-                      </span>
-                    )}
-                  </button>
-                )}
                 {!isDashHidden && (
                   <button
                     type="button"

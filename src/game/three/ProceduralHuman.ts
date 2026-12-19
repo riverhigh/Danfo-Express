@@ -164,14 +164,24 @@ export function buildStylizedHuman(opts: StylizedHumanOptions = {}): THREE.Group
   const chestRadius = isWoman ? 0.155 : 0.168;
 
   const chestMesh = new THREE.Mesh(
-    cachedGeo(`torso_${seg}_${isWoman ? 'f' : 'm'}`, () => {
-      const g = new THREE.CylinderGeometry(chestRadius, waistRadius, 0.48, seg);
-      g.scale(shoulderScaleX, 1, 0.64);
+    cachedGeo(`torso_relaxed_${seg}_${isWoman ? 'f' : 'm'}`, () => {
+      const g = new THREE.CylinderGeometry(chestRadius * 1.07, waistRadius * 1.16, 0.49, seg);
+      g.scale(shoulderScaleX * 1.04, 1, 0.72);
       return g;
     }),
     topMat
   );
   torsoGroup.add(chestMesh);
+  const shirtHem = new THREE.Mesh(
+    cachedGeo(`shirt_hem_${seg}`, () => {
+      const g = new THREE.CylinderGeometry(waistRadius * 1.15, waistRadius * 1.24, 0.1, seg);
+      g.scale(1.04, 1, 0.74);
+      return g;
+    }),
+    topMat
+  );
+  shirtHem.position.set(0, -0.21, 0);
+  torsoGroup.add(shirtHem);
 
   // Tailored pelvis / lower jacket skirt
   const pelvisGeoKey = isRobe ? `robe_hem_${seg}` : `pelvis_${seg}`;
@@ -581,10 +591,10 @@ export function buildStylizedHuman(opts: StylizedHumanOptions = {}): THREE.Group
     armPivot.add(shoulderBall);
 
     const upperArm = new THREE.Mesh(
-      cachedGeo('arm_upper', () => new THREE.CylinderGeometry(0.04, 0.035, 0.24, 8)),
+      cachedGeo('arm_upper_sleeve', () => new THREE.CylinderGeometry(0.048, 0.052, 0.22, 8)),
       sleeveColorMat
     );
-    upperArm.position.set(0, -0.12, 0);
+    upperArm.position.set(0, -0.11, 0);
     armPivot.add(upperArm);
 
     const elbowPivot = new THREE.Group();
@@ -682,7 +692,7 @@ export function buildStylizedHuman(opts: StylizedHumanOptions = {}): THREE.Group
     const shinMat = isShorts ? skinMat : pantsMat;
 
     const thigh = new THREE.Mesh(
-      cachedGeo('leg_thigh', () => new THREE.CylinderGeometry(0.068, 0.054, 0.4, 8)),
+      cachedGeo('leg_thigh_relaxed', () => new THREE.CylinderGeometry(0.078, 0.064, 0.4, 8)),
       thighMat
     );
     thigh.position.set(0, -0.2, 0);
@@ -698,7 +708,7 @@ export function buildStylizedHuman(opts: StylizedHumanOptions = {}): THREE.Group
     kneePivot.add(kneeJoint);
 
     const shin = new THREE.Mesh(
-      cachedGeo('leg_shin', () => new THREE.CylinderGeometry(0.052, 0.038, 0.39, 8)),
+      cachedGeo('leg_shin_relaxed', () => new THREE.CylinderGeometry(0.062, 0.049, 0.39, 8)),
       shinMat
     );
     shin.position.set(0, -0.185, 0);

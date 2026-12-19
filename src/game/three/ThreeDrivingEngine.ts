@@ -143,6 +143,7 @@ import {
 } from './smallStreets';
 import {
   computeLagosRoutePath,
+  WORLD_MECHANIC_COMPOUNDS,
   LAGOS_COASTLINE_POLYGONS,
   LAGOS_MAP_THEME,
   LAGOS_PARK_ZONES,
@@ -33587,7 +33588,7 @@ export class ThreeDrivingEngine {
       const speedCadence = Math.abs(speedKmH) < 1.0 ? Math.max(18, baseCadence * 2) : baseCadence;
       const rearCadence = Math.min(40, speedCadence + this.rearMirrorSlowStrikeCount * 4);
 
-      const allowRearMirrorRender = this.graphicsQuality === 'HIGH_45FPS' || this.graphicsQuality === 'ULTRA_60FPS';
+      const allowRearMirrorRender = this.graphicsQuality !== 'LOW_24FPS';
       if (allowRearMirrorRender && !this.rearMirrorPboPending && this.mirrorRenderTick % rearCadence === 0) {
         if (!this.rearMirrorTarget || this.rearMirrorPboW !== rmW || this.rearMirrorPboH !== rmH) {
           this.disposeRearMirrorResources();
@@ -33676,8 +33677,8 @@ export class ThreeDrivingEngine {
           this.renderer.setRenderTarget(prevTarget);
           this.renderer.setViewport(0, 0, fullW, fullH);
           const readElapsed = performance.now() - tReadStart;
-          const strikeLimit = isWebGL2 ? 5 : 2;
-          const slowThresholdMs = isWebGL2 ? 14 : 10;
+          const strikeLimit = isWebGL2 ? 12 : 8;
+          const slowThresholdMs = isWebGL2 ? 28 : 22;
           if (readElapsed > slowThresholdMs) {
             this.rearMirrorSlowStrikeCount++;
             if (this.rearMirrorSlowStrikeCount >= strikeLimit) {
@@ -39427,23 +39428,20 @@ export class ThreeDrivingEngine {
     z: number;
     distanceMeters: number;
   } {
+    const curX = this.busRoot ? this.busRoot.position.x : 0;
     const curZ = this.busRoot ? this.busRoot.position.z : 0;
-    const gasTargets = [
-      { name: 'KonOil Express Service Bay', x: -17.5, z: 210 },
-      { name: 'Total Energies Express Plaza', x: 17.5, z: 520 },
-      { name: 'Orando Mega Petrol Station', x: 17.5, z: 1750 },
-    ];
-    const mechTargets = [
-      { name: 'Baba Suwe Mechanic Compound', x: 20.5, z: 95 },
-      { name: 'Ladipo Auto Mechanic Village', x: -20.5, z: 1160 },
-      { name: 'Surulere / Costain Mechanic Yard', x: -20.5, z: 2295 },
-    ];
+    const gasTargets = DEFAULT_GAS_STATIONS.map((st) => {
+      const rcx = st.roadCenterX ?? 0;
+      const bayX = st.side === 'LEFT' ? rcx + 16.5 : rcx - 16.5;
+      return { name: st.name, x: bayX, z: st.distanceMarkerMeters };
+    });
+    const mechTargets = WORLD_MECHANIC_COMPOUNDS.map((m) => ({ name: m.name, x: m.x, z: m.z }));
 
     const list = destType === 'GAS' ? gasTargets : mechTargets;
     let best = list[0];
-    let bestDist = Math.abs(list[0].z - curZ);
+    let bestDist = Math.hypot(list[0].x - curX, list[0].z - curZ);
     for (let i = 1; i < list.length; i++) {
-      const d = Math.abs(list[i].z - curZ);
+      const d = Math.hypot(list[i].x - curX, list[i].z - curZ);
       if (d < bestDist) {
         bestDist = d;
         best = list[i];

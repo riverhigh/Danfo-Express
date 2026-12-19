@@ -505,7 +505,7 @@ export const EXPORT_BUSINESS_CATALOG: ExportBusinessCatalogItem[] = [
     dailyPassiveNaira: 180_000,
     monthlyPassiveNaira: 5_400_000,
     transitDays: 1,
-    description: 'Licensed ₦50M boutique export house air-freighting bespoke Nigerian luxury fashion from Ikeja NAHCO to London & US stockists. Passive profits settle monthly; export proceeds pay ₦300k/week.',
+    description: 'Licensed ₦50M boutique export house air-freighting bespoke Nigerian luxury fashion from Ikeja NAHCO to London & US stockists. Passive profits settle monthly; export proceeds pay ₦500k/month.',
   },
   {
     id: 'export-agro-eu',

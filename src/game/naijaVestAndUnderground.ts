@@ -1723,8 +1723,8 @@ export const ALABA_WHOLESALE_PRODUCT_MAP: Record<AlabaGoodsId, AlabaWholesalePro
     AlabaWholesaleProductSpec
   >;
 
-export const EXPORT_WEEKLY_INSTALLMENT_NGN = 300_000;
-export const EXPORT_INSTALLMENT_INTERVAL_DAYS = 7;
+export const EXPORT_WEEKLY_INSTALLMENT_NGN = 500_000;
+export const EXPORT_INSTALLMENT_INTERVAL_DAYS = 30;
 
 export function processExportWeeklySettlement(params: {
   tickets: ExportPayoutTicket[];
@@ -1764,7 +1764,7 @@ export function processExportWeeklySettlement(params: {
 
       logs.push({
         id: `fin-export-weekly-${ticket.id}-${ticket.weeksPaid}-${Date.now()}`,
-        title: `NAHCO Export Weekly Remittance #${ticket.weeksPaid} (${ticket.title})`,
+        title: `NAHCO Export Monthly Remittance #${ticket.weeksPaid} (${ticket.title})`,
         amount: weeklyAmt,
         kind: 'CREDIT',
         category: 'BUSINESS',
@@ -1776,10 +1776,10 @@ export function processExportWeeklySettlement(params: {
         id: `sms-export-${ticket.id}-${ticket.weeksPaid}-${payoutDay}`,
         sender: 'NAHCO Export Treasury',
         avatar: '✈️',
-        preview: `Paid ₦${weeklyAmt.toLocaleString()} weekly payout (${ticket.remainingNaira > 0 ? `₦${ticket.remainingNaira.toLocaleString()} left` : 'Completed'})`,
+        preview: `Paid ₦${weeklyAmt.toLocaleString()} monthly payout (${ticket.remainingNaira > 0 ? `₦${ticket.remainingNaira.toLocaleString()} left` : 'Completed'})`,
         fullText:
           ticket.remainingNaira > 0
-            ? `NAHCO Clearing Update: Credited ₦${weeklyAmt.toLocaleString()} (Week #${ticket.weeksPaid}) for ${ticket.title} into your bank. Remaining receivable: ₦${ticket.remainingNaira.toLocaleString()} (next ₦300k payout on Day ${ticket.nextPayoutDay}).`
+            ? `NAHCO Clearing Update: Credited ₦${weeklyAmt.toLocaleString()} (Week #${ticket.weeksPaid}) for ${ticket.title} into your bank. Remaining receivable: ₦${ticket.remainingNaira.toLocaleString()} (next ₦500k monthly payout on Day ${ticket.nextPayoutDay}).`
             : `NAHCO Clearing Completed: Final ₦${weeklyAmt.toLocaleString()} credited! All ₦${ticket.totalNaira.toLocaleString()} for ${ticket.title} is now 100% settled.`,
         timestamp: `Day ${payoutDay} · ${params.timeDisplay || '08:00 AM'}`,
         unread: true,

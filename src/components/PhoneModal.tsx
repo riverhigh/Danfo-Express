@@ -108,6 +108,7 @@ import {
   getGeneratorServiceCost,
   computeRikanoServiceStatus,
   getSolarTierFromPackageId,
+  DEFAULT_GAS_STATIONS,
   getDistrictNepaBand,
   formatBackupDuration,
 } from '../game/config';
@@ -115,6 +116,7 @@ import { BAG_MAX_ITEMS, getBagTotalItems } from '../game/storageSystem';
 import { stampCookedFoodFields } from '../game/cookingData';
 import { soundEngine } from '../audio/soundEngine';
 import { LAGOS_BANK_PROFILES, evaluateBankTransferCompliance } from '../game/expansionSystems';
+import { WORLD_MECHANIC_COMPOUNDS } from '../game/worldMapData';
 import { useDanfoStore } from '../game/store/useDanfoStore';
 import { useMultiplayerStore } from '../game/multiplayer/socketClient';
 import { BillboardAdminModal } from './BillboardAdminModal';
@@ -1943,10 +1945,10 @@ export const PhoneModal: React.FC<PhoneModalProps> = ({
         {activeApp !== 'AGS' && activeApp !== 'SOLAR_FIRST' && activeApp !== 'TUNDAHEADBUTT' && activeApp !== 'SERVER_CONNECT' && (
           <button
             onClick={onClose}
-            className="absolute top-12 right-5 z-40 bg-white/95 hover:bg-white text-slate-700 px-3 py-1 rounded-full text-xs font-bold border border-slate-200 flex items-center gap-1 shadow-sm transition-transform active:scale-95 cursor-pointer"
+            aria-label="Close Phone"
+            className="absolute top-10 right-3.5 z-40 w-7 h-7 rounded-full bg-white/90 hover:bg-white text-slate-700 border border-slate-200 flex items-center justify-center shadow-sm transition-transform active:scale-95 cursor-pointer"
           >
-            <X className="w-3 h-3" />
-            <span>Close</span>
+            <X className="w-3.5 h-3.5" />
           </button>
         )}
 
@@ -4151,16 +4153,8 @@ export const PhoneModal: React.FC<PhoneModalProps> = ({
 
           {activeApp === 'TOW' && (() => {
             const curZ = currentDistanceMeters ?? gameState.distanceTraveledMeters ?? 0;
-            const gasTargets = [
-              { name: 'KonOil Express Service Bay', z: 210 },
-              { name: 'Total Energies Express Plaza', z: 520 },
-              { name: 'Orando Mega Petrol Station', z: 1750 },
-            ];
-            const mechTargets = [
-              { name: 'Baba Suwe Mechanic Compound', z: 95 },
-              { name: 'Ladipo Auto Mechanic Village', z: 1160 },
-              { name: 'Surulere / Costain Mechanic Yard', z: 2295 },
-            ];
+            const gasTargets = DEFAULT_GAS_STATIONS.map((st) => ({ name: st.name, z: st.distanceMarkerMeters }));
+            const mechTargets = WORLD_MECHANIC_COMPOUNDS.map((m) => ({ name: m.name, z: m.z }));
             const nearestGas = gasTargets.reduce((best, item) =>
               Math.abs(item.z - curZ) < Math.abs(best.z - curZ) ? item : best
             );

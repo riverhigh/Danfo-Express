@@ -10043,7 +10043,30 @@ export default function App() {
         return { ok: false, msg };
       }
 
-      const isIndomie = item.id === 'item-indomie' || item.name.toLowerCase().includes('indomie');
+      const lowerName = item.name.toLowerCase();
+      const isIndomie = item.id === 'item-indomie' || lowerName.includes('indomie');
+      const isRawCookable =
+        !lowerName.includes('cooked') &&
+        (item.category === 'GROCERY' ||
+          isIndomie ||
+          ['rice', 'beans', 'beef', 'chicken', 'meat', 'fish', 'egg', 'pasta', 'spaghetti', 'yam', 'plantain', 'semo', 'flour'].some((k) => lowerName.includes(k)));
+      if (isRawCookable) {
+        const nextList = list
+          .map((i) => (i.id === itemId ? { ...i, quantity: i.quantity - 1 } : i))
+          .filter((i) => i.quantity > 0);
+        const nextNeeds = {
+          ...gameStateRef.current.needs,
+          hunger: Math.min(100, (gameStateRef.current.needs?.hunger ?? 50) + 3),
+          energy: Math.max(0, (gameStateRef.current.needs?.energy ?? 50) - 16),
+          hygiene: Math.max(0, (gameStateRef.current.needs?.hygiene ?? 50) - 10),
+          fun: Math.max(0, (gameStateRef.current.needs?.fun ?? 50) - 10),
+        };
+        updateSave(source === 'FRIDGE' ? { fridgeItems: nextList, needs: nextNeeds } : { cupboardItems: nextList, needs: nextNeeds });
+        setGameState((prev) => ({ ...prev, needs: nextNeeds }));
+        const msg = `🤢 Ate raw ${item.name} without cooking! (-16 Health/Energy) — Cook it on a stove first!`;
+        addFeedMessage(msg);
+        return { ok: true, msg };
+      }
       const chillBonus = source === 'FRIDGE' ? 4 : 0;
       const hungerGain =
         typeof item.hungerGain === 'number'
@@ -10107,7 +10130,30 @@ export default function App() {
         return { ok: false, msg };
       }
 
-      const isIndomie = item.id === 'item-indomie' || item.name.toLowerCase().includes('indomie');
+      const lowerBagName = item.name.toLowerCase();
+      const isIndomie = item.id === 'item-indomie' || lowerBagName.includes('indomie');
+      const isRawCookableBag =
+        !lowerBagName.includes('cooked') &&
+        (item.category === 'GROCERY' ||
+          isIndomie ||
+          ['rice', 'beans', 'beef', 'chicken', 'meat', 'fish', 'egg', 'pasta', 'spaghetti', 'yam', 'plantain', 'semo', 'flour'].some((k) => lowerBagName.includes(k)));
+      if (isRawCookableBag) {
+        const nextBag = curBag
+          .map((i) => (i.id === itemId ? { ...i, quantity: i.quantity - 1 } : i))
+          .filter((i) => i.quantity > 0);
+        const nextNeeds = {
+          ...gameStateRef.current.needs,
+          hunger: Math.min(100, (gameStateRef.current.needs?.hunger ?? 50) + 3),
+          energy: Math.max(0, (gameStateRef.current.needs?.energy ?? 50) - 16),
+          hygiene: Math.max(0, (gameStateRef.current.needs?.hygiene ?? 50) - 10),
+          fun: Math.max(0, (gameStateRef.current.needs?.fun ?? 50) - 10),
+        };
+        updateSave({ bagInventory: nextBag, needs: nextNeeds });
+        setGameState((prev) => ({ ...prev, inventory: nextBag, needs: nextNeeds }));
+        const msg = `🤢 Ate raw ${item.name} without cooking! (-16 Health/Energy) — Cook it on a stove first!`;
+        addFeedMessage(msg);
+        return { ok: true, msg };
+      }
       const hungerGain =
         typeof item.hungerGain === 'number'
           ? item.hungerGain
