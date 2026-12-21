@@ -119,11 +119,11 @@ export interface GasStationSpot {
 }
 
 export const LAGOS_9_GAS_STATIONS: GasStationSpot[] = [
-  { id: 'gs-ml-ikeja', name: 'NPMC Mega — Ikeja Along', region: 'MAINLAND', x: -28, z: 320 },
-  { id: 'gs-ml-maryland', name: 'TerraEnergies — Maryland', region: 'MAINLAND', x: 28, z: 1080 },
-  { id: 'gs-ml-oshodi', name: 'Mobil Express — Oshodi', region: 'MAINLAND', x: -28, z: 1920 },
-  { id: 'gs-ml-yaba', name: 'Orando Service — Yaba', region: 'MAINLAND', x: 28, z: 3180 },
-  { id: 'gs-ml-mushin', name: 'KonOil Hub — Mushin/Ikorodu', region: 'MAINLAND', x: -28, z: 4320 },
+  { id: 'gs-ml-ikeja', name: 'NPMC Mega — Ikeja Along', region: 'MAINLAND', x: -44, z: 320 },
+  { id: 'gs-ml-maryland', name: 'TerraEnergies — Maryland', region: 'MAINLAND', x: 44, z: 1080 },
+  { id: 'gs-ml-oshodi', name: 'Mobil Express — Oshodi', region: 'MAINLAND', x: -44, z: 1920 },
+  { id: 'gs-ml-yaba', name: 'Orando Service — Yaba', region: 'MAINLAND', x: 44, z: 3180 },
+  { id: 'gs-ml-mushin', name: 'KonOil Hub — Mushin/Ikorodu', region: 'MAINLAND', x: -44, z: 4320 },
   { id: 'gs-is-obalende', name: 'TerraEnergies — Obalende', region: 'ISLAND', x: 24, z: 6180 },
   { id: 'gs-is-vi', name: 'NPMC Retail — Victoria Island', region: 'ISLAND', x: 152, z: 7240 },
   { id: 'gs-is-lekki1', name: 'EkoOil Station — Lekki Phase 1', region: 'ISLAND', x: 24, z: 8360 },

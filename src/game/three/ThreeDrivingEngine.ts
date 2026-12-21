@@ -2021,17 +2021,18 @@ export class ThreeDrivingEngine {
       }
     }
     // 2. Kirikiri Jail House concrete yard (+X, top Y = 0.06)
-    if (z >= -24 && z <= 35 && x >= 14.4) {
+    if (z >= -24 && z <= 35 && x >= 24.0) {
       return 0.06;
     }
     // 3. Gas Station drive-in/drive-out forecourt bays (flush Y = 0.015 across Mainland & Island)
     if (
-      (x <= -13.0 &&
+      (x <= -24.0 &&
+        x >= -49.5 &&
         (Math.abs(z - 210) <= 34 ||
           Math.abs(z - 2660) <= 34 ||
           Math.abs(z - 3980) <= 34 ||
           Math.abs(z - 4910) <= 34)) ||
-      (x >= 13.0 && (Math.abs(z - 520) <= 34 || Math.abs(z - 1750) <= 34)) ||
+      (x >= 24.0 && x <= 49.5 && (Math.abs(z - 520) <= 34 || Math.abs(z - 1750) <= 34)) ||
       (x >= 125.5 && x <= 148.5 && (Math.abs(z - 8920) <= 34 || Math.abs(z - 8260) <= 34)) ||
       (x >= 28.0 &&
         x <= 50.5 &&
@@ -2044,9 +2045,9 @@ export class ThreeDrivingEngine {
     }
     // 4. Mechanic compound yards & front drive-in car parks (Y = 0.025 across Mainland & Island)
     if (
-      (x >= 13.0 && x <= 53.5 && Math.abs(z - 95) <= 25) ||
-      (x <= -13.0 && x >= -53.5 && Math.abs(z - 1160) <= 25) ||
-      (x <= -13.0 && x >= -53.5 && Math.abs(z - 2295) <= 25) ||
+      (x >= 24.0 && x <= 57.5 && Math.abs(z - 95) <= 25) ||
+      (x <= -24.0 && x >= -57.5 && Math.abs(z - 1160) <= 25) ||
+      (x <= -24.0 && x >= -57.5 && Math.abs(z - 2295) <= 25) ||
       (x >= 17.0 && x <= 50.5 && Math.abs(z - 6960) <= 25) ||
       (x >= 125.5 && x <= 159.0 && Math.abs(z - 8760) <= 25)
     ) {
@@ -2054,15 +2055,15 @@ export class ThreeDrivingEngine {
     }
     // 4a. Oshodi BRT Terminals (-X, tarmac 0.02 / blue BRT lanes 0.035)
     if (
-      x <= -13.5 &&
-      x >= -36.0 &&
+      x <= -23.5 &&
+      x >= -54.5 &&
       ((z >= 48 && z <= 144) || (z >= 1782 && z <= 1878))
     ) {
       return 0.035;
     }
     // 4b. Eko Crest Commercial Bank Drive-In Car Parks & Banking Halls (Mainland z=950, VI Island z=6420)
-    if (x >= 13.4 && Math.abs(z - 950) <= 25) {
-      if (x >= 39.6 && Math.abs(z - 950) <= 19) return 0.04;
+    if (x >= 24.0 && Math.abs(z - 950) <= 25) {
+      if (x >= 42.6 && Math.abs(z - 950) <= 19) return 0.04;
       return 0.025;
     }
     if (x >= 125.5 && Math.abs(z - 6420) <= 25) {
@@ -2070,8 +2071,8 @@ export class ThreeDrivingEngine {
       return 0.03;
     }
     // 4b2. NAHCO Air-Cargo & International Export Hub (Nacho Bus Stop, Ikeja z=1650 +X)
-    if (x >= 13.4 && Math.abs(z - NAHCO_EXPORT_TERMINAL.z) <= 28) {
-      if (x >= 41.0 && Math.abs(z - NAHCO_EXPORT_TERMINAL.z) <= 19) return 0.04;
+    if (x >= 24.0 && Math.abs(z - NAHCO_EXPORT_TERMINAL.z) <= 28) {
+      if (x >= 43.0 && Math.abs(z - NAHCO_EXPORT_TERMINAL.z) <= 19) return 0.04;
       return 0.025;
     }
     // 4b3. Computer Village 5-Street Tech District (ground level — swirling flyover bridge removed)
@@ -2079,26 +2080,26 @@ export class ThreeDrivingEngine {
       return 0.03;
     }
     // 4c. Alaba Custom Danfo & Signwriter Compound & Car Park (Y = 0.025)
-    if (x >= 13.0 && x <= 53.5 && Math.abs(z - 1460) <= 22) {
+    if (x >= 24.0 && x <= 57.5 && Math.abs(z - 1460) <= 22) {
       return 0.025;
     }
     // 4d. Police & LASTWA Joint Enforcement Compound + Front Visitor Car Park (ground 0.03, entrance porch 0.12)
-    if (x >= 13.0 && x <= 57.5 && Math.abs(z - 620) <= 31) {
-      if (x >= 44.2 && x <= 47.7 && Math.abs(z - 620) <= 3.1) return 0.12;
+    if (x >= 24.0 && x <= 61.5 && Math.abs(z - 620) <= 31) {
+      if (x >= 48.2 && x <= 51.7 && Math.abs(z - 620) <= 3.1) return 0.12;
       return 0.03;
     }
     // 4e. Eko Drip 3D Boutique hardwood interior (0.04) & front car park (0.025)
-    if (x >= 38.0 && x <= 51.0 && Math.abs(z - BOUTIQUE_LOCATION_METERS) <= 15) {
+    if (x >= 43.0 && x <= 56.0 && Math.abs(z - BOUTIQUE_LOCATION_METERS) <= 15) {
       return 0.04;
     }
-    if (x >= 13.2 && x < 38.0 && Math.abs(z - BOUTIQUE_LOCATION_METERS) <= 21) {
+    if (x >= 24.0 && x < 43.0 && Math.abs(z - BOUTIQUE_LOCATION_METERS) <= 21) {
       return 0.025;
     }
     // 4f. Eko Palm Wine & Chill Lounge wooden deck (top = 0.06) & front car park (0.025)
-    if (x >= 38.0 && x <= 51.0 && Math.abs(z - LOUNGE_LOCATION_METERS) <= 13) {
+    if (x >= 43.0 && x <= 56.0 && Math.abs(z - LOUNGE_LOCATION_METERS) <= 13) {
       return 0.06;
     }
-    if (x >= 13.2 && x < 38.0 && Math.abs(z - LOUNGE_LOCATION_METERS) <= 20) {
+    if (x >= 24.0 && x < 43.0 && Math.abs(z - LOUNGE_LOCATION_METERS) <= 20) {
       return 0.025;
     }
     // 4g. Active Player Residential House yard (0.06) & inward residential driveway apron (0.025)
@@ -2128,33 +2129,33 @@ export class ThreeDrivingEngine {
     // 4i. Lagos Hotels Forecourts & Rooftop Pool Towers
     for (const h of LAGOS_HOTELS) {
       if (Math.abs(z - h.z) <= 24) {
-        if (h.corridor === 'MAINLAND' && x <= -13.2 && x >= -57.5) return 0.035;
-        if (h.corridor === 'ISLAND' && x >= 109.5 && x <= 144.0) return 0.035;
+        if (h.corridor === 'MAINLAND' && x <= -24.0 && x >= -57.5) return 0.035;
+        if (h.corridor === 'ISLAND' && x >= 125.5 && x <= 145.0) return 0.035;
       }
     }
     // 4h. Eko Homes & Tenancy Agency interior (0.04) & front car park apron (0.025)
-    if (x <= -13.2 && x >= -50.0 && Math.abs(z - HOUSING_AGENCY_LOCATION.z) <= 20) {
-      if (x <= -37.8 && x >= -49.5 && Math.abs(z - HOUSING_AGENCY_LOCATION.z) <= 12.5) return 0.04;
+    if (x <= -24.0 && x >= -55.0 && Math.abs(z - HOUSING_AGENCY_LOCATION.z) <= 20) {
+      if (x <= -42.8 && x >= -54.5 && Math.abs(z - HOUSING_AGENCY_LOCATION.z) <= 12.5) return 0.04;
       return 0.025;
     }
     // 4h2. Lagos Civil Registry, Licensing & Passport Office interior (0.04) & front car park (0.025)
-    if (x <= -13.2 && x >= -51.0 && Math.abs(z - CIVIL_REGISTRY_LOCATION.z) <= 21) {
-      if (x <= -38.2 && x >= -50.5 && Math.abs(z - CIVIL_REGISTRY_LOCATION.z) <= 13) return 0.04;
+    if (x <= -24.0 && x >= -56.0 && Math.abs(z - CIVIL_REGISTRY_LOCATION.z) <= 21) {
+      if (x <= -43.2 && x >= -55.5 && Math.abs(z - CIVIL_REGISTRY_LOCATION.z) <= 13) return 0.04;
       return 0.025;
     }
     // 4i. Bokuaa Supermarkets, Yokoya Bukka Canteens & Roadside Shops Drive-In Car Parks & Interiors
     for (const s of DEFAULT_ROADSIDE_SHOPS) {
       if (Math.abs(z - s.distanceMarkerMeters) <= 14.5) {
         if (s.distanceMarkerMeters > 5400) {
-          if (x >= 109.8 && x <= 128.8) return 0.03;
-          if (x > 128.8 && x <= 138.2) return 0.045;
+          if (x >= 125.5 && x <= 144.6) return 0.03;
+          if (x > 144.6 && x <= 153.5) return 0.045;
           continue;
         }
         const isRight = (s.side ?? 'RIGHT') === 'RIGHT';
-        if ((isRight && x <= -13.4 && x >= -43.8) || (!isRight && x >= 13.4 && x <= 43.8)) {
+        if ((isRight && x <= -24.0 && x >= -46.0) || (!isRight && x >= 24.0 && x <= 46.0)) {
           return 0.025;
         }
-        if ((isRight && x < -43.8 && x >= -53.2) || (!isRight && x > 43.8 && x <= 53.2)) {
+        if ((isRight && x < -46.0 && x >= -55.2) || (!isRight && x > 46.0 && x <= 55.2)) {
           return 0.04;
         }
       }
@@ -2172,11 +2173,11 @@ export class ThreeDrivingEngine {
           }
         } else {
           const isRight = gym.side === 'RIGHT';
-          if ((isRight && x <= -13.4 && x >= -41.1) || (!isRight && x >= 13.4 && x <= 41.1)) {
+          if ((isRight && x <= -24.0 && x >= -41.6) || (!isRight && x >= 24.0 && x <= 41.6)) {
             return 0.025;
           }
           if (
-            ((isRight && x < -41.1 && x >= -57.9) || (!isRight && x > 41.1 && x <= 57.9)) &&
+            ((isRight && x < -41.6 && x >= -58.4) || (!isRight && x > 41.6 && x <= 58.4)) &&
             Math.abs(z - gym.z) <= 10.3
           ) {
             return 0.16;
@@ -3118,7 +3119,7 @@ export class ThreeDrivingEngine {
     }
     // 2. Gas Station #1 Drive-In/Drive-Out Corridor (KonOil Express at z = 210 on Right -X side)
     if (z >= 166 && z <= 254) {
-      minX = Math.min(minX, -41.0);
+      minX = Math.min(minX, -46.0);
     }
     // 3. Branching 2D Small-Street Neighborhood Districts (Mainland x=0 districts; Island x=88 districts handled in 14g)
     for (const d of SMALL_STREET_DISTRICTS) {
@@ -3133,7 +3134,7 @@ export class ThreeDrivingEngine {
     }
     // 4. Gas Station #2 Drive-In/Drive-Out Corridor (Total Energies at z = 520 on Left +X side)
     if (z >= 476 && z <= 564) {
-      maxX = Math.max(maxX, 41.0);
+      maxX = Math.max(maxX, 46.0);
     }
     // 6a. MMIA Airport Express Spur, Parking Lots & Terminal Forecourt (z = 1550..1722 on Right -X side)
     if (z >= 1550 && z <= 1722) {
@@ -3142,8 +3143,8 @@ export class ThreeDrivingEngine {
     // 6a2. Mainland Purchasable Drive-In Garages
     for (const g of LAGOS_GARAGES) {
       if (g.roadCenterX === 0 && Math.abs(z - g.z) <= 13) {
-        if (g.side === 'RIGHT') minX = Math.min(minX, -46.5);
-        else maxX = Math.max(maxX, 46.5);
+        if (g.side === 'RIGHT') minX = Math.min(minX, -43.5);
+        else maxX = Math.max(maxX, 43.5);
       }
     }
     // 6b. Oshodi Central Market Shortcut Corridor (z = 1710..2150 on Right -X side, laneCenterX = -32.5)
@@ -3152,14 +3153,14 @@ export class ThreeDrivingEngine {
     }
     // 7. Gas Station #3-#6 Drive-In/Drive-Out Corridors (Mainland)
     if (z >= 1706 && z <= 1794) {
-      maxX = Math.max(maxX, 41.0);
+      maxX = Math.max(maxX, 46.0);
     }
     if (
       Math.abs(z - 2660) <= 44 ||
       Math.abs(z - 3980) <= 44 ||
       Math.abs(z - 4910) <= 44
     ) {
-      minX = Math.min(minX, -41.0);
+      minX = Math.min(minX, -46.0);
     }
     // 8a. Purple Maryland Mall forecourt parking bay & bus stop drop-off (z = 2678..2738, BEFORE Tunnel)
     if (z >= 2678 && z <= 2738) {
@@ -3171,23 +3172,23 @@ export class ThreeDrivingEngine {
     }
     // 9. Mechanic Drive-In Compound #1 & Car Park (Baba Suwe Mechanic Yard at z = 95 on Left +X side)
     if (z >= 70 && z <= 120) {
-      maxX = Math.max(maxX, 42.0);
+      maxX = Math.max(maxX, 46.5);
     }
     // 10. Mechanic Drive-In Compound #2 & Car Park (Ladipo Auto Mechanic Village at z = 1160 on Right -X side)
     if (z >= 1135 && z <= 1185) {
-      minX = Math.min(minX, -42.0);
+      minX = Math.min(minX, -46.5);
     }
     // 11. Mechanic Drive-In Compound #3 & Car Park (Surulere / Costain Express Mechanic Yard at z = 2295 on Right -X side)
     if (z >= 2270 && z <= 2320) {
-      minX = Math.min(minX, -42.0);
+      minX = Math.min(minX, -46.5);
     }
     // 12. Eko Crest Commercial Bank Customer Drive-In Car Park (z = 920..980 on Left +X side)
     if (z >= 920 && z <= 980) {
-      maxX = Math.max(maxX, 38.5);
+      maxX = Math.max(maxX, 42.5);
     }
     // 12b. NAHCO Air-Cargo & International Export Hub Drive-In Car Park (Nacho Bus Stop, z = 1622..1678 on Left +X)
     if (z >= NAHCO_EXPORT_TERMINAL.z - 28 && z <= NAHCO_EXPORT_TERMINAL.z + 28) {
-      maxX = Math.max(maxX, 39.5);
+      maxX = Math.max(maxX, 43.0);
     }
     // 12c. Computer Village 5-Street Tech District, Street Approach & Swirling Flyover Bridge
     if (z >= 1148 && z <= 1312) {
@@ -3204,11 +3205,11 @@ export class ThreeDrivingEngine {
     }
     // 14b. Eko Drip 3D Boutique customer drive-in car park (z = 338..382 on Left +X side)
     if (z >= BOUTIQUE_LOCATION_METERS - 22 && z <= BOUTIQUE_LOCATION_METERS + 22) {
-      maxX = Math.max(maxX, 36.5);
+      maxX = Math.max(maxX, 43.0);
     }
     // 14c. Eko Palm Wine & Chill Lounge customer drive-in car park (z = 415..455 on Left +X side)
     if (z >= LOUNGE_LOCATION_METERS - 20 && z <= LOUNGE_LOCATION_METERS + 20) {
-      maxX = Math.max(maxX, 36.5);
+      maxX = Math.max(maxX, 43.0);
     }
     // 14d. Roadside Mobile Toilet pull-over laybys
     for (const wc of MOBILE_TOILET_SPOTS) {
@@ -3220,11 +3221,11 @@ export class ThreeDrivingEngine {
     // 14e. Residential player homes sit inward on Tier 2 closes behind rear perimeter walls (no direct expressway apron).
     // 14f. Eko Homes & Tenancy Agency car park (z = 835..875 on Right -X side)
     if (Math.abs(z - HOUSING_AGENCY_LOCATION.z) <= 20) {
-      minX = Math.min(minX, -36.5);
+      minX = Math.min(minX, -43.0);
     }
     // 14f0. Lagos Civil Registry, Licensing & Passport Office car park (z = 780..820 on Right -X side)
     if (Math.abs(z - CIVIL_REGISTRY_LOCATION.z) <= 21) {
-      minX = Math.min(minX, -36.5);
+      minX = Math.min(minX, -43.0);
     }
     // 14f1. Apapa Wharf & Tin Can Port Western Quay Spur (z = 5226..5314 after Mile 2)
     if (z >= 5226 && z <= 5314) {
@@ -3233,14 +3234,14 @@ export class ThreeDrivingEngine {
     // 14f1b. Lagos Hotels Mainland Pull-Up Car Parks
     for (const h of LAGOS_HOTELS) {
       if (Math.abs(z - h.z) <= 22) {
-        if (h.corridor === 'MAINLAND') minX = Math.min(minX, -36.5);
+        if (h.corridor === 'MAINLAND') minX = Math.min(minX, -45.5);
       }
     }
     // 14f1c. Mainland Vehicle Dealership Showrooms & Car Parks
     for (const dealer of DEALERSHIP_SHOWROOMS) {
       if (dealer.z < 5000 && Math.abs(z - dealer.z) <= 18) {
-        if (dealer.x < 0) minX = Math.min(minX, -38.5);
-        else maxX = Math.max(maxX, 38.5);
+        if (dealer.x < 0) minX = Math.min(minX, -43.5);
+        else maxX = Math.max(maxX, 43.5);
       }
     }
 
@@ -3248,19 +3249,19 @@ export class ThreeDrivingEngine {
     for (const s of DEFAULT_ROADSIDE_SHOPS) {
       if (Math.abs(z - s.distanceMarkerMeters) <= 14.5) {
         if (s.distanceMarkerMeters > 5400) {
-          maxX = Math.max(maxX, 127.8);
+          maxX = Math.max(maxX, 144.0);
         } else if ((s.side ?? 'RIGHT') === 'RIGHT') {
-          minX = Math.min(minX, -42.5);
+          minX = Math.min(minX, -45.5);
         } else {
-          maxX = Math.max(maxX, 42.5);
+          maxX = Math.max(maxX, 45.5);
         }
       }
     }
     // 14f2b. Mainland Eye-Fitness Gyms Drive-In Car Parks
     for (const gym of EYE_FITNESS_GYMS) {
       if (gym.roadCenterX === 0 && Math.abs(z - gym.z) <= 13.0) {
-        if (gym.side === 'RIGHT') minX = Math.min(minX, -39.5);
-        else maxX = Math.max(maxX, 39.5);
+        if (gym.side === 'RIGHT') minX = Math.min(minX, -41.5);
+        else maxX = Math.max(maxX, 41.5);
       }
     }
 
@@ -12048,7 +12049,7 @@ export class ThreeDrivingEngine {
       // Paved Drive-In Car Park Apron connecting road edge to Eye-Fitness Gym front entrance
       const gymParkAsphaltMat = new THREE.MeshStandardMaterial({ color: 0x1e293b, roughness: 0.86 });
       const gymParkStripeMat = new THREE.MeshBasicMaterial({ color: 0xfacc15 });
-      const roadEdgeWorldX = gym.roadCenterX + (gym.side === 'LEFT' ? (gym.roadCenterX === 88 ? 38.0 : 23.4) : -(gym.roadCenterX === 88 ? 38.0 : 23.4));
+      const roadEdgeWorldX = gym.roadCenterX + (gym.side === 'LEFT' ? (gym.roadCenterX === 88 ? 38.0 : 24.2) : -(gym.roadCenterX === 88 ? 38.0 : 24.2));
       const gymFrontWallX = gym.x + facingSign * 8.4;
       const apronWidth = Math.max(8, Math.abs(roadEdgeWorldX - gymFrontWallX) + 1.2);
       const apronCenterLocalX = (roadEdgeWorldX + gymFrontWallX) * 0.5 - gym.x;
@@ -17632,7 +17633,7 @@ export class ThreeDrivingEngine {
         name: 'Baba Suwe Drive-In Mechanic Compound',
         specialty: 'Engine Overhaul • Radiator • Bull-Bar & Sound System',
         z: 95,
-        x: 43.5,
+        x: 48.5,
         roadCenterX: 0,
       },
       {
@@ -17641,7 +17642,7 @@ export class ThreeDrivingEngine {
         name: 'Ladipo Auto Parts & Mechanic Village',
         specialty: 'Complete Chassis Repair • Turbo • Custom Upgrades',
         z: 1160,
-        x: -43.5,
+        x: -48.5,
         roadCenterX: 0,
       },
       {
@@ -17650,7 +17651,7 @@ export class ThreeDrivingEngine {
         name: 'Surulere / Costain Express Mechanic Yard',
         specialty: 'Heavy Duty Shocks • Brake Servicing • Body Work',
         z: 2295,
-        x: -43.5,
+        x: -48.5,
         roadCenterX: 0,
       },
       {
@@ -17692,10 +17693,10 @@ export class ThreeDrivingEngine {
       const roadEdgeSign = isLeft ? -1 : 1;
       const isMainlandMech = mc.roadCenterX === 0;
 
-      // 1. Wide Concrete Compound Yard & Front Customer Car Park connecting flush to curb
-      const yardFloor = new THREE.Mesh(new THREE.PlaneGeometry(isMainlandMech ? 38.0 : 28.0, 48), concreteMat);
+      // 1. Wide Concrete Compound Yard & Front Customer Car Park connecting flush to ±24.2 curb
+      const yardFloor = new THREE.Mesh(new THREE.PlaneGeometry(isMainlandMech ? 32.8 : 28.0, 48), concreteMat);
       yardFloor.rotation.x = -Math.PI / 2;
-      yardFloor.position.set(roadEdgeSign * (isMainlandMech ? 9.5 : 10.0), 0.025, 0);
+      yardFloor.position.set(roadEdgeSign * (isMainlandMech ? 7.9 : 10.0), 0.025, 0);
       group.add(yardFloor);
 
       // Customer Drive-In Parking Stalls along road-facing front apron
@@ -17955,7 +17956,7 @@ export class ThreeDrivingEngine {
       this.addStaticSceneObject(group, mc.z - 160, mc.z + 160);
 
       // 5. Static 3D Bounding Box (THREE.Box3) for Mechanic Drive-In Compound & Front Car Park detection
-      const frontReach = mc.roadCenterX === 0 ? 29.5 : 16.0;
+      const frontReach = mc.roadCenterX === 0 ? 24.3 : 16.0;
       const minX = isLeft ? mc.x - frontReach : mc.x - 9.0;
       const maxX = isLeft ? mc.x + 9.0 : mc.x + frontReach;
       const zoneBox = new THREE.Box3(
@@ -17993,8 +17994,8 @@ export class ThreeDrivingEngine {
 
       // Drive-in concrete car park & apron connecting curb edge to garage bay
       const isMainlandGarage = g.roadCenterX === 0;
-      const apron = new THREE.Mesh(new THREE.BoxGeometry(isMainlandGarage ? 32.0 : 16.5, 0.056, 24), concreteMat);
-      apron.position.set(roadEdgeSign * (isMainlandGarage ? 11.5 : 13.25), 0.028, 0);
+      const apron = new THREE.Mesh(new THREE.BoxGeometry(isMainlandGarage ? 19.2 : 16.5, 0.056, 24), concreteMat);
+      apron.position.set(roadEdgeSign * (isMainlandGarage ? 14.7 : 13.25), 0.028, 0);
       group.add(apron);
 
       // Yellow bay guidance stripes leading into the garage mouth + visitor parking bays
@@ -18048,8 +18049,8 @@ export class ThreeDrivingEngine {
       group.add(backWall, sideWallN, sideWallS, roof, accentFascia, doorMesh, signBoard, storedCarHolder);
       this.addStaticSceneObject(group, g.z - 150, g.z + 150);
 
-      const islRoadEdge = Math.abs(g.roadCenterX - 88) < 1 ? 38.0 : 13.0;
-      const boxReach = isMainlandGarage ? 51.0 : islRoadEdge + 24.0;
+      const islRoadEdge = Math.abs(g.roadCenterX - 88) < 1 ? 38.0 : 24.2;
+      const boxReach = isMainlandGarage ? 55.0 : islRoadEdge + 24.0;
       const minX = isLeft ? g.roadCenterX + islRoadEdge : g.roadCenterX - boxReach;
       const maxX = isLeft ? g.roadCenterX + boxReach : g.roadCenterX - islRoadEdge;
       const box = new THREE.Box3(
@@ -19551,9 +19552,9 @@ export class ThreeDrivingEngine {
         id: 'bank-branch-ikeja',
         name: 'Eko Crest Commercial Bank (Ikeja)',
         branch: 'Ikeja Commercial Branch',
-        bankX: 47.5, // Car park x = 14.0..39.7, Building x = 39.7..55.3
+        bankX: 50.5, // Curb car park x = 24.2..42.7, Building x = 42.7..58.3
         bankZ: 950,
-        roadEdgeX: 14.0,
+        roadEdgeX: 24.2,
       },
       {
         id: 'bank-branch-vi',
@@ -19831,7 +19832,7 @@ export class ThreeDrivingEngine {
    */
   private setupNachoExportHub() {
     const hubZ = NAHCO_EXPORT_TERMINAL.z;
-    const hubX = 48.0; // Drive-In Car Park x = 14.3..41.3, Warehouse x = 41.5..54.5
+    const hubX = 50.0; // Curb car park x = 24.2..43.6, Warehouse x = 43.5..56.5
     const group = new THREE.Group();
     group.position.set(hubX, 0, hubZ);
 
@@ -19843,10 +19844,10 @@ export class ThreeDrivingEngine {
     const aluMat = new THREE.MeshStandardMaterial({ color: 0xe2e8f0, roughness: 0.3, metalness: 0.75 });
     const yellowStripeMat = new THREE.MeshBasicMaterial({ color: 0xfacc15 });
 
-    // 1. Wide Paved Drive-In Car Park & Freight Loading Apron (x = 14.3..41.3, z = -26..26)
-    const apron = new THREE.Mesh(new THREE.PlaneGeometry(27.0, 54), tarmacMat);
+    // 1. Wide Paved Drive-In Car Park & Freight Loading Apron flush on +24.2 curb (x = 24.2..43.6)
+    const apron = new THREE.Mesh(new THREE.PlaneGeometry(19.4, 54), tarmacMat);
     apron.rotation.x = -Math.PI / 2;
-    apron.position.set(-20.2, 0.025, 0);
+    apron.position.set(-16.1, 0.025, 0);
     group.add(apron);
 
     for (let pz = -18; pz <= 18; pz += 9) {
@@ -19934,12 +19935,12 @@ export class ThreeDrivingEngine {
       x: NAHCO_EXPORT_TERMINAL.x,
       z: NAHCO_EXPORT_TERMINAL.z,
       apronBox: new THREE.Box3(
-        new THREE.Vector3(13.8, -1.0, hubZ - 28),
-        new THREE.Vector3(41.3, 9.0, hubZ + 28)
+        new THREE.Vector3(24.2, -1.0, hubZ - 28),
+        new THREE.Vector3(43.6, 9.0, hubZ + 28)
       ),
       officeBox: new THREE.Box3(
-        new THREE.Vector3(40.5, -1.0, hubZ - 18),
-        new THREE.Vector3(55.5, 9.0, hubZ + 18)
+        new THREE.Vector3(43.0, -1.0, hubZ - 18),
+        new THREE.Vector3(57.5, 9.0, hubZ + 18)
       ),
     };
   }
@@ -20332,7 +20333,7 @@ export class ThreeDrivingEngine {
    */
   private setupCustomCarShop() {
     const shopZ = 1460;
-    const shopX = 43.5;
+    const shopX = 48.5;
     const group = new THREE.Group();
     group.position.set(shopX, 0, shopZ);
 
@@ -20342,10 +20343,10 @@ export class ThreeDrivingEngine {
     const tinRoofMat = new THREE.MeshStandardMaterial({ color: 0x334155, metalness: 0.5, roughness: 0.6 });
     const wheelStopMat = new THREE.MeshStandardMaterial({ color: 0x94a3b8, roughness: 0.8 });
 
-    // 1. Concrete Detailing Bay & Wide Front Customer Car Park
-    const floor = new THREE.Mesh(new THREE.PlaneGeometry(38.0, 44), concreteMat);
+    // 1. Concrete Detailing Bay & Wide Front Customer Car Park flush on +24.2 curb
+    const floor = new THREE.Mesh(new THREE.PlaneGeometry(24.0, 44), concreteMat);
     floor.rotation.x = -Math.PI / 2;
-    floor.position.set(-9.5, 0.025, 0);
+    floor.position.set(-12.3, 0.025, 0);
     group.add(floor);
 
     [-12, 0, 12].forEach((cz) => {
@@ -20437,8 +20438,8 @@ export class ThreeDrivingEngine {
 
     this.addStaticSceneObject(group, shopZ - 160, shopZ + 160);
 
-    const minX = 14.0;
-    const maxX = 52.5;
+    const minX = 24.2;
+    const maxX = 57.5;
     const zoneBox = new THREE.Box3(
       new THREE.Vector3(minX, -1.0, shopZ - 16),
       new THREE.Vector3(maxX, 6.0, shopZ + 16)
@@ -20458,15 +20459,15 @@ export class ThreeDrivingEngine {
    */
   private setupPoliceLastwaCompound() {
     const compoundZ = 620;
-    const compoundX = 46.0;
+    const compoundX = 50.0;
     const group = new THREE.Group();
     group.position.set(compoundX, 0, compoundZ);
 
-    // 1. Tarmac Ground, Impound Yard & Open Front Visitor Car Park (world x = 23.5..57.2, leaves service lane open!)
+    // 1. Tarmac Ground, Impound Yard & Open Front Visitor Car Park flush on +24.2 curb (world x = 24.2..52.2)
     const groundMat = new THREE.MeshStandardMaterial({ color: 0x1f2937, roughness: 0.85 });
-    const ground = new THREE.Mesh(new THREE.PlaneGeometry(33.5, 62), groundMat);
+    const ground = new THREE.Mesh(new THREE.PlaneGeometry(28.0, 62), groundMat);
     ground.rotation.x = -Math.PI / 2;
-    ground.position.set(-5.5, 0.03, 0);
+    ground.position.set(-11.8, 0.03, 0);
     group.add(ground);
 
     const visitorStopMat = new THREE.MeshStandardMaterial({ color: 0x94a3b8, roughness: 0.8 });
@@ -21191,14 +21192,14 @@ export class ThreeDrivingEngine {
   }
 
   private setupFireStations() {
-    // 1. Mainland Fire Station (East +X roadside, Ikeja / Alausa Command, z = 340m)
+    // 1. Mainland Fire Station (East +X roadside, Ikeja / Alausa Command, pushed back behind 18m curb apron x = 24.2..42.2)
     const mainlandStation = this.createFireStationBuilding(
       '🚒 LAGOS STATE FIRE SERVICE · MAINLAND',
       'IKEJA / ALAUSA COMMAND • 24/7 EMERGENCY RESCUE BAY',
       -1,
-      24
+      18
     );
-    mainlandStation.position.set(44.0, 0, 340.0);
+    mainlandStation.position.set(50.2, 0, 340.0);
     this.scene.add(mainlandStation);
 
     // 2. Island Fire Station (West -X roadside, pushed back behind 18m curb apron x = 32..50)
@@ -21560,9 +21561,9 @@ export class ThreeDrivingEngine {
     const hedgeGreenMat = new THREE.MeshStandardMaterial({ color: 0x15803d, roughness: 0.92 });
     const curbConcreteMat = new THREE.MeshStandardMaterial({ color: 0x94a3b8, roughness: 0.85 });
 
-    // Forecourt parking apron & raised storefront arcade sidewalk pushed behind Maryland Bus Stop
-    const forecourtApron = new THREE.Mesh(new THREE.BoxGeometry(22.2, 0.05, mallLenZ), asphaltForecourtMat);
-    forecourtApron.position.set(-25.4, 0.0, 0);
+    // Forecourt parking apron flush on -24.2 curb behind Maryland Bus Stop (x = -36.8..-24.2)
+    const forecourtApron = new THREE.Mesh(new THREE.BoxGeometry(12.6, 0.05, mallLenZ), asphaltForecourtMat);
+    forecourtApron.position.set(-30.5, 0.0, 0);
     const arcadeWalkway = new THREE.Mesh(new THREE.BoxGeometry(2.8, 0.32, mallLenZ), sidewalkConcreteMat);
     arcadeWalkway.position.set(-37.6, 0.0, 0);
     mallGroup.add(forecourtApron, arcadeWalkway);
@@ -36198,9 +36199,9 @@ export class ThreeDrivingEngine {
 
     let nearbyMech: { id: string; name: string; mechanicName: string; specialty: string; x: number; z: number; dist: number } | null = null;
     const mechanicCompounds = [
-      { id: 'mech-0', mechanicName: 'Baba Suwe', name: 'Baba Suwe Drive-In Mechanic Compound', specialty: 'Engine Overhaul & Radiator', z: 95, x: 43.5, roadCenterX: 0 },
-      { id: 'mech-1', mechanicName: 'Baba Kazeem', name: 'Ladipo Auto Parts & Mechanic Village', specialty: 'Chassis & Suspension Repair', z: 1160, x: -43.5, roadCenterX: 0 },
-      { id: 'mech-2', mechanicName: 'Master Kabiru', name: 'Surulere / Costain Express Mechanic Yard', specialty: 'Heavy Duty Shocks & Body Work', z: 2295, x: -43.5, roadCenterX: 0 },
+      { id: 'mech-0', mechanicName: 'Baba Suwe', name: 'Baba Suwe Drive-In Mechanic Compound', specialty: 'Engine Overhaul & Radiator', z: 95, x: 48.5, roadCenterX: 0 },
+      { id: 'mech-1', mechanicName: 'Baba Kazeem', name: 'Ladipo Auto Parts & Mechanic Village', specialty: 'Chassis & Suspension Repair', z: 1160, x: -48.5, roadCenterX: 0 },
+      { id: 'mech-2', mechanicName: 'Master Kabiru', name: 'Surulere / Costain Express Mechanic Yard', specialty: 'Heavy Duty Shocks & Body Work', z: 2295, x: -48.5, roadCenterX: 0 },
       { id: 'mech-isl-1', mechanicName: 'Engr. Tobi', name: 'VI / Ozumba Mbadiwe Auto Clinic & Diagnostics', specialty: 'Hybrid & AC Servicing & Overhaul', z: 6960, x: 26.0, roadCenterX: 88 },
       { id: 'mech-isl-2', mechanicName: 'Master Femi', name: 'Lekki / Jakande Express Autocare Village', specialty: 'Heavy Duty Brakes & Gearboxes', z: 8760, x: 150.0, roadCenterX: 88 },
     ];
@@ -37094,7 +37095,7 @@ export class ThreeDrivingEngine {
    */
   private setupClothingBoutique() {
     const shopZ = BOUTIQUE_LOCATION_METERS;
-    const shopX = 43.5;
+    const shopX = 48.5;
     const group = new THREE.Group();
     group.position.set(shopX, 0, shopZ);
 
@@ -37125,10 +37126,10 @@ export class ThreeDrivingEngine {
     const potMat = new THREE.MeshStandardMaterial({ color: 0x18181b, roughness: 0.4 });
     const stopMat = new THREE.MeshStandardMaterial({ color: 0x94a3b8, roughness: 0.8 });
 
-    // 1. Wide Customer Drive-In Car Park (-29.7 to -4.7 local X => 13.8 to 38.8 world X)
-    const apron = new THREE.Mesh(new THREE.PlaneGeometry(25.0, 40), apronMat);
+    // 1. Wide Customer Drive-In Car Park flush on +24.2 curb (24.2 to 43.8 world X)
+    const apron = new THREE.Mesh(new THREE.PlaneGeometry(19.6, 40), apronMat);
     apron.rotation.x = -Math.PI / 2;
-    apron.position.set(-17.2, 0.025, 0);
+    apron.position.set(-14.5, 0.025, 0);
     group.add(apron);
 
     [-11, -3.5, 3.5, 11].forEach((bz) => {
@@ -37304,12 +37305,12 @@ export class ThreeDrivingEngine {
       id: 'boutique-eko-drip',
       name: 'Eko Drip 3D Boutique',
       box: new THREE.Box3(
-        new THREE.Vector3(13.2, -1.0, shopZ - 21),
-        new THREE.Vector3(51.0, 6.5, shopZ + 21)
+        new THREE.Vector3(24.2, -1.0, shopZ - 21),
+        new THREE.Vector3(56.0, 6.5, shopZ + 21)
       ),
       interiorBox: new THREE.Box3(
-        new THREE.Vector3(38.0, -1.0, shopZ - 13.5),
-        new THREE.Vector3(50.8, 6.5, shopZ + 13.5)
+        new THREE.Vector3(43.0, -1.0, shopZ - 13.5),
+        new THREE.Vector3(55.8, 6.5, shopZ + 13.5)
       ),
       shopX,
       shopZ,
@@ -37321,7 +37322,7 @@ export class ThreeDrivingEngine {
    */
   private setupRoadsideLounge() {
     const loungeZ = LOUNGE_LOCATION_METERS;
-    const loungeX = 43.5;
+    const loungeX = 48.5;
     const group = new THREE.Group();
     group.position.set(loungeX, 0, loungeZ);
 
@@ -37349,10 +37350,10 @@ export class ThreeDrivingEngine {
     const leafMat = new THREE.MeshStandardMaterial({ color: 0x15803d, roughness: 0.7 });
     const stopMat = new THREE.MeshStandardMaterial({ color: 0x94a3b8, roughness: 0.8 });
 
-    // 1. Pull-In Roadside Drive-In Car Park
-    const apron = new THREE.Mesh(new THREE.PlaneGeometry(25.0, 36), apronMat);
+    // 1. Pull-In Roadside Drive-In Car Park flush on +24.2 curb (24.2..43.8 world X)
+    const apron = new THREE.Mesh(new THREE.PlaneGeometry(19.6, 36), apronMat);
     apron.rotation.x = -Math.PI / 2;
-    apron.position.set(-17.2, 0.025, 0);
+    apron.position.set(-14.5, 0.025, 0);
     group.add(apron);
 
     [-10, -3, 3, 10].forEach((bz) => {
@@ -37546,12 +37547,12 @@ export class ThreeDrivingEngine {
         id: 'lounge-oba-palmwine',
         name: "Oba's Palm Wine & Chill Lounge",
         box: new THREE.Box3(
-          new THREE.Vector3(13.0, -1.0, loungeZ - 20),
-          new THREE.Vector3(51.0, 6.5, loungeZ + 20)
+          new THREE.Vector3(24.2, -1.0, loungeZ - 20),
+          new THREE.Vector3(56.0, 6.5, loungeZ + 20)
         ),
         interiorBox: new THREE.Box3(
-          new THREE.Vector3(38.0, -1.0, loungeZ - 12.5),
-          new THREE.Vector3(50.8, 6.5, loungeZ + 12.5)
+          new THREE.Vector3(43.0, -1.0, loungeZ - 12.5),
+          new THREE.Vector3(55.8, 6.5, loungeZ + 12.5)
         ),
         loungeX,
         loungeZ,
@@ -38892,10 +38893,10 @@ export class ThreeDrivingEngine {
 
     const stopMat = new THREE.MeshStandardMaterial({ color: 0x94a3b8, roughness: 0.8 });
 
-    // Wide Customer Car Park Apron facing +X expressway (worldX = -37.1 .. -14.1)
-    const apron = new THREE.Mesh(new THREE.PlaneGeometry(23.0, 36), apronMat);
+    // Wide Customer Car Park Apron flush on -24.2 curb (worldX = -43.5 .. -24.2)
+    const apron = new THREE.Mesh(new THREE.PlaneGeometry(19.3, 36), apronMat);
     apron.rotation.x = -Math.PI / 2;
-    apron.position.set(17.9, 0.025, 0);
+    apron.position.set(14.65, 0.025, 0);
     group.add(apron);
 
     [-11, -4, 4, 11].forEach((bz) => {
@@ -39002,12 +39003,12 @@ export class ThreeDrivingEngine {
       id: HOUSING_AGENCY_LOCATION.id,
       name: HOUSING_AGENCY_LOCATION.name,
       box: new THREE.Box3(
-        new THREE.Vector3(-38.4, -1.0, az - 20),
-        new THREE.Vector3(-13.0, 5.5, az + 20)
+        new THREE.Vector3(-43.4, -1.0, az - 20),
+        new THREE.Vector3(-24.2, 5.5, az + 20)
       ),
       interiorBox: new THREE.Box3(
-        new THREE.Vector3(-49.0, -1.0, az - 12.5),
-        new THREE.Vector3(-37.8, 5.5, az + 12.5)
+        new THREE.Vector3(-54.0, -1.0, az - 12.5),
+        new THREE.Vector3(-42.8, 5.5, az + 12.5)
       ),
       agencyX: ax,
       agencyZ: az,
@@ -39038,10 +39039,10 @@ export class ThreeDrivingEngine {
       opacity: 0.62,
     });
 
-    // 1. Wide Customer Drive-In Car Park facing +X expressway (worldX = -37.6 .. -13.6)
-    const apron = new THREE.Mesh(new THREE.PlaneGeometry(24.0, 36), apronMat);
+    // 1. Wide Customer Drive-In Car Park flush on -24.2 curb (worldX = -44.0 .. -24.2)
+    const apron = new THREE.Mesh(new THREE.PlaneGeometry(19.8, 36), apronMat);
     apron.rotation.x = -Math.PI / 2;
-    apron.position.set(18.4, 0.025, 0);
+    apron.position.set(14.9, 0.025, 0);
     group.add(apron);
 
     [-12, -4.5, 4.5, 12].forEach((bz) => {
@@ -39147,12 +39148,12 @@ export class ThreeDrivingEngine {
       id: CIVIL_REGISTRY_LOCATION.id,
       name: CIVIL_REGISTRY_LOCATION.name,
       box: new THREE.Box3(
-        new THREE.Vector3(-38.8, -1.0, cz - 21),
-        new THREE.Vector3(-13.2, 6.5, cz + 21)
+        new THREE.Vector3(-43.8, -1.0, cz - 21),
+        new THREE.Vector3(-24.2, 6.5, cz + 21)
       ),
       interiorBox: new THREE.Box3(
-        new THREE.Vector3(-50.0, -1.0, cz - 13.0),
-        new THREE.Vector3(-38.2, 6.5, cz + 13.0)
+        new THREE.Vector3(-55.0, -1.0, cz - 13.0),
+        new THREE.Vector3(-43.2, 6.5, cz + 13.0)
       ),
       officeX: cx,
       officeZ: cz,
@@ -39511,9 +39512,9 @@ export class ThreeDrivingEngine {
       const accentHex = this.parseCatalogHex(hotel.accentHex, 0xec4899);
       const accentMat = new THREE.MeshStandardMaterial({ color: accentHex, roughness: 0.3 });
 
-      // Expanded Drive-In Hotel Forecourt Car Park (>= 12 parking bays at every hotel & lodging) flush on x=126 curb
-      const apronOffsetLocalX = isIsland ? -17.0 : 22.8;
-      const apronW = isIsland ? 18.0 : 28.0;
+      // Expanded Drive-In Hotel Forecourt Car Park (>= 12 parking bays at every hotel & lodging) flush on curbs
+      const apronOffsetLocalX = isIsland ? -17.0 : 18.9;
+      const apronW = isIsland ? 18.0 : 21.8;
       const apronL = 54.0;
       const apron = new THREE.Mesh(new THREE.PlaneGeometry(apronW, apronL), apronMat);
       apron.rotation.x = -Math.PI / 2;
@@ -39671,8 +39672,8 @@ export class ThreeDrivingEngine {
 
       this.addStaticSceneObject(group, hotel.z - 160, hotel.z + 160);
 
-      const apronCenterX = isIsland ? hotel.x - 17.0 : hotel.x + 22.8;
-      const apronHalfW = isIsland ? 9.2 : 14.2;
+      const apronCenterX = isIsland ? hotel.x - 17.0 : hotel.x + 18.9;
+      const apronHalfW = isIsland ? 9.2 : 11.1;
       this.hotelZones.push({
         hotel,
         x: hotel.x,
@@ -39724,8 +39725,8 @@ export class ThreeDrivingEngine {
       const isIsland = shop.distanceMarkerMeters > 5400;
       const isLeft = (shop.side ?? 'RIGHT') === 'LEFT';
       const baseZ = shop.distanceMarkerMeters;
-      // Set back off the direct expressway behind dedicated Drive-In Car Parks flush on x=126 curb
-      const baseX = isIsland ? 149.0 : isLeft ? 48.5 : -48.5;
+      // Set back off the direct expressway behind dedicated Drive-In Car Parks flush on curbs (Island x=126, Mainland ±24.2)
+      const baseX = isIsland ? 149.0 : isLeft ? 50.5 : -50.5;
       const roadFaceSign = isIsland ? -1 : isLeft ? -1 : 1; // points toward road
 
       const group = new THREE.Group();
@@ -39739,8 +39740,8 @@ export class ThreeDrivingEngine {
       });
 
       // 1. Paved Off-Highway Drive-In Car Park Slab connecting Expressway Curb cleanly to Storefront
-      const carParkWidth = isIsland ? 18.6 : 21.6;
-      const carParkCenterX = isIsland ? roadFaceSign * 13.7 : roadFaceSign * 15.0;
+      const carParkWidth = isIsland ? 18.6 : 21.9;
+      const carParkCenterX = isIsland ? roadFaceSign * 13.7 : roadFaceSign * 15.35;
       const apron = new THREE.Mesh(new THREE.PlaneGeometry(carParkWidth, 28), apronMat);
       apron.rotation.x = -Math.PI / 2;
       apron.position.set(carParkCenterX, 0.025, 0);
@@ -40014,10 +40015,10 @@ export class ThreeDrivingEngine {
 
       this.addStaticSceneObject(group, baseZ - 150, baseZ + 150);
 
-      const minBoxX = isIsland ? 126.0 : isLeft ? 13.5 : -53.2;
-      const maxBoxX = isIsland ? 154.0 : isLeft ? 53.2 : -13.5;
-      const minIntX = isIsland ? 144.6 : isLeft ? 43.8 : -52.8;
-      const maxIntX = isIsland ? 153.5 : isLeft ? 52.8 : -43.8;
+      const minBoxX = isIsland ? 126.0 : isLeft ? 24.2 : -55.2;
+      const maxBoxX = isIsland ? 154.0 : isLeft ? 55.2 : -24.2;
+      const minIntX = isIsland ? 144.6 : isLeft ? 45.8 : -54.8;
+      const maxIntX = isIsland ? 153.5 : isLeft ? 54.8 : -45.8;
 
       this.roadsideShopZones.push({
         shop,
@@ -40067,9 +40068,9 @@ export class ThreeDrivingEngine {
 
       // Wide Showroom Drive-In Customer Car Park connecting curb edge flush to showroom facade
       const isIslandDealer = z >= 5000;
-      const apron = new THREE.Mesh(new THREE.PlaneGeometry(isIslandDealer ? 16.5 : 26.5, 28), apronMat);
+      const apron = new THREE.Mesh(new THREE.PlaneGeometry(isIslandDealer ? 16.5 : 19.5, 28), apronMat);
       apron.rotation.x = -Math.PI / 2;
-      apron.position.set(roadFaceSign * (isIslandDealer ? 13.25 : 17.8), 0.025, 0);
+      apron.position.set(roadFaceSign * (isIslandDealer ? 13.25 : 14.55), 0.025, 0);
       group.add(apron);
 
       const dStopMat = new THREE.MeshStandardMaterial({ color: 0x94a3b8, roughness: 0.8 });
@@ -40140,7 +40141,7 @@ export class ThreeDrivingEngine {
       group.add(miniPad);
 
       this.addStaticSceneObject(group, z - 150, z + 150);
-      const reachX = x + roadFaceSign * (isIslandDealer ? 21.5 : 30.5);
+      const reachX = x + roadFaceSign * (isIslandDealer ? 21.5 : 24.5);
       this.dealershipShowroomZones.push({
         id: dealer.id,
         name: dealer.name,
