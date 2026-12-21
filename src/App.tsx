@@ -476,6 +476,8 @@ import {
   Wifi,
   WifiOff,
   RefreshCw,
+  Lock,
+  Unlock,
 } from 'lucide-react';
 import { useMultiplayerStore } from './game/multiplayer/socketClient';
 import type { CoopRole, MultiplayerCompetitionMode } from './types/multiplayer';
@@ -1508,15 +1510,21 @@ function computeGlobalDayRolloverEffects(params: {
 export default function App() {
   const {
     slots,
+    lockedSlots,
     activeSlotId,
     saveData,
     updateSave,
+    toggleSlotLock,
     loadSlot,
     startNewSlot,
     deleteSlot,
     exitToSlotMenu,
     wipeSave,
+    exportSavesJson,
+    importSavesJson,
+    restoreFromVault,
   } = useGameSave();
+  const [confirmDeleteActiveSlot, setConfirmDeleteActiveSlot] = useState(false);
   const [pendingNewSlotId, setPendingNewSlotId] = useState<SaveSlotId | null>(null);
   const walletNaira = saveData.walletNaira;
   const bankBalanceNaira = saveData.bankBalanceNaira ?? 0;
@@ -19990,6 +19998,8 @@ export default function App() {
         <Suspense fallback={<DarkChunkFallback label="Loading Career Slots..." />}>
           <SaveSlotMenu
             slots={slots}
+            lockedSlots={lockedSlots}
+            onToggleLockSlot={toggleSlotLock}
             mode={startMenuScreen === 'NEW_SLOT_PICKER' ? 'NEW' : 'LOAD'}
             onBackToMenu={() => setStartMenuScreen('HOME')}
             onLoadSlot={(slotId) => {
@@ -20006,6 +20016,9 @@ export default function App() {
             onDeleteSlot={(slotId) => {
               deleteSlot(slotId);
             }}
+            onExportBackups={exportSavesJson}
+            onImportBackups={importSavesJson}
+            onRecoverFromVault={restoreFromVault}
           />
         </Suspense>
       </ErrorBoundary>
@@ -22582,24 +22595,108 @@ export default function App() {
                       </button>
                     </div>
 
-                    {/* Delete Active Save Slot */}
+                    {/* Lock & Backup Active Save Slot */}
+                    <div className="pt-2 border-t border-stone-800 flex flex-wrap sm:flex-nowrap items-center justify-between gap-3">
+                      <div>
+                        <div className="text-xs font-bold text-emerald-400">Save Protection &amp; Backup</div>
+                        <div className="text-[11px] text-stone-400">
+                          {activeSlotId && lockedSlots[activeSlotId]
+                            ? `Slot 0${activeSlotId} is locked against accidental deletion or overwrite`
+                            : 'Lock this slot or download a JSON backup file'}
+                        </div>
+                      </div>
+                      <div className="flex items-center gap-2 shrink-0">
+                        {activeSlotId && (
+                          <button
+                            onClick={() => {
+                              setConfirmDeleteActiveSlot(false);
+                              const lockedNow = toggleSlotLock(activeSlotId);
+                              addFeedMessage(
+                                lockedNow
+                                  ? `🔒 Slot 0${activeSlotId} locked — protected from deletion.`
+                                  : `🔓 Slot 0${activeSlotId} unlocked.`
+                              );
+                            }}
+                            className={`px-3 py-2 rounded-xl border font-mono font-bold text-xs flex items-center gap-1.5 cursor-pointer ${
+                              lockedSlots[activeSlotId]
+                                ? 'bg-emerald-950 border-emerald-500/60 text-emerald-300'
+                                : 'bg-stone-800 hover:bg-stone-700 border-stone-700 text-stone-200'
+                            }`}
+                          >
+                            {lockedSlots[activeSlotId] ? <Lock className="w-3.5 h-3.5" /> : <Unlock className="w-3.5 h-3.5" />}
+                            <span>{lockedSlots[activeSlotId] ? 'Locked' : 'Lock Slot'}</span>
+                          </button>
+                        )}
+                        <button
+                          onClick={() => {
+                            try {
+                              const json = exportSavesJson();
+                              const blob = new Blob([json], { type: 'application/json' });
+                              const url = URL.createObjectURL(blob);
+                              const a = document.createElement('a');
+                              a.href = url;
+                              a.download = `lagos-express-backup-${new Date().toISOString().slice(0, 10)}.json`;
+                              document.body.appendChild(a);
+                              a.click();
+                              a.remove();
+                              window.setTimeout(() => URL.revokeObjectURL(url), 1000);
+                              addFeedMessage('💾 Downloaded save backup file!');
+                            } catch {
+                              addFeedMessage('⚠️ Could not download backup on this browser.');
+                            }
+                          }}
+                          className="px-3 py-2 rounded-xl bg-sky-950 hover:bg-sky-900 border border-sky-500/50 text-sky-200 font-mono font-bold text-xs flex items-center gap-1.5 cursor-pointer"
+                        >
+                          <Download className="w-3.5 h-3.5" />
+                          <span>Backup</span>
+                        </button>
+                      </div>
+                    </div>
+
+                    {/* Delete Active Save Slot (Locked-guarded & 2-step confirmation) */}
                     <div className="pt-2 border-t border-stone-800 flex flex-wrap sm:flex-nowrap items-center justify-between gap-3">
                       <div>
                         <div className="text-xs font-bold text-rose-400">Clear Current Save Slot</div>
                         <div className="text-[11px] text-stone-400">
-                          Deletes Slot 0{activeSlotId} and returns to the 3-slot menu
+                          {activeSlotId && lockedSlots[activeSlotId]
+                            ? `Unlock Slot 0${activeSlotId} above before deleting`
+                            : `Deletes Slot 0${activeSlotId} and returns to the 3-slot menu`}
                         </div>
                       </div>
-                      <button
-                        onClick={() => {
-                          setStartMenuScreen('LOAD_SLOTS');
-                          wipeSave();
-                        }}
-                        className="px-3.5 py-2 rounded-xl bg-rose-950 hover:bg-rose-900 border border-rose-500/50 text-rose-300 font-mono font-bold text-xs flex items-center gap-1.5 cursor-pointer shrink-0"
-                      >
-                        <Trash2 className="w-3.5 h-3.5" />
-                        <span>Delete Slot</span>
-                      </button>
+                      {activeSlotId && lockedSlots[activeSlotId] ? (
+                        <span className="px-3.5 py-2 rounded-xl bg-stone-950 border border-stone-800 text-stone-500 font-mono font-bold text-xs flex items-center gap-1.5 shrink-0">
+                          <Lock className="w-3.5 h-3.5" />
+                          <span>Slot Locked</span>
+                        </span>
+                      ) : confirmDeleteActiveSlot ? (
+                        <div className="flex items-center gap-2 shrink-0">
+                          <button
+                            onClick={() => {
+                              setConfirmDeleteActiveSlot(false);
+                              if (wipeSave()) {
+                                setStartMenuScreen('LOAD_SLOTS');
+                              }
+                            }}
+                            className="px-3.5 py-2 rounded-xl bg-rose-600 hover:bg-rose-500 text-white font-mono font-black text-xs cursor-pointer"
+                          >
+                            Confirm Delete
+                          </button>
+                          <button
+                            onClick={() => setConfirmDeleteActiveSlot(false)}
+                            className="px-3 py-2 rounded-xl bg-stone-800 hover:bg-stone-700 text-stone-200 font-mono font-bold text-xs cursor-pointer"
+                          >
+                            Cancel
+                          </button>
+                        </div>
+                      ) : (
+                        <button
+                          onClick={() => setConfirmDeleteActiveSlot(true)}
+                          className="px-3.5 py-2 rounded-xl bg-rose-950 hover:bg-rose-900 border border-rose-500/50 text-rose-300 font-mono font-bold text-xs flex items-center gap-1.5 cursor-pointer shrink-0"
+                        >
+                          <Trash2 className="w-3.5 h-3.5" />
+                          <span>Delete Slot</span>
+                        </button>
+                      )}
                     </div>
                   </div>
                 </div>

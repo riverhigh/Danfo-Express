@@ -2102,36 +2102,226 @@ function normalizeSave(raw: any): SaveData {
   };
 }
 
+const SLOTS_BACKUP_KEY = 'danfo_express_slots_backup_v2';
+const SLOTS_CORRUPT_BACKUP_KEY = 'danfo_express_slots_corrupt_backup_v1';
+const LOCKED_SLOTS_KEY = 'danfo_express_locked_slots_v1';
+const IDB_VAULT_DB = 'danfo_express_save_vault_v1';
+const IDB_VAULT_STORE = 'saves';
+const IDB_VAULT_KEY = 'slots_v2';
+
+export type LockedSlotsMap = Record<SaveSlotId, boolean>;
+
+const EMPTY_SLOTS: SaveSlotsMap = { 1: null, 2: null, 3: null };
+const DEFAULT_LOCKED_SLOTS: LockedSlotsMap = { 1: false, 2: false, 3: false };
+
+function hasAnySaveSlot(map: SaveSlotsMap | null | undefined): boolean {
+  if (!map) return false;
+  return Boolean(map[1] || map[2] || map[3]);
+}
+
+function countSaveSlots(map: SaveSlotsMap | null | undefined): number {
+  if (!map) return 0;
+  return (map[1] ? 1 : 0) + (map[2] ? 1 : 0) + (map[3] ? 1 : 0);
+}
+
+function normalizeSlotsObject(parsed: any): SaveSlotsMap {
+  const result: SaveSlotsMap = { 1: null, 2: null, 3: null };
+  if (!parsed || typeof parsed !== 'object') return result;
+
+  // Support both { 1: save, 2: save, 3: save } and { slots: { ... } } export envelopes
+  const source = parsed.slots && typeof parsed.slots === 'object' ? parsed.slots : parsed;
+  ([1, 2, 3] as SaveSlotId[]).forEach((sid) => {
+    const candidate = source[sid] ?? source[String(sid)];
+    if (!candidate || typeof candidate !== 'object') return;
+    try {
+      result[sid] = normalizeSave(candidate);
+    } catch (slotErr) {
+      console.error(`Failed to normalize save slot ${sid}`, slotErr);
+    }
+  });
+  return result;
+}
+
+function tryParseSlotsFromRaw(raw: string | null): SaveSlotsMap | null {
+  if (!raw || !raw.trim()) return null;
+  try {
+    const parsed = JSON.parse(raw);
+    if (!parsed || typeof parsed !== 'object') return null;
+
+    // Handle single legacy save object (no 1/2/3 keys)
+    if (
+      !parsed[1] && !parsed['1'] &&
+      !parsed[2] && !parsed['2'] &&
+      !parsed[3] && !parsed['3'] &&
+      !parsed.slots &&
+      (typeof parsed.playerName === 'string' || typeof parsed.walletNaira === 'number' || typeof parsed.dayNumber === 'number')
+    ) {
+      const migrated: SaveSlotsMap = { 1: normalizeSave(parsed), 2: null, 3: null };
+      return hasAnySaveSlot(migrated) ? migrated : null;
+    }
+
+    const normalized = normalizeSlotsObject(parsed);
+    return hasAnySaveSlot(normalized) ? normalized : null;
+  } catch {
+    return null;
+  }
+}
+
+function readLockedSlots(): LockedSlotsMap {
+  try {
+    const raw = localStorage.getItem(LOCKED_SLOTS_KEY);
+    if (raw) {
+      const parsed = JSON.parse(raw);
+      if (parsed && typeof parsed === 'object') {
+        return {
+          1: Boolean(parsed[1] ?? parsed['1']),
+          2: Boolean(parsed[2] ?? parsed['2']),
+          3: Boolean(parsed[3] ?? parsed['3']),
+        };
+      }
+    }
+  } catch {}
+  return { ...DEFAULT_LOCKED_SLOTS };
+}
+
+function persistLockedSlots(locked: LockedSlotsMap) {
+  try {
+    localStorage.setItem(LOCKED_SLOTS_KEY, JSON.stringify(locked));
+  } catch {}
+}
+
+function openVaultDb(): Promise<IDBDatabase | null> {
+  return new Promise((resolve) => {
+    try {
+      if (typeof indexedDB === 'undefined') {
+        resolve(null);
+        return;
+      }
+      const req = indexedDB.open(IDB_VAULT_DB, 1);
+      req.onupgradeneeded = () => {
+        try {
+          const db = req.result;
+          if (!db.objectStoreNames.contains(IDB_VAULT_STORE)) {
+            db.createObjectStore(IDB_VAULT_STORE);
+          }
+        } catch {}
+      };
+      req.onsuccess = () => resolve(req.result);
+      req.onerror = () => resolve(null);
+      req.onblocked = () => resolve(null);
+    } catch {
+      resolve(null);
+    }
+  });
+}
+
+async function writeSlotsToIdbVault(nextSlots: SaveSlotsMap, locked?: LockedSlotsMap): Promise<void> {
+  if (!hasAnySaveSlot(nextSlots)) return;
+  const db = await openVaultDb();
+  if (!db) return;
+  try {
+    await new Promise<void>((resolve) => {
+      const tx = db.transaction(IDB_VAULT_STORE, 'readwrite');
+      const store = tx.objectStore(IDB_VAULT_STORE);
+      store.put(
+        {
+          version: 2,
+          savedAt: new Date().toISOString(),
+          slots: nextSlots,
+          lockedSlots: locked ?? readLockedSlots(),
+        },
+        IDB_VAULT_KEY
+      );
+      tx.oncomplete = () => resolve();
+      tx.onerror = () => resolve();
+      tx.onabort = () => resolve();
+    });
+  } catch {
+  } finally {
+    try {
+      db.close();
+    } catch {}
+  }
+}
+
+async function readSlotsFromIdbVault(): Promise<{ slots: SaveSlotsMap; lockedSlots?: LockedSlotsMap } | null> {
+  const db = await openVaultDb();
+  if (!db) return null;
+  try {
+    const payload = await new Promise<any>((resolve) => {
+      const tx = db.transaction(IDB_VAULT_STORE, 'readonly');
+      const store = tx.objectStore(IDB_VAULT_STORE);
+      const req = store.get(IDB_VAULT_KEY);
+      req.onsuccess = () => resolve(req.result ?? null);
+      req.onerror = () => resolve(null);
+    });
+    if (!payload) return null;
+    const rawSlots = payload.slots ?? payload;
+    const normalized = normalizeSlotsObject(rawSlots);
+    if (!hasAnySaveSlot(normalized)) return null;
+    const locked =
+      payload.lockedSlots && typeof payload.lockedSlots === 'object'
+        ? {
+            1: Boolean(payload.lockedSlots[1] ?? payload.lockedSlots['1']),
+            2: Boolean(payload.lockedSlots[2] ?? payload.lockedSlots['2']),
+            3: Boolean(payload.lockedSlots[3] ?? payload.lockedSlots['3']),
+          }
+        : undefined;
+    return { slots: normalized, lockedSlots: locked };
+  } catch {
+    return null;
+  } finally {
+    try {
+      db.close();
+    } catch {}
+  }
+}
+
+function quarantineRawSlots(raw: string) {
+  try {
+    if (raw && raw.trim().length > 2) {
+      localStorage.setItem(SLOTS_CORRUPT_BACKUP_KEY, raw);
+    }
+  } catch {}
+}
+
 function readInitialSlots(): SaveSlotsMap {
   try {
     const rawSlots = localStorage.getItem(SLOTS_KEY);
     if (rawSlots) {
-      const parsed = JSON.parse(rawSlots) || {};
-      return {
-        1: parsed[1] || parsed['1'] ? normalizeSave(parsed[1] || parsed['1']) : null,
-        2: parsed[2] || parsed['2'] ? normalizeSave(parsed[2] || parsed['2']) : null,
-        3: parsed[3] || parsed['3'] ? normalizeSave(parsed[3] || parsed['3']) : null,
-      };
+      const parsedPrimary = tryParseSlotsFromRaw(rawSlots);
+      if (parsedPrimary) {
+        return parsedPrimary;
+      }
+      // Preserve raw unreadable data before trying backups — never silently wipe it
+      quarantineRawSlots(rawSlots);
     }
 
-    // Migrate legacy single-slot save if the player had an existing profile
+    // Attempt recovery from rolling backup snapshot
+    const rawBackup = localStorage.getItem(SLOTS_BACKUP_KEY);
+    const parsedBackup = tryParseSlotsFromRaw(rawBackup);
+    if (parsedBackup) {
+      try {
+        localStorage.setItem(SLOTS_KEY, JSON.stringify(parsedBackup));
+      } catch {}
+      return parsedBackup;
+    }
+
+    // Attempt migration/recovery from legacy single-slot save
     const legacyRaw = localStorage.getItem(LEGACY_SAVE_KEY);
     if (legacyRaw) {
-      const legacyParsed = JSON.parse(legacyRaw);
-      if (legacyParsed && legacyParsed.playerName && legacyParsed.playerName !== 'Driver') {
-        const migrated: SaveSlotsMap = {
-          1: normalizeSave(legacyParsed),
-          2: null,
-          3: null,
-        };
-        localStorage.setItem(SLOTS_KEY, JSON.stringify(migrated));
-        return migrated;
+      const legacySlots = tryParseSlotsFromRaw(legacyRaw);
+      if (legacySlots) {
+        try {
+          localStorage.setItem(SLOTS_KEY, JSON.stringify(legacySlots));
+        } catch {}
+        return legacySlots;
       }
     }
   } catch (e) {
     console.error('Failed to read save slots', e);
   }
-  return { 1: null, 2: null, 3: null };
+  return { ...EMPTY_SLOTS };
 }
 
 export interface NewGameSlotPayload {
@@ -2144,32 +2334,63 @@ export interface NewGameSlotPayload {
   starterUpgrade?: keyof BusUpgrades | null;
 }
 
-function persistSlotsNow(nextSlots: SaveSlotsMap) {
+function pruneSlotsForQuota(nextSlots: SaveSlotsMap): SaveSlotsMap {
+  const pruned: SaveSlotsMap = { 1: null, 2: null, 3: null };
+  ([1, 2, 3] as SaveSlotId[]).forEach((sid) => {
+    const s = nextSlots[sid];
+    if (!s) return;
+    pruned[sid] = {
+      ...s,
+      financeLogs: (s.financeLogs || []).slice(0, 15),
+      readMessageIds: (s.readMessageIds || []).slice(-25),
+      npcDealershipPurchases: (s.npcDealershipPurchases || []).slice(0, 10),
+    };
+  });
+  return pruned;
+}
+
+function persistSlotsNow(
+  nextSlots: SaveSlotsMap,
+  options?: { allowEmptyWrite?: boolean; lockedSlots?: LockedSlotsMap }
+) {
+  const hasAny = hasAnySaveSlot(nextSlots);
+
+  // CRITICAL SAFETY GUARD: Never let a passive flush/unmount overwrite saved slots with an empty object.
+  if (!hasAny && !options?.allowEmptyWrite) {
+    return;
+  }
+
+  let serialized = '';
   try {
-    localStorage.setItem(SLOTS_KEY, JSON.stringify(nextSlots));
-  } catch (e) {
-    // Attempt bounded recovery on QuotaExceededError by pruning oldest financeLogs & readMessageIds bloat
+    serialized = JSON.stringify(nextSlots);
+    localStorage.setItem(SLOTS_KEY, serialized);
+    if (hasAny) {
+      localStorage.setItem(SLOTS_BACKUP_KEY, serialized);
+    }
+  } catch {
+    // Attempt bounded recovery on QuotaExceededError by pruning oldest log bloat
     try {
-      const pruned: SaveSlotsMap = { 1: null, 2: null, 3: null };
-      ([1, 2, 3] as SaveSlotId[]).forEach((sid) => {
-        const s = nextSlots[sid];
-        if (!s) return;
-        pruned[sid] = {
-          ...s,
-          financeLogs: (s.financeLogs || []).slice(0, 15),
-          readMessageIds: (s.readMessageIds || []).slice(-25),
-          npcDealershipPurchases: (s.npcDealershipPurchases || []).slice(0, 10),
-        };
-      });
-      localStorage.setItem(SLOTS_KEY, JSON.stringify(pruned));
-    } catch {
+      const pruned = pruneSlotsForQuota(nextSlots);
+      serialized = JSON.stringify(pruned);
+      localStorage.setItem(SLOTS_KEY, serialized);
+      if (hasAny) {
+        try {
+          localStorage.setItem(SLOTS_BACKUP_KEY, serialized);
+        } catch {}
+      }
+    } catch (e) {
       console.error('Failed to persist save slots even after pruning', e);
     }
+  }
+
+  if (hasAny) {
+    void writeSlotsToIdbVault(nextSlots, options?.lockedSlots);
   }
 }
 
 export function useGameSave() {
   const [slots, setSlots] = useState<SaveSlotsMap>(() => readInitialSlots());
+  const [lockedSlots, setLockedSlots] = useState<LockedSlotsMap>(() => readLockedSlots());
   const [activeSlotId, setActiveSlotId] = useState<SaveSlotId | null>(() => {
     try {
       const raw = sessionStorage.getItem('lagos_active_slot_id');
@@ -2183,6 +2404,8 @@ export function useGameSave() {
   });
   const slotsRef = useRef<SaveSlotsMap>(slots);
   slotsRef.current = slots;
+  const lockedSlotsRef = useRef<LockedSlotsMap>(lockedSlots);
+  lockedSlotsRef.current = lockedSlots;
   const persistTimerRef = useRef<number | null>(null);
 
   const cancelScheduledPersist = useCallback(() => {
@@ -2196,20 +2419,58 @@ export function useGameSave() {
     if (persistTimerRef.current !== null) return;
     persistTimerRef.current = window.setTimeout(() => {
       persistTimerRef.current = null;
-      const runFlush = () => persistSlotsNow(slotsRef.current);
-      const ric = (window as unknown as { requestIdleCallback?: (cb: () => void, opts?: { timeout: number }) => number }).requestIdleCallback;
+      const runFlush = () =>
+        persistSlotsNow(slotsRef.current, { lockedSlots: lockedSlotsRef.current });
+      const ric = (window as unknown as {
+        requestIdleCallback?: (cb: () => void, opts?: { timeout: number }) => number;
+      }).requestIdleCallback;
       if (typeof ric === 'function') {
         ric(runFlush, { timeout: 1000 });
       } else {
         runFlush();
       }
-    }, 1800);
+    }, 1500);
+  }, []);
+
+  // Ask browser/iOS Safari for persistent storage and auto-restore from IndexedDB vault if localStorage was wiped
+  useEffect(() => {
+    try {
+      if (typeof navigator !== 'undefined' && navigator.storage && typeof navigator.storage.persist === 'function') {
+        navigator.storage.persist().catch(() => {});
+      }
+    } catch {}
+
+    let cancelled = false;
+    if (!hasAnySaveSlot(slotsRef.current)) {
+      readSlotsFromIdbVault()
+        .then((vault) => {
+          if (cancelled || !vault || !hasAnySaveSlot(vault.slots)) return;
+          if (!hasAnySaveSlot(slotsRef.current)) {
+            slotsRef.current = vault.slots;
+            setSlots(vault.slots);
+            if (vault.lockedSlots) {
+              lockedSlotsRef.current = vault.lockedSlots;
+              setLockedSlots(vault.lockedSlots);
+              persistLockedSlots(vault.lockedSlots);
+            }
+            persistSlotsNow(vault.slots, { lockedSlots: vault.lockedSlots ?? lockedSlotsRef.current });
+          }
+        })
+        .catch(() => {});
+    } else {
+      // Ensure existing localStorage saves are mirrored into IndexedDB immediately on boot
+      void writeSlotsToIdbVault(slotsRef.current, lockedSlotsRef.current);
+    }
+
+    return () => {
+      cancelled = true;
+    };
   }, []);
 
   useEffect(() => {
     const flushNow = () => {
       cancelScheduledPersist();
-      persistSlotsNow(slotsRef.current);
+      persistSlotsNow(slotsRef.current, { lockedSlots: lockedSlotsRef.current });
     };
     const handleVisibilityChange = () => {
       if (document.visibilityState === 'hidden') {
@@ -2257,27 +2518,50 @@ export function useGameSave() {
     [activeSlotId, schedulePersist]
   );
 
-  const loadSlot = useCallback((slotId: SaveSlotId): SaveData | null => {
-    const target = slotsRef.current[slotId] ?? readInitialSlots()[slotId];
-    if (!target) return null;
-    const normalized = normalizeSave(target);
-    const nextSlots: SaveSlotsMap = {
-      ...slotsRef.current,
-      [slotId]: { ...normalized, lastPlayedAt: new Date().toISOString() },
+  const toggleSlotLock = useCallback((slotId: SaveSlotId): boolean => {
+    const nextVal = !lockedSlotsRef.current[slotId];
+    const nextLocked: LockedSlotsMap = {
+      ...lockedSlotsRef.current,
+      [slotId]: nextVal,
     };
-    slotsRef.current = nextSlots;
-    cancelScheduledPersist();
-    persistSlotsNow(nextSlots);
-    try {
-      sessionStorage.setItem('lagos_active_slot_id', String(slotId));
-    } catch {}
-    setActiveSlotId(slotId);
-    setSlots(nextSlots);
-    return normalized;
-  }, [cancelScheduledPersist]);
+    lockedSlotsRef.current = nextLocked;
+    setLockedSlots(nextLocked);
+    persistLockedSlots(nextLocked);
+    if (hasAnySaveSlot(slotsRef.current)) {
+      void writeSlotsToIdbVault(slotsRef.current, nextLocked);
+    }
+    return nextVal;
+  }, []);
+
+  const loadSlot = useCallback(
+    (slotId: SaveSlotId): SaveData | null => {
+      const target = slotsRef.current[slotId] ?? readInitialSlots()[slotId];
+      if (!target) return null;
+      const normalized = normalizeSave(target);
+      const nextSlots: SaveSlotsMap = {
+        ...slotsRef.current,
+        [slotId]: { ...normalized, lastPlayedAt: new Date().toISOString() },
+      };
+      slotsRef.current = nextSlots;
+      cancelScheduledPersist();
+      persistSlotsNow(nextSlots, { lockedSlots: lockedSlotsRef.current });
+      try {
+        sessionStorage.setItem('lagos_active_slot_id', String(slotId));
+      } catch {}
+      setActiveSlotId(slotId);
+      setSlots(nextSlots);
+      return normalized;
+    },
+    [cancelScheduledPersist]
+  );
 
   const startNewSlot = useCallback(
     (slotId: SaveSlotId, payload: NewGameSlotPayload): SaveData => {
+      // Refuse to overwrite an existing locked slot
+      if (slotsRef.current[slotId] && lockedSlotsRef.current[slotId]) {
+        return slotsRef.current[slotId]!;
+      }
+
       const upgrades: BusUpgrades = { ...DEFAULT_UPGRADES };
       if (payload.starterUpgrade) {
         upgrades[payload.starterUpgrade] = true;
@@ -2346,7 +2630,7 @@ export function useGameSave() {
       };
       slotsRef.current = nextSlots;
       cancelScheduledPersist();
-      persistSlotsNow(nextSlots);
+      persistSlotsNow(nextSlots, { lockedSlots: lockedSlotsRef.current });
       try {
         sessionStorage.setItem('lagos_active_slot_id', String(slotId));
       } catch {}
@@ -2358,14 +2642,21 @@ export function useGameSave() {
   );
 
   const deleteSlot = useCallback(
-    (slotId: SaveSlotId) => {
+    (slotId: SaveSlotId): boolean => {
+      // Protect locked slots from deletion
+      if (lockedSlotsRef.current[slotId]) {
+        return false;
+      }
       const nextSlots: SaveSlotsMap = {
         ...slotsRef.current,
         [slotId]: null,
       };
       slotsRef.current = nextSlots;
       cancelScheduledPersist();
-      persistSlotsNow(nextSlots);
+      persistSlotsNow(nextSlots, {
+        allowEmptyWrite: true,
+        lockedSlots: lockedSlotsRef.current,
+      });
       setSlots(nextSlots);
       if (activeSlotId === slotId) {
         try {
@@ -2373,44 +2664,190 @@ export function useGameSave() {
         } catch {}
         setActiveSlotId(null);
       }
+      return true;
     },
     [activeSlotId, cancelScheduledPersist]
   );
 
   const exitToSlotMenu = useCallback(() => {
     cancelScheduledPersist();
-    persistSlotsNow(slotsRef.current);
+    persistSlotsNow(slotsRef.current, { lockedSlots: lockedSlotsRef.current });
     try {
       sessionStorage.removeItem('lagos_active_slot_id');
     } catch {}
     setActiveSlotId(null);
   }, [cancelScheduledPersist]);
 
-  const wipeSave = useCallback(() => {
-    if (!activeSlotId) return;
+  const wipeSave = useCallback((): boolean => {
+    if (!activeSlotId) return false;
+    if (lockedSlotsRef.current[activeSlotId]) {
+      return false;
+    }
     const nextSlots: SaveSlotsMap = {
       ...slotsRef.current,
       [activeSlotId]: null,
     };
     slotsRef.current = nextSlots;
     cancelScheduledPersist();
-    persistSlotsNow(nextSlots);
+    persistSlotsNow(nextSlots, {
+      allowEmptyWrite: true,
+      lockedSlots: lockedSlotsRef.current,
+    });
     try {
       sessionStorage.removeItem('lagos_active_slot_id');
     } catch {}
     setSlots(nextSlots);
     setActiveSlotId(null);
+    return true;
   }, [activeSlotId, cancelScheduledPersist]);
+
+  const exportSavesJson = useCallback((): string => {
+    cancelScheduledPersist();
+    persistSlotsNow(slotsRef.current, { lockedSlots: lockedSlotsRef.current });
+    return JSON.stringify(
+      {
+        app: 'LagosExpress',
+        version: 2,
+        exportedAt: new Date().toISOString(),
+        lockedSlots: lockedSlotsRef.current,
+        slots: slotsRef.current,
+      },
+      null,
+      2
+    );
+  }, [cancelScheduledPersist]);
+
+  const importSavesJson = useCallback(
+    (rawJson: string): { ok: boolean; restoredCount: number; skippedLocked: number; error?: string } => {
+      const parsedSlots = tryParseSlotsFromRaw(rawJson);
+      if (!parsedSlots) {
+        return {
+          ok: false,
+          restoredCount: 0,
+          skippedLocked: 0,
+          error: 'No valid Lagos Express save data found in that file.',
+        };
+      }
+
+      let restoredCount = 0;
+      let skippedLocked = 0;
+      const merged: SaveSlotsMap = { ...slotsRef.current };
+      ([1, 2, 3] as SaveSlotId[]).forEach((sid) => {
+        const incoming = parsedSlots[sid];
+        if (!incoming) return;
+        if (merged[sid] && lockedSlotsRef.current[sid]) {
+          skippedLocked += 1;
+          return;
+        }
+        merged[sid] = incoming;
+        restoredCount += 1;
+      });
+
+      if (restoredCount === 0 && skippedLocked > 0) {
+        return {
+          ok: false,
+          restoredCount: 0,
+          skippedLocked,
+          error: 'Unlock the occupied slot(s) first before importing over them.',
+        };
+      }
+
+      slotsRef.current = merged;
+      setSlots(merged);
+      cancelScheduledPersist();
+      persistSlotsNow(merged, { lockedSlots: lockedSlotsRef.current });
+      return { ok: true, restoredCount, skippedLocked };
+    },
+    [cancelScheduledPersist]
+  );
+
+  const restoreFromVault = useCallback(async (): Promise<{
+    ok: boolean;
+    restoredCount: number;
+    source?: string;
+    message: string;
+  }> => {
+    const candidates: Array<{ label: string; map: SaveSlotsMap | null }> = [];
+    try {
+      candidates.push({
+        label: 'Primary Save',
+        map: tryParseSlotsFromRaw(localStorage.getItem(SLOTS_KEY)),
+      });
+      candidates.push({
+        label: 'Local Backup',
+        map: tryParseSlotsFromRaw(localStorage.getItem(SLOTS_BACKUP_KEY)),
+      });
+      candidates.push({
+        label: 'Quarantined Recovery Copy',
+        map: tryParseSlotsFromRaw(localStorage.getItem(SLOTS_CORRUPT_BACKUP_KEY)),
+      });
+      candidates.push({
+        label: 'Legacy v1 Save',
+        map: tryParseSlotsFromRaw(localStorage.getItem(LEGACY_SAVE_KEY)),
+      });
+    } catch {}
+
+    try {
+      const vault = await readSlotsFromIdbVault();
+      if (vault) {
+        candidates.push({ label: 'Browser Vault (IndexedDB)', map: vault.slots });
+      }
+    } catch {}
+
+    const best = candidates.find((c) => hasAnySaveSlot(c.map));
+    if (!best || !best.map) {
+      return {
+        ok: false,
+        restoredCount: 0,
+        message: 'No backup found on this browser/URL. If you saved on a different link or exported a JSON file, use Import Backup.',
+      };
+    }
+
+    let restoredCount = 0;
+    const merged: SaveSlotsMap = { ...slotsRef.current };
+    ([1, 2, 3] as SaveSlotId[]).forEach((sid) => {
+      if (!merged[sid] && best.map![sid]) {
+        merged[sid] = best.map![sid];
+        restoredCount += 1;
+      }
+    });
+
+    if (restoredCount === 0) {
+      return {
+        ok: true,
+        restoredCount: countSaveSlots(merged),
+        source: best.label,
+        message: `All recoverable slots from ${best.label} are already loaded.`,
+      };
+    }
+
+    slotsRef.current = merged;
+    setSlots(merged);
+    cancelScheduledPersist();
+    persistSlotsNow(merged, { lockedSlots: lockedSlotsRef.current });
+    return {
+      ok: true,
+      restoredCount,
+      source: best.label,
+      message: `Recovered ${restoredCount} slot${restoredCount > 1 ? 's' : ''} from ${best.label}!`,
+    };
+  }, [cancelScheduledPersist]);
 
   return {
     slots,
+    lockedSlots,
     activeSlotId,
     saveData,
     updateSave,
+    toggleSlotLock,
     loadSlot,
     startNewSlot,
     deleteSlot,
     exitToSlotMenu,
     wipeSave,
+    exportSavesJson,
+    importSavesJson,
+    restoreFromVault,
   };
 }
+

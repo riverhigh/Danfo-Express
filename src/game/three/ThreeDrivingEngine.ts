@@ -34614,7 +34614,8 @@ export class ThreeDrivingEngine {
       const rearCadence = Math.min(60, speedCadence + this.rearMirrorSlowStrikeCount * 8);
 
       const allowRearMirrorRender =
-        this.graphicsQuality === 'HIGH_45FPS' || this.graphicsQuality === 'ULTRA_60FPS';
+        !this.isAndroid &&
+        (this.graphicsQuality === 'HIGH_45FPS' || this.graphicsQuality === 'ULTRA_60FPS');
       if (allowRearMirrorRender && !this.rearMirrorPboPending && this.mirrorRenderTick % rearCadence === 0) {
         if (!this.rearMirrorTarget || this.rearMirrorPboW !== rmW || this.rearMirrorPboH !== rmH) {
           this.disposeRearMirrorResources();
