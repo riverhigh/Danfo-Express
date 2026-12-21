@@ -45,7 +45,7 @@ const VI_SKYSCRAPERS: SkyscraperSpec[] = [
   {
     id: 'vi-sky-eko-crest',
     name: 'EKO CREST FINANCIAL CENTRE • VI',
-    x: 4,
+    x: -6,
     z: 5880,
     w: 24,
     d: 28,
@@ -60,7 +60,7 @@ const VI_SKYSCRAPERS: SkyscraperSpec[] = [
   {
     id: 'vi-sky-kuramo-sail',
     name: 'KURAMO WATERFRONT SAIL TOWER • VI',
-    x: 0,
+    x: -10,
     z: 5985,
     w: 22,
     d: 26,
@@ -75,7 +75,7 @@ const VI_SKYSCRAPERS: SkyscraperSpec[] = [
   {
     id: 'vi-sky-marina-spire',
     name: 'OZUMBA MBADIWE SKYLINE PLAZA • VI',
-    x: -2,
+    x: -12,
     z: 6100,
     w: 24,
     d: 30,
@@ -90,7 +90,7 @@ const VI_SKYSCRAPERS: SkyscraperSpec[] = [
   {
     id: 'vi-sky-ahmadu-front',
     name: 'AHMADU BELLO CAPITAL TOWER • VI',
-    x: 30,
+    x: 20,
     z: 6202,
     w: 20,
     d: 24,
@@ -105,7 +105,7 @@ const VI_SKYSCRAPERS: SkyscraperSpec[] = [
   {
     id: 'vi-sky-akin-adesola',
     name: 'AKIN ADESOLA EXECUTIVE TOWERS • VI',
-    x: 2,
+    x: -8,
     z: 6235,
     w: 26,
     d: 34,
@@ -120,7 +120,7 @@ const VI_SKYSCRAPERS: SkyscraperSpec[] = [
   {
     id: 'vi-sky-heritage-front',
     name: 'HERITAGE PLACE GLASS HOUSE • VI',
-    x: 34,
+    x: 20,
     z: 6260,
     w: 19,
     d: 22,
@@ -134,7 +134,7 @@ const VI_SKYSCRAPERS: SkyscraperSpec[] = [
   {
     id: 'vi-sky-silverbird-back',
     name: 'VICTORIA ISLAND EXCHANGE TOWER',
-    x: 4,
+    x: -8,
     z: 6350,
     w: 22,
     d: 28,
@@ -149,7 +149,7 @@ const VI_SKYSCRAPERS: SkyscraperSpec[] = [
   {
     id: 'vi-sky-saka-tinubu',
     name: 'SAKA TINUBU DIAMOND TOWER • VI',
-    x: 33,
+    x: 20,
     z: 6352,
     w: 18,
     d: 20,
@@ -163,7 +163,7 @@ const VI_SKYSCRAPERS: SkyscraperSpec[] = [
   {
     id: 'vi-sky-adeola-west-back',
     name: 'ADEOLA ODEKU PINNACLE TOWER • VI',
-    x: 0,
+    x: -10,
     z: 6465,
     w: 24,
     d: 28,
@@ -178,7 +178,7 @@ const VI_SKYSCRAPERS: SkyscraperSpec[] = [
   {
     id: 'vi-sky-adeola-east-deep',
     name: 'EKO COURTYARD CORPORATE TOWERS • VI',
-    x: 162,
+    x: 178,
     z: 6470,
     w: 22,
     d: 28,
@@ -192,7 +192,7 @@ const VI_SKYSCRAPERS: SkyscraperSpec[] = [
   {
     id: 'vi-sky-kofo-abayomi',
     name: 'KOFO ABAYOMI SAPPHIRE TOWER • VI',
-    x: 2,
+    x: -10,
     z: 6585,
     w: 22,
     d: 26,
@@ -207,7 +207,7 @@ const VI_SKYSCRAPERS: SkyscraperSpec[] = [
   {
     id: 'vi-sky-lagoon-promenade',
     name: 'VICTORIA BAY GRAND RESIDENCES • VI',
-    x: 30,
+    x: 19,
     z: 6608,
     w: 20,
     d: 24,
@@ -222,7 +222,7 @@ const VI_SKYSCRAPERS: SkyscraperSpec[] = [
   {
     id: 'vi-sky-kuramo-east-deep',
     name: 'ADETOKUNBO ADEMOLA SKY TOWER • VI',
-    x: 162,
+    x: 178,
     z: 6580,
     w: 20,
     d: 24,
@@ -236,7 +236,7 @@ const VI_SKYSCRAPERS: SkyscraperSpec[] = [
   {
     id: 'vi-sky-azikiwe-atlantic',
     name: 'EKO ATLANTIC CITY GATEWAY • VI',
-    x: 0,
+    x: -10,
     z: 6725,
     w: 26,
     d: 32,
@@ -251,7 +251,7 @@ const VI_SKYSCRAPERS: SkyscraperSpec[] = [
   {
     id: 'vi-sky-bar-beach-front',
     name: 'OCEAN PARADE PENTHOUSE TOWER • VI',
-    x: 33,
+    x: 20,
     z: 6742,
     w: 18,
     d: 22,
@@ -265,7 +265,7 @@ const VI_SKYSCRAPERS: SkyscraperSpec[] = [
   {
     id: 'vi-sky-pearl-companion',
     name: 'EKO PEARL MARINA RESIDENCE • VI',
-    x: 4,
+    x: -8,
     z: 6855,
     w: 24,
     d: 28,
@@ -280,7 +280,7 @@ const VI_SKYSCRAPERS: SkyscraperSpec[] = [
   {
     id: 'vi-sky-bishop-oluwole',
     name: 'BISHOP OLUWOLE FINANCIAL PLAZA • VI',
-    x: 32,
+    x: 20,
     z: 6886,
     w: 18,
     d: 20,
@@ -294,7 +294,7 @@ const VI_SKYSCRAPERS: SkyscraperSpec[] = [
   {
     id: 'vi-sky-oniru-east-1',
     name: 'WATER CORPORATION HARBOUR TOWER • VI',
-    x: 150,
+    x: 158,
     z: 6952,
     w: 22,
     d: 26,
@@ -308,7 +308,7 @@ const VI_SKYSCRAPERS: SkyscraperSpec[] = [
   {
     id: 'vi-sky-oniru-east-deep',
     name: 'ONIRU WATERFRONT MEGATOWER • VI',
-    x: 168,
+    x: 182,
     z: 7020,
     w: 20,
     d: 26,
@@ -322,7 +322,7 @@ const VI_SKYSCRAPERS: SkyscraperSpec[] = [
   {
     id: 'vi-sky-kuramo-west-crown',
     name: 'KURAMO WATERS SKY TERRACE • VI',
-    x: 2,
+    x: -10,
     z: 7015,
     w: 22,
     d: 28,
@@ -337,7 +337,7 @@ const VI_SKYSCRAPERS: SkyscraperSpec[] = [
   {
     id: 'vi-sky-oriental-backdrop',
     name: 'LEKKI CHANNEL IMPERIAL TOWERS • VI',
-    x: 4,
+    x: -8,
     z: 7145,
     w: 24,
     d: 30,
@@ -352,7 +352,7 @@ const VI_SKYSCRAPERS: SkyscraperSpec[] = [
   {
     id: 'vi-sky-palms-front',
     name: 'FOUR POINTS ONIRU SKY TOWER • VI',
-    x: 33,
+    x: 20,
     z: 7184,
     w: 18,
     d: 22,
@@ -366,7 +366,7 @@ const VI_SKYSCRAPERS: SkyscraperSpec[] = [
   {
     id: 'vi-sky-oniru-south-east',
     name: 'ONIRU ROYAL CREST TOWER • VI',
-    x: 150,
+    x: 158,
     z: 7168,
     w: 20,
     d: 24,
@@ -380,7 +380,7 @@ const VI_SKYSCRAPERS: SkyscraperSpec[] = [
   {
     id: 'vi-sky-admiralty-gate',
     name: 'VICTORIA ISLAND GATEWAY SPIRE',
-    x: 6,
+    x: -4,
     z: 7285,
     w: 24,
     d: 28,
@@ -431,13 +431,13 @@ export function buildVictoriaIslandSkyline(opts: VictoriaIslandSkylineOptions): 
   );
   const beaconRedMat = new THREE.MeshBasicMaterial({ color: 0xef4444 });
 
-  // Continuous Western Waterfront Seawall Embankment supporting the West VI Skyline Promenade (x = -18..36, z = 5845..7320)
-  const westSkylineDeck = new THREE.Mesh(new THREE.BoxGeometry(54, 4.4, 1480), islandLandMat);
-  westSkylineDeck.position.set(9, -2.22, 6582);
+  // Continuous Western Waterfront Seawall Embankment supporting the West VI Skyline Promenade (x = -40..36, z = 5845..7320)
+  const westSkylineDeck = new THREE.Mesh(new THREE.BoxGeometry(76, 4.4, 1480), islandLandMat);
+  westSkylineDeck.position.set(-2, -2.22, 6582);
   const westSeawallCap = new THREE.Mesh(new THREE.BoxGeometry(1.4, 1.2, 1480), podiumStoneMat);
-  westSeawallCap.position.set(-17.4, -0.3, 6582);
+  westSeawallCap.position.set(-39.4, -0.3, 6582);
   const westPromenadeWalk = new THREE.Mesh(new THREE.BoxGeometry(4.5, 0.14, 1476), warmMarbleMat);
-  westPromenadeWalk.position.set(-14.2, 0.05, 6582);
+  westPromenadeWalk.position.set(-36.2, 0.05, 6582);
   skylineGroup.add(westSkylineDeck, westSeawallCap, westPromenadeWalk);
 
   const glassMatCache = new Map<number, THREE.MeshStandardMaterial>();

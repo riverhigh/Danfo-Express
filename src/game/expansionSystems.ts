@@ -124,10 +124,10 @@ export const LAGOS_9_GAS_STATIONS: GasStationSpot[] = [
   { id: 'gs-ml-oshodi', name: 'Mobil Express — Oshodi', region: 'MAINLAND', x: -28, z: 1920 },
   { id: 'gs-ml-yaba', name: 'Orando Service — Yaba', region: 'MAINLAND', x: 28, z: 3180 },
   { id: 'gs-ml-mushin', name: 'KonOil Hub — Mushin/Ikorodu', region: 'MAINLAND', x: -28, z: 4320 },
-  { id: 'gs-is-obalende', name: 'TerraEnergies — Obalende', region: 'ISLAND', x: 35, z: 6180 },
-  { id: 'gs-is-vi', name: 'NPMC Retail — Victoria Island', region: 'ISLAND', x: 141, z: 7240 },
-  { id: 'gs-is-lekki1', name: 'EkoOil Station — Lekki Phase 1', region: 'ISLAND', x: 35, z: 8360 },
-  { id: 'gs-is-ajah', name: 'Arnova — Ajah Expressway', region: 'ISLAND', x: 141, z: 10320 },
+  { id: 'gs-is-obalende', name: 'TerraEnergies — Obalende', region: 'ISLAND', x: 24, z: 6180 },
+  { id: 'gs-is-vi', name: 'NPMC Retail — Victoria Island', region: 'ISLAND', x: 152, z: 7240 },
+  { id: 'gs-is-lekki1', name: 'EkoOil Station — Lekki Phase 1', region: 'ISLAND', x: 24, z: 8360 },
+  { id: 'gs-is-ajah', name: 'Arnova — Ajah Expressway', region: 'ISLAND', x: 152, z: 10320 },
 ];
 
 // ── 6. 10 Shared ATM Spots across Lagos (5 Mainland, 5 Island) ──
