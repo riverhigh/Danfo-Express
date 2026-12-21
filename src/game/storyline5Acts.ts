@@ -168,7 +168,7 @@ export const STORY_QUEST_META: Record<StoryQuestStepId, StoryQuestMeta> = {
     step: 'SAFEHOUSE_DRIVE',
     stageLabel: 'MISSION 4/4 · PRE-SAFEHOUSE',
     title: '🏠 Drive to Mushin Safe House',
-    instruction: 'Follow the green sky-beam to your Face-Me-I-Slap-You room in Mushin (380m).',
+    instruction: 'Follow the GPS into Mushin Residential Street, step out of your Keke, and walk into Room 3.',
     isPreSafehouse: true,
     target: {
       id: 'tutorial-safehouse',
@@ -182,7 +182,7 @@ export const STORY_QUEST_META: Record<StoryQuestStepId, StoryQuestMeta> = {
     step: 'SAFEHOUSE_REST',
     stageLabel: 'ACT 1 · SAFE HOUSE',
     title: '🛏️ Rest Inside Your Room',
-    instruction: 'Sleep on your bed inside Room 3 to recover energy & get Tony’s Bank call.',
+    instruction: 'Sleep on your bed inside Room 3 to recover energy & receive Tony’s SMS about opening your bank account.',
     isPreSafehouse: false,
     target: {
       id: 'story-safehouse-rest',

@@ -33,6 +33,8 @@ import {
   saveBrtBillboards,
   getBusStopBillboards,
   saveBusStopBillboards,
+  getLampBannerBillboards,
+  saveLampBannerBillboards,
   resetAllBillboardsToDefault,
   storeSessionAdImage,
   resolveBillboardImageSrc,
@@ -51,7 +53,8 @@ type BillboardTab =
   | 'BRIDGE_WATER'
   | 'HIGHWAY'
   | 'BRT'
-  | 'BUS_STOP';
+  | 'BUS_STOP'
+  | 'LAMP_BANNER';
 
 interface BillboardAdminModalProps {
   isOpen: boolean;
@@ -117,6 +120,13 @@ const FRAME_SPEC_BY_TAB: Record<
     worldSize: '1.5m × 1.3m Shelter Panel',
     aspectRatioCss: '1024 / 880',
     note: 'Near-square backlit shelter posters at bus stops.',
+  },
+  LAMP_BANNER: {
+    recommendedPx: '512 × 1280 px',
+    aspectLabel: '2:5 Vertical Pole Banner',
+    worldSize: '1.1m × 2.6m Divider Lamp Pole',
+    aspectRatioCss: '2 / 5',
+    note: 'Vertical double-sided banners mounted on Mainland divider solar street lamps.',
   },
 };
 
@@ -187,6 +197,7 @@ export const BillboardAdminModal: React.FC<BillboardAdminModalProps> = ({
   const [highwayAds, setHighwayAds] = useState<BillboardAd[]>(() => getCustomBillboards(safeDay));
   const [brtAds, setBrtAds] = useState<BillboardAd[]>(() => getBrtBillboards(safeDay));
   const [busStopAds, setBusStopAds] = useState<BillboardAd[]>(() => getBusStopBillboards(safeDay));
+  const [lampBannerAds, setLampBannerAds] = useState<BillboardAd[]>(() => getLampBannerBillboards(safeDay));
   const [selectedIdx, setSelectedIdx] = useState<number>(0);
   const [statusMsg, setStatusMsg] = useState<string | null>(null);
   const [, setCacheVersion] = useState<number>(0);
@@ -202,6 +213,7 @@ export const BillboardAdminModal: React.FC<BillboardAdminModalProps> = ({
       setHighwayAds(getCustomBillboards(safeDay));
       setBrtAds(getBrtBillboards(safeDay));
       setBusStopAds(getBusStopBillboards(safeDay));
+      setLampBannerAds(getLampBannerBillboards(safeDay));
       setPreviewUseProxy(false);
     }
   }, [isOpen, safeDay]);
@@ -215,6 +227,7 @@ export const BillboardAdminModal: React.FC<BillboardAdminModalProps> = ({
       setHighwayAds(getCustomBillboards(safeDay));
       setBrtAds(getBrtBillboards(safeDay));
       setBusStopAds(getBusStopBillboards(safeDay));
+      setLampBannerAds(getLampBannerBillboards(safeDay));
     });
   }, [safeDay]);
 
@@ -231,7 +244,9 @@ export const BillboardAdminModal: React.FC<BillboardAdminModalProps> = ({
             ? brtAds
             : activeTab === 'BUS_STOP'
               ? busStopAds
-              : highwayAds;
+              : activeTab === 'LAMP_BANNER'
+                ? lampBannerAds
+                : highwayAds;
   const currentFrameSpec = FRAME_SPEC_BY_TAB[activeTab];
   const safeIdx = Math.min(selectedIdx, Math.max(0, activeList.length - 1));
   const currentAd = activeList[safeIdx] || null;
@@ -253,6 +268,8 @@ export const BillboardAdminModal: React.FC<BillboardAdminModalProps> = ({
       setBrtAds((prev) => updater(prev));
     } else if (activeTab === 'BUS_STOP') {
       setBusStopAds((prev) => updater(prev));
+    } else if (activeTab === 'LAMP_BANNER') {
+      setLampBannerAds((prev) => updater(prev));
     } else {
       setHighwayAds((prev) => updater(prev));
     }
@@ -374,7 +391,23 @@ export const BillboardAdminModal: React.FC<BillboardAdminModalProps> = ({
                     startDay: safeDay,
                     expiresDay: safeDay + AD_CAMPAIGN_DURATION_DAYS,
                   }
-                : {
+                : activeTab === 'LAMP_BANNER'
+                  ? {
+                      id: `lamp-banner-${Date.now()}`,
+                      slot: 'LAMP_BANNER',
+                      brandName: 'LAGOS STREET BANNER',
+                      tagline: 'Mainland Divider Solar Lamp Banner',
+                      bgColor: '#0f172a',
+                      textColor: '#ffffff',
+                      accentColor: '#facc15',
+                      distanceMarkerMeters: 0,
+                      showLights: true,
+                      isPlayerCampaign: true,
+                      durationDays: AD_CAMPAIGN_DURATION_DAYS,
+                      startDay: safeDay,
+                      expiresDay: safeDay + AD_CAMPAIGN_DURATION_DAYS,
+                    }
+                  : {
                     id: `hw-ad-${Date.now()}`,
                     slot: 'HIGHWAY',
                     brandName: 'LAGOS BRAND SPOTLIGHT',
@@ -447,20 +480,23 @@ export const BillboardAdminModal: React.FC<BillboardAdminModalProps> = ({
     const nHighway = norm(highwayAds);
     const nBrt = norm(brtAds);
     const nBusStop = norm(busStopAds);
+    const nLampBanner = norm(lampBannerAds);
     setMallAds(nMall);
     setTollAds(nToll);
     setBridgeWaterAds(nBridge);
     setHighwayAds(nHighway);
     setBrtAds(nBrt);
     setBusStopAds(nBusStop);
+    setLampBannerAds(nLampBanner);
     saveMallNetworkBillboards(nMall, safeDay);
     saveTollGateBillboards(nToll, safeDay);
     saveBridgeWaterBillboards(nBridge, safeDay);
     saveCustomBillboards(nHighway, safeDay);
     saveBrtBillboards(nBrt, safeDay);
     saveBusStopBillboards(nBusStop, safeDay);
+    saveLampBannerBillboards(nLampBanner, safeDay);
     const msg =
-      'Ads pushed live for 7 in-game days! Purple Maryland & All Malls, Toll Gate, 3MB Pillars, Highway, BRT & Bus Stops updated.';
+      'Ads pushed live for 7 in-game days! Malls, Toll Gate, 3MB Pillars, Highway, BRT, Bus Stops & Street Lamp Banners updated.';
     setStatusMsg(msg);
     onSavedNotice?.(msg);
   };
@@ -473,8 +509,9 @@ export const BillboardAdminModal: React.FC<BillboardAdminModalProps> = ({
     setHighwayAds(getCustomBillboards(safeDay));
     setBrtAds(getBrtBillboards(safeDay));
     setBusStopAds(getBusStopBillboards(safeDay));
+    setLampBannerAds(getLampBannerBillboards(safeDay));
     setSelectedIdx(0);
-    setStatusMsg('Reset Purple Maryland Malls, Toll Gate, 3MB Lagoon, Highway, BRT & Bus Stop ads to defaults.');
+    setStatusMsg('Reset all billboards and Street Lamp Banners to defaults.');
     onSavedNotice?.('Billboards reset to defaults.');
   };
 
@@ -519,7 +556,7 @@ export const BillboardAdminModal: React.FC<BillboardAdminModalProps> = ({
         </div>
 
         {/* Slot Tabs */}
-        <div className="grid grid-cols-2 sm:grid-cols-6 gap-1.5 shrink-0">
+        <div className="grid grid-cols-2 sm:grid-cols-7 gap-1.5 shrink-0">
           <button
             type="button"
             onClick={() => {
@@ -649,6 +686,28 @@ export const BillboardAdminModal: React.FC<BillboardAdminModalProps> = ({
             </div>
             <div className="text-[9px] font-mono text-stone-400 mt-0.5 truncate">
               Shelters ({busStopAds.length})
+            </div>
+          </button>
+
+          <button
+            type="button"
+            onClick={() => {
+              setActiveTab('LAMP_BANNER');
+              setSelectedIdx(0);
+              setStatusMsg(null);
+            }}
+            className={`px-2 py-2 rounded-2xl border text-left transition cursor-pointer ${
+              activeTab === 'LAMP_BANNER'
+                ? 'bg-amber-500/25 border-amber-400 text-white'
+                : 'bg-stone-950 border-stone-800 text-stone-400 hover:text-white'
+            }`}
+          >
+            <div className="text-[11px] font-black flex items-center gap-1">
+              <Lightbulb className="w-3.5 h-3.5 text-amber-300 shrink-0" />
+              <span className="truncate">Lamp Banners</span>
+            </div>
+            <div className="text-[9px] font-mono text-stone-400 mt-0.5 truncate">
+              Poles ({lampBannerAds.length})
             </div>
           </button>
         </div>
@@ -827,7 +886,9 @@ export const BillboardAdminModal: React.FC<BillboardAdminModalProps> = ({
                                 ? 'LAGOS BRT LIVE WRAP'
                                 : activeTab === 'BUS_STOP'
                                   ? 'BUS STOP SHELTER MUPI'
-                                  : 'HIGHWAY LED GANTRY'}
+                                  : activeTab === 'LAMP_BANNER'
+                                    ? 'STREET LAMP POLE BANNER'
+                                    : 'HIGHWAY LED GANTRY'}
                       </span>
                       <span className="px-1.5 py-0.5 rounded bg-black/60 text-[9px] font-mono text-stone-200">
                         {getAdRemainingDays(currentAd, safeDay)}/{AD_CAMPAIGN_DURATION_DAYS} DAYS

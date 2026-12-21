@@ -39,6 +39,7 @@ import {
   getBrtBillboards,
   getBusStopBillboards,
   getMallNetworkBillboards,
+  getLampBannerBillboards,
   getAllAdCarouselSlides,
   drawAdSlideOntoCanvas,
   subscribeBillboardCacheReady,
@@ -887,6 +888,16 @@ export class ThreeDrivingEngine {
   private sharedStreetArmGeo: THREE.BoxGeometry | null = null;
   private sharedStreetHeadGeo: THREE.BoxGeometry | null = null;
   private sharedStreetPoleMat: THREE.MeshStandardMaterial | null = null;
+  private sharedSolarPanelGeo: THREE.BoxGeometry | null = null;
+  private sharedSolarPanelMat: THREE.MeshStandardMaterial | null = null;
+  private lampBannerEntries: Array<{
+    canvas: HTMLCanvasElement;
+    ctx: CanvasRenderingContext2D;
+    tex: THREE.CanvasTexture;
+    slotIdx: number;
+  }> = [];
+  private mainlandDividerSpans: Array<{ zStart: number; zEnd: number }> = [];
+  private fireStationLightMeshes: THREE.Mesh[] = [];
   private nightRoadPoolMeshes: THREE.Object3D[] = [];
   private nightRoadLampBulbMats: THREE.MeshStandardMaterial[] = [];
   private staticStreetLampPositions: Array<{ x: number; y: number; z: number }> = [];
@@ -1866,6 +1877,8 @@ export class ThreeDrivingEngine {
     // 8. Overhead Highway Billboards (NairaWave, KwikPay, ChowRun, Custom Ads) & Maryland Corridor
     this.setupBillboards();
     this.setupMarylandCorridor();
+    this.setupMainlandMedianAndSolarLamps();
+    this.setupFireStations();
 
     // 9. Traffic, Hazards & Fearful Sidewalk Pedestrians
     this.setupTrafficAndHazards();
@@ -1980,36 +1993,6 @@ export class ThreeDrivingEngine {
    * rest flush on expressway asphalt, bus park concrete, jail yard, or gas station forecourt
    * without ever sinking underground or floating.
    */
-  private evalComputerVillageFlyover(x: number, z: number): { distSq: number; y: number } {
-    const samples = 64;
-    const evalPt = (t: number) => {
-      const mt = 1 - t;
-      return {
-        x: mt * mt * mt * -24 + 3 * mt * mt * t * -82 + 3 * mt * t * t * -22 + t * t * t * 56,
-        z: mt * mt * mt * 1156 + 3 * mt * mt * t * 1222 + 3 * mt * t * t * 1292 + t * t * t * 1235,
-        y: Math.sin(t * Math.PI) * 7.4,
-      };
-    };
-    let bestDistSq = 99999;
-    let bestY = -1;
-    let prev = evalPt(0);
-    for (let i = 1; i <= samples; i++) {
-      const cur = evalPt(i / samples);
-      const vx = cur.x - prev.x;
-      const vz = cur.z - prev.z;
-      const lenSq = vx * vx + vz * vz;
-      const proj = lenSq > 1e-6 ? Math.max(0, Math.min(1, ((x - prev.x) * vx + (z - prev.z) * vz) / lenSq)) : 0;
-      const cx = prev.x + proj * vx;
-      const cz = prev.z + proj * vz;
-      const dSq = (x - cx) * (x - cx) + (z - cz) * (z - cz);
-      if (dSq < bestDistSq) {
-        bestDistSq = dSq;
-        bestY = prev.y + proj * (cur.y - prev.y);
-      }
-      prev = cur;
-    }
-    return { distSq: bestDistSq, y: bestY };
-  }
   public getSurfaceHeightAt(x: number, z: number, currentY?: number): number {
     // 1. All 6 Lagos Motor Park Tarmac Yards (top Y = 0.06)
     for (const park of MOTOR_PARK_SPAWN_LOCATIONS) {
@@ -2075,16 +2058,7 @@ export class ThreeDrivingEngine {
       if (x >= 41.0 && Math.abs(z - NAHCO_EXPORT_TERMINAL.z) <= 19) return 0.04;
       return 0.025;
     }
-    // 4b3. Computer Village 5-Street Tech District, Street Approach & Smooth Flyover Bridge
-    if (z >= 1148 && z <= 1312 && x >= -82.0 && x <= 64.0) {
-      const { distSq, y: bestY } = this.evalComputerVillageFlyover(x, z);
-      if (distSq <= 49.0 && bestY >= 0) {
-        const curY = typeof currentY === 'number' && Number.isFinite(currentY) ? currentY : 0;
-        if (bestY <= 2.4 || curY >= bestY - 3.2) {
-          return bestY;
-        }
-      }
-    }
+    // 4b3. Computer Village 5-Street Tech District (ground level — swirling flyover bridge removed)
     if ((x >= -36.0 && x <= -12.0 && z >= 1146 && z <= 1170) || (x >= 44.0 && x <= 156.0 && z >= 1164 && z <= 1306)) {
       return 0.03;
     }
@@ -2649,13 +2623,6 @@ export class ThreeDrivingEngine {
         }
       }
       return this.getSurfaceHeightAt(x, z, this.driverWalkPos.y);
-    }
-    // 6b2. Computer Village Swirling Flyover Bridge (walkable end-to-end when climbing from either end)
-    if (z >= 1148 && z <= 1312 && x >= -82.0 && x <= 64.0) {
-      const { distSq, y: flyY } = this.evalComputerVillageFlyover(x, z);
-      if (distSq <= 49.0 && flyY > 0.06 && (flyY <= 2.4 || this.driverWalkPos.y >= flyY - 3.2)) {
-        return flyY;
-      }
     }
     // 6b3. Ikeja Elevated Train Station Skybridge (z=1123, y=8.45m) & Twin Full-Height Stairs (-34.2 & +25.8) + Upper Train Platform
     if (z >= 1119.5 && z <= 1127.0 && x >= -36.5 && x <= 30.2 && this.driverWalkPos.y >= 4.8) {
@@ -4255,6 +4222,17 @@ export class ThreeDrivingEngine {
                 : '💥 Careful! Stay off the expressway outer curb!';
             }
           }
+          // Mainland Central Raised Concrete Median Divider (with open U-turn & junction breaks)
+          if (
+            this.mainlandDividerSpans.some((s) => newZ >= s.zStart && newZ <= s.zEnd) &&
+            newX > -0.9 &&
+            newX < 0.9
+          ) {
+            newX = this.lastBusPosX <= 0 ? -0.9 : 0.9;
+            collided = true;
+            isHardHit = false;
+            collisionMsg = '🚧 Mainland Concrete Median Divider! Use the next U-turn break ahead!';
+          }
         }
 
         // Mainland Expressway Terminus Turnaround Barrier (z = 5375): Adeniji & CMS Marina are Island-only!
@@ -5570,6 +5548,16 @@ export class ThreeDrivingEngine {
         metalness: 0.78,
       });
     }
+    if (!this.sharedSolarPanelGeo) {
+      this.sharedSolarPanelGeo = new THREE.BoxGeometry(1.26, 0.06, 0.88);
+    }
+    if (!this.sharedSolarPanelMat) {
+      this.sharedSolarPanelMat = new THREE.MeshStandardMaterial({
+        color: 0x0b2545,
+        roughness: 0.2,
+        metalness: 0.78,
+      });
+    }
     if (this.nightRoadLampBulbMats.length === 0) {
       this.nightRoadLampBulbMats.push(
         new THREE.MeshStandardMaterial({
@@ -5612,7 +5600,10 @@ export class ThreeDrivingEngine {
     arm.position.set(localX + armDirX * 0.95, baseY + 10.12, localZ);
     const head = new THREE.Mesh(this.sharedStreetHeadGeo!, bulbMat);
     head.position.set(localX + armDirX * 1.75, baseY + 10.02, localZ);
-    parent.add(pole, arm, head);
+    const solarPanel = new THREE.Mesh(this.sharedSolarPanelGeo!, this.sharedSolarPanelMat!);
+    solarPanel.position.set(localX, baseY + 10.42, localZ);
+    solarPanel.rotation.x = 0.28;
+    parent.add(pole, arm, head, solarPanel);
 
     const poolVisible = isResidentialNeighborhood
       ? this.isNightMode && this.homePowerEquipState.powerOnline
@@ -7455,6 +7446,120 @@ export class ThreeDrivingEngine {
           openAngle: armDir > 0 ? 1.15 : -1.15,
           requiresIkoyiUnlock: d.id === 'res-ikoyi-close',
         });
+
+        // High-Security Gated Estate Upgrade for Expanded Ikoyi (Bourdillon Estate — Alhaji Bangote & VIP residences)
+        if (d.id === 'res-ikoyi-close') {
+          const wallMat = new THREE.MeshStandardMaterial({ color: 0xf1f5f9, roughness: 0.7 });
+          const wallTrimMat = new THREE.MeshStandardMaterial({ color: 0x064e3b, roughness: 0.55 });
+          const goldMat = new THREE.MeshStandardMaterial({ color: 0xd97706, roughness: 0.3, metalness: 0.65 });
+          const estateWallGroup = new THREE.Group();
+
+          // Grand Perimeter Security Walls flanking the expanded Ikoyi estate (z=6766..7016, x=150..286)
+          const wallSegments: Array<[number, number, number, number]> = [
+            [218, 6766, 136, 0.8], // North perimeter wall
+            [218, 7016, 136, 0.8], // South perimeter wall
+            [286, 6891, 0.8, 250], // East perimeter wall
+            [150, 6834, 0.8, 136], // West upper perimeter wall (stops north of feeder road)
+            [150, 6971, 0.8, 90],  // West lower perimeter wall (south of feeder road)
+          ];
+          wallSegments.forEach(([wx, wz, ww, wd]) => {
+            const wall = new THREE.Mesh(new THREE.BoxGeometry(ww, 3.8, wd), wallMat);
+            wall.position.set(wx, 1.9, wz);
+            const cap = new THREE.Mesh(new THREE.BoxGeometry(ww + 0.25, 0.32, wd + 0.25), wallTrimMat);
+            cap.position.set(wx, 3.92, wz);
+            const wire = new THREE.Mesh(new THREE.BoxGeometry(ww + 0.1, 0.45, wd + 0.1), goldMat);
+            wire.position.set(wx, 4.3, wz);
+            estateWallGroup.add(wall, cap, wire);
+          });
+
+          // Twin Security Guardhouses + Floodlight Arch at Main Ikoyi Entrance
+          const archSign = new THREE.Mesh(
+            new THREE.BoxGeometry(20.0, 1.8, 0.45),
+            new THREE.MeshStandardMaterial({
+              map: createSignboardTexture('🛡️ BOURDILLON ESTATE · IKOYI', 'STRICT VIP SECURITY · ALHAJI BANGOTE RESIDENCE ZONE', '#064e3b'),
+              roughness: 0.3,
+            })
+          );
+          archSign.position.set(171, 5.2, 6904);
+          estateWallGroup.add(archSign);
+
+          // Heavy Second Security Guardhouse on opposite side of gate
+          const extraBooth = new THREE.Mesh(new THREE.BoxGeometry(2.8, 2.9, 3.2), boothWallMat);
+          extraBooth.position.set(157.8, 1.45, 6904);
+          const extraRoof = new THREE.Mesh(new THREE.BoxGeometry(3.4, 0.35, 3.8), wallTrimMat);
+          extraRoof.position.set(157.8, 3.05, 6904);
+          estateWallGroup.add(extraBooth, extraRoof);
+
+          // Lots of Uniformed Security Guards stationed at the gate, feeder, mansion aprons & Billionaires Row!
+          const ikoyiGuardPosts: Array<{ x: number; z: number; rotY: number; shirt: number }> = [
+            { x: 162.5, z: 6902.5, rotY: 0, shirt: 0x064e3b },
+            { x: 165.0, z: 6905.5, rotY: 0.2, shirt: 0x1e3a8a },
+            { x: 176.8, z: 6905.5, rotY: -0.2, shirt: 0x1e3a8a },
+            { x: 179.5, z: 6902.0, rotY: Math.PI, shirt: 0x064e3b },
+            { x: 156.5, z: 6884.0, rotY: Math.PI / 2, shirt: 0x0f172a },
+            { x: 156.5, z: 6864.0, rotY: Math.PI / 2, shirt: 0x0f172a },
+            { x: 162.0, z: 6782.0, rotY: 0, shirt: 0x1e3a8a },
+            { x: 184.0, z: 6784.0, rotY: -Math.PI / 2, shirt: 0x064e3b },
+            { x: 214.0, z: 6786.0, rotY: 0, shirt: 0x1e3a8a },
+            { x: 214.0, z: 6846.0, rotY: 0, shirt: 0x0f172a },
+            { x: 242.0, z: 6835.0, rotY: -Math.PI / 2, shirt: 0x064e3b },
+            { x: 254.0, z: 6896.0, rotY: -Math.PI / 2, shirt: 0x1e3a8a },
+            { x: 244.0, z: 6954.0, rotY: -Math.PI / 2, shirt: 0x0f172a },
+            { x: 254.0, z: 6996.0, rotY: Math.PI, shirt: 0x064e3b },
+            { x: 186.0, z: 6994.0, rotY: 0, shirt: 0x1e3a8a },
+            { x: 132.0, z: 6908.0, rotY: -Math.PI / 2, shirt: 0x064e3b },
+          ];
+          ikoyiGuardPosts.forEach((gp, idx) => {
+            const gNpc = buildStylizedHuman({
+              topColor: gp.shirt,
+              accentColor: 0xfacc15,
+              pantsColor: 0x0f172a,
+              hairStyle: 'CAP',
+              hairColor: 0x0f172a,
+              skinColor: idx % 2 === 0 ? 0x4a2c18 : 0x5c3317,
+              scale: 1.0,
+              lightweight: true,
+            });
+            gNpc.position.set(gp.x, 0.03, gp.z);
+            gNpc.rotation.y = gp.rotY;
+            estateWallGroup.add(gNpc);
+          });
+
+          // Luxury Mansions lining the expanded Ikoyi avenues (behind perimeter walls)
+          const mansionPalette = [0xf8fafc, 0xfef3c7, 0xe2e8f0, 0xf5f5f4];
+          [
+            { x: 188, z: 6822, w: 18, h: 11.5, d: 22 },
+            { x: 240, z: 6808, w: 16, h: 12.8, d: 18 },
+            { x: 240, z: 6884, w: 16, h: 10.5, d: 20 },
+            { x: 192, z: 6952, w: 18, h: 11.2, d: 22 },
+            { x: 240, z: 6980, w: 16, h: 10.8, d: 18 },
+          ].forEach((m, mi) => {
+            const body = new THREE.Mesh(
+              new THREE.BoxGeometry(m.w, m.h, m.d),
+              new THREE.MeshStandardMaterial({ color: mansionPalette[mi % mansionPalette.length], roughness: 0.45 })
+            );
+            body.position.set(m.x, m.h * 0.5, m.z);
+            const roof = new THREE.Mesh(new THREE.BoxGeometry(m.w + 1.2, 0.9, m.d + 1.2), wallTrimMat);
+            roof.position.set(m.x, m.h + 0.45, m.z);
+            estateWallGroup.add(body, roof);
+          });
+
+          // Solar Estate Streetlamps inside the expanded Ikoyi estate
+          [
+            [172, 6840],
+            [172, 6800],
+            [215, 6820],
+            [215, 6915],
+            [215, 6965],
+            [268, 6830],
+            [268, 6915],
+            [268, 6980],
+          ].forEach(([lx, lz]) => {
+            this.addStreetLampFixture(estateWallGroup, lx, 0.03, lz, lx > 200 ? -1 : 1, lx, lz, false, { x: lx, y: 10.0, z: lz }, true);
+          });
+
+          group.add(estateWallGroup);
+        }
       }
 
       // 1d. Parked Neighborhood Cars along Residential Closes (safely parked outside driving lanes)
@@ -8659,8 +8764,21 @@ export class ThreeDrivingEngine {
     bulbsInst.computeBoundingSphere();
     tmb.add(polesInst, armsInst, bulbsInst);
 
-    // Instanced Night Road Light Pools under all Third Mainland Bridge twin-arm median streetlamps
     this.ensureSharedRoadLightingResources();
+    const bridgeSolarsInst = new THREE.InstancedMesh(this.sharedSolarPanelGeo!, this.sharedSolarPanelMat!, lampZs.length);
+    lampZs.forEach((lz, idx) => {
+      const deckY = lz <= 5500 ? 6.5 : this.getSurfaceHeightAt(88.0, lz);
+      dummy.rotation.set(0.28, 0, 0);
+      dummy.scale.set(1, 1, 1);
+      dummy.position.set(88.0, deckY + 11.18, lz);
+      dummy.updateMatrix();
+      bridgeSolarsInst.setMatrixAt(idx, dummy.matrix);
+    });
+    bridgeSolarsInst.instanceMatrix.needsUpdate = true;
+    bridgeSolarsInst.computeBoundingSphere();
+    tmb.add(bridgeSolarsInst);
+
+    // Instanced Night Road Light Pools under all Third Mainland Bridge twin-arm median streetlamps
     const bridgePoolInst = new THREE.InstancedMesh(
       this.roadLampPoolGeoWide!,
       this.roadLampPoolMat!,
@@ -9590,6 +9708,17 @@ export class ThreeDrivingEngine {
       inst.computeBoundingSphere();
       tmb.add(inst);
     });
+    const islSolarsInst = new THREE.InstancedMesh(this.sharedSolarPanelGeo!, this.sharedSolarPanelMat!, islLampZs.length);
+    islLampZs.forEach((lz, idx) => {
+      dummy.rotation.set(0.28, 0, 0);
+      dummy.scale.set(1, 1, 1);
+      dummy.position.set(88.0, 11.18, lz);
+      dummy.updateMatrix();
+      islSolarsInst.setMatrixAt(idx, dummy.matrix);
+    });
+    islSolarsInst.instanceMatrix.needsUpdate = true;
+    islSolarsInst.computeBoundingSphere();
+    tmb.add(islSolarsInst);
     islPoolsInst.visible = this.isNightMode;
     this.nightRoadPoolMeshes.push(islPoolsInst);
 
@@ -10768,6 +10897,17 @@ export class ThreeDrivingEngine {
       inst.computeBoundingSphere();
       tmb.add(inst);
     });
+    const seSolarsInst = new THREE.InstancedMesh(this.sharedSolarPanelGeo!, this.sharedSolarPanelMat!, seLampZs.length);
+    seLampZs.forEach((lz, idx) => {
+      dummy.rotation.set(0.28, 0, 0);
+      dummy.scale.set(1, 1, 1);
+      dummy.position.set(88.0, 11.18, lz);
+      dummy.updateMatrix();
+      seSolarsInst.setMatrixAt(idx, dummy.matrix);
+    });
+    seSolarsInst.instanceMatrix.needsUpdate = true;
+    seSolarsInst.computeBoundingSphere();
+    tmb.add(seSolarsInst);
     sePoolsInst.visible = this.isNightMode;
     this.nightRoadPoolMeshes.push(sePoolsInst);
 
@@ -11211,6 +11351,17 @@ export class ThreeDrivingEngine {
       inst.computeBoundingSphere();
       tmb.add(inst);
     });
+    const extraSolarsInst = new THREE.InstancedMesh(this.sharedSolarPanelGeo!, this.sharedSolarPanelMat!, islandExtraTwinLamps.length);
+    islandExtraTwinLamps.forEach((lp, idx) => {
+      dummy.rotation.set(0.28, 0, 0);
+      dummy.scale.set(1, 1, 1);
+      dummy.position.set(lp.x, lp.y + 11.18, lp.z);
+      dummy.updateMatrix();
+      extraSolarsInst.setMatrixAt(idx, dummy.matrix);
+    });
+    extraSolarsInst.instanceMatrix.needsUpdate = true;
+    extraSolarsInst.computeBoundingSphere();
+    tmb.add(extraSolarsInst);
     extraPoolsInst.visible = this.isNightMode;
     this.nightRoadPoolMeshes.push(extraPoolsInst);
 
@@ -11274,6 +11425,17 @@ export class ThreeDrivingEngine {
       inst.computeBoundingSphere();
       tmb.add(inst);
     });
+    const curbSolarsInst = new THREE.InstancedMesh(this.sharedSolarPanelGeo!, this.sharedSolarPanelMat!, outerCurbLamps.length);
+    outerCurbLamps.forEach((cl, idx) => {
+      dummy.rotation.set(0.28, 0, 0);
+      dummy.scale.set(1, 1, 1);
+      dummy.position.set(cl.x, cl.y + 10.42, cl.z);
+      dummy.updateMatrix();
+      curbSolarsInst.setMatrixAt(idx, dummy.matrix);
+    });
+    curbSolarsInst.instanceMatrix.needsUpdate = true;
+    curbSolarsInst.computeBoundingSphere();
+    tmb.add(curbSolarsInst);
     curbPoolsInst.visible = this.isNightMode;
     this.nightRoadPoolMeshes.push(curbPoolsInst);
 
@@ -12900,6 +13062,17 @@ export class ThreeDrivingEngine {
         inst.computeBoundingSphere();
         parentGroup.add(inst);
       });
+      const bSolarsInst = new THREE.InstancedMesh(this.sharedSolarPanelGeo!, this.sharedSolarPanelMat!, beachLampSpecs.length);
+      beachLampSpecs.forEach((bl, idx) => {
+        beachDummy.rotation.set(0.28, 0, 0);
+        beachDummy.scale.set(1, 1, 1);
+        beachDummy.position.set(bl.x, bl.y + 10.42, bl.z);
+        beachDummy.updateMatrix();
+        bSolarsInst.setMatrixAt(idx, beachDummy.matrix);
+      });
+      bSolarsInst.instanceMatrix.needsUpdate = true;
+      bSolarsInst.computeBoundingSphere();
+      parentGroup.add(bSolarsInst);
 
       if (wideSpecs.length > 0) {
         const bPoolsWide = new THREE.InstancedMesh(this.roadLampPoolGeoWide!, this.roadLampPoolMat!, wideSpecs.length);
@@ -19632,74 +19805,12 @@ export class ThreeDrivingEngine {
     });
     const stripeMat = new THREE.MeshBasicMaterial({ color: 0x38bdf8 });
 
-    // 0. Swirling Back-Loop Ikeja-Computer Village Flyover Bridge (starts behind Ikeja Train Station, goes back & up, swirls to front of 5-street Computer Village)
-    const bridgeDeckMat = new THREE.MeshStandardMaterial({ color: 0x334155, roughness: 0.8 });
-    const bridgePierMat = new THREE.MeshStandardMaterial({ color: 0x94a3b8, roughness: 0.75 });
-    // Street-like approach road connecting Mainland Service Lane (x=-13.4) to the Flyover On-Ramp (-24, 1156)
-    const approachRoad = new THREE.Mesh(new THREE.PlaneGeometry(28, 14.5), tarmacMat);
-    approachRoad.rotation.x = -Math.PI / 2;
-    approachRoad.position.set(-19 - plazaX, 0.024, 1156 - plazaZ);
-    group.add(approachRoad);
-    const approachLine = new THREE.Mesh(new THREE.PlaneGeometry(22, 0.22), new THREE.MeshBasicMaterial({ color: 0xfacc15 }));
-    approachLine.rotation.x = -Math.PI / 2;
-    approachLine.position.set(-19 - plazaX, 0.032, 1156 - plazaZ);
-    group.add(approachLine);
-    // Front Distributor Boulevard connecting Flyover Landing (56, 1235) to all 5 Computer Village streets
-    const cvFlyoverLandingBlvd = new THREE.Mesh(new THREE.PlaneGeometry(16, 132), tarmacMat);
-    cvFlyoverLandingBlvd.rotation.x = -Math.PI / 2;
-    cvFlyoverLandingBlvd.position.set(55 - plazaX, 0.025, 0);
-    group.add(cvFlyoverLandingBlvd);
-    const cvBez = (t: number) => {
-      const mt = 1 - t;
-      return {
-        x: mt * mt * mt * -24 + 3 * mt * mt * t * -82 + 3 * mt * t * t * -22 + t * t * t * 56,
-        z: mt * mt * mt * 1156 + 3 * mt * mt * t * 1222 + 3 * mt * t * t * 1292 + t * t * t * 1235,
-        y: Math.sin(t * Math.PI) * 7.4,
-      };
-    };
-    const segCount = 40;
-    for (let i = 0; i < segCount; i++) {
-      const p0 = cvBez(i / segCount);
-      const p1 = cvBez((i + 1) / segCount);
-      const midX = (p0.x + p1.x) * 0.5;
-      const midZ = (p0.z + p1.z) * 0.5;
-      const midY = (p0.y + p1.y) * 0.5;
-      const dx = p1.x - p0.x;
-      const dz = p1.z - p0.z;
-      const dy = p1.y - p0.y;
-      const horizLen = Math.hypot(dx, dz);
-      const segLen = Math.hypot(horizLen, dy);
-      const yaw = Math.atan2(-dz, dx);
-      const pitch = Math.atan2(dy, horizLen);
-      const segHolder = new THREE.Group();
-      segHolder.position.set(midX - plazaX, midY - 0.25, midZ - plazaZ);
-      segHolder.rotation.order = 'YXZ';
-      segHolder.rotation.y = yaw;
-      segHolder.rotation.z = pitch;
-      const segMesh = new THREE.Mesh(new THREE.BoxGeometry(segLen + 0.65, 0.55, 14.0), bridgeDeckMat);
-      segHolder.add(segMesh);
-      [-6.7, 6.7].forEach((pz) => {
-        const rail = new THREE.Mesh(new THREE.BoxGeometry(segLen + 0.65, 0.85, 0.4), bridgePierMat);
-        rail.position.set(0, 0.65, pz);
-        segHolder.add(rail);
-      });
-      group.add(segHolder);
-      if (i % 6 === 3 && midY > 1.2) {
-        const pier = new THREE.Mesh(new THREE.BoxGeometry(1.4, midY, 5.2), bridgePierMat);
-        pier.position.set(midX - plazaX, midY * 0.5 - 0.25, midZ - plazaZ);
-        pier.rotation.y = yaw;
-        group.add(pier);
-      }
-    }
-    const flyoverSign = new THREE.Mesh(
-      new THREE.BoxGeometry(0.45, 2.2, 9.2),
-      new THREE.MeshStandardMaterial({
-        map: createSignboardTexture('🌉 COMPUTER VILLAGE FLYOVER LOOP', 'BEHIND IKEJA STATION ➔ SWIRL TO OTIGBA ST', '#0f766e'),
-      })
-    );
-    flyoverSign.position.set(-24 - plazaX, 3.6, 1156 - plazaZ);
-    flyoverSign.rotation.y = -0.75;
-    group.add(flyoverSign);
+    // Computer Village swirling flyover bridge removed for clean ground navigation.
+    // Keep ground distributor road connecting the 5 Computer Village tech streets.
+    const cvGroundConnector = new THREE.Mesh(new THREE.PlaneGeometry(16, 132), tarmacMat);
+    cvGroundConnector.rotation.x = -Math.PI / 2;
+    cvGroundConnector.position.set(55 - plazaX, 0.025, 0);
+    group.add(cvGroundConnector);
 
     // 1. Paved Drive-In Car Park Apron (inland world x = 51.3..79.5, z = -32..32)
     const apron = new THREE.Mesh(new THREE.PlaneGeometry(28.2, 64), tarmacMat);
@@ -19812,7 +19923,7 @@ export class ThreeDrivingEngine {
             topColor: dealerColors[npcIdx % dealerColors.length],
             accentColor: st.color,
             pantsColor: npcIdx % 2 === 0 ? 0x0f172a : 0x1e293b,
-            hairStyle: npcIdx % 3 === 0 ? 'CAP' : npcIdx % 3 === 1 ? 'SHORT_FADE' : 'AFRO',
+            hairStyle: npcIdx % 3 === 0 ? 'CAP' : npcIdx % 3 === 1 ? 'SHORT_FADE' : 'AFRO_PUFF',
             hairColor: 0x0f172a,
             skinColor: npcIdx % 2 === 0 ? 0x452210 : 0x5c3317,
             hasTicketBooklet: npcIdx % 4 === 0,
@@ -20650,6 +20761,263 @@ export class ThreeDrivingEngine {
     this.refreshRoadsideAdDisplay(true);
     this.refreshBusStopAdDisplay(true);
     this.refreshMallNetworkDisplay(true);
+    this.refreshLampBannerTextures();
+  }
+
+  private refreshLampBannerTextures() {
+    if (this.lampBannerEntries.length === 0) return;
+    const ads = getLampBannerBillboards();
+    if (ads.length === 0) return;
+    this.lampBannerEntries.forEach((entry) => {
+      const ad = ads[entry.slotIdx % ads.length];
+      if (!ad) return;
+      drawAdSlideOntoCanvas(
+        entry.ctx,
+        ad,
+        entry.canvas.width,
+        entry.canvas.height,
+        'LAGOS STREET BANNER',
+        () => {
+          entry.tex.needsUpdate = true;
+        }
+      );
+      entry.tex.needsUpdate = true;
+    });
+  }
+
+  /**
+   * Mainland raised concrete median dividers along x = 0 with clean U-turn gaps,
+   * twin-arm solar street lamps mounted on the divider, and customizable vertical banners.
+   */
+  private setupMainlandMedianAndSolarLamps() {
+    this.ensureSharedRoadLightingResources();
+    const group = new THREE.Group();
+    const concreteMat = new THREE.MeshStandardMaterial({ color: 0x94a3b8, roughness: 0.82 });
+    const curbStripeMat = new THREE.MeshStandardMaterial({ color: 0xfacc15, roughness: 0.6 });
+    const darkPoleMat = this.sharedStreetPoleMat!;
+    const bulbMat = this.nightRoadLampBulbMats[0];
+    const bannerAds = getLampBannerBillboards();
+
+    // Open U-turn & major junction gaps (including Maryland tunnel 2720..3085)
+    const gapRanges: Array<[number, number]> = [
+      [402, 438], // Ikeja / Allen U-turn (420)
+      [538, 566], // Olowu Exit (552)
+      [672, 700], // Alausa Entry (686)
+      [878, 906], // Agidingbi Exit (892)
+      [1518, 1546], // Mushin Exit (1532)
+      [1642, 1678], // Airport / NAHCO U-turn (1660)
+      [1974, 2022], // Oworonshoki TMB entry (1994)
+      [2720, 3085], // Maryland tunnel & interchange
+      [3242, 3278], // Maryland / Anthony U-turn (3260)
+      [4502, 4538], // Surulere / Costain U-turn (4520)
+    ];
+    this.mainlandDividerSpans = [];
+    let cursor = 40;
+    const endZ = 5320;
+    gapRanges.forEach(([gs, ge]) => {
+      if (gs > cursor + 12) {
+        this.mainlandDividerSpans.push({ zStart: cursor, zEnd: gs });
+      }
+      cursor = Math.max(cursor, ge);
+    });
+    if (endZ > cursor + 12) {
+      this.mainlandDividerSpans.push({ zStart: cursor, zEnd: endZ });
+    }
+
+    // Build shared vertical banner texture canvases (1 per banner ad slot) for crisp live updates & low GPU memory
+    const bannerTexPool: THREE.CanvasTexture[] = [];
+    const poolCount = Math.max(1, Math.min(bannerAds.length || 3, 6));
+    for (let bi = 0; bi < poolCount; bi++) {
+      const canvas = document.createElement('canvas');
+      canvas.width = 256;
+      canvas.height = 512;
+      const ctx = canvas.getContext('2d');
+      const tex = new THREE.CanvasTexture(canvas);
+      tex.colorSpace = THREE.SRGBColorSpace;
+      if (ctx && bannerAds.length > 0) {
+        const ad = bannerAds[bi % bannerAds.length];
+        drawAdSlideOntoCanvas(ctx, ad, 256, 512, 'LAGOS STREET BANNER', () => {
+          tex.needsUpdate = true;
+        });
+        tex.needsUpdate = true;
+        this.lampBannerEntries.push({ canvas, ctx, tex, slotIdx: bi });
+      }
+      bannerTexPool.push(tex);
+    }
+    const bannerMats = bannerTexPool.map(
+      (tex) =>
+        new THREE.MeshStandardMaterial({
+          map: tex,
+          roughness: 0.45,
+          side: THREE.DoubleSide,
+          emissive: 0x1e293b,
+          emissiveIntensity: 0.22,
+        })
+    );
+    const bannerGeo = new THREE.PlaneGeometry(1.15, 2.55);
+    const armGeo = new THREE.BoxGeometry(5.2, 0.12, 0.16);
+    const headGeo = new THREE.BoxGeometry(0.75, 0.16, 0.36);
+
+    const lampPositions: number[] = [];
+    this.mainlandDividerSpans.forEach((span) => {
+      const segLen = span.zEnd - span.zStart;
+      const midZ = (span.zStart + span.zEnd) * 0.5;
+      const divider = new THREE.Mesh(new THREE.BoxGeometry(1.25, 0.85, segLen), concreteMat);
+      divider.position.set(0, 0.425, midZ);
+      const topRail = new THREE.Mesh(new THREE.BoxGeometry(1.32, 0.12, segLen), curbStripeMat);
+      topRail.position.set(0, 0.86, midZ);
+      group.add(divider, topRail);
+
+      // U-turn nose caps at each end
+      [span.zStart + 0.5, span.zEnd - 0.5].forEach((nz) => {
+        const nose = new THREE.Mesh(new THREE.CylinderGeometry(0.7, 0.82, 0.9, 10), curbStripeMat);
+        nose.position.set(0, 0.45, nz);
+        group.add(nose);
+      });
+
+      for (let lz = span.zStart + 24; lz <= span.zEnd - 24; lz += 54) {
+        lampPositions.push(lz);
+      }
+    });
+
+    if (lampPositions.length > 0) {
+      const dummy = new THREE.Object3D();
+      const polesInst = new THREE.InstancedMesh(this.sharedStreetPoleGeo!, darkPoleMat, lampPositions.length);
+      const armsInst = new THREE.InstancedMesh(armGeo, darkPoleMat, lampPositions.length);
+      const headsInst = new THREE.InstancedMesh(headGeo, bulbMat, lampPositions.length * 2);
+      const solarsInst = new THREE.InstancedMesh(this.sharedSolarPanelGeo!, this.sharedSolarPanelMat!, lampPositions.length);
+
+      lampPositions.forEach((lz, idx) => {
+        this.staticStreetLampPositions.push({ x: 0, y: 10.6, z: lz });
+        dummy.rotation.set(0, 0, 0);
+        dummy.scale.set(1, 1, 1);
+        dummy.position.set(0, 5.9, lz);
+        dummy.updateMatrix();
+        polesInst.setMatrixAt(idx, dummy.matrix);
+
+        dummy.position.set(0, 10.95, lz);
+        dummy.updateMatrix();
+        armsInst.setMatrixAt(idx, dummy.matrix);
+
+        dummy.position.set(-2.35, 10.82, lz);
+        dummy.updateMatrix();
+        headsInst.setMatrixAt(idx * 2, dummy.matrix);
+
+        dummy.position.set(2.35, 10.82, lz);
+        dummy.updateMatrix();
+        headsInst.setMatrixAt(idx * 2 + 1, dummy.matrix);
+
+        dummy.rotation.set(0.28, 0, 0);
+        dummy.position.set(0, 11.34, lz);
+        dummy.updateMatrix();
+        solarsInst.setMatrixAt(idx, dummy.matrix);
+
+        // Customizable double-sided vertical street-lamp banners mounted on opposite sides of the divider pole
+        const bMat = bannerMats[idx % bannerMats.length];
+        const bL = new THREE.Mesh(bannerGeo, bMat);
+        bL.position.set(-0.92, 6.2, lz);
+        const bR = new THREE.Mesh(bannerGeo, bMat);
+        bR.position.set(0.92, 6.2, lz);
+        group.add(bL, bR);
+      });
+
+      [polesInst, armsInst, headsInst, solarsInst].forEach((inst) => {
+        inst.instanceMatrix.needsUpdate = true;
+        inst.computeBoundingSphere();
+        group.add(inst);
+      });
+    }
+
+    this.scene.add(group);
+  }
+
+  /**
+   * Two full Lagos State Fire & Rescue Stations:
+   * 1) Mainland Ikeja / Alausa Command (East +X, z = 340m)
+   * 2) Island Lekki / Oniru Command (West -X, z = 7220m)
+   */
+  private createFireStationBuilding(title: string, subtitle: string, facingDirX: -1 | 1): THREE.Group {
+    const station = new THREE.Group();
+    const redMat = new THREE.MeshStandardMaterial({ color: 0xdc2626, roughness: 0.35, metalness: 0.2 });
+    const whiteMat = new THREE.MeshStandardMaterial({ color: 0xf8fafc, roughness: 0.5 });
+    const darkDoorMat = new THREE.MeshStandardMaterial({ color: 0x991b1b, roughness: 0.4, metalness: 0.45 });
+    const tarmacMat = new THREE.MeshStandardMaterial({ color: 0x1e293b, roughness: 0.85 });
+    const stripeMat = new THREE.MeshBasicMaterial({ color: 0xfacc15 });
+    const beaconMat = new THREE.MeshStandardMaterial({ color: 0xef4444, emissive: 0xef4444, emissiveIntensity: 2.0 });
+
+    // Paved emergency apron facing the expressway
+    const apron = new THREE.Mesh(new THREE.PlaneGeometry(24, 42), tarmacMat);
+    apron.rotation.x = -Math.PI / 2;
+    apron.position.set(facingDirX * 14, 0.025, 0);
+    station.add(apron);
+
+    [-10, 0, 10].forEach((bz) => {
+      const bayStripe = new THREE.Mesh(new THREE.PlaneGeometry(10, 0.25), stripeMat);
+      bayStripe.rotation.x = -Math.PI / 2;
+      bayStripe.position.set(facingDirX * 12, 0.036, bz);
+      station.add(bayStripe);
+    });
+
+    // Main Station House
+    const body = new THREE.Mesh(new THREE.BoxGeometry(16, 7.6, 34), whiteMat);
+    body.position.set(0, 3.8, 0);
+    const roofBand = new THREE.Mesh(new THREE.BoxGeometry(16.8, 1.4, 34.8), redMat);
+    roofBand.position.set(0, 7.7, 0);
+    station.add(body, roofBand);
+
+    // Three tall red emergency bay doors facing road
+    [-10, 0, 10].forEach((dz) => {
+      const door = new THREE.Mesh(new THREE.BoxGeometry(0.4, 5.2, 6.2), darkDoorMat);
+      door.position.set(facingDirX * 8.05, 2.6, dz);
+      station.add(door);
+    });
+
+    // Hose Drying Tower + Flashing Roof Beacon
+    const tower = new THREE.Mesh(new THREE.BoxGeometry(4.8, 14.2, 4.8), redMat);
+    tower.position.set(-facingDirX * 2.5, 7.1, -11.5);
+    const towerCap = new THREE.Mesh(new THREE.BoxGeometry(5.4, 0.6, 5.4), whiteMat);
+    towerCap.position.set(-facingDirX * 2.5, 14.4, -11.5);
+    const beacon = new THREE.Mesh(new THREE.SphereGeometry(0.6, 12, 12), beaconMat);
+    beacon.position.set(-facingDirX * 2.5, 15.2, -11.5);
+    station.add(tower, towerCap, beacon);
+    this.fireStationLightMeshes.push(beacon);
+
+    // Station Signboard
+    const signTex = createSignboardTexture(title, subtitle, '#991b1b');
+    const sign = new THREE.Mesh(
+      new THREE.BoxGeometry(0.45, 2.2, 24.0),
+      new THREE.MeshStandardMaterial({ map: signTex, roughness: 0.25 })
+    );
+    sign.position.set(facingDirX * 8.35, 6.4, 0);
+    station.add(sign);
+
+    // Parked Red Fire Truck on apron
+    const parkedTruck = this.createProceduralFireTruck();
+    parkedTruck.position.set(facingDirX * 15.5, 0.03, -2.0);
+    parkedTruck.rotation.y = facingDirX > 0 ? Math.PI / 2 : -Math.PI / 2;
+    station.add(parkedTruck);
+
+    return station;
+  }
+
+  private setupFireStations() {
+    // 1. Mainland Fire Station (East +X roadside, Ikeja / Alausa Command, z = 340m)
+    const mainlandStation = this.createFireStationBuilding(
+      '🚒 LAGOS STATE FIRE SERVICE · MAINLAND',
+      'IKEJA / ALAUSA COMMAND • 24/7 EMERGENCY RESCUE BAY',
+      -1
+    );
+    mainlandStation.position.set(44.0, 0, 340.0);
+    this.scene.add(mainlandStation);
+
+    // 2. Island Fire Station (West -X roadside, Lekki / Oniru Command, z = 7220m)
+    const islandStation = this.createFireStationBuilding(
+      '🚒 LAGOS STATE FIRE SERVICE · ISLAND',
+      'LEKKI / ONIRU / VI COMMAND • 24/7 EMERGENCY RESCUE BAY',
+      1
+    );
+    islandStation.position.set(34.0, 0, 7220.0);
+    this.scene.add(islandStation);
   }
 
   private refreshBrtAdCarousel(resetIndex: boolean = false) {
@@ -27532,6 +27900,176 @@ export class ThreeDrivingEngine {
     return tipper;
   }
 
+  // 10b. ORANGE LAWMA WASTE / DUMP COMPACTOR TRUCK
+  public createProceduralLawmaTruck(): THREE.Group {
+    const truck = new THREE.Group();
+    const orangeMat = new THREE.MeshStandardMaterial({ color: 0xf97316, roughness: 0.38, metalness: 0.25 });
+    const darkOrangeMat = new THREE.MeshStandardMaterial({ color: 0xea580c, roughness: 0.45, metalness: 0.2 });
+    const frameMat = new THREE.MeshStandardMaterial({ color: 0x18181b, roughness: 0.85 });
+    const chromeMat = new THREE.MeshStandardMaterial({ color: 0xd4d4d8, roughness: 0.2, metalness: 0.85 });
+    const tireMat = new THREE.MeshStandardMaterial({ color: 0x141417, roughness: 0.9 });
+    const glassMat = new THREE.MeshStandardMaterial({ color: 0x0f172a, roughness: 0.1, transparent: true, opacity: 0.8 });
+    const hlMat = new THREE.MeshBasicMaterial({ color: 0xfffbeb });
+    const tlMat = new THREE.MeshBasicMaterial({ color: 0xff1e1e });
+    const amberMat = new THREE.MeshBasicMaterial({ color: 0xfacc15 });
+
+    const tireR = 0.5;
+    const width = 2.52;
+
+    const chassis = new THREE.Mesh(new THREE.BoxGeometry(1.55, 0.38, 8.6), frameMat);
+    chassis.position.set(0, tireR + 0.2, 0);
+    const cab = new THREE.Mesh(new THREE.BoxGeometry(width - 0.1, 2.25, 2.25), orangeMat);
+    cab.position.set(0, tireR + 1.48, 3.1);
+    const ws = new THREE.Mesh(new THREE.BoxGeometry(width * 0.84, 0.86, 0.06), glassMat);
+    ws.position.set(0, tireR + 1.9, 4.24);
+    const bumper = new THREE.Mesh(new THREE.BoxGeometry(width + 0.06, 0.34, 0.24), frameMat);
+    bumper.position.set(0, tireR + 0.28, 4.26);
+    truck.add(chassis, cab, ws, bumper);
+
+    // Compactor / Dump Waste Body in bold LAWMA orange
+    const body = new THREE.Mesh(new THREE.BoxGeometry(width, 2.45, 5.75), darkOrangeMat);
+    body.position.set(0, tireR + 1.62, -1.15);
+    const hopper = new THREE.Mesh(new THREE.BoxGeometry(width * 0.94, 1.5, 0.95), orangeMat);
+    hopper.position.set(0, tireR + 1.22, -4.3);
+    truck.add(body, hopper);
+
+    const signTex = createSignboardTexture('LAWMA WASTE TRUCK', 'KEEP LAGOS CLEAN • ORANGE COMPACTOR', '#c2410c');
+    [-width / 2 - 0.03, width / 2 + 0.03].forEach((sx) => {
+      const panel = new THREE.Mesh(
+        new THREE.BoxGeometry(0.05, 1.0, 4.8),
+        new THREE.MeshStandardMaterial({ map: signTex, roughness: 0.35 })
+      );
+      panel.position.set(sx, tireR + 1.72, -1.1);
+      truck.add(panel);
+    });
+
+    const beacon = new THREE.Mesh(new THREE.BoxGeometry(0.95, 0.22, 0.26), amberMat);
+    beacon.position.set(0, tireR + 2.72, 3.2);
+    truck.add(beacon);
+
+    const wheelGeo = new THREE.CylinderGeometry(tireR, tireR, 0.36, 16);
+    wheelGeo.rotateZ(Math.PI / 2);
+    const hubGeo = new THREE.CylinderGeometry(tireR * 0.44, tireR * 0.44, 0.38, 12);
+    hubGeo.rotateZ(Math.PI / 2);
+    const wheels: THREE.Object3D[] = [];
+    [3.0, -1.35, -2.75].forEach((wz) => {
+      [-width / 2 + 0.02, width / 2 - 0.02].forEach((wx) => {
+        const w = new THREE.Mesh(wheelGeo, tireMat);
+        w.position.set(wx, tireR, wz);
+        w.add(new THREE.Mesh(hubGeo, chromeMat));
+        truck.add(w);
+        wheels.push(w);
+      });
+    });
+    truck.userData.wheels = wheels;
+    truck.userData.wheelRadius = tireR;
+
+    [-0.9, 0.9].forEach((lx) => {
+      const hl = new THREE.Mesh(new THREE.BoxGeometry(0.28, 0.16, 0.06), hlMat);
+      hl.position.set(lx, tireR + 0.62, 4.26);
+      const tl = new THREE.Mesh(new THREE.BoxGeometry(0.26, 0.2, 0.06), tlMat);
+      tl.position.set(lx, tireR + 0.62, -4.78);
+      truck.add(hl, tl);
+    });
+    return truck;
+  }
+
+  // 10c. RED LAGOS STATE FIRE SERVICE PUMPER TRUCK
+  public createProceduralFireTruck(): THREE.Group {
+    const truck = new THREE.Group();
+    const redMat = new THREE.MeshStandardMaterial({ color: 0xdc2626, roughness: 0.28, metalness: 0.35 });
+    const whiteMat = new THREE.MeshStandardMaterial({ color: 0xf8fafc, roughness: 0.35 });
+    const chromeMat = new THREE.MeshStandardMaterial({ color: 0xe2e8f0, roughness: 0.16, metalness: 0.92 });
+    const frameMat = new THREE.MeshStandardMaterial({ color: 0x18181b, roughness: 0.85 });
+    const tireMat = new THREE.MeshStandardMaterial({ color: 0x141417, roughness: 0.88 });
+    const glassMat = new THREE.MeshStandardMaterial({ color: 0x0f172a, roughness: 0.08, transparent: true, opacity: 0.8 });
+    const hlMat = new THREE.MeshBasicMaterial({ color: 0xfffbeb });
+    const tlMat = new THREE.MeshBasicMaterial({ color: 0xff1e1e });
+    const blueLightMat = new THREE.MeshBasicMaterial({ color: 0x3b82f6 });
+    const redLightMat = new THREE.MeshBasicMaterial({ color: 0xef4444 });
+
+    const tireR = 0.5;
+    const width = 2.54;
+
+    const chassis = new THREE.Mesh(new THREE.BoxGeometry(1.6, 0.38, 9.2), frameMat);
+    chassis.position.set(0, tireR + 0.2, 0);
+    const cab = new THREE.Mesh(new THREE.BoxGeometry(width - 0.08, 2.32, 2.9), redMat);
+    cab.position.set(0, tireR + 1.5, 3.05);
+    const cabStripe = new THREE.Mesh(new THREE.BoxGeometry(width, 0.26, 2.96), whiteMat);
+    cabStripe.position.set(0, tireR + 1.15, 3.05);
+    const ws = new THREE.Mesh(new THREE.BoxGeometry(width * 0.86, 0.86, 0.06), glassMat);
+    ws.position.set(0, tireR + 1.92, 4.52);
+    const bumper = new THREE.Mesh(new THREE.BoxGeometry(width + 0.14, 0.38, 0.34), chromeMat);
+    bumper.position.set(0, tireR + 0.3, 4.6);
+    truck.add(chassis, cab, cabStripe, ws, bumper);
+
+    // Pumper Equipment Body + Chrome Roller Shutters
+    const body = new THREE.Mesh(new THREE.BoxGeometry(width, 2.28, 5.9), redMat);
+    body.position.set(0, tireR + 1.52, -1.45);
+    const bodyStripe = new THREE.Mesh(new THREE.BoxGeometry(width + 0.04, 0.28, 5.92), whiteMat);
+    bodyStripe.position.set(0, tireR + 1.15, -1.45);
+    truck.add(body, bodyStripe);
+
+    [-3.1, -1.4, 0.3].forEach((sz) => {
+      [-width / 2 - 0.02, width / 2 + 0.02].forEach((sx) => {
+        const shutter = new THREE.Mesh(new THREE.BoxGeometry(0.05, 1.35, 1.2), chromeMat);
+        shutter.position.set(sx, tireR + 1.55, sz);
+        truck.add(shutter);
+      });
+    });
+
+    // Roof Extension Ladder + Water Monitor Cannon
+    const ladder = new THREE.Mesh(new THREE.BoxGeometry(0.75, 0.22, 6.8), chromeMat);
+    ladder.position.set(0.35, tireR + 2.78, -1.2);
+    const cannon = new THREE.Mesh(new THREE.CylinderGeometry(0.14, 0.2, 0.72, 10), chromeMat);
+    cannon.rotation.x = Math.PI / 3;
+    cannon.position.set(-0.55, tireR + 2.95, 0.5);
+    truck.add(ladder, cannon);
+
+    const signTex = createSignboardTexture('LAGOS FIRE SERVICE', 'EMERGENCY 112 / 767 • RESCUE PUMPER', '#991b1b');
+    [-width / 2 - 0.04, width / 2 + 0.04].forEach((sx) => {
+      const panel = new THREE.Mesh(
+        new THREE.BoxGeometry(0.04, 0.62, 4.6),
+        new THREE.MeshStandardMaterial({ map: signTex, roughness: 0.3 })
+      );
+      panel.position.set(sx, tireR + 2.22, -1.45);
+      truck.add(panel);
+    });
+
+    // Red/Blue Emergency Lightbar on Cab Roof
+    const barRed = new THREE.Mesh(new THREE.BoxGeometry(0.7, 0.22, 0.3), redLightMat);
+    barRed.position.set(-0.48, tireR + 2.78, 3.6);
+    const barBlue = new THREE.Mesh(new THREE.BoxGeometry(0.7, 0.22, 0.3), blueLightMat);
+    barBlue.position.set(0.48, tireR + 2.78, 3.6);
+    truck.add(barRed, barBlue);
+
+    const wheelGeo = new THREE.CylinderGeometry(tireR, tireR, 0.36, 16);
+    wheelGeo.rotateZ(Math.PI / 2);
+    const hubGeo = new THREE.CylinderGeometry(tireR * 0.44, tireR * 0.44, 0.38, 12);
+    hubGeo.rotateZ(Math.PI / 2);
+    const wheels: THREE.Object3D[] = [];
+    [3.0, -1.55, -3.05].forEach((wz) => {
+      [-width / 2 + 0.02, width / 2 - 0.02].forEach((wx) => {
+        const w = new THREE.Mesh(wheelGeo, tireMat);
+        w.position.set(wx, tireR, wz);
+        w.add(new THREE.Mesh(hubGeo, chromeMat));
+        truck.add(w);
+        wheels.push(w);
+      });
+    });
+    truck.userData.wheels = wheels;
+    truck.userData.wheelRadius = tireR;
+
+    [-0.92, 0.92].forEach((lx) => {
+      const hl = new THREE.Mesh(new THREE.BoxGeometry(0.3, 0.18, 0.06), hlMat);
+      hl.position.set(lx, tireR + 0.65, 4.58);
+      const tl = new THREE.Mesh(new THREE.BoxGeometry(0.28, 0.2, 0.06), tlMat);
+      tl.position.set(lx, tireR + 0.65, -4.42);
+      truck.add(hl, tl);
+    });
+    return truck;
+  }
+
   /**
    * SETUP DIVERSE LAGOS HIGHWAY TRAFFIC FLEET (24+ WELL-SPACED VEHICLES + HEAVY TRUCKS)
    * Every vehicle has accurate physical half-width (halfW) and half-length (halfL)
@@ -27542,6 +28080,10 @@ export class ThreeDrivingEngine {
       case 'TRAILER_18_WHEELER':
       case 'TANKER_TRUCK':
         return { halfW: 1.38, halfL: 7.45 };
+      case 'LAWMA_TRUCK':
+        return { halfW: 1.34, halfL: 4.55 };
+      case 'FIRE_TRUCK':
+        return { halfW: 1.35, halfL: 4.65 };
       case 'SAND_TIPPER':
         return { halfW: 1.32, halfL: 4.15 };
       case 'MILUX_PICKUP':
@@ -28007,7 +28549,7 @@ export class ThreeDrivingEngine {
     ];
     const pickRand = <T,>(arr: T[]): T => arr[Math.floor(Math.random() * arr.length)];
     const randomTruckFleet: Array<{
-      type: 'TRAILER_18_WHEELER' | 'TANKER_TRUCK' | 'SAND_TIPPER';
+      type: 'TRAILER_18_WHEELER' | 'TANKER_TRUCK' | 'SAND_TIPPER' | 'LAWMA_TRUCK' | 'FIRE_TRUCK';
       lane: number;
       z: number;
       speed: number;
@@ -28209,6 +28751,84 @@ export class ThreeDrivingEngine {
         color: pickRand(truckColors),
         isIslandTraffic: true,
       },
+      // Orange LAWMA Waste Dump Trucks across Mainland & Island
+      {
+        type: 'LAWMA_TRUCK',
+        lane: -15.5,
+        z: 560,
+        speed: 9.5,
+        dir: 1,
+        name: 'LAWMA Compactor Truck (Mainland)',
+        color: 0xf97316,
+      },
+      {
+        type: 'LAWMA_TRUCK',
+        lane: 15.5,
+        z: 1480,
+        speed: 9.2,
+        dir: -1,
+        name: 'LAWMA Waste Truck (Ikeja)',
+        color: 0xf97316,
+      },
+      {
+        type: 'LAWMA_TRUCK',
+        lane: 77.2,
+        z: 6780,
+        speed: 10.6,
+        dir: 1,
+        name: 'LAWMA Compactor (VI / Ikoyi)',
+        color: 0xf97316,
+        isIslandTraffic: true,
+      },
+      {
+        type: 'LAWMA_TRUCK',
+        lane: 99.0,
+        z: 8140,
+        speed: 10.8,
+        dir: -1,
+        name: 'LAWMA Waste Truck (Lekki)',
+        color: 0xf97316,
+        isIslandTraffic: true,
+      },
+      // Red Lagos State Fire Service Trucks patrolling Mainland & Island
+      {
+        type: 'FIRE_TRUCK',
+        lane: -5.9,
+        z: 440,
+        speed: 14.5,
+        dir: 1,
+        name: 'Lagos State Fire Truck (Mainland)',
+        color: 0xdc2626,
+      },
+      {
+        type: 'FIRE_TRUCK',
+        lane: 9.1,
+        z: 1760,
+        speed: 14.2,
+        dir: -1,
+        name: 'Ikeja Fire Response Pumper',
+        color: 0xdc2626,
+      },
+      {
+        type: 'FIRE_TRUCK',
+        lane: 81.2,
+        z: 7160,
+        speed: 15.2,
+        dir: 1,
+        name: 'Lagos State Fire Truck (Island)',
+        color: 0xdc2626,
+        isIslandTraffic: true,
+      },
+      {
+        type: 'FIRE_TRUCK',
+        lane: 95.0,
+        z: 8420,
+        speed: 15.0,
+        dir: -1,
+        name: 'Lekki Fire Response Pumper',
+        color: 0xdc2626,
+        isIslandTraffic: true,
+      },
     ];
     randomTruckFleet.forEach((tv) => {
       trafficFleetConfig.push(tv);
@@ -28309,6 +28929,12 @@ export class ThreeDrivingEngine {
       } else if (veh.type === 'SAND_TIPPER') {
         modelMesh = this.createProceduralSandTipper(veh.color || 0x0369a1);
         this.attachNightHeadlights(trafficGroup, dims.halfL, 1.05, dims.halfW, false);
+      } else if (veh.type === 'LAWMA_TRUCK') {
+        modelMesh = this.createProceduralLawmaTruck();
+        this.attachNightHeadlights(trafficGroup, dims.halfL, 1.05, dims.halfW, false);
+      } else if (veh.type === 'FIRE_TRUCK') {
+        modelMesh = this.createProceduralFireTruck();
+        this.attachNightHeadlights(trafficGroup, dims.halfL, 1.08, dims.halfW, false);
       } else if (veh.type === 'KEKE') {
         modelMesh = this.createProceduralKeke(veh.slogan);
         this.attachNightHeadlights(trafficGroup, dims.halfL, 1.02, dims.halfW, true);
@@ -40232,6 +40858,11 @@ export class ThreeDrivingEngine {
     this.sharedStreetArmGeo = null;
     this.sharedStreetHeadGeo = null;
     this.sharedStreetPoleMat = null;
+    this.sharedSolarPanelGeo = null;
+    this.sharedSolarPanelMat = null;
+    this.lampBannerEntries = [];
+    this.mainlandDividerSpans = [];
+    this.fireStationLightMeshes = [];
     this.skyDomeMesh = null;
     this.skyDomeMat = null;
     this.sunGroup = null;

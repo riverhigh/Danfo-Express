@@ -198,26 +198,58 @@ export function buildStylizedHuman(opts: StylizedHumanOptions = {}): THREE.Group
   pelvisMesh.position.set(0, isRobe ? -0.26 : -0.26, 0);
   torsoGroup.add(pelvisMesh);
   if (isWoman) {
-    const bustGeo = cachedGeo('female_bust_curve', () => {
-      const g = new THREE.SphereGeometry(0.068, 10, 8);
-      g.scale(1.05, 0.92, 0.88);
-      return g;
-    });
-    [-0.056, 0.056].forEach((bx) => {
-      const b = new THREE.Mesh(bustGeo, topMat);
-      b.position.set(bx, 0.08, 0.082);
-      torsoGroup.add(b);
-    });
-    const hipGeo = cachedGeo('female_hip_curve', () => {
-      const g = new THREE.SphereGeometry(0.095, 10, 8);
-      g.scale(1.22, 0.95, 1.15);
-      return g;
-    });
-    [-0.052, 0.052].forEach((hx) => {
-      const h = new THREE.Mesh(hipGeo, isRobe ? topMat : pantsMat);
-      h.position.set(hx, -0.25, -0.045);
-      torsoGroup.add(h);
-    });
+    // Replace boxy male-style cylinders with one smooth, cohesive hourglass torso silhouette
+    torsoGroup.remove(chestMesh, shirtHem, pelvisMesh);
+    const femaleTorsoMesh = new THREE.Mesh(
+      cachedGeo(`female_torso_lathe_${seg}_${isRobe ? 'robe' : 'std'}`, () => {
+        const pts: THREE.Vector2[] = [
+          new THREE.Vector2(0.01, -0.34),
+          new THREE.Vector2(isRobe ? 0.195 : 0.142, -0.34),
+          new THREE.Vector2(isRobe ? 0.175 : 0.15, -0.26),
+          new THREE.Vector2(0.142, -0.18),
+          new THREE.Vector2(0.114, -0.07),
+          new THREE.Vector2(0.122, 0.02),
+          new THREE.Vector2(0.136, 0.10),
+          new THREE.Vector2(0.138, 0.18),
+          new THREE.Vector2(0.126, 0.235),
+          new THREE.Vector2(0.055, 0.25),
+        ];
+        const g = new THREE.LatheGeometry(pts, Math.max(12, seg));
+        g.scale(1.06, 1.0, 0.72);
+        return g;
+      }),
+      topMat
+    );
+    torsoGroup.add(femaleTorsoMesh);
+
+    const femalePelvisMesh = new THREE.Mesh(
+      cachedGeo(`female_pelvis_lathe_${seg}_${isRobe ? 'robe' : 'std'}`, () => {
+        const pts: THREE.Vector2[] = [
+          new THREE.Vector2(0.01, -0.36),
+          new THREE.Vector2(isRobe ? 0.21 : 0.138, -0.36),
+          new THREE.Vector2(isRobe ? 0.19 : 0.152, -0.27),
+          new THREE.Vector2(0.145, -0.19),
+          new THREE.Vector2(0.118, -0.155),
+        ];
+        const g = new THREE.LatheGeometry(pts, Math.max(12, seg));
+        g.scale(1.07, 1.0, 0.75);
+        return g;
+      }),
+      isBlazer || isRobe ? topMat : pantsMat
+    );
+    torsoGroup.add(femalePelvisMesh);
+
+    // Subtle integrated upper-chest shaping so the blouse reads naturally from side angles
+    const bustBlend = new THREE.Mesh(
+      cachedGeo(`female_bust_blend_${seg}`, () => {
+        const g = new THREE.SphereGeometry(0.092, Math.max(10, seg), 8);
+        g.scale(1.18, 0.68, 0.62);
+        return g;
+      }),
+      topMat
+    );
+    bustBlend.position.set(0, 0.095, 0.056);
+    torsoGroup.add(bustBlend);
   }
 
   // Shirt V-neck / blazer lapel / accent stripe / tie / gold chain

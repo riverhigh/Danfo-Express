@@ -7587,7 +7587,13 @@ export default function App() {
         walletNaira: gameStateRef.current.walletNaira,
         streetCred: gameStateRef.current.streetCred,
         needsEndOfDayDeposit: false,
+        ...((saveData.storyQuestStep || 'SIM_UMBRELLA') === 'SAFEHOUSE_DRIVE'
+          ? { storyQuestStep: 'SAFEHOUSE_REST' }
+          : {}),
       });
+      if ((saveData.storyQuestStep || 'SIM_UMBRELLA') === 'SAFEHOUSE_DRIVE') {
+        addFeedMessage('🏠 Welcome to your Mushin Room 3! Tap your bed to rest and recover energy.');
+      }
       setVisitedHouseTierIndex(typeof visitedTierIndex === 'number' ? visitedTierIndex : null);
       setIsBankModalOpen(false);
       setIsHome2DOpen(true);
@@ -20441,8 +20447,23 @@ export default function App() {
           storyQuestStep={saveData.storyQuestStep || 'SIM_UMBRELLA'}
           onCompleteStorySafehouseRest={() => {
             if ((saveData.storyQuestStep || 'SIM_UMBRELLA') === 'SAFEHOUSE_REST') {
-              updateSave({ storyQuestStep: 'TONY_BANK' });
-              addFeedMessage('📞 TONY CALLED: Drive to Eko Crest Bank (950m) & walk inside the Banking Hall to pick 1 of 4 starter banks!');
+              const curDay = saveData.dayNumber || gameState.dayNumber || 1;
+              const tonySms: PhoneMessage = {
+                id: `tony-bank-sms-${Date.now()}`,
+                sender: 'Tony (Bank Plug)',
+                avatar: '🏦',
+                preview: 'Walk into Eko Crest Bank (950m) to register your account!',
+                fullText: 'My guy, good rest! Go to Eko Crest Bank (950m), step out of your Keke, and walk inside the Banking Hall to register your starter account. Each bank has different perks — pick wisely!',
+                timestamp: gameState.shiftClockDisplay || 'Just now',
+                unread: true,
+                createdDay: curDay,
+                expiresDay: curDay + 14,
+              };
+              updateSave({
+                storyQuestStep: 'TONY_BANK',
+                dynamicPhoneMessages: [tonySms, ...(saveData.dynamicPhoneMessages || [])],
+              });
+              addFeedMessage('💬 SMS FROM TONY: Check your Messages! Walk inside Eko Crest Bank (950m) to register your account.');
             }
           }}
           {...homeEcosystemProps}
@@ -20893,6 +20914,33 @@ export default function App() {
               bankBalanceNaira={bankBalanceNaira}
               playerName={saveData.playerName || 'Captain'}
               onUpdateBalances={handleUpdateWalletAndBank}
+              primaryBankId={saveData.primaryBankId || ''}
+              openedBankIds={saveData.openedBankIds || []}
+              onOpenOrSwitchBank={(bankName, openFeeNaira) => {
+                const alreadyOpened = (saveData.openedBankIds || []).includes(bankName) || saveData.primaryBankId === bankName;
+                if (!alreadyOpened && openFeeNaira > 0) {
+                  if (bankBalanceNaira < openFeeNaira && walletNaira < openFeeNaira) {
+                    addFeedMessage(`❌ Need ₦${openFeeNaira.toLocaleString()} to open ${bankName} account.`);
+                    return;
+                  }
+                  const nextW = walletNaira >= openFeeNaira ? walletNaira - openFeeNaira : walletNaira;
+                  const nextB = walletNaira >= openFeeNaira ? bankBalanceNaira : Math.max(0, bankBalanceNaira - openFeeNaira);
+                  updateSave({
+                    walletNaira: nextW,
+                    bankBalanceNaira: nextB,
+                    primaryBankId: bankName,
+                    openedBankIds: Array.from(new Set([...(saveData.openedBankIds || []), bankName])),
+                  });
+                  setGameState((prev) => ({ ...prev, walletNaira: nextW, bankBalanceNaira: nextB }));
+                  addFeedMessage(`🏦 Opened ${bankName} account (₦${openFeeNaira.toLocaleString()} fee) and switched active bank!`);
+                } else {
+                  updateSave({
+                    primaryBankId: bankName,
+                    openedBankIds: Array.from(new Set([...(saveData.openedBankIds || []), bankName])),
+                  });
+                  addFeedMessage(`🏦 Active bank set to ${bankName}.`);
+                }
+              }}
             />
           </Suspense>
           </ErrorBoundary>
@@ -22637,13 +22685,33 @@ export default function App() {
                 return { ok: true, msg: '⛽ Tank refilled! Now follow the green sky-beam to your Mushin Safehouse (380m)!' };
               }
               if (actionId === 'COMPLETE_SAFEHOUSE_REST') {
-                updateSave({ storyQuestStep: 'TONY_BANK' });
-                return { ok: true, msg: '🏠 Rested! Tony called — drive to Eko Crest Bank (950m) & pick 1 of 4 starter banks.' };
+                const tonySms: PhoneMessage = {
+                  id: `tony-bank-sms-${Date.now()}`,
+                  sender: 'Tony (Bank Plug)',
+                  avatar: '🏦',
+                  preview: 'Walk into Eko Crest Bank (950m) to register your account!',
+                  fullText: 'My guy, good rest! Go to Eko Crest Bank (950m), step out of your Keke, and walk inside the Banking Hall to register your starter account. Each bank has different perks — pick wisely!',
+                  timestamp: gameState.shiftClockDisplay || 'Just now',
+                  unread: true,
+                  createdDay: curDay,
+                  expiresDay: curDay + 14,
+                };
+                updateSave({
+                  storyQuestStep: 'TONY_BANK',
+                  dynamicPhoneMessages: [tonySms, ...(saveData.dynamicPhoneMessages || [])],
+                });
+                return { ok: true, msg: '💬 Rested! Tony sent you a text — walk inside Eko Crest Bank (950m) & pick 1 of 4 banks.' };
               }
               if (actionId === 'COMPLETE_TONY_BANK') {
-                const bankName = typeof payload?.bankName === 'string' && payload.bankName ? payload.bankName : 'Starter Bank';
-                updateSave({ storyQuestStep: 'MAINLAND_PARK', tonyAccountLimitNaira: 1_000_000, debitCardArrivalDay: curDay + 7 });
-                return { ok: true, msg: `🏦 Tony activated your ${bankName} Account (₦1M limit · Debit card arrives Day ${curDay + 7})! Drive to a Mainland Park.` };
+                const bankName = typeof payload?.bankName === 'string' && payload.bankName ? payload.bankName : 'Eko Crest Bank';
+                updateSave({
+                  storyQuestStep: 'MAINLAND_PARK',
+                  tonyAccountLimitNaira: 1_000_000,
+                  debitCardArrivalDay: curDay + 7,
+                  primaryBankId: bankName,
+                  openedBankIds: Array.from(new Set([...(saveData.openedBankIds || []), bankName])),
+                });
+                return { ok: true, msg: `🏦 Tony activated your ${bankName} Account (Debit card arrives Day ${curDay + 7})! Drive to a Mainland Park.` };
               }
               if (actionId === 'COMPLETE_MAINLAND_PARK') {
                 if (walletNaira + bankBalanceNaira < 5000) return { ok: false, msg: 'Need ₦5,000 for Mainland Keke permit!' };
@@ -23045,8 +23113,23 @@ export default function App() {
             storyQuestStep={saveData.storyQuestStep || 'SIM_UMBRELLA'}
             onCompleteStorySafehouseRest={() => {
               if ((saveData.storyQuestStep || 'SIM_UMBRELLA') === 'SAFEHOUSE_REST') {
-                updateSave({ storyQuestStep: 'TONY_BANK' });
-                addFeedMessage('📞 TONY CALLED: Drive to Eko Crest Bank (950m) & walk inside the Banking Hall to pick 1 of 4 starter banks!');
+                const curDay = saveData.dayNumber || gameState.dayNumber || 1;
+                const tonySms: PhoneMessage = {
+                  id: `tony-bank-sms-${Date.now()}`,
+                  sender: 'Tony (Bank Plug)',
+                  avatar: '🏦',
+                  preview: 'Walk into Eko Crest Bank (950m) to register your account!',
+                  fullText: 'My guy, good rest! Go to Eko Crest Bank (950m), step out of your Keke, and walk inside the Banking Hall to register your starter account. Each bank has different perks — pick wisely!',
+                  timestamp: gameState.shiftClockDisplay || 'Just now',
+                  unread: true,
+                  createdDay: curDay,
+                  expiresDay: curDay + 14,
+                };
+                updateSave({
+                  storyQuestStep: 'TONY_BANK',
+                  dynamicPhoneMessages: [tonySms, ...(saveData.dynamicPhoneMessages || [])],
+                });
+                addFeedMessage('💬 SMS FROM TONY: Check your Messages! Walk inside Eko Crest Bank (950m) to register your account.');
               }
             }}
             {...homeEcosystemProps}
@@ -23222,8 +23305,41 @@ export default function App() {
             storyQuestStep={saveData.storyQuestStep || 'SIM_UMBRELLA'}
             onCompleteTonyBankStory={(bankName) => {
               const curDay = saveData.dayNumber || gameState.dayNumber || 1;
-              updateSave({ storyQuestStep: 'MAINLAND_PARK', tonyAccountLimitNaira: 1_000_000, debitCardArrivalDay: curDay + 7 });
-              addFeedMessage(`🏦 TONY: Activated ${bankName} starter account (₦1M limit · Debit Card arrives Day ${curDay + 7})! Drive to a Mainland Motor Park for your ₦5,000 permit.`);
+              updateSave({
+                storyQuestStep: 'MAINLAND_PARK',
+                tonyAccountLimitNaira: 1_000_000,
+                debitCardArrivalDay: curDay + 7,
+                primaryBankId: bankName,
+                openedBankIds: Array.from(new Set([...(saveData.openedBankIds || []), bankName])),
+              });
+              addFeedMessage(`🏦 TONY: Activated ${bankName} account (Debit Card arrives Day ${curDay + 7})! Drive to a Mainland Motor Park for your ₦5,000 permit.`);
+            }}
+            primaryBankId={saveData.primaryBankId || ''}
+            openedBankIds={saveData.openedBankIds || []}
+            onOpenOrSwitchBank={(bankName, openFeeNaira) => {
+              const alreadyOpened = (saveData.openedBankIds || []).includes(bankName) || saveData.primaryBankId === bankName;
+              if (!alreadyOpened && openFeeNaira > 0) {
+                if (bankBalanceNaira < openFeeNaira && walletNaira < openFeeNaira) {
+                  addFeedMessage(`❌ Need ₦${openFeeNaira.toLocaleString()} to open ${bankName} account.`);
+                  return;
+                }
+                const nextW = walletNaira >= openFeeNaira ? walletNaira - openFeeNaira : walletNaira;
+                const nextB = walletNaira >= openFeeNaira ? bankBalanceNaira : Math.max(0, bankBalanceNaira - openFeeNaira);
+                updateSave({
+                  walletNaira: nextW,
+                  bankBalanceNaira: nextB,
+                  primaryBankId: bankName,
+                  openedBankIds: Array.from(new Set([...(saveData.openedBankIds || []), bankName])),
+                });
+                setGameState((prev) => ({ ...prev, walletNaira: nextW, bankBalanceNaira: nextB }));
+                addFeedMessage(`🏦 Opened ${bankName} account (₦${openFeeNaira.toLocaleString()} fee) and switched active bank!`);
+              } else {
+                updateSave({
+                  primaryBankId: bankName,
+                  openedBankIds: Array.from(new Set([...(saveData.openedBankIds || []), bankName])),
+                });
+                addFeedMessage(`🏦 Active bank set to ${bankName}.`);
+              }
             }}
             onUpdateBalances={(newW, newB, msg) => {
               const bankDiff = Math.round(newB - bankBalanceNaira);

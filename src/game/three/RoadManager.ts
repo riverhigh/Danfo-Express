@@ -1194,7 +1194,14 @@ export class RoadManager {
       arm.position.set(localX + armDirX * 0.85, baseY + 9.15, localZ);
       const bulb = new THREE.Mesh(this.sharedLampBulbGeo, this.sharedLampGlowMat);
       bulb.position.set(localX + armDirX * 1.55, baseY + 9.05, localZ);
-      group.add(pole, arm, bulb);
+      const solarGeo = this.getSharedGeo('lamp-solar-panel', () => new THREE.BoxGeometry(1.18, 0.06, 0.82));
+      const solarMat = this.getSharedMat('lamp-solar-mat', () =>
+        new THREE.MeshStandardMaterial({ color: 0x0b2545, roughness: 0.22, metalness: 0.72 })
+      );
+      const solarPanel = new THREE.Mesh(solarGeo, solarMat);
+      solarPanel.position.set(localX, baseY + 9.56, localZ);
+      solarPanel.rotation.x = 0.28;
+      group.add(pole, arm, bulb, solarPanel);
 
       const pool = new THREE.Mesh(
         widePool ? this.sharedLampPoolGeo : this.sharedSideLampPoolGeo,

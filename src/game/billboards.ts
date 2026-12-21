@@ -6,7 +6,8 @@ export type BillboardSlot =
   | 'BRIDGE_WATER'
   | 'BRT'
   | 'BUS_STOP'
-  | 'MALL_NETWORK';
+  | 'MALL_NETWORK'
+  | 'LAMP_BANNER';
 
 export const AD_CAMPAIGN_DURATION_DAYS = 7;
 
@@ -28,6 +29,8 @@ export interface BillboardAd {
   isPlayerCampaign?: boolean;
   dailyPayoutNaira?: number;
   dailyCred?: number;
+  ownerName?: string;
+  isCustomOwner?: boolean;
 }
 
 export const BILLBOARD_UPDATED_EVENT = 'lagos-express-billboards-updated';
@@ -264,12 +267,49 @@ export const DEFAULT_MALL_NETWORK_ADS: BillboardAd[] = [
   },
 ];
 
+export const DEFAULT_LAMP_BANNER_ADS: BillboardAd[] = [
+  {
+    id: 'lamp-banner-1',
+    slot: 'LAMP_BANNER',
+    brandName: 'LAGOS EXPRESS',
+    tagline: 'MAINLAND SOLAR CORRIDOR',
+    bgColor: '#0f172a',
+    textColor: '#facc15',
+    accentColor: '#10b981',
+    distanceMarkerMeters: 300,
+    showLights: true,
+  },
+  {
+    id: 'lamp-banner-2',
+    slot: 'LAMP_BANNER',
+    brandName: 'ADVERTISE HERE',
+    tagline: 'DM 08114247388',
+    bgColor: '#ffffff',
+    textColor: '#dc2626',
+    accentColor: '#dc2626',
+    distanceMarkerMeters: 900,
+    showLights: true,
+  },
+  {
+    id: 'lamp-banner-3',
+    slot: 'LAMP_BANNER',
+    brandName: 'SOLAR POWERED',
+    tagline: 'CLEAN EKO LIGHTING',
+    bgColor: '#064e3b',
+    textColor: '#ecfdf5',
+    accentColor: '#34d399',
+    distanceMarkerMeters: 1500,
+    showLights: true,
+  },
+];
+
 const BILLBOARD_STORAGE_KEY = 'danfo_custom_billboards';
 const TOLL_BILLBOARD_STORAGE_KEY = 'danfo_toll_gate_billboards';
 const BRIDGE_WATER_BILLBOARD_STORAGE_KEY = 'danfo_bridge_water_billboards';
 const BRT_BILLBOARD_STORAGE_KEY = 'danfo_brt_billboards';
 const BUS_STOP_BILLBOARD_STORAGE_KEY = 'danfo_bus_stop_billboards';
 const MALL_NETWORK_STORAGE_KEY = 'danfo_mall_network_billboards';
+const LAMP_BANNER_STORAGE_KEY = 'danfo_lamp_banner_billboards';
 const AD_DAY_PAID_KEY = 'danfo_ad_last_settled_day';
 
 // Volatile session-only in-memory image cache: NEVER written to IndexedDB, localStorage, or SaveData DB
@@ -673,6 +713,14 @@ export function getMallNetworkBillboards(currentDay: number = 1): BillboardAd[] 
 
 export function saveMallNetworkBillboards(ads: BillboardAd[], currentDay: number = 1): void {
   saveAdsList(MALL_NETWORK_STORAGE_KEY, ads, currentDay);
+}
+
+export function getLampBannerBillboards(currentDay: number = 1): BillboardAd[] {
+  return readAdsList(LAMP_BANNER_STORAGE_KEY, DEFAULT_LAMP_BANNER_ADS, currentDay);
+}
+
+export function saveLampBannerBillboards(ads: BillboardAd[], currentDay: number = 1): void {
+  saveAdsList(LAMP_BANNER_STORAGE_KEY, ads, currentDay);
 }
 
 /**

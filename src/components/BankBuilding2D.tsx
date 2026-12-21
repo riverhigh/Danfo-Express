@@ -27,7 +27,64 @@ interface BankBuilding2DProps {
   onUpdateBalances: (newWalletNaira: number, newBankBalanceNaira: number, logMessage: string) => void;
   storyQuestStep?: string;
   onCompleteTonyBankStory?: (bankName: string) => void;
+  primaryBankId?: string;
+  openedBankIds?: string[];
+  onOpenOrSwitchBank?: (bankName: string, openFeeNaira: number) => void;
 }
+
+export interface NigerianBankSpec {
+  name: string;
+  shortTag: string;
+  colorClass: string;
+  perkSummary: string;
+  starterLimitNaira: number;
+  cardDays: number;
+  openExtraFeeNaira: number;
+  tellerFeeNote: string;
+}
+
+export const NIGERIAN_BANK_SPECS: NigerianBankSpec[] = [
+  {
+    name: 'Eko Crest Bank',
+    shortTag: 'EKO CREST',
+    colorClass: 'border-rose-400/70 bg-rose-950/35 text-rose-200',
+    perkSummary: '+10% daily savings bonus & ₦0 counter deposit fee',
+    starterLimitNaira: 1_000_000,
+    cardDays: 7,
+    openExtraFeeNaira: 15_000,
+    tellerFeeNote: '₦0 Counter Fee',
+  },
+  {
+    name: 'First Naija Bank',
+    shortTag: 'FIRST NAIJA',
+    colorClass: 'border-blue-400/70 bg-blue-950/35 text-blue-200',
+    perkSummary: '₦2M starter account limit & fast 3-day debit card delivery',
+    starterLimitNaira: 2_000_000,
+    cardDays: 3,
+    openExtraFeeNaira: 20_000,
+    tellerFeeNote: '₦2M High Limit',
+  },
+  {
+    name: 'Guaranty Trust (GT)',
+    shortTag: 'GT BANK',
+    colorClass: 'border-orange-400/70 bg-orange-950/35 text-orange-200',
+    perkSummary: 'Zero-fee instant transfers & extra vault fraud protection',
+    starterLimitNaira: 1_500_000,
+    cardDays: 5,
+    openExtraFeeNaira: 18_000,
+    tellerFeeNote: '₦0 Transfer Fee',
+  },
+  {
+    name: 'Access Gold Bank',
+    shortTag: 'ACCESS GOLD',
+    colorClass: 'border-emerald-400/70 bg-emerald-950/35 text-emerald-200',
+    perkSummary: '2% cashback perk on fuel/repairs & low loan interest rate',
+    starterLimitNaira: 1_250_000,
+    cardDays: 5,
+    openExtraFeeNaira: 15_000,
+    tellerFeeNote: '2% Cashback',
+  },
+];
 
 type BankZoneId = 'POS_OUTSIDE' | 'MANTRAP' | 'QUEUE_LOUNGE' | 'TELLER_COUNTER';
 
@@ -72,10 +129,15 @@ export const BankBuilding2D: React.FC<BankBuilding2DProps> = ({
   onUpdateBalances,
   storyQuestStep,
   onCompleteTonyBankStory,
+  primaryBankId = '',
+  openedBankIds = [],
+  onOpenOrSwitchBank,
 }) => {
-  const effectiveInitialMode: BankingHallMode = allowBankHall ? initialMode : 'POS_KIOSK';
+  const isStandalonePos = initialMode === 'POS_KIOSK';
+  const effectiveInitialMode: BankingHallMode = isStandalonePos ? 'POS_KIOSK' : 'BANK_HALL';
   const [mode, setMode] = useState<BankingHallMode>(effectiveInitialMode);
-  const [selectedStoryBank, setSelectedStoryBank] = useState<string>('Eko Crest Bank');
+  const [selectedStoryBank, setSelectedStoryBank] = useState<string>(primaryBankId || 'Eko Crest Bank');
+  const activeBankSpec = NIGERIAN_BANK_SPECS.find((b) => b.name === (primaryBankId || selectedStoryBank)) || NIGERIAN_BANK_SPECS[0];
   const [activeZone, setActiveZone] = useState<BankZoneId>(
     effectiveInitialMode === 'POS_KIOSK' ? 'POS_OUTSIDE' : 'MANTRAP'
   );
@@ -393,10 +455,14 @@ export const BankBuilding2D: React.FC<BankBuilding2DProps> = ({
           </div>
           <div className="min-w-0">
             <h1 className="text-sm sm:text-base font-black font-['Bungee'] text-white leading-tight truncate">
-              EKO CREST BANK &amp; POS
+              {isStandalonePos ? 'AUNTY FOLAKE POS KIOSK' : `${(primaryBankId || 'BANKING HALL').toUpperCase()}`}
             </h1>
             <p className="text-[11px] font-mono text-stone-400 truncate">
-              Ikeja Branch · 2D Compound Floorplan
+              {isStandalonePos
+                ? 'Roadside POS Agent · Independent Cash In/Out Stand'
+                : primaryBankId
+                ? `Active Account: ${activeBankSpec.perkSummary}`
+                : 'Ikeja Branch · Walk-In Banking Hall'}
             </p>
           </div>
         </div>
@@ -420,7 +486,7 @@ export const BankBuilding2D: React.FC<BankBuilding2DProps> = ({
             className="min-h-[44px] px-3.5 py-2 rounded-xl bg-amber-400 hover:bg-amber-300 active:scale-95 text-stone-950 font-['Bungee'] text-xs flex items-center gap-1.5 shadow cursor-pointer shrink-0"
           >
             <ArrowLeft className="w-4 h-4" />
-            <span>EXIT BANK</span>
+            <span>{isStandalonePos ? 'LEAVE POS' : 'EXIT BANK'}</span>
           </button>
         </div>
       </header>
@@ -431,34 +497,18 @@ export const BankBuilding2D: React.FC<BankBuilding2DProps> = ({
         <section className="bg-stone-900 border border-stone-800 rounded-2xl p-3 space-y-2.5">
           <div className="flex items-center justify-between gap-2">
             <span className="text-xs font-bold text-amber-300">
-              Tap a room to walk: {avatarPos.label}
+              {isStandalonePos
+                ? 'Roadside POS Stand (Separate from Banks)'
+                : `Tap a room to walk: ${avatarPos.label}`}
             </span>
             <div className="flex items-center gap-1.5 bg-stone-950 p-1 rounded-xl border border-stone-800">
-              <button
-                type="button"
-                onClick={() => handleSelectZone('POS_OUTSIDE')}
-                className={`min-h-[36px] px-2.5 rounded-lg text-[11px] font-mono font-bold cursor-pointer transition-colors ${
-                  mode === 'POS_KIOSK' ? 'bg-sky-400 text-stone-950 font-black' : 'text-stone-300 hover:text-white'
-                }`}
-              >
-                POS Stand
-              </button>
-              {allowBankHall ? (
-                <button
-                  type="button"
-                  onClick={() => handleSelectZone(passedMantrap ? (isPlayerTurnAtTeller ? 'TELLER_COUNTER' : 'QUEUE_LOUNGE') : 'MANTRAP')}
-                  className={`min-h-[36px] px-2.5 rounded-lg text-[11px] font-mono font-bold cursor-pointer transition-colors ${
-                    mode === 'BANK_HALL' ? 'bg-rose-500 text-white font-black' : 'text-stone-300 hover:text-white'
-                  }`}
-                >
-                  Banking Hall
-                </button>
+              {isStandalonePos ? (
+                <span className="min-h-[36px] px-2.5 rounded-lg text-[11px] font-mono font-black bg-sky-400 text-stone-950 flex items-center">
+                  Standalone POS Stand
+                </span>
               ) : (
-                <span
-                  className="min-h-[36px] px-2.5 rounded-lg text-[10px] font-mono font-bold text-stone-400 bg-stone-900/70 border border-stone-800 flex items-center"
-                  title="Step out of your vehicle and walk inside Eko Crest Bank to access the Banking Hall"
-                >
-                  🔒 Walk Inside for Bank
+                <span className="min-h-[36px] px-2.5 rounded-lg text-[11px] font-mono font-black bg-rose-500 text-white flex items-center">
+                  Banking Hall
                 </span>
               )}
             </div>
@@ -583,49 +633,93 @@ export const BankBuilding2D: React.FC<BankBuilding2DProps> = ({
           </div>
         </section>
 
-        {/* TONY BANK STORY QUEST ACTIVATION INSIDE BANKING HALL */}
-        {storyQuestStep === 'TONY_BANK' && (
-          <div className="bg-amber-950/55 border-2 border-amber-400/80 rounded-2xl p-4 space-y-3">
+        {/* TONY BANK STORY QUEST ACTIVATION & MULTI-BANK LOCK-IN PERKS (ONLY INSIDE BANKING HALL) */}
+        {!isStandalonePos && (
+          <div className="bg-amber-950/45 border-2 border-amber-400/70 rounded-2xl p-4 space-y-3">
             <div className="flex items-start justify-between gap-2">
               <div>
                 <div className="text-xs font-['Bungee'] text-amber-300">
-                  🏦 STORY MISSION · MEET TONY TO ACTIVATE ACCOUNT
+                  {storyQuestStep === 'TONY_BANK'
+                    ? '🏦 TONY REFERRAL · PICK YOUR FIRST BANK'
+                    : `🏦 YOUR BANK ACCOUNT${primaryBankId ? ` · ${primaryBankId.toUpperCase()}` : ''}`}
                 </div>
                 <p className="text-xs text-amber-100/90 mt-0.5">
-                  {allowBankHall
-                    ? 'Pick 1 of the 4 Nigerian starter banks below with Tony to open your ₦1,000,000 limit account (Debit Card arrives in 7 days).'
-                    : 'Step out of your vehicle and walk inside Eko Crest Bank (950m) to meet Tony inside the Banking Hall.'}
+                  {!allowBankHall
+                    ? 'Step out of your vehicle and walk inside the Banking Hall to register or manage your bank account.'
+                    : primaryBankId
+                    ? `You are registered at ${primaryBankId}. You can only bank here unless you pay to open another bank account below.`
+                    : 'Each bank has unique perks. Once you open one, you are locked to it unless you open another account.'}
                 </p>
               </div>
             </div>
             {allowBankHall && (
               <>
-                <div className="grid grid-cols-2 sm:grid-cols-4 gap-2">
-                  {['Eko Crest Bank', 'First Naija Bank', 'Guaranty Trust (GT)', 'Access Gold Bank'].map((bName) => (
-                    <button
-                      key={bName}
-                      type="button"
-                      onClick={() => setSelectedStoryBank(bName)}
-                      className={`min-h-[42px] px-2.5 py-2 rounded-xl border text-xs font-bold cursor-pointer transition ${
-                        selectedStoryBank === bName
-                          ? 'bg-amber-400 text-stone-950 border-amber-200 font-black'
-                          : 'bg-stone-950 text-stone-200 border-stone-700 hover:border-amber-400/60'
-                      }`}
-                    >
-                      {bName}
-                    </button>
-                  ))}
+                <div className="grid grid-cols-1 sm:grid-cols-2 gap-2">
+                  {NIGERIAN_BANK_SPECS.map((bank) => {
+                    const isOpened = openedBankIds.includes(bank.name) || primaryBankId === bank.name;
+                    const isPrimary = primaryBankId === bank.name;
+                    const isSelected = selectedStoryBank === bank.name;
+                    return (
+                      <button
+                        key={bank.name}
+                        type="button"
+                        onClick={() => setSelectedStoryBank(bank.name)}
+                        className={`p-2.5 rounded-xl border text-left cursor-pointer transition ${
+                          isSelected
+                            ? 'bg-amber-400/20 border-amber-300 ring-1 ring-amber-300'
+                            : 'bg-stone-950 border-stone-700 hover:border-amber-400/50'
+                        }`}
+                      >
+                        <div className="flex items-center justify-between gap-2">
+                          <span className="text-xs font-black text-white">{bank.name}</span>
+                          <span className={`px-1.5 py-0.5 rounded text-[9px] font-mono font-bold ${isPrimary ? 'bg-emerald-400 text-stone-950' : isOpened ? 'bg-sky-400/20 text-sky-200' : 'bg-stone-800 text-stone-300'}`}>
+                            {isPrimary ? 'ACTIVE' : isOpened ? 'OPENED' : `OPEN ₦${(bank.openExtraFeeNaira / 1000).toFixed(0)}k`}
+                          </span>
+                        </div>
+                        <div className="text-[10.5px] text-amber-200/90 mt-1">{bank.perkSummary}</div>
+                        <div className="text-[9.5px] font-mono text-stone-400 mt-0.5">
+                          Limit ₦{(bank.starterLimitNaira / 1_000_000).toFixed(2)}M · Card in {bank.cardDays}d · {bank.tellerFeeNote}
+                        </div>
+                      </button>
+                    );
+                  })}
                 </div>
-                <button
-                  type="button"
-                  onClick={() => {
-                    soundEngine.playBankTellerStamp();
-                    onCompleteTonyBankStory?.(selectedStoryBank);
-                  }}
-                  className="w-full min-h-[46px] py-2.5 px-4 rounded-xl bg-emerald-400 hover:bg-emerald-300 text-stone-950 font-['Bungee'] text-xs shadow cursor-pointer"
-                >
-                  OPEN {selectedStoryBank.toUpperCase()} ACCOUNT (₦1M LIMIT · CARD IN 7 DAYS)
-                </button>
+                {(() => {
+                  const chosen = NIGERIAN_BANK_SPECS.find((b) => b.name === selectedStoryBank) || NIGERIAN_BANK_SPECS[0];
+                  const isAlreadyOpened = openedBankIds.includes(chosen.name) || primaryBankId === chosen.name;
+                  if (storyQuestStep === 'TONY_BANK') {
+                    return (
+                      <button
+                        type="button"
+                        onClick={() => {
+                          soundEngine.playBankTellerStamp();
+                          onCompleteTonyBankStory?.(chosen.name);
+                          onOpenOrSwitchBank?.(chosen.name, 0);
+                        }}
+                        className="w-full min-h-[46px] py-2.5 px-4 rounded-xl bg-emerald-400 hover:bg-emerald-300 text-stone-950 font-['Bungee'] text-xs shadow cursor-pointer"
+                      >
+                        OPEN {chosen.name.toUpperCase()} (₦{(chosen.starterLimitNaira / 1_000_000).toFixed(2)}M LIMIT · CARD IN {chosen.cardDays}D)
+                      </button>
+                    );
+                  }
+                  if (primaryBankId !== chosen.name) {
+                    return (
+                      <button
+                        type="button"
+                        onClick={() => {
+                          soundEngine.playBankTellerStamp();
+                          onOpenOrSwitchBank?.(chosen.name, isAlreadyOpened ? 0 : chosen.openExtraFeeNaira);
+                        }}
+                        className="w-full min-h-[42px] py-2 px-4 rounded-xl bg-sky-400 hover:bg-sky-300 text-stone-950 font-['Bungee'] text-xs shadow cursor-pointer"
+                      >
+                        {isAlreadyOpened
+                          ? `SWITCH ACTIVE BANK TO ${chosen.name.toUpperCase()}`
+                          : `OPEN ${chosen.name.toUpperCase()} ACCOUNT (₦${chosen.openExtraFeeNaira.toLocaleString()} FEE)`}
+                      </button>
+                    );
+                  }
+                  return null;
+                })()}
               </>
             )}
           </div>

@@ -3,7 +3,7 @@ export interface FurnitureCatalogItem {
   name: string;
   priceNaira: number;
   perk: string;
-  category: 'SLEEP' | 'UTILITY' | 'COMFORT';
+  category: 'SLEEP' | 'UTILITY' | 'COMFORT' | 'ENTERTAINMENT';
   wattageUnits?: number;
   requiresPower?: boolean;
 }

@@ -10450,22 +10450,8 @@ export const ThreeDrivingSimulator: React.FC<ThreeDrivingSimulatorProps> = ({
             engineRef.current.syncRemotePlayers([], null, dt);
           }
 
-          // Tutorial Drive GPS Arrival Detection ("Drive to your new place" — gated on SAFEHOUSE_DRIVE after SIM, Mechanic & Fuel!)
-          const safehouseZ = currentGameState.tutorialSafehouse?.targetMeters ?? 380;
-          if (
-            storyQuestStepRef.current === 'SAFEHOUSE_DRIVE' &&
-            !tutorialSafehouseDoneRef.current &&
-            (Math.abs(sim.distanceTraveled - safehouseZ) <= 24 || Math.hypot(sim.laneOffset + 52.5, sim.distanceTraveled - 380) <= 32) &&
-            sim.speed <= 26
-          ) {
-            tutorialSafehouseDoneRef.current = true;
-            sim.speed = 0;
-            inputsRef.current.gas = false;
-            inputsRef.current.brake = false;
-            setIsGasPressed(false);
-            setIsBrakePressed(false);
-            onCompleteTutorialDriveRef.current?.();
-          }
+          // Mission "Drive to Mushin Home" does NOT auto-complete just from passing near the street.
+          // Player must drive into Mushin Street, step out of their vehicle, and enter Room 3.
 
           const phys = engineRef.current.getPhysicsChassis();
           if (phys && Number.isFinite(phys.position.x) && Number.isFinite(phys.position.z)) {
@@ -11912,14 +11898,11 @@ export const ThreeDrivingSimulator: React.FC<ThreeDrivingSimulatorProps> = ({
                             {storyQuestStep === 'GAS_FILL' && (parkedBay?.type === 'GAS' || walkInteractTarget?.type === 'GAS' || walkInteractTarget?.type === 'FUEL_PUMP') && (
                               <button type="button" onClick={() => setIsGasModalOpen(true)} className="px-1.5 py-0.5 rounded bg-emerald-400 text-slate-950 font-black text-[8.5px] shrink-0 cursor-pointer">Fuel</button>
                             )}
-                            {storyQuestStep === 'SAFEHOUSE_DRIVE' && distToTarget !== null && distToTarget <= 45 && (
-                              <button type="button" onClick={() => { if (!tutorialSafehouseDoneRef.current) { tutorialSafehouseDoneRef.current = true; onCompleteTutorialDriveRef.current?.(); } }} className="px-1.5 py-0.5 rounded bg-emerald-400 text-slate-950 font-black text-[8.5px] shrink-0 cursor-pointer">Arrive</button>
-                            )}
                             {storyQuestStep === 'WIRE_BEACH_MEET' && atBeachMeet && (
-                              <button type="button" onClick={() => setStoryBeachPromptOpen(true)} className="px-1.5 py-0.5 rounded bg-amber-400 text-slate-950 font-black text-[8.5px] shrink-0 cursor-pointer">Meet</button>
+                              <button type="button" onClick={() => { const r = onAdvanceStoryQuest('WIRE_LEARN_MONEY'); addFeedMessage(r.msg); }} className="px-1.5 py-0.5 rounded bg-amber-400 text-slate-950 font-black text-[8.5px] shrink-0 cursor-pointer">Meet</button>
                             )}
                             {storyQuestStep === 'MUILOX_BARTENDER' && atMuiloxClub && (
-                              <button type="button" onClick={() => setStoryMuiloxPromptOpen(true)} className="px-1.5 py-0.5 rounded bg-fuchsia-400 text-slate-950 font-black text-[8.5px] shrink-0 cursor-pointer">Enter</button>
+                              <button type="button" onClick={() => { const r = onAdvanceStoryQuest('BARTENDER_TAKE_HIT'); addFeedMessage(r.msg); }} className="px-1.5 py-0.5 rounded bg-fuchsia-400 text-slate-950 font-black text-[8.5px] shrink-0 cursor-pointer">Enter</button>
                             )}
                             {storyQuestStep === 'FATHER_JOSH' && atCmsChurch && (
                               <button type="button" onClick={() => { const r = onAdvanceStoryQuest('FATHER_JOSH_DROP'); addFeedMessage(r.msg); }} className="px-1.5 py-0.5 rounded bg-amber-300 text-slate-950 font-black text-[8.5px] shrink-0 cursor-pointer">Drop</button>
@@ -12725,7 +12708,7 @@ export const ThreeDrivingSimulator: React.FC<ThreeDrivingSimulatorProps> = ({
             </div>
           )}
 
-          {/* Parked outside Lagos Civil Registry, License & Passport Office Prompt */}
+          {/* Parked outside Lagos Civil Registry, License & Passport Office Prompt (Walk-In Required) */}
           {parkedCivilRegistry && !isSteppedDown && (
             <div className="w-full pointer-events-auto bg-stone-950/92 border border-emerald-400/70 rounded-xl px-2.5 py-1.5 shadow-lg flex items-center justify-between gap-2">
               <div className="flex items-center gap-1.5 min-w-0 flex-1">
@@ -12735,28 +12718,20 @@ export const ThreeDrivingSimulator: React.FC<ThreeDrivingSimulatorProps> = ({
                     {parkedCivilRegistry.name} ({CIVIL_REGISTRY_LOCATION.z}m)
                   </div>
                   <div className="text-[10.5px] text-white font-semibold truncate">
-                    Birth Cert, NIN, License &amp; Passport
+                    Step out &amp; walk inside for Birth Cert, NIN, License &amp; Passport
                   </div>
                 </div>
               </div>
-              <div className="flex items-center gap-1 shrink-0">
-                <button
-                  onClick={() => setIsCivilRegistryOpen(true)}
-                  className="px-2 py-1 bg-emerald-400 hover:bg-emerald-300 active:scale-95 text-stone-950 font-black text-[10px] rounded-lg flex items-center gap-1 transition cursor-pointer"
-                >
-                  <span>🏛️ Counter</span>
-                </button>
-                <button
-                  onClick={toggleStepDown}
-                  className="px-2 py-1 bg-stone-800 hover:bg-stone-700 active:scale-95 text-emerald-300 border border-emerald-400/40 font-black text-[10px] rounded-lg flex items-center gap-1 transition cursor-pointer"
-                >
-                  <span>🚶 Walk</span>
-                </button>
-              </div>
+              <button
+                onClick={toggleStepDown}
+                className="px-2 py-1 bg-emerald-400 hover:bg-emerald-300 active:scale-95 text-stone-950 font-black text-[10px] rounded-lg flex items-center gap-1 transition cursor-pointer shrink-0"
+              >
+                <span>🚶 Step Out</span>
+              </button>
             </div>
           )}
 
-          {/* Parked outside Apapa Wharf Port Prompt */}
+          {/* Parked outside Apapa Wharf Port Prompt (Walk-In Required) */}
           {parkedApapaPort && !isSteppedDown && (
             <div className="w-full pointer-events-auto bg-stone-950/92 border border-cyan-400/70 rounded-xl px-2.5 py-1.5 shadow-lg flex items-center justify-between gap-2">
               <div className="flex items-center gap-1.5 min-w-0 flex-1">
@@ -12766,20 +12741,20 @@ export const ThreeDrivingSimulator: React.FC<ThreeDrivingSimulatorProps> = ({
                     ⚓ {parkedApapaPort.name}
                   </div>
                   <div className="text-[10.5px] text-white font-semibold truncate">
-                    Clear imported cars, cargo &amp; engines
+                    Step out &amp; walk inside for Customs &amp; cargo
                   </div>
                 </div>
               </div>
               <button
-                onClick={() => setIsApapaPortOpen(true)}
+                onClick={toggleStepDown}
                 className="px-2 py-1 bg-cyan-400 hover:bg-cyan-300 text-stone-950 font-black text-[10px] rounded-lg cursor-pointer shrink-0"
               >
-                Customs
+                🚶 Step Out
               </button>
             </div>
           )}
 
-          {/* Parked outside Ikeja Nacho Bus Stop / NAHCO Export Hub Prompt */}
+          {/* Parked outside Ikeja Nacho Bus Stop / NAHCO Export Hub Prompt (Walk-In Required) */}
           {parkedNachoExport && !isSteppedDown && (
             <div className="w-full pointer-events-auto bg-stone-950/92 border border-amber-400/70 rounded-xl px-2.5 py-1.5 shadow-lg flex items-center justify-between gap-2">
               <div className="flex items-center gap-1.5 min-w-0 flex-1">
@@ -12789,15 +12764,15 @@ export const ThreeDrivingSimulator: React.FC<ThreeDrivingSimulatorProps> = ({
                     ✈️ {parkedNachoExport.name}
                   </div>
                   <div className="text-[10.5px] text-white font-semibold truncate">
-                    Export companies &amp; air freight
+                    Step out &amp; walk inside Export Hub
                   </div>
                 </div>
               </div>
               <button
-                onClick={() => setIsNachoExportOpen(true)}
+                onClick={toggleStepDown}
                 className="px-2 py-1 bg-amber-400 hover:bg-amber-300 text-stone-950 font-black text-[10px] rounded-lg cursor-pointer shrink-0"
               >
-                Export Hub
+                🚶 Step Out
               </button>
             </div>
           )}
@@ -13149,7 +13124,7 @@ export const ThreeDrivingSimulator: React.FC<ThreeDrivingSimulatorProps> = ({
             ) : null
           )}
 
-          {/* Parked outside Lagos Hotel Prompt */}
+          {/* Parked outside Lagos Hotel Prompt (Walk-In Required) */}
           {parkedHotelZone && !isSteppedDown && (
             <div className="w-full pointer-events-auto bg-stone-950/92 border border-fuchsia-400/70 rounded-xl px-2.5 py-1.5 shadow-lg flex items-center justify-between gap-2">
               <div className="flex items-center gap-1.5 min-w-0 flex-1">
@@ -13159,15 +13134,15 @@ export const ThreeDrivingSimulator: React.FC<ThreeDrivingSimulatorProps> = ({
                     🏨 {parkedHotelZone.name} ({parkedHotelZone.floors}F{parkedHotelZone.hasRooftopPool ? ' · Pool' : ''})
                   </div>
                   <div className="text-[10.5px] text-white font-semibold truncate">
-                    ₦{parkedHotelZone.nightlyRateNaira.toLocaleString()}/night · Suites &amp; Pool
+                    Step out &amp; walk inside (₦{parkedHotelZone.nightlyRateNaira.toLocaleString()}/night)
                   </div>
                 </div>
               </div>
               <button
-                onClick={() => setActiveHotel2DId(parkedHotelZone.id)}
+                onClick={toggleStepDown}
                 className="px-2 py-1 bg-fuchsia-400 hover:bg-fuchsia-300 text-stone-950 font-black text-[10px] rounded-lg cursor-pointer shrink-0"
               >
-                Enter Hotel
+                🚶 Step Out
               </button>
             </div>
           )}
@@ -13219,220 +13194,7 @@ export const ThreeDrivingSimulator: React.FC<ThreeDrivingSimulatorProps> = ({
             </div>
           )}
 
-          {/* Sequential Location-Gated Lagos Story Mission Tracker */}
-          {storyQuestStep && storyQuestStep !== 'DONE' && onAdvanceStoryQuest && (() => {
-            const meta = getStoryQuestMeta(storyQuestStep);
-            const liveX = simRef.current.laneOffset;
-            const liveZ = simRef.current.distanceTraveled;
-            const distToTarget = meta.target
-              ? Math.round(Math.hypot(liveX - meta.target.x, liveZ - meta.target.z))
-              : null;
-            const atPosStand = Boolean(nearbyPosUmbrella || walkInteractTarget?.type === 'POS_LADY');
-            const atBeachMeet =
-              parkedIslandBeach?.id === 'beach-oniru' ||
-              Math.hypot(liveX - 132, liveZ - 6740) <= 75;
-            const atMuiloxClub =
-              Boolean(parkedLounge && parkedLounge.name.toLowerCase().includes('muilox')) ||
-              (walkInteractTarget?.type === 'LOUNGE' && (walkInteractTarget.name || '').toLowerCase().includes('muilox')) ||
-              Math.hypot(liveX - 129, liveZ - 7435) <= 65;
-            const atCmsChurch =
-              nearCmsChurch || Math.hypot(liveX - 178, liveZ - 5890) <= 75;
-
-            const bankBal = gameState.bankBalanceNaira ?? 0;
-
-            return (
-              <div className="w-full max-w-[210px] sm:max-w-[235px] pointer-events-auto bg-slate-950/88 border border-amber-400/65 rounded-xl px-2 py-1 shadow-lg flex items-center justify-between gap-1.5">
-                <div className="min-w-0 flex-1">
-                  <div className="text-[9.5px] font-bold text-amber-300 truncate">
-                    {meta.title}{distToTarget !== null ? ` · ${distToTarget}m` : ''}
-                  </div>
-                  {(storyQuestStep === 'GRIND_200K' || storyQuestStep === 'GRIND_300K') && (
-                    <div className="text-[9px] text-white/90 font-semibold truncate">
-                      {storyQuestStep === 'GRIND_200K'
-                        ? `Bank: ₦${bankBal.toLocaleString()} / ₦200k`
-                        : `Bank: ₦${bankBal.toLocaleString()} / ₦300k`}
-                    </div>
-                  )}
-                </div>
-                <div className="flex items-center gap-1 shrink-0">
-                  {storyQuestStep === 'SIM_UMBRELLA' && atPosStand && (
-                    <button
-                      type="button"
-                      onClick={() => setIsSimRegModalOpen(true)}
-                      className="px-2.5 py-1 rounded-lg bg-emerald-400 hover:bg-emerald-300 text-slate-950 font-black text-[9.5px] cursor-pointer shadow"
-                    >
-                      📲 Register SIM
-                    </button>
-                  )}
-                  {storyQuestStep === 'MECHANIC_INTRO' && (parkedBay?.type === 'MECHANIC' || walkInteractTarget?.type === 'MECHANIC') && (
-                    <button
-                      type="button"
-                      onClick={() => setIsMechanicModalOpen(true)}
-                      className="px-2.5 py-1 rounded-lg bg-sky-400 hover:bg-sky-300 text-slate-950 font-black text-[9.5px] cursor-pointer shadow"
-                    >
-                      🔧 Check Keke
-                    </button>
-                  )}
-                  {storyQuestStep === 'GAS_FILL' && (parkedBay?.type === 'GAS' || walkInteractTarget?.type === 'GAS' || walkInteractTarget?.type === 'FUEL_PUMP') && (
-                    <button
-                      type="button"
-                      onClick={() => setIsGasModalOpen(true)}
-                      className="px-2.5 py-1 rounded-lg bg-emerald-400 hover:bg-emerald-300 text-slate-950 font-black text-[9.5px] cursor-pointer shadow"
-                    >
-                      ⛽ Pump Fuel
-                    </button>
-                  )}
-                  {storyQuestStep === 'SAFEHOUSE_DRIVE' && distToTarget !== null && distToTarget <= 45 && (
-                    <button
-                      type="button"
-                      onClick={() => {
-                        if (!tutorialSafehouseDoneRef.current) {
-                          tutorialSafehouseDoneRef.current = true;
-                          onCompleteTutorialDriveRef.current?.();
-                        }
-                      }}
-                      className="px-2.5 py-1 rounded-lg bg-emerald-400 hover:bg-emerald-300 text-slate-950 font-black text-[9.5px] cursor-pointer shadow"
-                    >
-                      🏠 Arrive at Safehouse
-                    </button>
-                  )}
-                  {storyQuestStep === 'SAFEHOUSE_REST' && onGoHome && (parkedHouse || walkInteractTarget?.type === 'HOUSE' || (distToTarget !== null && distToTarget <= 45)) && (
-                    <button
-                      type="button"
-                      onClick={() => onGoHome(getShiftSummary())}
-                      className="px-2.5 py-1 rounded-lg bg-amber-400 hover:bg-amber-300 text-slate-950 font-black text-[9.5px] cursor-pointer shadow"
-                    >
-                      🏠 Go Inside &amp; Rest
-                    </button>
-                  )}
-                  {storyQuestStep === 'TONY_BANK' && (walkInteractTarget?.type === 'BANK' || parkedBay?.type === 'BANK' || (distToTarget !== null && distToTarget <= 55)) && (
-                    <button
-                      type="button"
-                      onClick={() => onOpenPosOrBank?.('BANK_HALL', true)}
-                      className="px-2.5 py-1 rounded-lg bg-sky-400 hover:bg-sky-300 text-slate-950 font-black text-[9.5px] cursor-pointer shadow"
-                    >
-                      🏦 Enter Bank Hall
-                    </button>
-                  )}
-                  {storyQuestStep === 'MAINLAND_PARK' && nearbyStoryPark?.corridor === 'MAINLAND' && (
-                    <button
-                      type="button"
-                      onClick={() => {
-                        const r = onAdvanceStoryQuest('COMPLETE_MAINLAND_PARK');
-                        addFeedMessage(r.msg);
-                      }}
-                      className="px-2.5 py-1 rounded-lg bg-amber-400 hover:bg-amber-300 text-slate-950 font-black text-[9.5px] cursor-pointer shadow"
-                    >
-                      🪪 Pay ₦5k Permit
-                    </button>
-                  )}
-                  {storyQuestStep === 'ISLAND_PARK' && nearbyStoryPark?.corridor === 'ISLAND' && (
-                    <button
-                      type="button"
-                      onClick={() => {
-                        const r = onAdvanceStoryQuest('COMPLETE_ISLAND_PARK');
-                        addFeedMessage(r.msg);
-                      }}
-                      className="px-2.5 py-1 rounded-lg bg-amber-400 hover:bg-amber-300 text-slate-950 font-black text-[9.5px] cursor-pointer shadow"
-                    >
-                      🌴 Pay ₦15k Permit
-                    </button>
-                  )}
-                  {storyQuestStep === 'WIRE_BAG_EVENT' && (
-                    <>
-                      <button
-                        type="button"
-                        onClick={() => {
-                          const r = onAdvanceStoryQuest('WIRE_BAG_KEEP');
-                          addFeedMessage(r.msg);
-                        }}
-                        className="px-2 py-1 rounded-lg bg-rose-500 text-white font-black text-[9px] cursor-pointer"
-                      >
-                        Keep (-100 Cred)
-                      </button>
-                      <button
-                        type="button"
-                        onClick={() => {
-                          const r = onAdvanceStoryQuest('WIRE_BAG_RETURN');
-                          addFeedMessage(r.msg);
-                        }}
-                        className="px-2 py-1 rounded-lg bg-amber-400 hover:bg-amber-300 text-slate-950 font-black text-[9px] cursor-pointer"
-                      >
-                        Return (+40 Karma)
-                      </button>
-                    </>
-                  )}
-                  {storyQuestStep === 'WIRE_BEACH_MEET' && atBeachMeet && (
-                    <>
-                      <button
-                        type="button"
-                        onClick={() => {
-                          const r = onAdvanceStoryQuest('WIRE_TAKE_BOTTLE');
-                          addFeedMessage(r.msg);
-                        }}
-                        className="px-2 py-1 rounded-lg bg-yellow-400 text-slate-950 font-black text-[9px] cursor-pointer"
-                      >
-                        Bottle (₦500k)
-                      </button>
-                      <button
-                        type="button"
-                        onClick={() => {
-                          const r = onAdvanceStoryQuest('WIRE_LEARN_MONEY');
-                          addFeedMessage(r.msg);
-                        }}
-                        className="px-2 py-1 rounded-lg bg-emerald-400 text-slate-950 font-black text-[9px] cursor-pointer"
-                      >
-                        Learn (₦90k PC)
-                      </button>
-                    </>
-                  )}
-                  {storyQuestStep === 'MUILOX_BARTENDER' && atMuiloxClub && (
-                    <button
-                      type="button"
-                      onClick={() => {
-                        const r = onAdvanceStoryQuest('BARTENDER_TAKE_HIT');
-                        addFeedMessage(r.msg);
-                      }}
-                      className="px-2.5 py-1 rounded-lg bg-fuchsia-400 hover:bg-fuchsia-300 text-slate-950 font-black text-[9.5px] cursor-pointer shadow"
-                    >
-                      🍸 Meet Chief Musa
-                    </button>
-                  )}
-                  {storyQuestStep === 'FATHER_JOSH' && (
-                    <>
-                      <button
-                        type="button"
-                        onClick={() => {
-                          const r = onAdvanceStoryQuest('FATHER_JOSH_NO');
-                          addFeedMessage(r.msg);
-                        }}
-                        className="px-2 py-1 rounded-lg bg-rose-500 text-white font-black text-[9px] cursor-pointer"
-                      >
-                        Refuse (-10 Karma)
-                      </button>
-                      {atCmsChurch && (
-                        <button
-                          type="button"
-                          onClick={() => {
-                            const r = onAdvanceStoryQuest('FATHER_JOSH_YES');
-                            addFeedMessage(r.msg);
-                          }}
-                          className="px-2 py-1 rounded-lg bg-amber-400 hover:bg-amber-300 text-slate-950 font-black text-[9px] cursor-pointer"
-                        >
-                          Drop at CMS (+Cross)
-                        </button>
-                      )}
-                    </>
-                  )}
-                  {distToTarget !== null && (
-                    <span className="px-2 py-0.5 rounded-md bg-amber-400/15 border border-amber-400/40 text-[10px] font-mono font-black text-amber-300 tabular-nums">
-                      {distToTarget}m
-                    </span>
-                  )}
-                </div>
-              </div>
-            );
-          })()}
+          {/* Duplicate middle story mission tracker removed — shown solely in the top GPS bar */}
 
           {/* Player-Controlled Drone Flight Top Banner */}
           {cameraMode === 'DRONE' && (
@@ -13548,27 +13310,14 @@ export const ThreeDrivingSimulator: React.FC<ThreeDrivingSimulatorProps> = ({
                     </div>
                   </div>
                 </div>
-                <div className="flex items-center gap-1 shrink-0">
-                  <button
-                    onClick={() => {
-                      setActiveLoungeName(parkedLounge.name);
-                      setIsLoungeOpen(true);
-                    }}
-                    className={`px-2 py-1 active:scale-95 text-stone-950 font-black text-[10px] rounded-lg flex items-center gap-1 transition cursor-pointer ${
-                      isMuilox ? 'bg-fuchsia-400 hover:bg-fuchsia-300' : isLufaso ? 'bg-emerald-400 hover:bg-emerald-300' : 'bg-amber-400 hover:bg-amber-300'
-                    }`}
-                  >
-                    <span>{isMuilox ? '🪩 Enter' : isLufaso ? '🌿 Hangout' : '🍺 Chill'}</span>
-                  </button>
-                  <button
-                    onClick={toggleStepDown}
-                    className={`px-2 py-1 bg-stone-800 hover:bg-stone-700 active:scale-95 border font-black text-[10px] rounded-lg flex items-center gap-1 transition cursor-pointer ${
-                      isMuilox ? 'text-fuchsia-300 border-fuchsia-400/40' : isLufaso ? 'text-emerald-300 border-emerald-400/40' : 'text-amber-300 border-amber-400/40'
-                    }`}
-                  >
-                    <span>🚶 Walk</span>
-                  </button>
-                </div>
+                <button
+                  onClick={toggleStepDown}
+                  className={`px-2 py-1 active:scale-95 text-stone-950 font-black text-[10px] rounded-lg flex items-center gap-1 transition cursor-pointer shrink-0 ${
+                    isMuilox ? 'bg-fuchsia-400 hover:bg-fuchsia-300' : isLufaso ? 'bg-emerald-400 hover:bg-emerald-300' : 'bg-amber-400 hover:bg-amber-300'
+                  }`}
+                >
+                  <span>🚶 Step Out</span>
+                </button>
               </div>
             );
           })()}
@@ -15259,12 +15008,11 @@ export const ThreeDrivingSimulator: React.FC<ThreeDrivingSimulatorProps> = ({
             <button
               type="button"
               onClick={() => {
-                const ok = onSprayCash ? onSprayCash(5000, currentStreetLabel || 'Lagos Street') : false;
+                const ok = onSprayCash ? onSprayCash(5000, streetTelemetry?.currentStreetName || 'Lagos Street') : false;
                 if (ok) {
                   soundEngine.playCoin();
                   setFloatingViralFx({ id: Date.now(), text: '💸💸 SPRAYED ₦5,000! OMO!! 💸💸', isCash: true });
                   window.setTimeout(() => setFloatingViralFx(null), 2600);
-                  if (mpConnected) mpSendChat?.('💸 just sprayed ₦5,000 in Lagos!!');
                 }
               }}
               className="px-2.5 py-1 rounded-xl bg-emerald-400 hover:bg-emerald-300 text-slate-950 font-black text-[10px] cursor-pointer shadow"
@@ -15284,7 +15032,6 @@ export const ThreeDrivingSimulator: React.FC<ThreeDrivingSimulatorProps> = ({
                   soundEngine.playHorn(false);
                   setFloatingViralFx({ id: Date.now(), text: `${em.emoji} ${em.label.toUpperCase()}!` });
                   window.setTimeout(() => setFloatingViralFx(null), 2200);
-                  if (mpConnected) mpSendChat?.(`${em.emoji} *${em.label}*`);
                 }}
                 className="px-2 py-1 rounded-xl bg-white/10 hover:bg-white/20 text-white font-bold text-[10px] cursor-pointer"
               >
@@ -16208,8 +15955,8 @@ export const ThreeDrivingSimulator: React.FC<ThreeDrivingSimulatorProps> = ({
                   const isOwned = ownedGarageIds.includes(parkedGarage.id);
                   const storedId = garageStoredVehicles[parkedGarage.id] || null;
                   return (
-                    <button type="button" onClick={() => { if (!isOwned) onBuyGarage?.(parkedGarage.id, parkedGarage.priceNaira); else if (storedId) onRetrieveGarageVehicle?.(parkedGarage.id, storedId, isActiveVehicleParkedInGarage ? null : gameState.bus.id); else onStoreCurrentVehicleInGarage?.(parkedGarage.id, gameState.bus.id); }} className="px-2 py-0.5 rounded-full bg-amber-400 hover:bg-amber-300 text-stone-950 font-black text-[9.5px] cursor-pointer">
-                      {!isOwned ? `Buy ₦${(parkedGarage.priceNaira / 1e6).toFixed(1)}M` : storedId ? '🔄 Switch Car' : '🅿️ Park Here'}
+                    <button type="button" onClick={() => { if (!isOwned) onBuyGarage?.(parkedGarage, (gameStateRef.current?.bankBalanceNaira || 0) >= parkedGarage.priceNaira ? 'BANK' : 'WALLET'); else if (storedId) onRetrieveGarageVehicle?.(parkedGarage, storedId, null); else addFeedMessage(`🅿️ Parked at ${parkedGarage.name}`); }} className="px-2 py-0.5 rounded-full bg-amber-400 hover:bg-amber-300 text-stone-950 font-black text-[9.5px] cursor-pointer">
+                      {!isOwned ? `Buy ₦${(parkedGarage.priceNaira / 1e6).toFixed(1)}M` : storedId ? '🔄 Switch Car' : '🅿️ Parked'}
                     </button>
                   );
                 })()}

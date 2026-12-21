@@ -10,7 +10,8 @@ export type TundaPostStatus =
   | 'SPOTTED'
   | 'HOT GIST'
   | 'VIRAL'
-  | 'TRENDING';
+  | 'TRENDING'
+  | 'LIVE PARTY';
 
 export interface TundaComment {
   user: string;

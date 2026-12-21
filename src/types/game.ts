@@ -1678,6 +1678,7 @@ export interface UnilagDegreeSpec {
   shiftPayoutNaira: number;
   dailySalaryNaira: number;
   credReward: number;
+  durationMonths?: number;
   description: string;
 }
 

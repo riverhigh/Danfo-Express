@@ -125,6 +125,9 @@ export interface SaveData {
   islandParkTicketExpiryDay?: number;
   wireColeBagDay?: number;
   wireColeExchangeRate?: number;
+  wireColeRideStage?: 'NONE' | 'WAITING_PICKUP' | 'ONBOARD';
+  primaryBankId?: string;
+  openedBankIds?: string[];
   stolenBtcUsdTotal?: number;
   donKulioBottleOwned?: boolean;
   bartenderCanaGramsRemaining?: number;
@@ -525,6 +528,9 @@ export const DEFAULT_SAVE: SaveData = {
   islandParkTicketExpiryDay: 0,
   wireColeBagDay: 0,
   wireColeExchangeRate: 500,
+  wireColeRideStage: 'NONE',
+  primaryBankId: '',
+  openedBankIds: [],
   stolenBtcUsdTotal: 0,
   donKulioBottleOwned: false,
   bartenderCanaGramsRemaining: 0,
@@ -937,6 +943,14 @@ function normalizeSave(raw: any): SaveData {
     islandParkTicketExpiryDay: typeof parsed.islandParkTicketExpiryDay === 'number' ? parsed.islandParkTicketExpiryDay : 0,
     wireColeBagDay: typeof parsed.wireColeBagDay === 'number' ? parsed.wireColeBagDay : 0,
     wireColeExchangeRate: typeof parsed.wireColeExchangeRate === 'number' ? parsed.wireColeExchangeRate : 500,
+    wireColeRideStage:
+      parsed.wireColeRideStage === 'WAITING_PICKUP' || parsed.wireColeRideStage === 'ONBOARD'
+        ? parsed.wireColeRideStage
+        : 'NONE',
+    primaryBankId: typeof parsed.primaryBankId === 'string' ? parsed.primaryBankId : '',
+    openedBankIds: Array.isArray(parsed.openedBankIds)
+      ? parsed.openedBankIds.filter((b: unknown): b is string => typeof b === 'string')
+      : [],
     stolenBtcUsdTotal: typeof parsed.stolenBtcUsdTotal === 'number' ? parsed.stolenBtcUsdTotal : 0,
     donKulioBottleOwned: Boolean(parsed.donKulioBottleOwned),
     bartenderCanaGramsRemaining: typeof parsed.bartenderCanaGramsRemaining === 'number' ? parsed.bartenderCanaGramsRemaining : 0,

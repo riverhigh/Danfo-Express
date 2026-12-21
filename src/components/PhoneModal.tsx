@@ -2108,18 +2108,6 @@ export const PhoneModal: React.FC<PhoneModalProps> = ({
                     soundEngine.playCoin();
                     setActiveApp('9JA_STOCKS');
                     break;
-                  case 'GIGS':
-                    soundEngine.playCoin();
-                    setActiveApp('GIGS');
-                    break;
-                  case 'GIGS':
-                  label = '9jaGigs';
-                  iconNode = (
-                    <div className="w-14 h-14 rounded-2xl bg-gradient-to-br from-indigo-500 to-violet-700 flex items-center justify-center shadow-md shadow-indigo-200">
-                      <Sparkles className="w-7 h-7 text-white" />
-                    </div>
-                  );
-                  break;
                 case 'JOBS':
                     setActiveApp('JOBS');
                     break;
@@ -4048,7 +4036,7 @@ export const PhoneModal: React.FC<PhoneModalProps> = ({
                             const nextNeeds = { ...gameState.needs, energy: Math.max(0, (gameState.needs?.energy ?? 100) - g.energyCost) };
                             onUpdateBalances?.(gameState.walletNaira, nextBank, `💼 9jaGigs Payout: +₦${g.payout.toLocaleString()} for ${g.title}!`);
                             setGameState((prev) => ({ ...prev, bankBalanceNaira: nextBank, needs: nextNeeds }));
-                            onConsumeMobileData?.(g.dataMb);
+                            onConsumeOnlineData?.(g.dataMb);
                             soundEngine.playCoin();
                           }}
                           className="px-2.5 py-1.5 rounded-lg bg-indigo-400 hover:bg-indigo-300 disabled:bg-slate-800 disabled:text-slate-500 text-slate-950 font-black text-[10px] shrink-0 cursor-pointer"
@@ -10950,7 +10938,7 @@ export const PhoneModal: React.FC<PhoneModalProps> = ({
               playerPhone={phoneNumber7Digit}
               posts={pikpokPosts}
               following={pikpokFollowing}
-              onlinePlayers={mpOnlinePlayers}
+              onlinePlayers={[]}
               onToggleFollow={(h) => onTogglePikpokFollow?.(h)}
               onCreatePost={(cap, img) => onCreatePikpokPost?.(cap, img)}
               onToggleLike={(id) => onTogglePikpokLike?.(id)}

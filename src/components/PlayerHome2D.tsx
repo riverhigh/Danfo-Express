@@ -5827,7 +5827,7 @@ export const PlayerHome2D: React.FC<PlayerHome2DProps> = ({
                   🏠 STORY MISSION · REST IN YOUR ROOM
                 </div>
                 <p className="text-[11px] text-amber-100/90 leading-snug">
-                  Tap your bed or hit Rest Now to recover and take Tony&apos;s call to open your bank account.
+                  Tap your bed or hit Rest Now to recover energy. Tony will text you about opening your bank account.
                 </p>
               </div>
               <button
@@ -7096,7 +7096,7 @@ export const PlayerHome2D: React.FC<PlayerHome2DProps> = ({
             </button>
           </div>
           <p className="text-[11px] text-sky-200/75 mb-2 tabular-nums text-center">
-            {formatGameDate(gameState.dayNumber || 1, 'short')} · {gameState.shiftClockDisplay || '08:00 AM'} — Rest restores energy and advances the clock.
+            {formatGameDate(gameState.dayNumber || 1, 'short')} · {gameState.shiftClockDisplay || '08:00 AM'} — Rest restores energy only. Time flows naturally.
           </p>
           <div
             className={`mb-2.5 px-2.5 py-1.5 rounded-xl border text-[10.5px] font-semibold ${
@@ -7157,7 +7157,7 @@ export const PlayerHome2D: React.FC<PlayerHome2DProps> = ({
                       ? Math.max(energy, effectiveCap)
                       : Math.min(effectiveCap, Math.max(energy, Math.round(energy + opt.boost)));
                     onUpdateWalletAndCred(0, 0, finalEnergy);
-                    onAdvanceTime?.(opt.mins, false, false);
+                    // Sleeping only restores energy & lowers heat — world clock flows naturally
                     if (streetHeat > 0) {
                       onReduceStreetHeat?.(opt.heatCool, 'Home Sleep & Lay Low');
                     }
@@ -7165,7 +7165,7 @@ export const PlayerHome2D: React.FC<PlayerHome2DProps> = ({
                       if (hasCoolingRest) {
                         onSetSleepQuality?.({
                           heatFatigue: false,
-                          sleepBuffUntilDay: (gameState.dayNumber || 1) + wrapped + 1,
+                          sleepBuffUntilDay: (gameState.dayNumber || 1) + 1,
                         });
                         if (isSolarPowered || isPowerOnline) {
                           soundEngine.playUpNepaCheer();
@@ -7179,12 +7179,12 @@ export const PlayerHome2D: React.FC<PlayerHome2DProps> = ({
                     const heatMsg = streetHeat > 0 ? ` · -${opt.heatCool} Heat` : '';
                     if (storyQuestStep === 'SAFEHOUSE_REST') {
                       onCompleteStorySafehouseRest?.();
-                      setStatusToast('📞 Tony called! Drive to Eko Crest Bank (950m) & walk inside to open your account.');
+                      setStatusToast('💬 New SMS from Tony! Check your phone — visit Eko Crest Bank (950m) to register your account.');
                     } else {
                       setStatusToast(
                         opt.mins >= 120 && !hasCoolingRest
-                          ? `🦟 Woke at ${wakeLabel} (${Math.round(finalEnergy)}% Energy${heatMsg}) — Poor Rest / Heat Fatigue!`
-                          : `❄️ Woke fresh at ${wakeLabel} (${Math.round(finalEnergy)}% Energy${heatMsg})`
+                          ? `🦟 Rested (${Math.round(finalEnergy)}% Energy${heatMsg}) — Poor Rest / Heat Fatigue!`
+                          : `❄️ Rested fresh (${Math.round(finalEnergy)}% Energy${heatMsg}) · Clock flows naturally`
                       );
                     }
                   }}
@@ -7195,7 +7195,7 @@ export const PlayerHome2D: React.FC<PlayerHome2DProps> = ({
                     <span className="text-xs">{isNightWake ? '🌙' : '☀️'}</span>
                   </div>
                   <div className="text-[11px] font-mono text-indigo-300 mt-0.5">
-                    Wake {wakeLabel} {wrapped > 0 ? `+${wrapped}d` : ''}
+                    Energy Only · No Time Skip
                   </div>
                   <div className="text-[10px] font-medium text-emerald-400 mt-0.5">{opt.sub}</div>
                 </button>
