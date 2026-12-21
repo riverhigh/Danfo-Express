@@ -425,6 +425,7 @@ interface ThreeDrivingSimulatorProps {
   onGoHome?: (summary?: ShiftLedgerSummary, visitedTierIndex?: number) => void;
   onUpdateSave?: (updates: any) => void;
   onOpenPosOrBank?: (mode: 'POS_KIOSK' | 'BANK_HALL', allowBankHall?: boolean) => void;
+  onOpenAtmOs?: (bankLabel: string) => void;
   actionFeed: string[];
   addFeedMessage: (msg: string) => void;
   onCompleteTutorialDrive?: () => void;
@@ -824,6 +825,7 @@ interface ThreeDrivingSimulatorProps {
   onToggleTabletInBag?: () => { ok: boolean; inBag: boolean; msg: string };
   onOpenLaptop?: () => void;
   onOpenTablet?: () => void;
+  onOpenPhoneRepairShop?: () => void;
   portStoredVehicles?: PortStoredVehicle[];
   ownedAutoParts?: Record<string, number>;
   accidentRepairTasks?: AccidentRepairTask[];
@@ -868,6 +870,7 @@ export const ThreeDrivingSimulator: React.FC<ThreeDrivingSimulatorProps> = ({
   onGoHome,
   onUpdateSave,
   onOpenPosOrBank,
+  onOpenAtmOs,
   actionFeed,
   addFeedMessage,
   onCompleteTutorialDrive,
@@ -1128,6 +1131,7 @@ export const ThreeDrivingSimulator: React.FC<ThreeDrivingSimulatorProps> = ({
   onToggleTabletInBag: _onToggleTabletInBag,
   onOpenLaptop,
   onOpenTablet,
+  onOpenPhoneRepairShop,
   portStoredVehicles = [],
   ownedAutoParts = {},
   accidentRepairTasks = [],
@@ -1763,6 +1767,8 @@ export const ThreeDrivingSimulator: React.FC<ThreeDrivingSimulatorProps> = ({
   const [radioStation, setRadioStation] = useState<RadioStationId>(() => afrobeatRadio.getStation());
   const [needsNoodleQty, setNeedsNoodleQty] = useState<number>(1);
   const funRegenAccRef = useRef<number>(0);
+  const hungerEnergyDrainAccRef = useRef<number>(0);
+  const lowEnergyWarnAtRef = useRef<number>(0);
   const needsDirtyRef = useRef<boolean>(false);
   const lastNeedsSaveAtRef = useRef<number>(Date.now());
   const lastRefuelSaveAtRef = useRef<number>(0);
@@ -1856,6 +1862,7 @@ export const ThreeDrivingSimulator: React.FC<ThreeDrivingSimulatorProps> = ({
   const shoutAttractBoostRef = useRef<number>(0);
   const lastShoutAtRef = useRef<number>(0);
   const shoutHailCooldownRef = useRef<number>(0);
+  const conductorAutoShoutTimerRef = useRef<number>(0);
 
   useEffect(() => {
     fareBargainModeRef.current = fareBargainMode;
@@ -2330,6 +2337,7 @@ export const ThreeDrivingSimulator: React.FC<ThreeDrivingSimulatorProps> = ({
       | 'BEACH_HORSE'
       | 'BLUE_TRAIN_STATION'
       | 'EYE_FITNESS_GYM'
+      | 'ATM'
       | 'AI_TRANSIT';
     name: string;
     data?: any;
@@ -2369,6 +2377,7 @@ export const ThreeDrivingSimulator: React.FC<ThreeDrivingSimulatorProps> = ({
       | 'BEACH_HORSE'
       | 'BLUE_TRAIN_STATION'
       | 'EYE_FITNESS_GYM'
+      | 'ATM'
       | 'AI_TRANSIT';
     name: string;
     data?: any;
@@ -4639,6 +4648,11 @@ export const ThreeDrivingSimulator: React.FC<ThreeDrivingSimulatorProps> = ({
       addFeedMessage('🔑 Engine is OFF! Tap START ENGINE (or press K) before firing Boost!');
       return;
     }
+    if ((gameStateRef.current.needs?.energy ?? 100) < 20) {
+      triggerCashToast(0, '😫 Low energy — eat or rest!');
+      addFeedMessage('😫 LOW ENERGY: Too exhausted for Overtake Boost! Eat food or rest to recover.');
+      return;
+    }
 
     const curState = gameStateRef.current;
     const availableBoosts = curState.boostCanisters ?? 0;
@@ -6556,6 +6570,12 @@ export const ThreeDrivingSimulator: React.FC<ThreeDrivingSimulatorProps> = ({
             setAiTransitStopSearch('');
             setActiveAiTransitBoard(target.data);
             return;
+          } else if (target?.type === 'ATM' && target.data) {
+            walkJoyRef.current.x = 0;
+            walkJoyRef.current.y = 0;
+            setWalkJoyVisual({ x: 0, y: 0 });
+            onOpenAtmOs?.(target.data.bankLabel || target.name || 'Lagos ATM');
+            return;
           } else if (target?.type === 'EYE_FITNESS_GYM' && target.data) {
             walkJoyRef.current.x = 0;
             walkJoyRef.current.y = 0;
@@ -6667,12 +6687,12 @@ export const ThreeDrivingSimulator: React.FC<ThreeDrivingSimulatorProps> = ({
           setWalkJoyVisual((v) => ({ ...v, x: 28 }));
         }
         if (e.key === 'Shift') {
-          if ((gameStateRef.current.needs?.energy ?? 100) > 3) {
+          if ((gameStateRef.current.needs?.energy ?? 100) >= 20) {
             walkSprintRef.current = true;
             setIsWalkSprinting(true);
           } else if (Date.now() - sprintExhaustWarnAtRef.current > 12000) {
             sprintExhaustWarnAtRef.current = Date.now();
-            addFeedMessage('😫 TOO TIRED TO RUN: Energy is nearly empty — eat, rest, or drink water to sprint!');
+            addFeedMessage('😫 LOW ENERGY: Energy is below 20% — eat or rest before sprinting!');
           }
         }
         if (e.key === 'q' || e.key === 'Q') {
@@ -6977,8 +6997,40 @@ export const ThreeDrivingSimulator: React.FC<ThreeDrivingSimulatorProps> = ({
         funRegenAccRef.current = 0;
       }
 
-      // Advance live Lagos world clock (~1.5 in-game mins per real second so driver can drive morning till night!)
-      worldMinutesRef.current += dt * 1.5;
+      // Starvation penalty: when Hunger hits 0, steadily drain Energy until player eats!
+      const liveNeedsCheck = gameStateRef.current.needs;
+      if (liveNeedsCheck && liveNeedsCheck.hunger <= 0 && liveNeedsCheck.energy > 0) {
+        hungerEnergyDrainAccRef.current += dt;
+        if (hungerEnergyDrainAccRef.current >= 2.5) {
+          hungerEnergyDrainAccRef.current = 0;
+          const nextEnergy = Math.max(0, liveNeedsCheck.energy - 2);
+          const nextNeeds = { ...liveNeedsCheck, energy: nextEnergy };
+          gameStateRef.current = { ...gameStateRef.current, needs: nextNeeds };
+          needsDirtyRef.current = true;
+          setGameStateRef.current((prev) => ({
+            ...prev,
+            needs: { ...prev.needs, energy: Math.max(0, (prev.needs?.energy ?? 100) - 2) },
+          }));
+          if (Date.now() - lowEnergyWarnAtRef.current > 15000) {
+            lowEnergyWarnAtRef.current = Date.now();
+            triggerCashToast(0, '🍽️ Starving! Losing Energy!');
+            addFeedMessageRef.current(
+              '🍽️ STARVING: Hunger hit 0%! You are losing Energy — eat immediately or you won’t be able to drive properly!'
+            );
+          }
+          const nowSaveMs = Date.now();
+          if (nowSaveMs - lastNeedsSaveAtRef.current >= 15000) {
+            lastNeedsSaveAtRef.current = nowSaveMs;
+            needsDirtyRef.current = false;
+            onUpdateSaveRef.current?.({ needs: nextNeeds });
+          }
+        }
+      } else {
+        hungerEnergyDrainAccRef.current = 0;
+      }
+
+      // Advance live Lagos world clock (+2% faster: 1.5 * 1.02 = 1.53 in-game mins per real second)
+      worldMinutesRef.current += dt * 1.53;
       if (worldMinutesRef.current >= 1440) {
         worldMinutesRef.current -= 1440;
       }
@@ -7141,10 +7193,18 @@ export const ThreeDrivingSimulator: React.FC<ThreeDrivingSimulatorProps> = ({
           setIsBoosting(false);
         }
       }
-      const needsFatigued =
-        (currentGameState.needs?.energy ?? 100) <= 10 ||
-        (currentGameState.needs?.hunger ?? 100) <= 10;
-      const fatigueMult = needsFatigued ? 0.72 : 1.0;
+      const curEnergyLvl = currentGameState.needs?.energy ?? 100;
+      const curHungerLvl = currentGameState.needs?.hunger ?? 100;
+      const lowEnergyRestricted = curEnergyLvl < 20;
+      const needsFatigued = lowEnergyRestricted || curHungerLvl <= 10;
+      const fatigueMult = curEnergyLvl <= 5 ? 0.14 : curEnergyLvl < 20 ? 0.24 : curHungerLvl <= 10 ? 0.72 : 1.0;
+      if (lowEnergyRestricted && inp.gas && Math.abs(sim.speed) > 2 && Date.now() - lowEnergyWarnAtRef.current > 14000) {
+        lowEnergyWarnAtRef.current = Date.now();
+        triggerCashToast(0, '😫 Too tired to drive fast!');
+        addFeedMessageRef.current(
+          '😫 LOW ENERGY: Driving is severely restricted until you eat or rest!'
+        );
+      }
       const boostAddSpeed = boostTimerRef.current > 0 && !needsFatigued ? 38 : 0;
       const boostAccelMult = boostTimerRef.current > 0 && !needsFatigued ? 2.6 : 1.0;
       const inOshodiMarket = engineRef.current ? engineRef.current.isInOshodiMarket() : false;
@@ -7158,9 +7218,11 @@ export const ThreeDrivingSimulator: React.FC<ThreeDrivingSimulatorProps> = ({
         : sim.laneOffset >= 45 && sim.distanceTraveled >= 5620 && sim.distanceTraveled <= 7600 ? 70
         : sim.distanceTraveled >= 7600 ? 120
         : 100;
-      const busTopSpeed = Math.max(70, currentGameState.bus.maxSpeed || 85) * fatigueMult;
-      const busBaseAccel = Math.max(20, (currentGameState.bus.acceleration || 18) * 1.45);
-      const rawMaxForwardSpeed = inOshodiMarket ? 26 : (busTopSpeed + boostAddSpeed);
+      const busTopSpeed = lowEnergyRestricted
+        ? (curEnergyLvl <= 5 ? 10 : 18)
+        : Math.max(70, currentGameState.bus.maxSpeed || 85) * fatigueMult;
+      const busBaseAccel = Math.max(8, (currentGameState.bus.acceleration || 18) * (lowEnergyRestricted ? 0.45 : 1.45));
+      const rawMaxForwardSpeed = inOshodiMarket ? Math.min(26, busTopSpeed) : (busTopSpeed + boostAddSpeed);
       const effectiveMaxForwardSpeed = speedLimiterRef.current
         ? Math.min(rawMaxForwardSpeed, curRoadSpeedLimit)
         : activeShortcutNow
@@ -7347,7 +7409,8 @@ export const ThreeDrivingSimulator: React.FC<ThreeDrivingSimulatorProps> = ({
           if (acWearAccumRef.current >= 3.5) {
             acWearAccumRef.current = 0;
             const prevComp = acLiveHealthRef.current[busIdAc] ?? 100;
-            const nextComp = Math.max(0, Number((prevComp - 0.7).toFixed(1)));
+            // +40% AC compressor durability (wear reduced by dividing by 1.4 -> 0.5 per tick)
+            const nextComp = Math.max(0, Number((prevComp - (0.7 / 1.4)).toFixed(2)));
             acLiveHealthRef.current[busIdAc] = nextComp;
             const failedNow = nextComp <= AC_COMPRESSOR_FAIL_THRESHOLD;
             onUpdateAcCompressorHealthRef.current?.(busIdAc, nextComp, failedNow);
@@ -7933,6 +7996,13 @@ export const ThreeDrivingSimulator: React.FC<ThreeDrivingSimulatorProps> = ({
             data: entities.nearbyTrainStation,
           };
           nextWalkKey = `BLUE_TRAIN_STATION|${entities.nearbyTrainStation.id}`;
+        } else if (entities.nearbyAtm) {
+          nextWalkTarget = {
+            type: 'ATM' as const,
+            name: entities.nearbyAtm.bankLabel,
+            data: entities.nearbyAtm,
+          };
+          nextWalkKey = `ATM|${entities.nearbyAtm.id}`;
         } else if (entities.nearbyGym) {
           nextWalkTarget = {
             type: 'EYE_FITNESS_GYM' as const,
@@ -8228,7 +8298,7 @@ export const ThreeDrivingSimulator: React.FC<ThreeDrivingSimulatorProps> = ({
 
       // 3B-6D. Lagos Island Beaches (Bar Beach, Oniru, Elegushi, Atican)
       const beachZone = engineRef.current ? engineRef.current.getIntersectingIslandBeach() : null;
-      if (beachZone && (sim.isSteppedDown || sim.speed < 12)) {
+      if (beachZone && sim.isSteppedDown) {
         if (
           !parkedIslandBeachRef.current ||
           parkedIslandBeachRef.current.id !== beachZone.id ||
@@ -8239,14 +8309,14 @@ export const ThreeDrivingSimulator: React.FC<ThreeDrivingSimulatorProps> = ({
               `🏖️ ${beachZone.name.toUpperCase()}: ${
                 beachZone.onSand
                   ? 'Enjoying the Atlantic shoreline!'
-                  : 'Parked in Beach Car Park! Step out & stroll onto the sand.'
+                  : 'Stroll onto the sand or cool off in the ocean!'
               }`
             );
           }
           parkedIslandBeachRef.current = beachZone;
           setParkedIslandBeach(beachZone);
         }
-      } else if (parkedIslandBeachRef.current && (!beachZone || (!sim.isSteppedDown && sim.speed >= 12))) {
+      } else if (parkedIslandBeachRef.current && (!beachZone || !sim.isSteppedDown)) {
         parkedIslandBeachRef.current = null;
         setParkedIslandBeach(null);
       }
@@ -8926,9 +8996,10 @@ export const ThreeDrivingSimulator: React.FC<ThreeDrivingSimulatorProps> = ({
           }
         }
 
-        // Bus-Stop-Only Waybill Offers (strictly offered at stops, never mid-highway!)
+        // Bus-Stop-Only Waybill Offers (strictly offered ONLY while parked at a designated bus stop!)
         if (
           isAtStop &&
+          Math.abs(sim.speed) < 3.0 &&
           !currentGameState.activeDelivery &&
           !currentGameState.availableDelivery &&
           !waybillOfferedStopsRef.current.has(nearJunc.uid)
@@ -9018,6 +9089,16 @@ export const ThreeDrivingSimulator: React.FC<ThreeDrivingSimulatorProps> = ({
           !pendingPassengerOfferRef.current;
 
         if (canBoardNow) {
+          // Conductor auto-shout when hired (solo drivers must shout manually!)
+          if (currentGameState.conductor.hasConductor) {
+            conductorAutoShoutTimerRef.current += dt;
+            if (conductorAutoShoutTimerRef.current >= 5.5) {
+              conductorAutoShoutTimerRef.current = 0;
+              triggerConductorShout();
+            }
+          } else {
+            conductorAutoShoutTimerRef.current = 0;
+          }
           boardingTimer += dt * (shoutAttractBoostRef.current > 0 ? 1.8 : 1.0);
           sim.isBoarding = true;
 
@@ -10204,14 +10285,14 @@ export const ThreeDrivingSimulator: React.FC<ThreeDrivingSimulatorProps> = ({
       const curWalkEnergy = currentGameState.needs?.energy ?? 100;
       const isWalkMoving = sim.isSteppedDown && Math.hypot(walkJoyRef.current.x, walkJoyRef.current.y) > 0.08;
       if (sim.isSteppedDown && walkSprintRef.current && !isRidingHorseNow) {
-        if (curWalkEnergy <= 3) {
+        if (curWalkEnergy < 20) {
           walkSprintRef.current = false;
           setIsWalkSprinting(false);
           if (Date.now() - sprintExhaustWarnAtRef.current > 12000) {
             sprintExhaustWarnAtRef.current = Date.now();
-            triggerCashToast(0, '😫 Too exhausted to run!');
+            triggerCashToast(0, '😫 Low energy — too tired to run!');
             addFeedMessageRef.current(
-              '😫 TOO TIRED TO RUN: Energy dropped to critical — grab food, suya, or water before sprinting again!'
+              '😫 LOW ENERGY: Energy dropped below 20% — eat or rest before sprinting again!'
             );
           }
         } else if (isWalkMoving) {
@@ -10231,14 +10312,14 @@ export const ThreeDrivingSimulator: React.FC<ThreeDrivingSimulatorProps> = ({
                 needs: { ...prev.needs, energy: Math.max(0, (prev.needs?.energy ?? 100) - drainPts) },
               }));
             }
-            if (nextEnergy <= 3) {
+            if (nextEnergy < 20) {
               walkSprintRef.current = false;
               setIsWalkSprinting(false);
               if (Date.now() - sprintExhaustWarnAtRef.current > 12000) {
                 sprintExhaustWarnAtRef.current = Date.now();
-                triggerCashToast(0, '😫 Out of running energy!');
+                triggerCashToast(0, '😫 Low energy — slowing to a walk!');
                 addFeedMessageRef.current(
-                  '😫 EXHAUSTED: Running drained your energy — slowing to a walk. Eat or rest to sprint again!'
+                  '😫 EXHAUSTED: Running drained your energy below 20%. Eat or rest to sprint again!'
                 );
               }
             }
@@ -10249,7 +10330,7 @@ export const ThreeDrivingSimulator: React.FC<ThreeDrivingSimulatorProps> = ({
       }
 
       const activeWalkSprint = Boolean(
-        sim.isSteppedDown && walkSprintRef.current && (isRidingHorseNow || (gameStateRef.current.needs?.energy ?? 100) > 3)
+        sim.isSteppedDown && walkSprintRef.current && (isRidingHorseNow || (gameStateRef.current.needs?.energy ?? 100) >= 20)
       );
 
       const coopLoopState = useCoopMatchStore.getState();
@@ -10514,8 +10595,9 @@ export const ThreeDrivingSimulator: React.FC<ThreeDrivingSimulatorProps> = ({
                 crashMaint?.acWorking !== false
               ) {
                 const curComp = acLiveHealthRef.current[crashBusId] ?? crashMaint?.acCompressorHealth ?? 100;
-                const compDmg = impactSpeedKmH >= 48 ? 9 : impactSpeedKmH >= 34 ? 5 : 2.5;
-                const nextComp = Math.max(0, Number((curComp - compDmg).toFixed(1)));
+                // +40% AC compressor durability against crash damage
+                const compDmg = (impactSpeedKmH >= 48 ? 9 : impactSpeedKmH >= 34 ? 5 : 2.5) / 1.4;
+                const nextComp = Math.max(0, Number((curComp - compDmg).toFixed(2)));
                 acLiveHealthRef.current[crashBusId] = nextComp;
                 const failedNow = nextComp <= AC_COMPRESSOR_FAIL_THRESHOLD;
                 onUpdateAcCompressorHealthRef.current?.(crashBusId, nextComp, failedNow);
@@ -12950,8 +13032,8 @@ export const ThreeDrivingSimulator: React.FC<ThreeDrivingSimulatorProps> = ({
             </div>
           )}
 
-          {/* Island Beach Car Park / Shoreline Banner */}
-          {parkedIslandBeach && (
+          {/* Island Beach Shoreline Banner (only when on foot after exiting vehicle) */}
+          {parkedIslandBeach && isSteppedDown && (
             <div className="w-full pointer-events-auto bg-stone-950/92 border border-sky-400/70 rounded-xl px-2.5 py-1.5 shadow-lg flex items-center justify-between gap-2">
               <div className="flex items-center gap-1.5 min-w-0 flex-1">
                 <Waves className="w-4 h-4 text-sky-300 shrink-0" />
@@ -12961,19 +13043,11 @@ export const ThreeDrivingSimulator: React.FC<ThreeDrivingSimulatorProps> = ({
                   </div>
                   <div className="text-[10.5px] text-white font-semibold truncate">
                     {parkedIslandBeach.onSand
-                      ? 'Atlantic coastal boardwalk'
-                      : 'Step out onto the beach sand'}
+                      ? 'Atlantic coastal shoreline — horses & ocean ahead'
+                      : 'Walk out onto the beach sand'}
                   </div>
                 </div>
               </div>
-              {!isSteppedDown && (
-                <button
-                  onClick={toggleStepDown}
-                  className="px-2 py-1 bg-sky-400 hover:bg-sky-300 text-stone-950 font-black text-[10px] rounded-lg cursor-pointer shrink-0"
-                >
-                  Walk Sand
-                </button>
-              )}
             </div>
           )}
 
@@ -13892,6 +13966,15 @@ export const ThreeDrivingSimulator: React.FC<ThreeDrivingSimulatorProps> = ({
               <span>
                 🚽 Mobile Toilet ({gameState.walletNaira >= (walkInteractTarget.data?.feeNaira ?? 100) ? `₦${walkInteractTarget.data?.feeNaira ?? 100}` : 'Free'})
               </span>
+              <span className="px-1.5 py-0.5 rounded bg-black/25 text-[9px] font-mono text-white">E</span>
+            </button>
+          )}
+          {walkInteractTarget.type === 'ATM' && walkInteractTarget.data && (
+            <button
+              onClick={() => onOpenAtmOs?.(walkInteractTarget.data.bankLabel || walkInteractTarget.name || 'Lagos ATM')}
+              className="px-3.5 py-1.5 bg-sky-400 hover:bg-sky-300 active:scale-95 text-stone-950 font-black text-[11px] rounded-xl shadow-lg border border-sky-100 flex items-center gap-1.5 cursor-pointer whitespace-nowrap"
+            >
+              <span>🏧 Use ATM · {walkInteractTarget.name}</span>
               <span className="px-1.5 py-0.5 rounded bg-black/25 text-[9px] font-mono text-white">E</span>
             </button>
           )}
@@ -15071,7 +15154,7 @@ export const ThreeDrivingSimulator: React.FC<ThreeDrivingSimulatorProps> = ({
               <div className="relative shrink-0 pointer-events-auto">
                 <div
                   onClick={onOpenMap}
-                  className={`relative w-[76px] h-[76px] sm:w-[86px] sm:h-[86px] rounded-full overflow-hidden bg-stone-950/95 border-2 shadow-[0_8px_20px_rgba(0,0,0,0.85)] cursor-pointer active:scale-[0.97] transition-all ${
+                  className={`relative w-[80px] h-[80px] sm:w-[90px] sm:h-[90px] rounded-full overflow-hidden bg-stone-950/95 border-2 shadow-[0_8px_20px_rgba(0,0,0,0.85)] cursor-pointer active:scale-[0.97] transition-all ${
                     lastwaChase
                       ? 'border-rose-500/90 ring-1 ring-rose-400/50'
                       : activeGpsTarget
@@ -15563,7 +15646,7 @@ export const ThreeDrivingSimulator: React.FC<ThreeDrivingSimulatorProps> = ({
               <div className="relative shrink-0 pointer-events-auto">
                 <div
                   onClick={onOpenMap}
-                  className={`relative w-[76px] h-[76px] sm:w-[86px] sm:h-[86px] rounded-full overflow-hidden bg-stone-950/95 border-2 shadow-[0_8px_20px_rgba(0,0,0,0.85)] cursor-pointer active:scale-[0.97] transition-all ${
+                  className={`relative w-[80px] h-[80px] sm:w-[90px] sm:h-[90px] rounded-full overflow-hidden bg-stone-950/95 border-2 shadow-[0_8px_20px_rgba(0,0,0,0.85)] cursor-pointer active:scale-[0.97] transition-all ${
                     activeGpsTarget
                       ? 'border-cyan-400/85 ring-1 ring-cyan-400/35'
                       : 'border-emerald-400/60 ring-1 ring-white/10'
@@ -16162,9 +16245,9 @@ export const ThreeDrivingSimulator: React.FC<ThreeDrivingSimulatorProps> = ({
                     onClick={() => {
                       const isMounted = Boolean(ridingHorseInfoRef.current || engineRef.current?.isRidingBeachHorse());
                       const energyNow = gameStateRef.current.needs?.energy ?? 100;
-                      if (!isMounted && !walkSprintRef.current && energyNow <= 3) {
-                        triggerCashToast(0, '😫 Too exhausted to run!');
-                        addFeedMessage('😫 TOO TIRED TO RUN: Eat, rest, or drink water to restore energy!');
+                      if (!isMounted && !walkSprintRef.current && energyNow < 20) {
+                        triggerCashToast(0, '😫 Low energy — too tired to run!');
+                        addFeedMessage('😫 LOW ENERGY: Eat or rest to get above 20% energy before sprinting!');
                         return;
                       }
                       const nextRun = !walkSprintRef.current;
@@ -16174,7 +16257,7 @@ export const ThreeDrivingSimulator: React.FC<ThreeDrivingSimulatorProps> = ({
                     className={`h-8 px-2.5 rounded-full border text-[9.5px] font-black tracking-wide shadow-lg flex items-center gap-1 active:scale-95 transition-all cursor-pointer ${
                       isWalkSprinting
                         ? 'bg-emerald-400 border-emerald-200 text-stone-950 shadow-[0_0_12px_rgba(52,211,153,0.55)]'
-                        : !ridingHorseInfo && (gameState.needs?.energy ?? 100) <= 3
+                        : !ridingHorseInfo && (gameState.needs?.energy ?? 100) < 20
                         ? 'bg-rose-950/90 border-rose-500/40 text-rose-300 opacity-75'
                         : 'bg-stone-950/90 border-white/15 text-stone-200 hover:bg-stone-800'
                     }`}
@@ -18162,6 +18245,17 @@ export const ThreeDrivingSimulator: React.FC<ThreeDrivingSimulatorProps> = ({
                 setSelectedShopModal(null);
                 setIsComputerVillageRepairOpen(true);
               }}
+              onOpenPhoneRepairShop={
+                onOpenPhoneRepairShop &&
+                (activeBusiness2DModal?.id === 'rent-cvillage-tech' ||
+                  selectedShopModal?.id?.toLowerCase().includes('computer') ||
+                  selectedShopModal?.name?.toLowerCase().includes('computer village'))
+                  ? () => {
+                      closeAllVenueModals();
+                      onOpenPhoneRepairShop();
+                    }
+                  : undefined
+              }
               leasedOffices={leasedOffices}
               officeEmployees={officeEmployees}
               cbcCompanies={cbcCompanies}

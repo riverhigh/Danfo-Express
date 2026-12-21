@@ -27,6 +27,7 @@ import {
   DirectPhoneChatMessage,
   DownloadableAppId,
   format7DigitPhone,
+  formatAppSize,
   getCarrierBundlePrice,
   getCarrierSignalAtPlace,
   HOME_BROADBAND_PLANS,
@@ -296,7 +297,7 @@ export const AppMarketView: React.FC<AppMarketViewProps> = ({
                   onClick={() => {
                     const res = onDownloadApp(app);
                     if (res.ok) {
-                      setFeedback({ text: `${app.name} installed (${app.sizeMb} MB)!`, tone: 'ok' });
+                      setFeedback({ text: `${app.name} installed (${formatAppSize(app.sizeMb)})!`, tone: 'ok' });
                     } else {
                       setFeedback({ text: res.error || 'Not enough mobile data.', tone: 'err' });
                     }
@@ -308,7 +309,7 @@ export const AppMarketView: React.FC<AppMarketViewProps> = ({
                   }`}
                 >
                   <Download className="w-3.5 h-3.5" />
-                  {canAffordData ? `Get · ${app.sizeMb}MB` : 'Need MB'}
+                  {canAffordData ? `Get · ${formatAppSize(app.sizeMb)}` : 'Need Data'}
                 </button>
               )}
             </div>

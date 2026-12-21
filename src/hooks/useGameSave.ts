@@ -209,7 +209,11 @@ export interface SaveData {
   dutyLastTicketAt?: number;
   dutySalaryEarnedNaira?: number;
   phoneRepairShopOwned?: boolean;
+  repairWorkstationOwned?: boolean;
   phoneRepairParts?: Record<string, number>;
+  conductorNextBillingDay?: number;
+  conductorActiveName?: string;
+  conductorActiveId?: string | null;
   bankStanding?: 'CLEAN' | 'UNDER_REVIEW' | 'FLAGGED_OR_FROZEN';
   bankTransferTimestampsMs?: number[];
   nt5TabletOwned?: boolean;

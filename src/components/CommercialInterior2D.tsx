@@ -134,6 +134,7 @@ interface CommercialInterior2DProps {
   laptopBroken?: boolean;
   onOpenLaptop?: () => void;
   onOpenLaptopRepair?: () => void;
+  onOpenPhoneRepairShop?: () => void;
   // Office & Business callbacks
   leasedOffices?: LeasedOfficeRecord[];
   officeEmployees?: OfficeNpcEmployeeRecord[];
@@ -347,6 +348,7 @@ export const CommercialInterior2D: React.FC<CommercialInterior2DProps> = ({
   laptopBroken = false,
   onOpenLaptop,
   onOpenLaptopRepair,
+  onOpenPhoneRepairShop,
   leasedOffices = [],
   officeEmployees = [],
   cbcCompanies = [],
@@ -2928,6 +2930,16 @@ export const CommercialInterior2D: React.FC<CommercialInterior2DProps> = ({
                       <span>
                         Open Repair, Training &amp; Parts Clinic {laptopBroken ? '(Repair Laptop)' : ''}
                       </span>
+                    </button>
+                  )}
+                  {onOpenPhoneRepairShop && (
+                    <button
+                      type="button"
+                      onClick={onOpenPhoneRepairShop}
+                      className="w-full py-2 rounded-xl bg-cyan-400 hover:bg-cyan-300 text-slate-950 font-black text-xs cursor-pointer flex items-center justify-center gap-1.5"
+                    >
+                      <Wrench className="w-3.5 h-3.5" />
+                      <span>Open My Repair Workstation Shop (100 Parts Slots)</span>
                     </button>
                   )}
                 </div>

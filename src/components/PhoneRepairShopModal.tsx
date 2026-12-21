@@ -1,15 +1,19 @@
 import React, { useState } from 'react';
-import { Wrench, X, Package, TrendingUp } from 'lucide-react';
+import { Wrench, X, Package, TrendingUp, Lock, CheckCircle2, Building2 } from 'lucide-react';
 import { PHONE_REPAIR_PARTS, RepairPartDef } from '../game/expansionSystems';
 import { soundEngine } from '../audio/soundEngine';
+
+export const REPAIR_WORKSTATION_PRICE = 350_000;
+export const REPAIR_PARTS_MAX_SLOTS = 100;
 
 export interface PhoneRepairShopModalProps {
   isOpen: boolean;
   onClose: () => void;
   shopOwned: boolean;
+  workstationOwned?: boolean;
   bankBalanceNaira: number;
   partsInventory: Record<string, number>;
-  onRentShop: () => void;
+  onBuyWorkstation?: () => void;
   onBuyPart: (partId: RepairPartDef['id'], bulk: boolean) => void;
   onCompleteRepair: (partId: RepairPartDef['id'], customerFeeNaira: number) => void;
 }
@@ -25,9 +29,10 @@ export const PhoneRepairShopModal: React.FC<PhoneRepairShopModalProps> = ({
   isOpen,
   onClose,
   shopOwned,
+  workstationOwned = false,
   bankBalanceNaira,
   partsInventory,
-  onRentShop,
+  onBuyWorkstation,
   onBuyPart,
   onCompleteRepair,
 }) => {
@@ -43,7 +48,12 @@ export const PhoneRepairShopModal: React.FC<PhoneRepairShopModalProps> = ({
   const baseFee = Math.round((partDef.repairFeeRange[0] + partDef.repairFeeRange[1]) * 0.5);
   const quotedFee = Math.round((baseFee * (markupPct / 100)) / 500) * 500;
   const rivalUndercut = markupPct > 118;
-  const rentCost = 450_000;
+
+  const totalPartsStored = PHONE_REPAIR_PARTS.reduce(
+    (sum, p) => sum + Math.max(0, Math.floor(partsInventory[p.id] || 0)),
+    0
+  );
+  const freePartSlots = Math.max(0, REPAIR_PARTS_MAX_SLOTS - totalPartsStored);
 
   return (
     <div
@@ -55,9 +65,9 @@ export const PhoneRepairShopModal: React.FC<PhoneRepairShopModalProps> = ({
           <div className="flex items-center gap-2">
             <Wrench className="w-5 h-5 text-cyan-400" />
             <div>
-              <div className="text-sm font-black tracking-wide">COMPUTER VILLAGE PHONE REPAIR SHOP</div>
+              <div className="text-sm font-black tracking-wide">COMPUTER VILLAGE PHONE &amp; LAPTOP REPAIR SHOP</div>
               <div className="text-[10px] text-cyan-200/80 font-mono">
-                Bulk Parts Storage · Fault Diagnosis · Rival Price Wars
+                Agency-Leased Physical Shop · Repair Workstation · {REPAIR_PARTS_MAX_SLOTS} Parts-Only Slots
               </div>
             </div>
           </div>
@@ -72,34 +82,86 @@ export const PhoneRepairShopModal: React.FC<PhoneRepairShopModalProps> = ({
 
         <div className="p-4 overflow-y-auto space-y-4">
           {!shopOwned ? (
-            <div className="p-4 rounded-xl bg-slate-950 border border-cyan-400/30 space-y-3">
-              <div className="text-sm font-black text-cyan-300">Rent Small Repair Kiosk (Ikeja)</div>
+            <div className="p-4 rounded-xl bg-slate-950 border border-amber-400/35 space-y-3 text-center">
+              <div className="w-11 h-11 mx-auto rounded-2xl bg-amber-500/15 border border-amber-400/35 flex items-center justify-center text-amber-300">
+                <Building2 className="w-5 h-5" />
+              </div>
+              <div className="text-sm font-black text-amber-300">Physical Shop Lease Required</div>
               <p className="text-xs text-slate-300 leading-relaxed">
-                Stock your shop with bulk parts (cheaper per unit), diagnose exact customer phone faults,
-                and outprice rival technicians. Lease deposit: <strong className="text-amber-300">₦{rentCost.toLocaleString()}</strong> (Bank).
+                This Phone &amp; Laptop Repair Shop is a real physical commercial property. Visit{' '}
+                <strong className="text-white">Eko Homes &amp; Tenancy Agency</strong> in Lagos and lease the{' '}
+                <strong className="text-cyan-300">Computer Village Phone &amp; Gadget Shop</strong> under Commercial Leases to unlock it.
               </p>
               <button
                 type="button"
-                disabled={bankBalanceNaira < rentCost}
-                onClick={() => {
-                  soundEngine.playCoin();
-                  onRentShop();
-                }}
-                className="w-full py-2.5 rounded-xl bg-cyan-500 hover:bg-cyan-400 disabled:bg-slate-700 text-slate-950 font-black text-xs cursor-pointer"
+                onClick={onClose}
+                className="w-full py-2.5 rounded-xl bg-slate-800 hover:bg-slate-700 text-white font-black text-xs cursor-pointer"
               >
-                Rent Phone Repair Shop (₦{rentCost.toLocaleString()})
+                Got It — I&apos;ll Rent It at the Agency
               </button>
             </div>
           ) : (
             <>
-              {/* Bulk Parts Inventory */}
+              {/* Repair Workstation Requirement */}
+              {!workstationOwned ? (
+                <div className="p-3.5 rounded-xl bg-amber-950/40 border border-amber-400/45 space-y-2.5">
+                  <div className="flex items-center justify-between gap-2">
+                    <div className="text-xs font-black text-amber-300 flex items-center gap-1.5">
+                      <Lock className="w-4 h-4" /> Repair Workstation Required
+                    </div>
+                    <span className="text-[11px] font-mono font-black text-white">
+                      ₦{REPAIR_WORKSTATION_PRICE.toLocaleString()}
+                    </span>
+                  </div>
+                  <p className="text-[11px] text-amber-100/90 leading-relaxed">
+                    Phones and laptops can only be repaired at a dedicated <strong>Repair Workstation</strong> inside your shop.
+                    Includes <strong>{REPAIR_PARTS_MAX_SLOTS} dedicated storage slots</strong> strictly for repair parts only.
+                  </p>
+                  <button
+                    type="button"
+                    disabled={bankBalanceNaira < REPAIR_WORKSTATION_PRICE || !onBuyWorkstation}
+                    onClick={() => {
+                      if (!onBuyWorkstation) return;
+                      soundEngine.playCoin();
+                      onBuyWorkstation();
+                    }}
+                    className="w-full py-2.5 rounded-xl bg-amber-400 hover:bg-amber-300 disabled:bg-slate-700 disabled:text-slate-400 text-slate-950 font-black text-xs cursor-pointer"
+                  >
+                    Buy Repair Workstation (₦{REPAIR_WORKSTATION_PRICE.toLocaleString()} Bank)
+                  </button>
+                </div>
+              ) : (
+                <div className="px-3 py-2 rounded-xl bg-emerald-950/50 border border-emerald-400/35 flex items-center justify-between text-xs">
+                  <span className="font-bold text-emerald-300 flex items-center gap-1.5">
+                    <CheckCircle2 className="w-4 h-4" /> Repair Workstation Active
+                  </span>
+                  <span className="font-mono text-[11px] text-emerald-200 font-bold">
+                    Parts Storage: {totalPartsStored}/{REPAIR_PARTS_MAX_SLOTS}
+                  </span>
+                </div>
+              )}
+
+              {/* Bulk Parts Inventory (100 Dedicated Parts-Only Slots) */}
               <div className="space-y-2">
-                <div className="text-[11px] font-bold uppercase text-slate-400 flex items-center gap-1.5">
-                  <Package className="w-3.5 h-3.5 text-cyan-400" /> Shop Storage &amp; Bulk Parts
+                <div className="flex items-center justify-between text-[11px] font-bold uppercase text-slate-400">
+                  <span className="flex items-center gap-1.5">
+                    <Package className="w-3.5 h-3.5 text-cyan-400" /> Dedicated Parts Storage (Parts Only)
+                  </span>
+                  <span className={`font-mono ${freePartSlots === 0 ? 'text-rose-400' : 'text-cyan-300'}`}>
+                    {totalPartsStored}/{REPAIR_PARTS_MAX_SLOTS} slots
+                  </span>
+                </div>
+                <div className="w-full h-1.5 rounded-full bg-slate-950 overflow-hidden border border-white/10">
+                  <div
+                    className={`h-full transition-all ${freePartSlots <= 10 ? 'bg-amber-400' : 'bg-cyan-400'}`}
+                    style={{ width: `${Math.min(100, (totalPartsStored / REPAIR_PARTS_MAX_SLOTS) * 100)}%` }}
+                  />
                 </div>
                 <div className="grid grid-cols-1 sm:grid-cols-2 gap-2">
                   {PHONE_REPAIR_PARTS.map((part) => {
                     const qty = partsInventory[part.id] || 0;
+                    const canFitOne = freePartSlots >= 1;
+                    const canFitBulk = freePartSlots >= part.bulkQty;
                     return (
                       <div key={part.id} className="p-2.5 rounded-xl bg-slate-950 border border-white/10 space-y-1.5">
                         <div className="flex justify-between text-xs font-bold">
@@ -109,25 +171,25 @@ export const PhoneRepairShopModal: React.FC<PhoneRepairShopModalProps> = ({
                         <div className="grid grid-cols-2 gap-1.5">
                           <button
                             type="button"
-                            disabled={bankBalanceNaira < part.unitPriceNaira}
+                            disabled={!canFitOne || bankBalanceNaira < part.unitPriceNaira}
                             onClick={() => {
                               soundEngine.playCoin();
                               onBuyPart(part.id, false);
                             }}
                             className="py-1 px-2 rounded-lg bg-slate-800 hover:bg-slate-700 disabled:opacity-40 text-[10px] font-bold cursor-pointer"
                           >
-                            1x (₦{(part.unitPriceNaira / 1000).toFixed(1)}k)
+                            {canFitOne ? `1x (₦${(part.unitPriceNaira / 1000).toFixed(1)}k)` : 'Storage Full'}
                           </button>
                           <button
                             type="button"
-                            disabled={bankBalanceNaira < part.bulkPackPriceNaira}
+                            disabled={!canFitBulk || bankBalanceNaira < part.bulkPackPriceNaira}
                             onClick={() => {
                               soundEngine.playCoin();
                               onBuyPart(part.id, true);
                             }}
                             className="py-1 px-2 rounded-lg bg-cyan-600 hover:bg-cyan-500 disabled:opacity-40 text-[10px] font-bold cursor-pointer"
                           >
-                            Bulk {part.bulkQty}x (₦{(part.bulkPackPriceNaira / 1000).toFixed(0)}k)
+                            {canFitBulk ? `Bulk ${part.bulkQty}x (₦${(part.bulkPackPriceNaira / 1000).toFixed(0)}k)` : 'No Space'}
                           </button>
                         </div>
                       </div>
@@ -142,7 +204,7 @@ export const PhoneRepairShopModal: React.FC<PhoneRepairShopModalProps> = ({
                   <span className="font-black text-amber-300">Walk-in: {customer.name} · {customer.phone}</span>
                   <span className="text-[10px] text-slate-400">Rival Price War</span>
                 </div>
-                <div className="text-xs text-slate-300 italic">"{customer.symptom}"</div>
+                <div className="text-xs text-slate-300 italic">&quot;{customer.symptom}&quot;</div>
                 <div className="grid grid-cols-2 gap-2">
                   <select
                     value={selectedFault}
@@ -175,8 +237,12 @@ export const PhoneRepairShopModal: React.FC<PhoneRepairShopModalProps> = ({
                 )}
                 <button
                   type="button"
-                  disabled={(partsInventory[selectedFault] || 0) <= 0}
+                  disabled={!workstationOwned || (partsInventory[selectedFault] || 0) <= 0}
                   onClick={() => {
+                    if (!workstationOwned) {
+                      setFeedback('Buy the Repair Workstation above before fixing phones or laptops!');
+                      return;
+                    }
                     if (selectedFault !== customer.fault) {
                       setFeedback('Wrong fault diagnosed! Check the symptom and pick the exact component.');
                       soundEngine.playHorn(false);
@@ -192,9 +258,11 @@ export const PhoneRepairShopModal: React.FC<PhoneRepairShopModalProps> = ({
                     setFeedback(`Fixed ${customer.phone}! Collected ₦${quotedFee.toLocaleString()} to Bank.`);
                     setCustomerIdx((i) => i + 1);
                   }}
-                  className="w-full py-2.5 rounded-xl bg-emerald-500 hover:bg-emerald-400 disabled:bg-slate-700 text-slate-950 font-black text-xs cursor-pointer"
+                  className="w-full py-2.5 rounded-xl bg-emerald-500 hover:bg-emerald-400 disabled:bg-slate-700 disabled:text-slate-400 text-slate-950 font-black text-xs cursor-pointer"
                 >
-                  {(partsInventory[selectedFault] || 0) <= 0
+                  {!workstationOwned
+                    ? 'Buy Repair Workstation to Unlock Repairs'
+                    : (partsInventory[selectedFault] || 0) <= 0
                     ? `Out of ${partDef.name} — Buy Stock Above`
                     : `Fix Phone & Charge ₦${quotedFee.toLocaleString()}`}
                 </button>

@@ -117,6 +117,16 @@ import {
 } from '../game/digitalEcosystem';
 import { formatMbCompact, NoDataPromptBanner } from './PhoneEcosystemApps';
 import { PhonePlugMiniGame } from './PhonePlugMiniGame';
+import {
+  DEFAULT_HOME_ROOM_PRESETS,
+  HomeRoomPreset,
+  loadCustomRoomPresets,
+  PresetRoomKey,
+  ROOM_PRESET_ITEM_KEYS,
+  ROOM_PRESET_KEYS,
+  ROOM_PRESET_LABELS,
+  saveCustomRoomPresets,
+} from '../game/homeRoomPresets';
 
 export { HOME_FURNITURE_CATALOG, type FurnitureCatalogItem };
 
@@ -291,6 +301,7 @@ type HomeInteractAction =
   | 'CCTV_HUB'
   | 'MASSAGE_CHAIR'
   | 'AIR_FRYER'
+  | 'BATH'
   | 'IMPORT_DISPLAY';
 
 interface HomeSeatMeta {
@@ -818,7 +829,18 @@ export const PlayerHome2D: React.FC<PlayerHome2DProps> = ({
   };
   const [showToastChip, setShowToastChip] = useState<boolean>(false);
   const firstToastMountRef = useRef<boolean>(true);
-  const [drawerTab, setDrawerTab] = useState<'NONE' | 'UPGRADE' | 'FURNITURE' | 'WARDROBE' | 'POWER' | 'PAINT'>('NONE');
+  const [drawerTab, setDrawerTab] = useState<'NONE' | 'UPGRADE' | 'FURNITURE' | 'WARDROBE' | 'POWER' | 'PAINT' | 'PRESETS'>('NONE');
+  const [presetRoomTab, setPresetRoomTab] = useState<PresetRoomKey>('SITTING_ROOM');
+  const [customPresets, setCustomPresets] = useState<HomeRoomPreset[]>(() => loadCustomRoomPresets());
+  const [solarBootProgress, setSolarBootProgress] = useState<number | null>(null);
+  const solarBootTimerRef = useRef<number | null>(null);
+  const [isBathing, setIsBathing] = useState<boolean>(false);
+  const isBathingRef = useRef<boolean>(false);
+  isBathingRef.current = isBathing;
+  const bathTimerRef = useRef<number | null>(null);
+  const genAnimTimerRef = useRef<number>(0);
+  const genPendingToggleRef = useRef<boolean>(false);
+  const playerWaypointsRef = useRef<Array<{ x: number; z: number }>>([]);
   const [showStorageModal, setShowStorageModal] = useState<boolean>(false);
   const [showImportShowcaseModal, setShowImportShowcaseModal] = useState<boolean>(false);
   const [selectedStorageBoxIdx, setSelectedStorageBoxIdx] = useState<number>(0);
@@ -1828,15 +1850,27 @@ export const PlayerHome2D: React.FC<PlayerHome2DProps> = ({
       });
     }
     const activeOutfit = PLAYER_OUTFITS.find((o) => o.id === equippedOutfitId) || PLAYER_OUTFITS[0];
+    const effectiveOutfit = isBathing
+      ? {
+          ...activeOutfit,
+          topColor: playerGender === 'FEMALE' ? '#38bdf8' : '#7c4d32',
+          pantsColor: '#e2e8f0',
+          accentColor: '#38bdf8',
+          shoeColor: '#7c4d32',
+          isBlazer: false,
+          isRobe: false,
+          isShorts: true,
+        }
+      : activeOutfit;
     const nextHuman = buildStylizedHuman({
-      outfit: activeOutfit,
+      outfit: effectiveOutfit,
       gender: playerGender,
-      withSelectionRing: true,
+      withSelectionRing: !isBathing,
       selectionRingColor: 0x34d399,
     });
     containerGroup.add(nextHuman);
     humanMeshRef.current = nextHuman;
-  }, [equippedOutfitId, playerGender]);
+  }, [equippedOutfitId, playerGender, isBathing]);
 
   useEffect(() => {
     const container = mountRef.current;
@@ -4301,6 +4335,11 @@ export const PlayerHome2D: React.FC<PlayerHome2DProps> = ({
       tubWater.position.y = 0.65;
       tubGroup.add(tubWater);
       roomGroups.bathroom_major.add(tubGroup);
+      tubGroup.userData.interactAction = 'BATH';
+      tubGroup.traverse((ch) => {
+        ch.userData.interactAction = 'BATH';
+      });
+      interactiveFurniture.push(tubGroup);
 
       const sinkUnit = new THREE.Mesh(new THREE.BoxGeometry(0.8, 0.82, 1.2), flatMat('#e2e8f0'));
       sinkUnit.position.set(7.2, 0.45, 3.2);
@@ -4605,32 +4644,109 @@ export const PlayerHome2D: React.FC<PlayerHome2DProps> = ({
         });
       }
 
-      // Move avatar smoothly toward target & animate articulated limbs / sitting / bed sleeping
+      // Tick generator pull/switch animation
+      if (genAnimTimerRef.current > 0) {
+        genAnimTimerRef.current = Math.max(0, genAnimTimerRef.current - dt);
+        if (genAnimTimerRef.current === 0 && genPendingToggleRef.current) {
+          genPendingToggleRef.current = false;
+          window.dispatchEvent(new CustomEvent('lagos-home-gen-toggle-complete'));
+        }
+      }
+
+      // Move avatar smoothly along waypoints & solid walls/furniture collision boxes
       const pos = playerPosRef.current;
-      const tgt = playerTargetRef.current;
+      let tgt = playerTargetRef.current;
+      if (playerWaypointsRef.current.length > 0) {
+        const nextWp = playerWaypointsRef.current[0];
+        if (Math.hypot(nextWp.x - pos.x, nextWp.z - pos.z) <= 0.35) {
+          playerWaypointsRef.current.shift();
+          tgt = playerWaypointsRef.current[0] || tgt;
+        } else {
+          tgt = nextWp;
+        }
+      }
       const poseMeta = playerPoseRef.current;
       const dx = tgt.x - pos.x;
       const dz = tgt.z - pos.z;
       const dist = Math.hypot(dx, dz);
       const human = humanMeshRef.current;
 
+      // Solid furniture/electronics collision helper (ignores floor mats & target item when sitting/lying)
+      const hitsSolidFurniture = (nx: number, nz: number): boolean => {
+        if (isBathingRef.current || poseMeta.arrivePose === 'LIE_BED' || poseMeta.arrivePose === 'SIT_RELAX' || poseMeta.arrivePose === 'SIT_TYPING') {
+          return false;
+        }
+        const entries = movableItemsRef.current;
+        const pad = 0.3;
+        const tmpBox = new THREE.Box3();
+        for (const key in entries) {
+          if (key === 'floor_mat' || key === 'solar_mppt' || key === 'fiber_router' || key === 'moonlink_dish') continue;
+          const entry = entries[key];
+          if (!entry?.obj || !entry.obj.visible) continue;
+          // Walk cleanly if already inside/escaping the box
+          tmpBox.setFromObject(entry.obj);
+          const alreadyInside =
+            pos.x >= tmpBox.min.x - pad &&
+            pos.x <= tmpBox.max.x + pad &&
+            pos.z >= tmpBox.min.z - pad &&
+            pos.z <= tmpBox.max.z + pad;
+          if (alreadyInside) continue;
+          if (
+            nx >= tmpBox.min.x - pad &&
+            nx <= tmpBox.max.x + pad &&
+            nz >= tmpBox.min.z - pad &&
+            nz <= tmpBox.max.z + pad
+          ) {
+            return true;
+          }
+        }
+        return false;
+      };
+
+      const isWalkableCoord = (nx: number, nz: number): boolean => {
+        const isSingleRoom = !showAllRoomsRef.current && unlockedTierRef.current === 0;
+        const inHouse = isSingleRoom
+          ? nx >= -10.65 && nx <= -4.35 && nz >= 2.65 && nz <= 9.15
+          : nx >= -10.65 && nx <= 10.65 && nz >= -9.15 && nz <= 9.15;
+        // Exterior walkway to reach Generator Lawn strictly via the real front/exit door (never through West wall!)
+        const inNorthWalkway = nz >= -4.2 && nz <= -2.5 && nx >= -14.8 && nx <= -4.2;
+        const inWestLawn = nx >= -14.8 && nx <= -11.35 && nz >= -3.8 && nz <= 9.2;
+        const inTier0ExitBand = isSingleRoom && nx >= -5.6 && nx <= -4.3 && nz >= -3.8 && nz <= 2.65;
+        const inDoorwayNorth = !isSingleRoom && nx >= -6.2 && nx <= -4.8 && nz >= -3.2 && nz <= -2.1;
+        const inTier0Doorway = isSingleRoom && nx >= -5.5 && nx <= -4.35 && nz >= 2.0 && nz <= 3.0;
+        if (!inHouse && !inNorthWalkway && !inWestLawn && !inTier0ExitBand && !inDoorwayNorth && !inTier0Doorway) {
+          return false;
+        }
+        // Solid exterior West wall at x = -11 (never phase straight through!)
+        if (Math.abs(nx - -11.0) < 0.34 && nz > -2.5 && nz < 9.6) {
+          return false;
+        }
+        // Interior partition walls (must use doorways!)
+        if (!isSingleRoom) {
+          const hitsWestPart = Math.abs(nx - -6.0) < 0.28 && nz >= -2.5 && nz <= 9.5 && !((nz >= 3.2 && nz <= 6.8 && doorsOpenRef.current) || (nz >= -0.7 && nz <= 0.7 && doorsOpenRef.current));
+          const hitsEastPart = Math.abs(nx - 6.5) < 0.28 && nz >= -9.5 && nz <= 9.5 && !(nz >= 2.2 && nz <= 5.8 && doorsOpenRef.current);
+          if (hitsWestPart || hitsEastPart) return false;
+        }
+        if (hitsSolidFurniture(nx, nz)) return false;
+        return true;
+      };
+
       let activePose: AvatarPoseMode;
-      if (dist > 0.08) {
+      if (genAnimTimerRef.current > 0 && dist <= 0.65) {
+        activePose = 'GEN_PULL';
+      } else if (dist > 0.08) {
         const speed = 5.5;
         const step = Math.min(dist, speed * dt);
         const nextX = pos.x + (dx / dist) * step;
         const nextZ = pos.z + (dz / dist) * step;
-        // Solid interior wall & closed-door check; allow exterior generator lawn (x: -15.5..-10.8, z: 1.8..9.2)
-        const inLawnCorridor = nextX <= -10.8 && nextX >= -15.5 && nextZ >= 1.8 && nextZ <= 9.2;
-        const inHouseBounds = nextX >= -10.75 && nextX <= 10.75 && nextZ >= -9.25 && nextZ <= 9.25;
-        const hitsClosedWestDoor = !doorsOpenRef.current && ((pos.x < -6.0 && nextX >= -6.0) || (pos.x > -6.0 && nextX <= -6.0));
-        const hitsClosedEastDoor = !doorsOpenRef.current && ((pos.x < 6.5 && nextX >= 6.5) || (pos.x > 6.5 && nextX <= 6.5));
-        const hitsWestPartition = Math.abs(nextX - (-6.0)) < 0.25 && !(nextZ >= 3.2 && nextZ <= 6.8 && doorsOpenRef.current);
-        const hitsEastPartition = Math.abs(nextX - 6.5) < 0.25 && !(nextZ >= 2.2 && nextZ <= 5.8 && doorsOpenRef.current);
-        if ((inHouseBounds || inLawnCorridor) && !hitsClosedWestDoor && !hitsClosedEastDoor && !hitsWestPartition && !hitsEastPartition) {
+        if (isWalkableCoord(nextX, nextZ)) {
           pos.x = nextX;
           pos.z = nextZ;
-        } else {
+        } else if (isWalkableCoord(nextX, pos.z)) {
+          pos.x = nextX;
+        } else if (isWalkableCoord(pos.x, nextZ)) {
+          pos.z = nextZ;
+        } else if (playerWaypointsRef.current.length === 0) {
           playerTargetRef.current = { x: pos.x, z: pos.z };
         }
         pos.yaw = Math.atan2(dx, dz);
@@ -4686,6 +4802,14 @@ export const PlayerHome2D: React.FC<PlayerHome2DProps> = ({
       if (contextLossTimer !== null) {
         window.clearTimeout(contextLossTimer);
         contextLossTimer = null;
+      }
+      if (solarBootTimerRef.current !== null) {
+        window.clearInterval(solarBootTimerRef.current);
+        solarBootTimerRef.current = null;
+      }
+      if (bathTimerRef.current !== null) {
+        window.clearTimeout(bathTimerRef.current);
+        bathTimerRef.current = null;
       }
       renderer.domElement.removeEventListener('webglcontextlost', onContextLost);
       renderer.domElement.removeEventListener('webglcontextrestored', onContextRestored);
@@ -5404,6 +5528,30 @@ export const PlayerHome2D: React.FC<PlayerHome2DProps> = ({
       soundEngine.playDoorOpenClose();
       if (onExitDoor) onExitDoor();
       else onGoToDrive();
+    } else if (action === 'BATH') {
+      soundEngine.playCoin();
+      setActiveDevicePrompt(null);
+      setDrawerTab('NONE');
+      setShowHouseTools(false);
+      setTappedContext('BATH');
+      if (isBathingRef.current) return;
+      playerWaypointsRef.current = [];
+      playerTargetRef.current = { x: 9.7, z: 6.8 };
+      playerPoseRef.current = { arrivePose: 'SIT_RELAX', yaw: 0, seatY: 0.34 };
+      setIsBathing(true);
+      setStatusToast('🛁 Taking a refreshing bath — clothes automatically removed');
+      if (bathTimerRef.current) window.clearTimeout(bathTimerRef.current);
+      bathTimerRef.current = window.setTimeout(() => {
+        setIsBathing(false);
+        onUpdateNeeds?.({
+          hygiene: 100,
+          fun: Math.min(100, funRef.current + 8),
+        });
+        onUpdateWalletAndCred(0, 0, Math.min(100, energy + 10));
+        playerTargetRef.current = { x: 8.2, z: 5.5 };
+        playerPoseRef.current = { arrivePose: 'STAND' };
+        setStatusToast('✨ Fresh & clean! Previous outfit restored.');
+      }, 4200);
     } else if (
       action === 'GENERATOR' ||
       action === 'SOLAR' ||
@@ -5416,20 +5564,48 @@ export const PlayerHome2D: React.FC<PlayerHome2DProps> = ({
       setDrawerTab('NONE');
       setShowSleepPicker(false);
       setShowTopStatsDropdown(false);
-      if (action === 'SOLAR') {
+      if (action === 'GENERATOR') {
+        // Route strictly through the real exterior door to the generator lawn (never through the wall!)
+        const isSingle = !showAllRoomsRef.current && unlockedTierRef.current === 0;
+        const alreadyOutside = playerPosRef.current.x <= -11.3;
+        if (!alreadyOutside) {
+          playerWaypointsRef.current = isSingle
+            ? [
+                { x: -4.9, z: 2.5 },
+                { x: -4.9, z: -3.2 },
+                { x: -12.9, z: -3.2 },
+                { x: -12.9, z: 4.55 },
+              ]
+            : [
+                { x: -5.6, z: -2.0 },
+                { x: -5.6, z: -3.2 },
+                { x: -12.9, z: -3.2 },
+                { x: -12.9, z: 4.55 },
+              ];
+        } else {
+          playerWaypointsRef.current = [];
+        }
+        playerTargetRef.current = { x: -12.9, z: 4.55 };
+        playerPoseRef.current = { arrivePose: 'STAND', yaw: 0 };
+      } else if (action === 'SOLAR') {
+        playerWaypointsRef.current = [];
         playerTargetRef.current = { x: -9.5, z: 4.3 };
       } else if (action === 'FAN') {
+        playerWaypointsRef.current = [];
         playerTargetRef.current = unlockedTierIndex >= 2 ? { x: 4.2, z: -3.0 } : { x: -9.0, z: 3.6 };
       } else if (action === 'TV') {
+        playerWaypointsRef.current = [];
         playerTargetRef.current = unlockedTierIndex >= 2 ? { x: 8.8, z: -3.6 } : { x: -5.5, z: 5.9 };
       } else if (action === 'AC') {
+        playerWaypointsRef.current = [];
         playerTargetRef.current = unlockedTierIndex >= 2 ? { x: 4.2, z: -7.5 } : { x: -7.5, z: 8.1 };
       } else if (action === 'LIGHTS') {
+        playerWaypointsRef.current = [];
         playerTargetRef.current = unlockedTierIndex >= 2 ? { x: -1.1, z: -1.9 } : { x: -4.8, z: 3.1 };
       }
       setActiveDevicePrompt(action);
       const labels: Record<DevicePromptKind, string> = {
-        GENERATOR: 'Outside Petrol Generator — tap switch to turn ON/OFF',
+        GENERATOR: 'Walking out the door to Generator — tap switch to turn ON/OFF',
         SOLAR: 'Solar Inverter & MPPT Bank — tap switch to turn ON/OFF',
         FAN: 'Home Fans — tap switch to turn ON/OFF',
         TV: 'Home LED TV — turn ON/OFF or watch TV',
@@ -5937,24 +6113,15 @@ export const PlayerHome2D: React.FC<PlayerHome2DProps> = ({
                 <button
                   type="button"
                   onClick={() => {
-                    const next = !housePartyActive;
-                    setHousePartyActive(next);
-                    setShowActionsDrawer(false);
-                    if (next) {
-                      onHostHousePartyBroadcast?.(activeTier.name);
-                      onUpdateNeeds?.({ fun: Math.min(100, (gameState.needs?.fun ?? 50) + 25), social: Math.min(100, (gameState.needs?.social ?? 50) + 30) });
-                      setStatusToast(`🎉 House Party LIVE at ${activeTier.name}! Friends & neighbors pulling up!`);
-                    } else {
-                      setStatusToast('🔇 House Party ended.');
-                    }
+                    setShowHouseTools(false);
+                    setShowSleepPicker(false);
+                    setShowTopStatsDropdown(false);
+                    setDrawerTab('PRESETS');
                   }}
-                  className={`col-span-2 min-h-[38px] px-3 rounded-xl border text-xs font-black flex items-center justify-center gap-2 cursor-pointer ${
-                    housePartyActive
-                      ? 'border-fuchsia-400 bg-fuchsia-500/30 text-fuchsia-200'
-                      : 'border-amber-400/40 bg-[#1D2857] hover:bg-[#25336B] text-amber-200'
-                  }`}
+                  className="col-span-2 min-h-[38px] px-3 rounded-xl border border-sky-400/35 bg-[#1D2857] hover:bg-[#25336B] text-sky-200 text-xs font-semibold flex items-center justify-center gap-2 cursor-pointer"
                 >
-                  <span>{housePartyActive ? '🎉 House Party LIVE (Tap to End)' : '🎉 Host House Party (Invite Friends)'}</span>
+                  <Layers className="w-3.5 h-3.5 shrink-0" />
+                  <span>Room Presets (Bath · Kitchen · Bed · Lounge)</span>
                 </button>
 
                 <button
@@ -6153,13 +6320,13 @@ export const PlayerHome2D: React.FC<PlayerHome2DProps> = ({
             </button>
           </div>
           <p className="text-[11px] text-sky-200/75 mb-2.5 text-center">
-            Change outfits right at home — updates your 3D character here and on the road.
+            Your wardrobe holds clothes purchased from <strong>Eko Drip 3D Boutique</strong>.
           </p>
           <div className="space-y-2 max-h-72 overflow-y-auto pr-1">
-            {PLAYER_OUTFITS.map((outfit) => {
-              const isOwned = ownedOutfitIds.includes(outfit.id) || outfit.priceNaira === 0;
+            {PLAYER_OUTFITS.filter(
+              (outfit) => ownedOutfitIds.includes(outfit.id) || outfit.priceNaira === 0
+            ).map((outfit) => {
               const isEquipped = equippedOutfitId === outfit.id;
-              const canAfford = walletNaira >= outfit.priceNaira;
 
               return (
                 <div
@@ -6198,7 +6365,7 @@ export const PlayerHome2D: React.FC<PlayerHome2DProps> = ({
                       <Check className="w-3 h-3" />
                       <span>Wearing</span>
                     </span>
-                  ) : isOwned ? (
+                  ) : (
                     <button
                       type="button"
                       onClick={() => {
@@ -6210,24 +6377,144 @@ export const PlayerHome2D: React.FC<PlayerHome2DProps> = ({
                     >
                       Wear
                     </button>
-                  ) : (
-                    <button
-                      type="button"
-                      disabled={!canAfford || !onBuyOutfit}
-                      onClick={() => {
-                        if (onBuyOutfit && onBuyOutfit(outfit)) {
-                          soundEngine.playUpgradeChime();
-                          setStatusToast(`Bought & equipped ${outfit.name}`);
-                        }
-                      }}
-                      className="min-h-[34px] px-3 py-1 rounded-lg bg-amber-400 hover:bg-amber-300 disabled:bg-stone-700 disabled:text-stone-400 text-stone-950 text-xs font-mono font-bold shrink-0 cursor-pointer tabular-nums"
-                    >
-                      ₦{outfit.priceNaira.toLocaleString()}
-                    </button>
                   )}
                 </div>
               );
             })}
+            {PLAYER_OUTFITS.filter(
+              (o) => ownedOutfitIds.includes(o.id) || o.priceNaira === 0
+            ).length <= 1 && (
+              <div className="p-2.5 rounded-xl bg-amber-500/10 border border-amber-400/30 text-[10.5px] text-amber-200 text-center">
+                Visit a Boutique in the city to buy more outfits for your closet.
+              </div>
+            )}
+          </div>
+        </div>
+      )}
+
+      {/* EDITABLE ROOM PRESETS DRAWER (Bathroom, Kitchen, Bedroom, Sitting Room) */}
+      {drawerTab === 'PRESETS' && (
+        <div className="absolute top-[calc(max(10px,env(safe-area-inset-top,10px))+4.25rem)] left-1/2 -translate-x-1/2 z-50 w-[min(26rem,calc(100vw-1.5rem))] max-h-[calc(100dvh-12rem)] overflow-y-auto bg-[#161E42]/96 backdrop-blur-md border border-sky-400/45 rounded-2xl p-4 shadow-2xl space-y-3">
+          <div className="grid grid-cols-[2rem_1fr_2rem] items-center">
+            <span />
+            <span className="text-xs font-['Bungee'] text-sky-300 text-center">ROOM PRESETS</span>
+            <button
+              type="button"
+              onClick={() => setDrawerTab('NONE')}
+              className="w-8 h-8 rounded-lg flex items-center justify-center text-xs font-mono text-sky-200 hover:text-white hover:bg-white/10 cursor-pointer justify-self-end"
+              aria-label="Close room presets"
+            >
+              ✕
+            </button>
+          </div>
+          <div className="grid grid-cols-4 gap-1">
+            {ROOM_PRESET_KEYS.map((rk) => (
+              <button
+                key={rk}
+                type="button"
+                onClick={() => setPresetRoomTab(rk)}
+                className={`px-1.5 py-1.5 rounded-lg text-[10px] font-bold cursor-pointer border truncate ${
+                  presetRoomTab === rk
+                    ? 'bg-sky-400 text-stone-950 border-sky-200'
+                    : 'bg-[#111836] text-sky-200 border-white/10 hover:bg-white/10'
+                }`}
+              >
+                {ROOM_PRESET_LABELS[rk].emoji} {ROOM_PRESET_LABELS[rk].label.split(' ')[0]}
+              </button>
+            ))}
+          </div>
+          <div className="space-y-2">
+            {[...DEFAULT_HOME_ROOM_PRESETS, ...customPresets]
+              .filter((p) => p.room === presetRoomTab)
+              .map((preset) => (
+                <div
+                  key={preset.id}
+                  className="p-2.5 rounded-xl bg-[#111836] border border-white/10 flex items-center justify-between gap-2"
+                >
+                  <div className="min-w-0">
+                    <div className="text-xs font-bold text-white truncate">
+                      {preset.isCustom ? '⭐ ' : ''}{preset.label}
+                    </div>
+                    <div className="text-[10px] text-sky-200/70 truncate">{preset.description}</div>
+                  </div>
+                  <div className="flex items-center gap-1 shrink-0">
+                    <button
+                      type="button"
+                      onClick={() => {
+                        const next = { ...furnitureLayoutState, ...preset.placements };
+                        setFurnitureLayoutState(next);
+                        Object.entries(preset.placements).forEach(([k, pl]) => {
+                          onPlaceHomeItem?.(k, pl);
+                        });
+                        if (!onPlaceHomeItem) {
+                          onUpdateHomeState?.({ homeFurnitureLayout: next });
+                        }
+                        soundEngine.playUpgradeChime();
+                        setStatusToast(`✅ Applied ${preset.label} preset (${ROOM_PRESET_LABELS[preset.room].label})`);
+                      }}
+                      className="px-2.5 py-1 rounded-lg bg-emerald-400 hover:bg-emerald-300 text-stone-950 text-[10.5px] font-black cursor-pointer"
+                    >
+                      Apply
+                    </button>
+                    {preset.isCustom && (
+                      <button
+                        type="button"
+                        onClick={() => {
+                          const updated = customPresets.filter((c) => c.id !== preset.id);
+                          setCustomPresets(updated);
+                          saveCustomRoomPresets(updated);
+                        }}
+                        className="px-2 py-1 rounded-lg bg-rose-500/20 text-rose-300 text-[10px] font-bold cursor-pointer"
+                      >
+                        ✕
+                      </button>
+                    )}
+                  </div>
+                </div>
+              ))}
+          </div>
+          <div className="grid grid-cols-2 gap-2 pt-1 border-t border-white/10">
+            <button
+              type="button"
+              onClick={() => {
+                const keys = ROOM_PRESET_ITEM_KEYS[presetRoomTab];
+                const saved: Record<string, HomeFurniturePlacement> = {};
+                keys.forEach((k) => {
+                  const meta = movableItemsRef.current[k];
+                  const cur = furnitureLayoutState[k] || (meta
+                    ? { x: meta.defaultX, z: meta.defaultZ, rotY: meta.defaultRotY, roomId: meta.defaultRoomId }
+                    : null);
+                  if (cur) saved[k] = cur;
+                });
+                const newPreset: HomeRoomPreset = {
+                  id: `custom-${presetRoomTab.toLowerCase()}-${Date.now()}`,
+                  room: presetRoomTab,
+                  label: `My ${ROOM_PRESET_LABELS[presetRoomTab].label} #${customPresets.filter((c) => c.room === presetRoomTab).length + 1}`,
+                  description: 'Saved from your current room layout.',
+                  isCustom: true,
+                  placements: saved,
+                };
+                const updated = [...customPresets, newPreset];
+                setCustomPresets(updated);
+                saveCustomRoomPresets(updated);
+                soundEngine.playCoin();
+                setStatusToast(`💾 Saved custom ${ROOM_PRESET_LABELS[presetRoomTab].label} preset!`);
+              }}
+              className="min-h-[34px] px-2.5 rounded-xl bg-amber-400 hover:bg-amber-300 text-stone-950 text-[11px] font-black cursor-pointer"
+            >
+              💾 Save Current
+            </button>
+            <button
+              type="button"
+              onClick={() => {
+                setDrawerTab('NONE');
+                setIsArrangeMode(true);
+                setStatusToast(`🪑 Edit ${ROOM_PRESET_LABELS[presetRoomTab].label} layout, then save as preset!`);
+              }}
+              className="min-h-[34px] px-2.5 rounded-xl bg-cyan-500/20 hover:bg-cyan-500/30 border border-cyan-400/40 text-cyan-200 text-[11px] font-bold cursor-pointer"
+            >
+              ✏️ Edit Layout
+            </button>
           </div>
         </div>
       )}
@@ -7277,12 +7564,42 @@ export const PlayerHome2D: React.FC<PlayerHome2DProps> = ({
                 </div>
                 <button
                   type="button"
-                  disabled={!onToggleGenerator || (homeGenHealth <= 10 && !homeGenOn)}
+                  disabled={!onToggleGenerator || (homeGenHealth <= 10 && !homeGenOn) || genAnimTimerRef.current > 0}
                   onClick={() => {
-                    const ok = onToggleGenerator?.();
-                    if (ok) {
-                      setStatusToast(homeGenOn ? '🔌 Generator turned OFF' : '🔌 Generator started!');
+                    // Walk to generator via the exterior door, bend & pull starter cord / flip switch, then toggle!
+                    const isSingle = !showAllRoomsRef.current && unlockedTierRef.current === 0;
+                    const alreadyOutside = playerPosRef.current.x <= -11.3;
+                    if (!alreadyOutside) {
+                      playerWaypointsRef.current = isSingle
+                        ? [
+                            { x: -4.9, z: 2.5 },
+                            { x: -4.9, z: -3.2 },
+                            { x: -12.9, z: -3.2 },
+                            { x: -12.9, z: 4.55 },
+                          ]
+                        : [
+                            { x: -5.6, z: -2.0 },
+                            { x: -5.6, z: -3.2 },
+                            { x: -12.9, z: -3.2 },
+                            { x: -12.9, z: 4.55 },
+                          ];
                     }
+                    playerTargetRef.current = { x: -12.9, z: 4.55 };
+                    playerPoseRef.current = { arrivePose: 'GEN_PULL', yaw: 0 };
+                    genAnimTimerRef.current = 1.5;
+                    genPendingToggleRef.current = true;
+                    setStatusToast(
+                      homeGenOn
+                        ? '🔌 Walking to generator & flipping switch OFF...'
+                        : '💪 Pulling generator starter cord...'
+                    );
+                    window.setTimeout(() => {
+                      const ok = onToggleGenerator?.();
+                      if (ok) {
+                        setStatusToast(homeGenOn ? '🔌 Generator turned OFF' : '🔌 Generator started!');
+                      }
+                      playerPoseRef.current = { arrivePose: 'STAND', yaw: 0 };
+                    }, 1500);
                   }}
                   className={`w-full min-h-[40px] rounded-xl text-xs font-black flex items-center justify-center gap-2 cursor-pointer transition disabled:opacity-45 ${
                     homeGenOn
@@ -7357,17 +7674,51 @@ export const PlayerHome2D: React.FC<PlayerHome2DProps> = ({
                   Load: {(powerSummary.activeLoadKw ?? 0.35).toFixed(2)} kW · Grid: {powerSummary.gridOnlineNow ? 'ON' : `OFF (~${formatBackupDuration(powerSummary.batteryRuntimeHours ?? 0)} left)`}
                 </div>
               </div>
+              {solarBootProgress !== null && (
+                <div className="p-2.5 rounded-xl bg-emerald-950/80 border border-emerald-400/60 space-y-1.5">
+                  <div className="flex items-center justify-between text-[10.5px] font-mono font-bold text-emerald-200">
+                    <span>⚡ Booting Solar Inverter...</span>
+                    <span>{solarBootProgress}%</span>
+                  </div>
+                  <div className="w-full h-2.5 bg-stone-950 rounded-full overflow-hidden border border-emerald-400/30">
+                    <div
+                      className="h-full bg-gradient-to-r from-amber-400 via-emerald-400 to-cyan-400 transition-all duration-100"
+                      style={{ width: `${solarBootProgress}%` }}
+                    />
+                  </div>
+                </div>
+              )}
               <button
                 type="button"
-                disabled={!onToggleSolarInverter || !activeSolarPkgId}
+                disabled={!onToggleSolarInverter || !activeSolarPkgId || solarBootProgress !== null}
                 onClick={() => {
-                  if (onToggleSolarInverter?.()) {
-                    setStatusToast(
-                      resolvedInverterOn
-                        ? '🔋 Solar Inverter switched OFF — home falls back to NEPA / Gen'
-                        : '☀️ Solar Inverter switched ON — 24/7 backup active!'
-                    );
+                  if (resolvedInverterOn) {
+                    if (onToggleSolarInverter?.()) {
+                      setStatusToast('🔋 Solar Inverter switched OFF — home falls back to NEPA / Gen');
+                    }
+                    return;
                   }
+                  // 5-second Solar/Inverter booting sequence
+                  if (solarBootTimerRef.current) window.clearInterval(solarBootTimerRef.current);
+                  setSolarBootProgress(0);
+                  const startedAt = Date.now();
+                  const durationMs = 5000;
+                  setStatusToast('☀️ Booting Solar MPPT & Pure Sine Inverter (5s)...');
+                  solarBootTimerRef.current = window.setInterval(() => {
+                    const pct = Math.min(100, Math.round(((Date.now() - startedAt) / durationMs) * 100));
+                    setSolarBootProgress(pct);
+                    if (pct >= 100) {
+                      if (solarBootTimerRef.current) {
+                        window.clearInterval(solarBootTimerRef.current);
+                        solarBootTimerRef.current = null;
+                      }
+                      setSolarBootProgress(null);
+                      if (onToggleSolarInverter?.()) {
+                        soundEngine.playUpgradeChime();
+                        setStatusToast('☀️ Solar Inverter online — 24/7 backup active!');
+                      }
+                    }
+                  }, 100);
                 }}
                 className={`w-full min-h-[40px] rounded-xl text-xs font-black flex items-center justify-center gap-2 cursor-pointer transition disabled:opacity-45 ${
                   resolvedInverterOn
@@ -7376,7 +7727,13 @@ export const PlayerHome2D: React.FC<PlayerHome2DProps> = ({
                 }`}
               >
                 <Power className="w-4 h-4 shrink-0" />
-                <span>{resolvedInverterOn ? 'TURN SOLAR INVERTER OFF' : 'TURN SOLAR INVERTER ON'}</span>
+                <span>
+                  {solarBootProgress !== null
+                    ? `BOOTING (${solarBootProgress}%)...`
+                    : resolvedInverterOn
+                    ? 'TURN SOLAR INVERTER OFF'
+                    : 'TURN SOLAR INVERTER ON (5s BOOT)'}
+                </span>
               </button>
               <button
                 type="button"
@@ -8647,25 +9004,8 @@ export const PlayerHome2D: React.FC<PlayerHome2DProps> = ({
         {/* Sleek Floating Bottom Navigation Bar */}
         <nav
           aria-label="Home Navigation"
-          className="pointer-events-auto w-full bg-[#141B3D]/96 border border-white/15 rounded-2xl p-1 shadow-2xl grid grid-cols-5 gap-1"
+          className="pointer-events-auto w-full bg-[#141B3D]/96 border border-white/15 rounded-2xl p-1 shadow-2xl grid grid-cols-4 gap-1"
         >
-          <button
-            type="button"
-            onClick={() => {
-              setShowSleepPicker(false);
-              setShowTopStatsDropdown(false);
-              setShowActionsDrawer(false);
-              setDrawerTab((t) => (t === 'WARDROBE' ? 'NONE' : 'WARDROBE'));
-            }}
-            className={`min-h-[44px] px-1 sm:px-3 py-1 rounded-xl flex flex-col sm:flex-row items-center justify-center gap-0.5 sm:gap-1.5 text-[10px] sm:text-xs font-semibold leading-tight cursor-pointer transition-colors whitespace-nowrap min-w-0 ${
-              drawerTab === 'WARDROBE'
-                ? 'bg-emerald-400 text-stone-950'
-                : 'text-sky-100/85 hover:text-white hover:bg-white/8'
-            }`}
-          >
-            <User className="w-4 h-4 shrink-0" />
-            <span className="truncate">Avatar</span>
-          </button>
 
           <button
             type="button"

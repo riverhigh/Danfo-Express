@@ -990,9 +990,6 @@ export const WalletModal: React.FC<WalletModalProps> = ({
           )}
         </div>
         <div className="px-4 py-2.5 border-t border-white/10 bg-stone-950/90 flex flex-wrap items-center gap-1.5 shrink-0">
-          {onOpenGym && (
-            <button type="button" onClick={() => { onClose(); onOpenGym(); }} className="px-2.5 py-1.5 rounded-lg bg-amber-500/20 hover:bg-amber-500/30 border border-amber-400/35 text-amber-200 text-[10px] font-bold cursor-pointer">💪 Gym (30/100)</button>
-          )}
           {onOpenCreatorPlus && (
             <button type="button" onClick={() => { onClose(); onOpenCreatorPlus(); }} className="px-2.5 py-1.5 rounded-lg bg-rose-500/20 hover:bg-rose-500/30 border border-rose-400/35 text-rose-200 text-[10px] font-bold cursor-pointer">🎥 Creator+ &amp; Wiki</button>
           )}
@@ -1002,9 +999,6 @@ export const WalletModal: React.FC<WalletModalProps> = ({
           {onOpenAtmOs && (
             <button type="button" onClick={() => { onClose(); onOpenAtmOs(); }} className="px-2.5 py-1.5 rounded-lg bg-emerald-500/20 hover:bg-emerald-500/30 border border-emerald-400/35 text-emerald-200 text-[10px] font-bold cursor-pointer">🏧 Shared ATM OS</button>
           )}
-          {onOpenPhoneRepair && (
-            <button type="button" onClick={() => { onClose(); onOpenPhoneRepair(); }} className="px-2.5 py-1.5 rounded-lg bg-cyan-500/20 hover:bg-cyan-500/30 border border-cyan-400/35 text-cyan-200 text-[10px] font-bold cursor-pointer">🔧 Phone Repair Shop</button>
-          )}
           {onOpenSupremeCourt && (
             <button type="button" onClick={() => { onClose(); onOpenSupremeCourt(); }} className="px-2.5 py-1.5 rounded-lg bg-amber-600/25 hover:bg-amber-600/40 border border-amber-400/40 text-amber-200 text-[10px] font-bold cursor-pointer">⚖️ Supreme Court</button>
           )}
@@ -1013,9 +1007,6 @@ export const WalletModal: React.FC<WalletModalProps> = ({
           )}
           {onOpenChurch && (
             <button type="button" onClick={() => { onClose(); onOpenChurch(); }} className="px-2.5 py-1.5 rounded-lg bg-indigo-500/25 hover:bg-indigo-500/40 border border-indigo-400/40 text-indigo-200 text-[10px] font-bold cursor-pointer">⛪ CMS Church</button>
-          )}
-          {onOpenCharity && (
-            <button type="button" onClick={() => { onClose(); onOpenCharity(); }} className="px-2.5 py-1.5 rounded-lg bg-emerald-500/25 hover:bg-emerald-500/40 border border-emerald-400/40 text-emerald-200 text-[10px] font-bold cursor-pointer">🤲 Charity &amp; Orphanage</button>
           )}
         </div>
       </div>

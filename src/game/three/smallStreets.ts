@@ -372,12 +372,12 @@ export const SMALL_STREET_DISTRICTS: SmallStreetDistrict[] = [
     subtitle: 'Tier 2 Gated High-Rise Estate · Boom Barrier & Security Post',
     side: 'RIGHT',
     roadCenterX: 88,
-    expressHalfW: 22.0,
+    expressHalfW: 36.8,
     corridorType: 'RESIDENTIAL_CLOSE',
     entryZ: 7278,
     exitZ: 7278,
     minZ: 7266,
-    maxZ: 7368,
+    maxZ: 7340,
     outerAbsX: 74,
     speedMultiplier: 1.0,
     bonusNaira: 500,
@@ -385,7 +385,7 @@ export const SMALL_STREET_DISTRICTS: SmallStreetDistrict[] = [
     isInterlockingStone: true,
     speedBumps: [
       { x: 28, z: 7302, width: 18.5, axis: 'X' },
-      { x: 28, z: 7338, width: 18.5, axis: 'X' },
+      { x: 28, z: 7334, width: 18.5, axis: 'X' },
     ],
     estateGate: {
       x: 28,
@@ -396,16 +396,16 @@ export const SMALL_STREET_DISTRICTS: SmallStreetDistrict[] = [
       barrierWidth: 15.5,
     },
     rects: [
-      { id: '2004-feeder', name: '2004 Estate Feeder Slip', minX: 18, maxX: 68, minZ: 7270, maxZ: 7286, kind: 'ENTRY', roadTier: 3 },
-      { id: '2004-close', name: '2004 Estate Inner Close', minX: 18, maxX: 38, minZ: 7270, maxZ: 7360, kind: 'STREET', roadTier: 2 },
-      { id: '2004-driveway', name: '2004 Towers Courtyard Apron', minX: 33, maxX: 43.5, minZ: 7297, maxZ: 7333, kind: 'DRIVEWAY', roadTier: 1 },
+      { id: '2004-feeder', name: '2004 Estate Feeder Slip', minX: 14, maxX: 68, minZ: 7270, maxZ: 7286, kind: 'ENTRY', roadTier: 3 },
+      { id: '2004-close', name: '2004 Estate Inner Close', minX: 14, maxX: 44, minZ: 7270, maxZ: 7339, kind: 'STREET', roadTier: 2 },
+      { id: '2004-driveway', name: '2004 Towers Courtyard Apron', minX: 12, maxX: 46, minZ: 7288, maxZ: 7339, kind: 'DRIVEWAY', roadTier: 1 },
     ],
     signs: [
       { x: 63.0, z: 7268, rotY: 0, title: '↪ 2004 ESTATE CLOSE', subtitle: 'GATED RESIDENCE · SECURITY CHECKPOINT', color: '#b91c1c' },
       { x: 39.5, z: 7288, rotY: -Math.PI / 2, title: '↩ LEKKI-EPE FEEDER', subtitle: 'MERGE TO LEKKI TOLL PLAZA', color: '#15803d' },
     ],
     deadEnds: [
-      { x: 28, z: 7359.2, axis: 'Z', dirSign: -1, label: '🏙️ 2004 TOWERS ESTATE END' },
+      { x: 28, z: 7338.2, axis: 'Z', dirSign: -1, label: '🏙️ 2004 TOWERS ESTATE END' },
     ],
   },
   // Tier 4 Home Close: Harmony Estate Close, Lekki Phase 1 (Island West -X)
@@ -415,7 +415,7 @@ export const SMALL_STREET_DISTRICTS: SmallStreetDistrict[] = [
     subtitle: 'Tier 2 Gated Lekki Close · Boom Barrier, Guards & Speed Bumps',
     side: 'RIGHT',
     roadCenterX: 88,
-    expressHalfW: 22.0,
+    expressHalfW: 36.8,
     corridorType: 'RESIDENTIAL_CLOSE',
     entryZ: 8112,
     exitZ: 8112,
@@ -457,21 +457,21 @@ export const SMALL_STREET_DISTRICTS: SmallStreetDistrict[] = [
     subtitle: 'Ultra-Exclusive Expanded Ikoyi Gated Community · High-Security Guard Patrols',
     side: 'LEFT',
     roadCenterX: 88,
-    expressHalfW: 22.0,
+    expressHalfW: 36.8,
     corridorType: 'RESIDENTIAL_CLOSE',
     entryZ: 6915,
     exitZ: 6915,
     minZ: 6760,
     maxZ: 7020,
-    outerAbsX: 196,
+    outerAbsX: 152,
     speedMultiplier: 1.0,
     bonusNaira: 1200,
     bypassesCheckpoint: false,
     isInterlockingStone: true,
     speedBumps: [
       { x: 171, z: 6897, width: 22.0, axis: 'X' },
-      { x: 214, z: 6832, width: 20.0, axis: 'X' },
-      { x: 248, z: 6915, width: 20.0, axis: 'Z' },
+      { x: 204, z: 6832, width: 18.0, axis: 'X' },
+      { x: 226, z: 6915, width: 18.0, axis: 'Z' },
     ],
     estateGate: {
       x: 171,
@@ -482,15 +482,15 @@ export const SMALL_STREET_DISTRICTS: SmallStreetDistrict[] = [
       barrierWidth: 22.0,
     },
     rects: [
-      { id: 'ikoyi-feeder', name: 'Bourdillon Security Feeder Rd', minX: 108, maxX: 280, minZ: 6906, maxZ: 6926, kind: 'EXIT', roadTier: 3 },
-      { id: 'ikoyi-close', name: 'Bourdillon Grand Estate Avenue', minX: 158, maxX: 186, minZ: 6772, maxZ: 6926, kind: 'STREET', roadTier: 2 },
-      { id: 'ikoyi-north-loop', name: 'Banana View Executive Drive', minX: 158, maxX: 280, minZ: 6772, maxZ: 6798, kind: 'STREET', roadTier: 2 },
-      { id: 'ikoyi-east-blvd', name: 'Alhaji Bangote Billionaires Row', minX: 256, maxX: 280, minZ: 6772, maxZ: 7010, kind: 'STREET', roadTier: 2 },
-      { id: 'ikoyi-south-loop', name: 'Alexander Close Return Loop', minX: 158, maxX: 280, minZ: 6984, maxZ: 7010, kind: 'STREET', roadTier: 2 },
-      { id: 'ikoyi-mid-ave', name: 'Queens Drive Inner Avenue', minX: 204, maxX: 226, minZ: 6772, maxZ: 7010, kind: 'STREET', roadTier: 2 },
-      { id: 'ikoyi-driveway', name: 'Ikoyi Mansion Gate Apron', minX: 146, maxX: 186, minZ: 6858, maxZ: 6902, kind: 'DRIVEWAY', roadTier: 1 },
-      { id: 'ikoyi-vip-drive-1', name: 'Bangote Guest Villa Apron', minX: 226, maxX: 258, minZ: 6822, maxZ: 6848, kind: 'DRIVEWAY', roadTier: 1 },
-      { id: 'ikoyi-vip-drive-2', name: 'Old Ikoyi Penthouse Court', minX: 226, maxX: 258, minZ: 6940, maxZ: 6968, kind: 'DRIVEWAY', roadTier: 1 },
+      { id: 'ikoyi-feeder', name: 'Bourdillon Security Feeder Rd', minX: 108, maxX: 238, minZ: 6904, maxZ: 6928, kind: 'EXIT', roadTier: 3 },
+      { id: 'ikoyi-close', name: 'Bourdillon Grand Estate Avenue', minX: 156, maxX: 186, minZ: 6772, maxZ: 6928, kind: 'STREET', roadTier: 2 },
+      { id: 'ikoyi-north-loop', name: 'Banana View Executive Drive', minX: 156, maxX: 238, minZ: 6772, maxZ: 6798, kind: 'STREET', roadTier: 2 },
+      { id: 'ikoyi-east-blvd', name: 'Alhaji Bangote Billionaires Row', minX: 218, maxX: 238, minZ: 6772, maxZ: 7010, kind: 'STREET', roadTier: 2 },
+      { id: 'ikoyi-south-loop', name: 'Alexander Close Return Loop', minX: 156, maxX: 238, minZ: 6984, maxZ: 7010, kind: 'STREET', roadTier: 2 },
+      { id: 'ikoyi-mid-ave', name: 'Queens Drive Inner Avenue', minX: 194, maxX: 212, minZ: 6772, maxZ: 7010, kind: 'STREET', roadTier: 2 },
+      { id: 'ikoyi-driveway', name: 'Ikoyi Mansion Gate Apron', minX: 146, maxX: 186, minZ: 6858, maxZ: 6904, kind: 'DRIVEWAY', roadTier: 1 },
+      { id: 'ikoyi-vip-drive-1', name: 'Bangote Guest Villa Apron', minX: 206, maxX: 236, minZ: 6822, maxZ: 6848, kind: 'DRIVEWAY', roadTier: 1 },
+      { id: 'ikoyi-vip-drive-2', name: 'Old Ikoyi Penthouse Court', minX: 206, maxX: 236, minZ: 6940, maxZ: 6968, kind: 'DRIVEWAY', roadTier: 1 },
     ],
     signs: [
       { x: 113.0, z: 6903, rotY: 0, title: '↩ BOURDILLON GATED ESTATE', subtitle: 'IKOYI VIP COMMUNITY · STRICT SECURITY', color: '#047857' },
@@ -922,8 +922,8 @@ export function resolveDistrict2DContainment(
 ): { x: number; z: number; collided: boolean; hitAxis: 'NONE' | 'X' | 'Z' | 'CORNER'; msg: string | null } {
   const centerX = district.roadCenterX ?? 0;
   const isMainland = centerX === 0;
-  const halfW = district.expressHalfW ?? 14.2;
-  // Union includes the main expressway + Mainland service lane corridor so service-lane driving and entry/exit ramps merge seamlessly,
+  const halfW = isMainland ? 25.4 : Math.max(district.expressHalfW ?? 36.8, 36.8);
+  // Union includes the main expressway + full service lane corridor so service-lane driving, toll approaches, and Bourdillon edges merge seamlessly,
   // while leaving the residential plot & rear perimeter wall between expressOverlap and the Tier 2 close completely solid!
   const expressOverlap: StreetRect = {
     id: 'express-overlap',

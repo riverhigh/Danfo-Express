@@ -90,7 +90,7 @@ const VI_SKYSCRAPERS: SkyscraperSpec[] = [
   {
     id: 'vi-sky-ahmadu-front',
     name: 'AHMADU BELLO CAPITAL TOWER • VI',
-    x: 38,
+    x: 30,
     z: 6202,
     w: 20,
     d: 24,
@@ -120,7 +120,7 @@ const VI_SKYSCRAPERS: SkyscraperSpec[] = [
   {
     id: 'vi-sky-heritage-front',
     name: 'HERITAGE PLACE GLASS HOUSE • VI',
-    x: 42,
+    x: 34,
     z: 6260,
     w: 19,
     d: 22,
@@ -149,7 +149,7 @@ const VI_SKYSCRAPERS: SkyscraperSpec[] = [
   {
     id: 'vi-sky-saka-tinubu',
     name: 'SAKA TINUBU DIAMOND TOWER • VI',
-    x: 41,
+    x: 33,
     z: 6352,
     w: 18,
     d: 20,
@@ -178,7 +178,7 @@ const VI_SKYSCRAPERS: SkyscraperSpec[] = [
   {
     id: 'vi-sky-adeola-east-deep',
     name: 'EKO COURTYARD CORPORATE TOWERS • VI',
-    x: 152,
+    x: 162,
     z: 6470,
     w: 22,
     d: 28,
@@ -207,7 +207,7 @@ const VI_SKYSCRAPERS: SkyscraperSpec[] = [
   {
     id: 'vi-sky-lagoon-promenade',
     name: 'VICTORIA BAY GRAND RESIDENCES • VI',
-    x: 38,
+    x: 30,
     z: 6608,
     w: 20,
     d: 24,
@@ -222,7 +222,7 @@ const VI_SKYSCRAPERS: SkyscraperSpec[] = [
   {
     id: 'vi-sky-kuramo-east-deep',
     name: 'ADETOKUNBO ADEMOLA SKY TOWER • VI',
-    x: 152,
+    x: 162,
     z: 6580,
     w: 20,
     d: 24,
@@ -251,7 +251,7 @@ const VI_SKYSCRAPERS: SkyscraperSpec[] = [
   {
     id: 'vi-sky-bar-beach-front',
     name: 'OCEAN PARADE PENTHOUSE TOWER • VI',
-    x: 41,
+    x: 33,
     z: 6742,
     w: 18,
     d: 22,
@@ -280,7 +280,7 @@ const VI_SKYSCRAPERS: SkyscraperSpec[] = [
   {
     id: 'vi-sky-bishop-oluwole',
     name: 'BISHOP OLUWOLE FINANCIAL PLAZA • VI',
-    x: 40,
+    x: 32,
     z: 6886,
     w: 18,
     d: 20,
@@ -294,7 +294,7 @@ const VI_SKYSCRAPERS: SkyscraperSpec[] = [
   {
     id: 'vi-sky-oniru-east-1',
     name: 'WATER CORPORATION HARBOUR TOWER • VI',
-    x: 132,
+    x: 150,
     z: 6952,
     w: 22,
     d: 26,
@@ -308,7 +308,7 @@ const VI_SKYSCRAPERS: SkyscraperSpec[] = [
   {
     id: 'vi-sky-oniru-east-deep',
     name: 'ONIRU WATERFRONT MEGATOWER • VI',
-    x: 156,
+    x: 168,
     z: 7020,
     w: 20,
     d: 26,
@@ -352,7 +352,7 @@ const VI_SKYSCRAPERS: SkyscraperSpec[] = [
   {
     id: 'vi-sky-palms-front',
     name: 'FOUR POINTS ONIRU SKY TOWER • VI',
-    x: 41,
+    x: 33,
     z: 7184,
     w: 18,
     d: 22,
@@ -366,7 +366,7 @@ const VI_SKYSCRAPERS: SkyscraperSpec[] = [
   {
     id: 'vi-sky-oniru-south-east',
     name: 'ONIRU ROYAL CREST TOWER • VI',
-    x: 132,
+    x: 150,
     z: 7168,
     w: 20,
     d: 24,

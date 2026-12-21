@@ -130,7 +130,7 @@ export const LAGOS_9_GAS_STATIONS: GasStationSpot[] = [
   { id: 'gs-is-ajah', name: 'Arnova — Ajah Expressway', region: 'ISLAND', x: 141, z: 10320 },
 ];
 
-// ── 6. 6 Shared ATM Spots across Lagos ──
+// ── 6. 10 Shared ATM Spots across Lagos (5 Mainland, 5 Island) ──
 export interface AtmSpot {
   id: string;
   bankLabel: string;
@@ -140,13 +140,21 @@ export interface AtmSpot {
 }
 
 export const LAGOS_6_ATMS: AtmSpot[] = [
-  { id: 'atm-1', bankLabel: 'ForteBank ATM — Ikeja Plaza', region: 'MAINLAND', x: -26, z: 480 },
-  { id: 'atm-2', bankLabel: 'GTrust ATM — Maryland Mall', region: 'MAINLAND', x: 26, z: 1220 },
-  { id: 'atm-3', bankLabel: 'Crest ATM — Oshodi Interchange', region: 'MAINLAND', x: -26, z: 2040 },
+  // Mainland (5)
+  { id: 'atm-1', bankLabel: 'ForteBank ATM — Ikeja Plaza', region: 'MAINLAND', x: -27, z: 480 },
+  { id: 'atm-2', bankLabel: 'GTrust ATM — Maryland Mall', region: 'MAINLAND', x: 27, z: 1220 },
+  { id: 'atm-3', bankLabel: 'Crest ATM — Oshodi Interchange', region: 'MAINLAND', x: -27, z: 2040 },
+  { id: 'atm-7', bankLabel: 'Access ATM — Yaba Tech Gate', region: 'MAINLAND', x: 27, z: 3140 },
+  { id: 'atm-8', bankLabel: 'UAB ATM — Surulere Stadium', region: 'MAINLAND', x: -27, z: 4280 },
+  // Island (5)
   { id: 'atm-4', bankLabel: 'Access ATM — Obalende Roundabout', region: 'ISLAND', x: 48, z: 6020 },
-  { id: 'atm-5', bankLabel: 'UAB ATM — VI Admiralty Way', region: 'ISLAND', x: 130, z: 7020 },
+  { id: 'atm-5', bankLabel: 'UAB ATM — VI Admiralty Way', region: 'ISLAND', x: 132, z: 7020 },
   { id: 'atm-6', bankLabel: 'GTrust ATM — Lekki Toll Plaza', region: 'ISLAND', x: 48, z: 7690 },
+  { id: 'atm-9', bankLabel: 'ForteBank ATM — Circle Mall Jakande', region: 'ISLAND', x: 132, z: 8540 },
+  { id: 'atm-10', bankLabel: 'Crest ATM — Chevron Ajah Plaza', region: 'ISLAND', x: 48, z: 9010 },
 ];
+
+export const LAGOS_10_ATMS: AtmSpot[] = LAGOS_6_ATMS;
 
 // ── 7. Phone Repair Shop Bulk Parts Catalog ──
 export interface RepairPartDef {

@@ -24,13 +24,13 @@ export const MiniMap: React.FC<MiniMapProps> = ({
   const playerX = 125 + (laneOffset * 3); // Map center is 125, lane offset scaled
 
   return (
-    <div className="relative w-48 h-48 rounded-full overflow-hidden shadow-2xl border-[6px] border-[#ff66cc] bg-stone-900 shadow-[#ff66cc]/20 transition-all pointer-events-none">
+    <div className="relative w-[202px] h-[202px] rounded-full overflow-hidden shadow-2xl border-[6px] border-[#ff66cc] bg-stone-900 shadow-[#ff66cc]/20 transition-all pointer-events-none">
       
       {/* City Grid Background (SVG) */}
       <svg
         className="absolute top-0 left-0 w-[500px] h-[1000px]"
         style={{
-          transform: `translate(calc(-50% + 96px), calc(-50% + 96px + ${mapScrollY}px))`,
+          transform: `translate(calc(-50% + 101px), calc(-50% + 101px + ${mapScrollY}px))`,
           transition: 'transform 0.1s linear'
         }}
       >

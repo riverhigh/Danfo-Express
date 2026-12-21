@@ -1357,6 +1357,20 @@ export class ThreeDrivingEngine {
     brLeg: THREE.Group;
     idlePhase: number;
     rideTimer: number;
+    hasNpcRider?: boolean;
+    npcPatrolDir?: number;
+    npcPatrolMinZ?: number;
+    npcPatrolMaxZ?: number;
+  }> = [];
+  private poolWaterBoxes: THREE.Box3[] = [];
+  private isPlayerSwimming: boolean = false;
+  private swimSavedOutfitId: string | null = null;
+  private beachNpcCrowds: Array<{
+    group: THREE.Group;
+    isHolidayExtra: boolean;
+    baseZ: number;
+    phase: number;
+    isSwimmer?: boolean;
   }> = [];
   private mountedBeachHorse: {
     id: string;
@@ -3638,8 +3652,10 @@ export class ThreeDrivingEngine {
           isHardHit = res2d.hitAxis === 'CORNER' && speedMps > 7.0;
           collisionMsg = res2d.msg;
         }
-        if (activeDistrict.id === 'res-ikoyi-close' && !this.isIkoyiUnlocked && newZ < 6906.4) {
-          newZ = 6906.4;
+        if (activeDistrict.id === 'res-ikoyi-close' && !this.isIkoyiUnlocked) {
+          // Hard boundary & safe turnaround so players can NEVER glitch into locked Ikoyi and get trapped
+          newX = 113.0;
+          newZ = Math.min(Math.max(newZ, 6906.4), 6926.0);
           collided = true;
           isHardHit = false;
           collisionMsg = '🔒 IKOYI LOCKED: Meet Alhaji Bangote at Bangote Refinery (11,260m) for Bourdillon Estate clearance!';
@@ -3756,7 +3772,9 @@ export class ThreeDrivingEngine {
               newZ -= excess * curLinkEval.sample.nz;
               collided = true;
               isHardHit = false;
-              collisionMsg = '🌉 Lekki–Ikoyi Link Bridge barrier curb! Keep inside the curved carriageway!';
+              collisionMsg = !this.isIkoyiUnlocked
+                ? '🔒 IKOYI LOCKED: Stay on the Ikoyi Link Bridge — no exit into locked Ikoyi!'
+                : '🌉 Lekki–Ikoyi Link Bridge barrier curb! Keep inside the curved carriageway!';
             }
           } else {
           const isOnAjahClimbingRamp =
@@ -4017,11 +4035,14 @@ export class ThreeDrivingEngine {
                 ? '↩ Ajah Under-Bridge U-Turn outer curb!'
                 : '🌉 Third Mainland Bridge east Service Lane parapet!';
           }
-          if (!this.isIkoyiUnlocked && newZ >= 6854 && newZ < 6906.4 && newX > 113.0) {
-            newX = 113.0;
-            collided = true;
-            isHardHit = false;
-            collisionMsg = '🔒 IKOYI LOCKED: Meet Alhaji Bangote at Bangote Refinery (11,260m) first!';
+          if (!this.isIkoyiUnlocked && newZ >= 6760 && newZ <= 7020 && newX > 113.0 && newX < 245.0) {
+            const busRelYCheck = this.busRoot && Number.isFinite(this.busRoot.position.y) ? this.busRoot.position.y - 0.85 : 0;
+            if (busRelYCheck < 4.5) {
+              newX = 113.0;
+              collided = true;
+              isHardHit = false;
+              collisionMsg = '🔒 IKOYI LOCKED: Meet Alhaji Bangote at Bangote Refinery (11,260m) first!';
+            }
           }
           // Bridge Express-vs-Service Lane concrete separator curbs (x=54.6 SB, x=121.4 NB) with 50m open merge bays every 160m
           if (newZ >= 2260 && newZ <= 5420) {
@@ -4289,10 +4310,10 @@ export class ThreeDrivingEngine {
       }
     }
 
-    // Lekki Toll Plaza physical boom barrier (z = 7350, x = 50..126)
-    if (newX >= 50 && newX <= 126) {
-      if (newZ >= 7345 && newZ <= 7355 && !this.lekkiTollPaidForPass) {
-        newZ = this.lastBusPosZ < 7350 ? 7344.8 : 7355.2;
+    // Lekki Toll Plaza physical boom barrier (z = 7350, x = 48..128) — clear all lanes immediately once paid
+    if (newX >= 48 && newX <= 128) {
+      if (newZ >= 7345.5 && newZ <= 7354.5 && !this.lekkiTollPaidForPass) {
+        newZ = this.lastBusPosZ < 7350 ? 7345.2 : 7354.8;
         collided = true;
         isHardHit = speedMps > 6.5;
         collisionMsg = '🚧 TOLL GATE: Tap Pay ₦500 Toll to raise barrier!';
@@ -11113,10 +11134,10 @@ export class ThreeDrivingEngine {
     for (let pz = 5980; pz <= 11500; pz += 65) {
       const inAjahBridgeSpan = pz >= 9340 && pz <= 9865;
       if (!inAjahBridgeSpan && pz >= 6388 && !isEastIslandOccupied(pz)) {
-        palmSpots.push({ x: 129.5, z: pz });
+        palmSpots.push({ x: 134.5, z: pz });
       }
       if (!inAjahBridgeSpan && !isWestIslandOccupied(pz)) {
-        palmSpots.push({ x: 46.5, z: pz });
+        palmSpots.push({ x: 43.0, z: pz });
       }
     }
     const palmTrunksInst = new THREE.InstancedMesh(palmTrunkGeo, palmTrunkMat, palmSpots.length);
@@ -11157,10 +11178,10 @@ export class ThreeDrivingEngine {
       const styleIdx = Math.floor(bz / 68) % 3;
 
       if (!isWestIslandOccupied(bz)) {
-        islandWallSpots.push({ x: 46.0, z: bz, side: 'W' });
+        islandWallSpots.push({ x: 42.0, z: bz, side: 'W' });
         if (!inViTowerBeltWest && ![7960, 8380, 8780, 8940, 10320].some((lz) => Math.abs(bz - lz) < 42)) {
           islandBuildingSpots.push({
-            x: 40.5,
+            x: 33.0,
             z: bz,
             h: bz < 7600 ? 18 + (styleIdx % 3) * 6 : 13 + ((bz / 68) % 4) * 4.5,
             side: 'W',
@@ -11169,10 +11190,10 @@ export class ThreeDrivingEngine {
         }
       }
       if (!isEastIslandOccupied(bz) && bz >= 6388) {
-        islandWallSpots.push({ x: 130.0, z: bz, side: 'E' });
+        islandWallSpots.push({ x: 136.5, z: bz, side: 'E' });
         if (!inViTowerBeltEast && ![7565, 8060, 8820, 9280, 11440].some((lz) => Math.abs(bz - lz) < 42)) {
           islandBuildingSpots.push({
-            x: 138.0,
+            x: 149.0,
             z: bz,
             h: bz < 7600 ? 18 + ((styleIdx + 1) % 3) * 6 : 13 + (((bz + 34) / 68) % 4) * 4.5,
             side: 'E',
@@ -12977,17 +12998,42 @@ export class ThreeDrivingEngine {
         ),
       });
 
-      // 4. Spawn 3 Rideable 3D Coastal Horses per Atlantic Beach
+      // 4. Spawn 3 Sculpted 3D Coastal Horses per Atlantic Beach (1 patrolling with NPC rider!)
       const horseSpecs = [
-        { coat: 0x7c2d12, mane: 0x1c1917, saddle: 0xd97706, x: 196, zOff: -48, label: `${beach.shortName} Chestnut` },
-        { coat: 0xf8fafc, mane: 0x94a3b8, saddle: 0x881337, x: 204, zOff: 6, label: `${beach.shortName} Pearl` },
-        { coat: 0x1e293b, mane: 0x09090b, saddle: 0xfacc15, x: 192, zOff: 52, label: `${beach.shortName} Stallion` },
+        { coat: 0x7c2d12, mane: 0x1c1917, saddle: 0xd97706, x: 196, zOff: -48, label: `${beach.shortName} Chestnut`, npcRider: false },
+        { coat: 0xf8fafc, mane: 0x94a3b8, saddle: 0x881337, x: 208, zOff: 6, label: `${beach.shortName} Pearl`, npcRider: true },
+        { coat: 0x1e293b, mane: 0x09090b, saddle: 0xfacc15, x: 192, zOff: 52, label: `${beach.shortName} Stallion`, npcRider: false },
       ];
       horseSpecs.forEach((hs, hIdx) => {
         const hz = THREE.MathUtils.clamp(centerZ + hs.zOff, beach.zStart + 18, beach.zEnd - 18);
         const built = this.createProceduralHorse(hs.coat, hs.mane, hs.saddle);
         built.group.position.set(hs.x, 0.085, hz);
         built.group.rotation.y = (hIdx % 2 === 0 ? -0.45 : 0.65) + beach.parkZ * 0.001;
+        if (hs.npcRider) {
+          const rider = buildStylizedHuman({
+            topColor: hIdx % 2 === 0 ? 0xfacc15 : 0x0ea5e9,
+            pantsColor: 0x1e293b,
+            skinColor: 0x5c3a21,
+            hairStyle: 'AFRO_PUFF',
+            lightweight: true,
+          });
+          rider.position.set(0, 0.84, 0.02);
+          const { leftLeg, rightLeg, leftKnee, rightKnee, leftArm, rightArm } = rider.userData as {
+            leftLeg?: THREE.Object3D;
+            rightLeg?: THREE.Object3D;
+            leftKnee?: THREE.Object3D;
+            rightKnee?: THREE.Object3D;
+            leftArm?: THREE.Object3D;
+            rightArm?: THREE.Object3D;
+          };
+          if (leftLeg) { leftLeg.rotation.x = -0.46; leftLeg.rotation.z = 0.54; }
+          if (rightLeg) { rightLeg.rotation.x = -0.46; rightLeg.rotation.z = -0.54; }
+          if (leftKnee) leftKnee.rotation.x = 0.72;
+          if (rightKnee) rightKnee.rotation.x = 0.72;
+          if (leftArm) leftArm.rotation.x = -0.58;
+          if (rightArm) rightArm.rotation.x = -0.58;
+          built.group.add(rider);
+        }
         const horseEntry = {
           id: `horse-${beach.id}-${hIdx}`,
           name: hs.label,
@@ -13008,6 +13054,10 @@ export class ThreeDrivingEngine {
           brLeg: built.brLeg,
           idlePhase: hIdx * 2.1 + beach.parkZ * 0.01,
           rideTimer: 0,
+          hasNpcRider: hs.npcRider,
+          npcPatrolDir: 1,
+          npcPatrolMinZ: beach.zStart + 24,
+          npcPatrolMaxZ: beach.zEnd - 24,
         };
         this.beachHorses.push(horseEntry);
         this.addStaticSceneObject(
@@ -13017,6 +13067,78 @@ export class ThreeDrivingEngine {
           () => this.mountedBeachHorse === horseEntry
         );
       });
+
+      // 5. Beach Activities Props (Volleyball net + ocean buoys + surfboards)
+      const netPostGeo = new THREE.CylinderGeometry(0.08, 0.08, 2.4, 8);
+      const netPostA = new THREE.Mesh(netPostGeo, whiteMat);
+      netPostA.position.set(178, 1.28, centerZ - 4.5);
+      const netPostB = new THREE.Mesh(netPostGeo, whiteMat);
+      netPostB.position.set(178, 1.28, centerZ + 4.5);
+      const netBand = new THREE.Mesh(
+        new THREE.BoxGeometry(0.08, 0.9, 9.0),
+        new THREE.MeshBasicMaterial({ color: 0xf8fafc, transparent: true, opacity: 0.72 })
+      );
+      netBand.position.set(178, 1.95, centerZ);
+      const vball = new THREE.Mesh(
+        new THREE.SphereGeometry(0.24, 10, 10),
+        new THREE.MeshStandardMaterial({ color: 0xfacc15, roughness: 0.4 })
+      );
+      vball.position.set(179.4, 2.4, centerZ + 0.6);
+      beachGroup.add(netPostA, netPostB, netBand, vball);
+
+      // Surfboards leaning at the shoreline + floating ocean safety buoys
+      [0x06b6d4, 0xf97316, 0xec4899].forEach((bCol, sIdx) => {
+        const board = new THREE.Mesh(
+          new THREE.CapsuleGeometry(0.28, 1.5, 4, 8),
+          new THREE.MeshStandardMaterial({ color: bCol, roughness: 0.35 })
+        );
+        board.scale.set(0.28, 1.0, 1.0);
+        board.position.set(213.5, 1.05, centerZ - 16 + sIdx * 2.1);
+        board.rotation.z = 0.24;
+        const buoy = new THREE.Mesh(
+          new THREE.SphereGeometry(0.42, 8, 8),
+          new THREE.MeshStandardMaterial({ color: sIdx % 2 === 0 ? 0xef4444 : 0xfacc15, roughness: 0.4 })
+        );
+        buoy.position.set(238, 0.25, centerZ - 35 + sIdx * 35);
+        beachGroup.add(board, buoy);
+      });
+
+      // 6. Populate Lively Beach NPCs (base 6 + 10 extra shown in Oct-Dec Detty December season!)
+      const npcPalette = [0xf43f5e, 0x0ea5e9, 0xfacc15, 0x10b981, 0xa855f7, 0xf97316, 0xec4899, 0x14b8a6];
+      const totalBeachNpcs = 16;
+      for (let nIdx = 0; nIdx < totalBeachNpcs; nIdx++) {
+        const isHolidayExtra = nIdx >= 6;
+        const isSwimmer = nIdx % 5 === 0;
+        const nx = isSwimmer ? 231 + (nIdx % 4) * 3.2 : 162 + ((nIdx * 17) % 54);
+        const nz = THREE.MathUtils.clamp(
+          beach.zStart + 20 + ((nIdx * 23) % Math.max(40, lengthZ - 40)),
+          beach.zStart + 16,
+          beach.zEnd - 16
+        );
+        const npc = buildStylizedHuman({
+          topColor: isSwimmer ? 0x7c4d32 : npcPalette[nIdx % npcPalette.length],
+          pantsColor: isSwimmer ? npcPalette[(nIdx + 3) % npcPalette.length] : 0xf8fafc,
+          skinColor: nIdx % 3 === 0 ? 0x6f4328 : 0x4b2e1b,
+          hairStyle: nIdx % 2 === 0 ? 'AFRO_PUFF' : 'BOX_BRAIDS',
+          gender: nIdx % 2 === 0 ? 'MALE' : 'FEMALE',
+          isShorts: true,
+          lightweight: true,
+        });
+        npc.position.set(nx, isSwimmer ? -0.25 : 0.085, nz);
+        npc.rotation.y = (nIdx * 1.7) % (Math.PI * 2);
+        if (isSwimmer) {
+          npc.rotation.x = Math.PI / 2 - 0.14;
+        }
+        npc.visible = !isHolidayExtra;
+        this.beachNpcCrowds.push({
+          group: npc,
+          isHolidayExtra,
+          baseZ: nz,
+          phase: nIdx * 0.9 + beach.parkZ * 0.003,
+          isSwimmer,
+        });
+        beachGroup.add(npc);
+      }
     });
 
     if (beachLampSpecs.length > 0) {
@@ -13443,106 +13565,140 @@ export class ThreeDrivingEngine {
 
   private createProceduralHorse(coatHex: number, maneHex: number, saddleHex: number) {
     const group = new THREE.Group();
-    const coatMat = new THREE.MeshStandardMaterial({ color: coatHex, roughness: 0.62, metalness: 0.06 });
+    const coatMat = new THREE.MeshStandardMaterial({ color: coatHex, roughness: 0.56, metalness: 0.06 });
     const maneMat = new THREE.MeshStandardMaterial({ color: maneHex, roughness: 0.85 });
-    const hoofMat = new THREE.MeshStandardMaterial({ color: 0x18181b, roughness: 0.5 });
-    const saddleMat = new THREE.MeshStandardMaterial({ color: saddleHex, roughness: 0.45 });
+    const hoofMat = new THREE.MeshStandardMaterial({ color: 0x18181b, roughness: 0.45 });
+    const saddleMat = new THREE.MeshStandardMaterial({ color: saddleHex, roughness: 0.42 });
     const padMat = new THREE.MeshStandardMaterial({ color: 0xfef3c7, roughness: 0.72 });
-    const bridleMat = new THREE.MeshStandardMaterial({ color: 0x451a03, roughness: 0.5 });
+    const bridleMat = new THREE.MeshStandardMaterial({ color: 0x451a03, roughness: 0.48 });
 
-    // Torso barrel + chest + hindquarters (centered at y = 1.18)
-    const barrel = new THREE.Mesh(new THREE.BoxGeometry(0.62, 0.64, 1.56), coatMat);
-    barrel.position.set(0, 1.16, 0);
-    const chest = new THREE.Mesh(new THREE.SphereGeometry(0.36, 12, 10), coatMat);
-    chest.scale.set(0.92, 1.0, 0.95);
-    chest.position.set(0, 1.16, 0.68);
-    const croup = new THREE.Mesh(new THREE.SphereGeometry(0.36, 12, 10), coatMat);
-    croup.scale.set(0.94, 0.98, 1.0);
-    croup.position.set(0, 1.18, -0.68);
-    group.add(barrel, chest, croup);
+    // Sculpted Anatomical Barrel (Capsule + Muscular Chest & Rounded Hindquarters)
+    const barrel = new THREE.Mesh(new THREE.CapsuleGeometry(0.34, 1.04, 8, 14), coatMat);
+    barrel.rotation.x = Math.PI / 2;
+    barrel.scale.set(0.92, 1.0, 1.04);
+    barrel.position.set(0, 1.18, 0);
+    const chest = new THREE.Mesh(new THREE.SphereGeometry(0.38, 14, 12), coatMat);
+    chest.scale.set(0.9, 1.02, 1.08);
+    chest.position.set(0, 1.16, 0.58);
+    const withers = new THREE.Mesh(new THREE.SphereGeometry(0.28, 12, 10), coatMat);
+    withers.scale.set(0.84, 0.92, 1.15);
+    withers.position.set(0, 1.44, 0.42);
+    const croup = new THREE.Mesh(new THREE.SphereGeometry(0.38, 14, 12), coatMat);
+    croup.scale.set(0.94, 0.98, 1.08);
+    croup.position.set(0, 1.2, -0.58);
+    group.add(barrel, chest, withers, croup);
 
-    // Saddle pad + contoured leather saddle + stirrups
-    const saddlePad = new THREE.Mesh(new THREE.BoxGeometry(0.68, 0.08, 0.68), padMat);
-    saddlePad.position.set(0, 1.49, 0.02);
-    const saddleSeat = new THREE.Mesh(new THREE.BoxGeometry(0.56, 0.14, 0.54), saddleMat);
+    // Contoured Leather Saddle Pad, Seat, Pommel & Cantle
+    const saddlePad = new THREE.Mesh(new THREE.CapsuleGeometry(0.36, 0.28, 6, 12), padMat);
+    saddlePad.rotation.x = Math.PI / 2;
+    saddlePad.scale.set(1.04, 1.0, 0.36);
+    saddlePad.position.set(0, 1.46, 0.02);
+    const saddleSeat = new THREE.Mesh(new THREE.CylinderGeometry(0.26, 0.3, 0.14, 12), saddleMat);
+    saddleSeat.scale.set(1.0, 1.0, 1.18);
     saddleSeat.position.set(0, 1.54, 0.02);
-    const pommel = new THREE.Mesh(new THREE.BoxGeometry(0.46, 0.12, 0.12), saddleMat);
+    const pommel = new THREE.Mesh(new THREE.SphereGeometry(0.14, 10, 8), saddleMat);
+    pommel.scale.set(1.4, 0.72, 0.65);
     pommel.position.set(0, 1.62, 0.24);
-    const cantle = new THREE.Mesh(new THREE.BoxGeometry(0.46, 0.13, 0.1), saddleMat);
-    cantle.position.set(0, 1.62, -0.2);
+    const cantle = new THREE.Mesh(new THREE.SphereGeometry(0.15, 10, 8), saddleMat);
+    cantle.scale.set(1.45, 0.75, 0.55);
+    cantle.position.set(0, 1.63, -0.2);
     group.add(saddlePad, saddleSeat, pommel, cantle);
 
-    [-0.34, 0.34].forEach((sx) => {
-      const strap = new THREE.Mesh(new THREE.BoxGeometry(0.04, 0.42, 0.05), bridleMat);
+    [-0.33, 0.33].forEach((sx) => {
+      const strap = new THREE.Mesh(new THREE.CylinderGeometry(0.018, 0.018, 0.42, 6), bridleMat);
       strap.position.set(sx, 1.3, 0.04);
-      const iron = new THREE.Mesh(new THREE.BoxGeometry(0.05, 0.08, 0.14), hoofMat);
-      iron.position.set(sx, 1.07, 0.04);
+      const iron = new THREE.Mesh(new THREE.TorusGeometry(0.055, 0.012, 6, 10), hoofMat);
+      iron.position.set(sx, 1.06, 0.04);
       group.add(strap, iron);
     });
 
-    // Articulated Neck + Head + Ears + Mane + Bridle
+    // Arched Sculpted Neck + Tapered Head + Soft Muzzle + Mane Crest
     const neck = new THREE.Group();
-    neck.position.set(0, 1.32, 0.68);
-    const neckBody = new THREE.Mesh(new THREE.BoxGeometry(0.34, 0.82, 0.42), coatMat);
-    neckBody.position.set(0, 0.34, 0.2);
-    neckBody.rotation.x = 0.46;
-    neck.add(neckBody);
+    neck.position.set(0, 1.32, 0.64);
+    const neckLower = new THREE.Mesh(new THREE.CylinderGeometry(0.18, 0.28, 0.54, 12), coatMat);
+    neckLower.position.set(0, 0.2, 0.12);
+    neckLower.rotation.x = 0.52;
+    const neckUpper = new THREE.Mesh(new THREE.CylinderGeometry(0.14, 0.19, 0.48, 12), coatMat);
+    neckUpper.position.set(0, 0.52, 0.3);
+    neckUpper.rotation.x = 0.38;
+    neck.add(neckLower, neckUpper);
 
-    const maneStrip = new THREE.Mesh(new THREE.BoxGeometry(0.11, 0.78, 0.14), maneMat);
-    maneStrip.position.set(0, 0.42, 0.03);
-    maneStrip.rotation.x = 0.46;
-    neck.add(maneStrip);
+    for (let mIdx = 0; mIdx < 5; mIdx++) {
+      const tuft = new THREE.Mesh(new THREE.CapsuleGeometry(0.06, 0.18, 4, 6), maneMat);
+      tuft.position.set(0, 0.24 + mIdx * 0.12, -0.02 + mIdx * 0.055);
+      tuft.rotation.x = 0.44;
+      neck.add(tuft);
+    }
 
     const headGroup = new THREE.Group();
     headGroup.position.set(0, 0.72, 0.46);
-    headGroup.rotation.x = 0.42;
-    const skull = new THREE.Mesh(new THREE.BoxGeometry(0.28, 0.3, 0.44), coatMat);
-    const muzzle = new THREE.Mesh(new THREE.BoxGeometry(0.22, 0.22, 0.32), coatMat);
-    muzzle.position.set(0, -0.04, 0.32);
-    const halter = new THREE.Mesh(new THREE.BoxGeometry(0.24, 0.24, 0.06), bridleMat);
-    halter.position.set(0, -0.03, 0.38);
-    const forelock = new THREE.Mesh(new THREE.BoxGeometry(0.14, 0.12, 0.18), maneMat);
-    forelock.position.set(0, 0.18, 0.12);
-    headGroup.add(skull, muzzle, halter, forelock);
+    headGroup.rotation.x = 0.46;
+    const skull = new THREE.Mesh(new THREE.SphereGeometry(0.175, 12, 10), coatMat);
+    skull.scale.set(0.84, 0.92, 1.28);
+    const bridge = new THREE.Mesh(new THREE.CylinderGeometry(0.09, 0.135, 0.36, 10), coatMat);
+    bridge.rotation.x = Math.PI / 2;
+    bridge.position.set(0, -0.02, 0.22);
+    const muzzle = new THREE.Mesh(new THREE.SphereGeometry(0.105, 10, 8), coatMat);
+    muzzle.scale.set(0.92, 0.88, 1.1);
+    muzzle.position.set(0, -0.04, 0.4);
+    const halter = new THREE.Mesh(new THREE.TorusGeometry(0.108, 0.014, 6, 12), bridleMat);
+    halter.position.set(0, -0.03, 0.32);
+    const forelock = new THREE.Mesh(new THREE.ConeGeometry(0.07, 0.22, 7), maneMat);
+    forelock.rotation.x = -2.4;
+    forelock.position.set(0, 0.12, 0.16);
+    headGroup.add(skull, bridge, muzzle, halter, forelock);
 
-    [-0.1, 0.1].forEach((ex) => {
-      const ear = new THREE.Mesh(new THREE.ConeGeometry(0.055, 0.18, 6), coatMat);
-      ear.position.set(ex, 0.22, -0.08);
-      const eye = new THREE.Mesh(new THREE.SphereGeometry(0.032, 6, 6), hoofMat);
-      eye.position.set(ex * 1.35, 0.05, 0.12);
+    [-0.085, 0.085].forEach((ex) => {
+      const ear = new THREE.Mesh(new THREE.ConeGeometry(0.048, 0.19, 8), coatMat);
+      ear.position.set(ex, 0.2, -0.06);
+      ear.rotation.z = ex < 0 ? 0.14 : -0.14;
+      const eye = new THREE.Mesh(new THREE.SphereGeometry(0.03, 8, 8), hoofMat);
+      eye.position.set(ex * 1.45, 0.04, 0.12);
       headGroup.add(ear, eye);
     });
     neck.add(headGroup);
     group.add(neck);
 
-    // Flowing Tail Pivot
+    // Curved Multi-Segment Flowing Tail
     const tail = new THREE.Group();
-    tail.position.set(0, 1.34, -0.94);
-    const tailMesh = new THREE.Mesh(new THREE.BoxGeometry(0.16, 0.88, 0.18), maneMat);
-    tailMesh.position.set(0, -0.4, -0.1);
-    tailMesh.rotation.x = -0.22;
-    tail.add(tailMesh);
+    tail.position.set(0, 1.34, -0.88);
+    const tailBase = new THREE.Mesh(new THREE.CylinderGeometry(0.07, 0.11, 0.38, 8), maneMat);
+    tailBase.position.set(0, -0.16, -0.09);
+    tailBase.rotation.x = -0.35;
+    const tailFlow = new THREE.Mesh(new THREE.CapsuleGeometry(0.095, 0.56, 6, 8), maneMat);
+    tailFlow.position.set(0, -0.54, -0.18);
+    tailFlow.rotation.x = -0.14;
+    tail.add(tailBase, tailFlow);
     group.add(tail);
 
-    // Four Articulated Legs
-    const buildHorseLeg = (lx: number, lz: number) => {
+    // Four Sculpted Tapered Legs with Shoulder/Stifle Joints, Fetlocks & Hooves
+    const buildHorseLeg = (lx: number, lz: number, isBack: boolean) => {
       const leg = new THREE.Group();
-      leg.position.set(lx, 0.94, lz);
-      const upper = new THREE.Mesh(new THREE.BoxGeometry(0.16, 0.48, 0.2), coatMat);
+      leg.position.set(lx, 0.96, lz);
+      const joint = new THREE.Mesh(new THREE.SphereGeometry(isBack ? 0.115 : 0.095, 10, 8), coatMat);
+      joint.position.set(0, 0, 0);
+      const upper = new THREE.Mesh(
+        new THREE.CylinderGeometry(isBack ? 0.1 : 0.082, 0.062, 0.46, 10),
+        coatMat
+      );
       upper.position.set(0, -0.22, 0);
-      const lower = new THREE.Mesh(new THREE.BoxGeometry(0.12, 0.42, 0.14), coatMat);
+      const knee = new THREE.Mesh(new THREE.SphereGeometry(0.062, 8, 8), coatMat);
+      knee.position.set(0, -0.45, 0);
+      const lower = new THREE.Mesh(new THREE.CylinderGeometry(0.056, 0.044, 0.38, 10), coatMat);
       lower.position.set(0, -0.64, 0);
-      const hoof = new THREE.Mesh(new THREE.CylinderGeometry(0.08, 0.095, 0.12, 8), hoofMat);
-      hoof.position.set(0, -0.88, 0);
-      leg.add(upper, lower, hoof);
+      const fetlock = new THREE.Mesh(new THREE.SphereGeometry(0.052, 8, 8), coatMat);
+      fetlock.position.set(0, -0.82, 0.01);
+      const hoof = new THREE.Mesh(new THREE.CylinderGeometry(0.058, 0.082, 0.11, 10), hoofMat);
+      hoof.position.set(0, -0.9, 0.02);
+      leg.add(joint, upper, knee, lower, fetlock, hoof);
       group.add(leg);
       return leg;
     };
 
-    const flLeg = buildHorseLeg(-0.22, 0.62);
-    const frLeg = buildHorseLeg(0.22, 0.62);
-    const blLeg = buildHorseLeg(-0.23, -0.62);
-    const brLeg = buildHorseLeg(0.23, -0.62);
+    const flLeg = buildHorseLeg(-0.21, 0.56, false);
+    const frLeg = buildHorseLeg(0.21, 0.56, false);
+    const blLeg = buildHorseLeg(-0.22, -0.58, true);
+    const brLeg = buildHorseLeg(0.22, -0.58, true);
 
     return { group, neck, tail, flLeg, frLeg, blLeg, brLeg };
   }
@@ -30670,15 +30826,14 @@ export class ThreeDrivingEngine {
         const onCmsCathedralCourt =
           this.driverWalkPos.z >= 5844 && this.driverWalkPos.z <= 5938;
         const onBourdillonIkoyiClose =
-          this.isIkoyiUnlocked && this.driverWalkPos.z >= 6854 && this.driverWalkPos.z <= 6926;
-        const maxWalkX = onBeachLat ? 224.5 : onCmsCathedralCourt ? 206.0 : onBourdillonIkoyiClose ? 184.0 : 176;
+          this.isIkoyiUnlocked && this.driverWalkPos.z >= 6760 && this.driverWalkPos.z <= 7020;
+        const maxWalkX = onBeachLat ? 248.0 : onCmsCathedralCourt ? 206.0 : onBourdillonIkoyiClose ? 236.0 : 176;
         this.driverWalkPos.x = Math.max(-162, Math.min(maxWalkX, this.driverWalkPos.x));
         this.driverWalkPos.z = Math.max(-22, Math.min(11600, this.driverWalkPos.z));
-        if (!this.isIkoyiUnlocked && this.driverWalkPos.z >= 6854 && this.driverWalkPos.z < 6906.2 && this.driverWalkPos.x > 113.0) {
+        if (!this.isIkoyiUnlocked && this.driverWalkPos.z >= 6760 && this.driverWalkPos.z <= 7020 && this.driverWalkPos.x > 113.0 && this.driverWalkPos.x < 245.0) {
+          this.driverWalkPos.x = 113.0;
           if (prevWalkZ >= 6906.0) {
-            this.driverWalkPos.z = 6906.2;
-          } else {
-            this.driverWalkPos.x = 113.0;
+            this.driverWalkPos.z = Math.max(6906.2, this.driverWalkPos.z);
           }
           const nowMs = Date.now();
           if (nowMs - this.lastCollisionAlertTime > 2400) {
@@ -30729,14 +30884,40 @@ export class ThreeDrivingEngine {
       const stepBounce = gaitAmp > 0.02 ? THREE.MathUtils.lerp(walkDipBounce, runFlightBounce, runMix) : 0;
       this.driverWalkPos.y = walkGroundY;
 
-      // Animate unmounted beach & Lufaso Park horses idly
+      // Animate beach horses (NPC riders patrol shoreline!) & seasonal Oct-Dec beach crowds
       const idleNow = performance.now() * 0.0022;
+      const curDayNum = Math.max(1, Math.floor(params.dayNumber ?? 1));
+      const curMonthIdx = new Date(Date.UTC(2004, 4, 5 + (curDayNum - 1))).getUTCMonth();
+      const isHolidaySeason = curMonthIdx >= 9; // October, November, December boom!
       for (let i = 0; i < this.beachHorses.length; i++) {
         const bh = this.beachHorses[i];
         if (bh === activeHorse) continue;
         if (Math.abs(bh.group.position.z - this.driverWalkPos.z) > 280) continue;
+        if (bh.hasNpcRider && bh.npcPatrolMinZ !== undefined && bh.npcPatrolMaxZ !== undefined) {
+          const pSpeed = 3.2;
+          bh.group.position.z += (bh.npcPatrolDir || 1) * pSpeed * dt;
+          if (bh.group.position.z >= bh.npcPatrolMaxZ) bh.npcPatrolDir = -1;
+          else if (bh.group.position.z <= bh.npcPatrolMinZ) bh.npcPatrolDir = 1;
+          bh.group.rotation.y = (bh.npcPatrolDir || 1) > 0 ? 0 : Math.PI;
+          const np = idleNow * 3.1 + bh.idlePhase;
+          bh.flLeg.rotation.x = Math.sin(np) * 0.55;
+          bh.frLeg.rotation.x = Math.sin(np + Math.PI) * 0.55;
+          bh.blLeg.rotation.x = Math.sin(np + Math.PI) * 0.55;
+          bh.brLeg.rotation.x = Math.sin(np) * 0.55;
+        }
         bh.neck.rotation.x = Math.sin(idleNow + bh.idlePhase) * 0.08;
         bh.tail.rotation.z = Math.sin(idleNow * 1.7 + bh.idlePhase) * 0.14;
+      }
+      for (let i = 0; i < this.beachNpcCrowds.length; i++) {
+        const bn = this.beachNpcCrowds[i];
+        if (Math.abs(bn.baseZ - this.driverWalkPos.z) > 360) continue;
+        bn.group.visible = !bn.isHolidayExtra || isHolidaySeason;
+        if (!bn.group.visible) continue;
+        if (bn.isSwimmer) {
+          bn.group.position.y = -0.25 + Math.sin(idleNow * 1.6 + bn.phase) * 0.05;
+        } else {
+          bn.group.position.z = bn.baseZ + Math.sin(idleNow * 0.55 + bn.phase) * 1.8;
+        }
       }
 
       // Animate Lufaso Park 3D crocodiles & canopy monkeys when player is near Sangotedo
@@ -30963,6 +31144,86 @@ export class ThreeDrivingEngine {
             if (torso) torso.rotation.set(-0.04 + lift * 0.08, 0, 0);
             if (head) head.rotation.set(-0.06 - lift * 0.14, 0, 0);
           } else {
+          const inOceanWater =
+            !activeHorse &&
+            ((this.driverWalkPos.z >= 6540 && this.driverWalkPos.z <= 8930) ||
+              (this.driverWalkPos.z >= 10250 && this.driverWalkPos.z <= 10650)) &&
+            this.driverWalkPos.x >= 224.2;
+          let inPoolWater = false;
+          if (!activeHorse && !inOceanWater) {
+            for (let pi = 0; pi < this.poolWaterBoxes.length; pi++) {
+              const pb = this.poolWaterBoxes[pi];
+              if (
+                this.driverWalkPos.x >= pb.min.x &&
+                this.driverWalkPos.x <= pb.max.x &&
+                this.driverWalkPos.z >= pb.min.z &&
+                this.driverWalkPos.z <= pb.max.z
+              ) {
+                inPoolWater = true;
+                break;
+              }
+            }
+          }
+          const nowSwimming = inOceanWater || inPoolWater;
+          if (nowSwimming !== this.isPlayerSwimming) {
+            this.isPlayerSwimming = nowSwimming;
+            if (nowSwimming) {
+              this.swimSavedOutfitId = this.equippedOutfitId;
+              // Temporarily auto-strip clothing into swimwear while swimming
+              if (this.driverCharacterGroup && this.scene) {
+                const prevPos = this.driverCharacterGroup.position.clone();
+                const prevRotY = this.driverCharacterGroup.rotation.y;
+                const swimBase = PLAYER_OUTFITS.find((o) => o.id === this.equippedOutfitId) || PLAYER_OUTFITS[0];
+                this.scene.remove(this.driverCharacterGroup);
+                disposeHumanResources(this.driverCharacterGroup);
+                this.driverCharacterGroup = buildStylizedHuman({
+                  outfit: {
+                    ...swimBase,
+                    topColor: this.playerGender === 'FEMALE' ? '#0ea5e9' : '#7c4d32',
+                    pantsColor: '#06b6d4',
+                    accentColor: '#38bdf8',
+                    shoeColor: '#7c4d32',
+                    isBlazer: false,
+                    isRobe: false,
+                    isShorts: true,
+                  },
+                  gender: this.playerGender,
+                  withSelectionRing: false,
+                });
+                this.driverCharacterGroup.position.copy(prevPos);
+                this.driverCharacterGroup.rotation.y = prevRotY;
+                this.scene.add(this.driverCharacterGroup);
+              }
+            } else if (this.swimSavedOutfitId) {
+              const restoreId = this.swimSavedOutfitId;
+              this.swimSavedOutfitId = null;
+              this.setPlayerOutfit(restoreId, true);
+            }
+          }
+
+          if (nowSwimming) {
+            const swimT = performance.now() * 0.0052;
+            const waterLevelY = inPoolWater ? 0.24 : 0.02;
+            this.driverCharacterGroup.position.set(
+              this.driverWalkPos.x,
+              waterLevelY - 0.34 + Math.sin(swimT * 0.7) * 0.04,
+              this.driverWalkPos.z
+            );
+            this.driverCharacterGroup.rotation.x = Math.PI / 2 - 0.14;
+            const twoPi = Math.PI * 2;
+            const yawDiff = (((this.driverFacingYaw - this.driverCharacterGroup.rotation.y + Math.PI) % twoPi + twoPi) % twoPi) - Math.PI;
+            this.driverCharacterGroup.rotation.y += yawDiff * Math.min(1.0, dt * 10);
+            if (leftArm) { leftArm.rotation.x = Math.sin(swimT) * 1.45 - 0.9; leftArm.rotation.z = -0.32; }
+            if (rightArm) { rightArm.rotation.x = Math.sin(swimT + Math.PI) * 1.45 - 0.9; rightArm.rotation.z = 0.32; }
+            if (leftElbow) leftElbow.rotation.x = -0.45;
+            if (rightElbow) rightElbow.rotation.x = -0.45;
+            if (leftLeg) leftLeg.rotation.x = Math.sin(swimT * 2.2) * 0.34;
+            if (rightLeg) rightLeg.rotation.x = -Math.sin(swimT * 2.2) * 0.34;
+            if (leftKnee) leftKnee.rotation.x = 0.2;
+            if (rightKnee) rightKnee.rotation.x = 0.2;
+            if (torso) torso.rotation.y = Math.sin(swimT) * 0.2;
+            if (head) head.rotation.x = -0.82;
+          } else {
             this.driverCharacterGroup.position.set(
               this.driverWalkPos.x,
               walkGroundY + stepBounce,
@@ -31098,6 +31359,7 @@ export class ThreeDrivingEngine {
                 -THREE.MathUtils.lerp(0.02, 0.14, runMix) * gaitAmp + idleBreath * 0.014 * idleWeight
               );
             }
+          }
           }
         }
       }
@@ -35827,6 +36089,7 @@ export class ThreeDrivingEngine {
     nearbyTrainStation: { id: string; name: string; shortName: string; stopName: string; stopUid: string; z: number; fareNaira: number; dist: number } | null;
     nearbyGym: { id: string; name: string; district: string; corridor: 'MAINLAND' | 'ISLAND'; accentColor: string; x: number; z: number; dist: number; insideGym: boolean } | null;
     nearbyAiTransit: { vehicleIdx: number; vehicleType: 'KEKE' | 'DANFO' | 'BRT'; label: string; driverName: string; slogan: string; x: number; z: number; dist: number } | null;
+    nearbyAtm: { id: string; bankLabel: string; region: 'MAINLAND' | 'ISLAND'; x: number; z: number; dist: number } | null;
     walkBrtStation: { id: string; name: string; subtitle: string; stationZ: number } | null;
     busDistance: number;
   } {
@@ -36557,6 +36820,16 @@ export class ThreeDrivingEngine {
       nearbyTrainStation,
       nearbyGym,
       nearbyAiTransit,
+      nearbyAtm: (() => {
+        let bestAtm: { id: string; bankLabel: string; region: 'MAINLAND' | 'ISLAND'; x: number; z: number; dist: number } | null = null;
+        for (const atm of LAGOS_6_ATMS) {
+          const d = Math.hypot(p.x - atm.x, p.z - atm.z);
+          if (d <= 6.0 && (!bestAtm || d < bestAtm.dist)) {
+            bestAtm = { id: atm.id, bankLabel: atm.bankLabel, region: atm.region, x: atm.x, z: atm.z, dist: d };
+          }
+        }
+        return bestAtm;
+      })(),
       walkBrtStation,
       busDistance: busDist,
     };
@@ -38036,6 +38309,12 @@ export class ThreeDrivingEngine {
         );
         poolWater.rotation.x = -Math.PI / 2;
         poolWater.position.set(facadeX + roadFaceSign * 2.8, 0.29, -12.6);
+        this.poolWaterBoxes.push(
+          new THREE.Box3(
+            new THREE.Vector3(loc.houseCenterX + facadeX + roadFaceSign * 2.8 - 2.25, -1, loc.z - 12.6 - 4.0),
+            new THREE.Vector3(loc.houseCenterX + facadeX + roadFaceSign * 2.8 + 2.25, 2, loc.z - 12.6 + 4.0)
+          )
+        );
         const fountainBasin = new THREE.Mesh(new THREE.CylinderGeometry(1.75, 1.95, 0.42, 16), plinthStoneMat);
         fountainBasin.position.set(facadeX + roadFaceSign * 3.0, 0.25, 11.8);
         const fountainWater = new THREE.Mesh(
@@ -38125,6 +38404,12 @@ export class ThreeDrivingEngine {
         );
         poolWater.rotation.x = -Math.PI / 2;
         poolWater.position.set(facadeX + roadFaceSign * 2.2, 0.27, -7.6);
+        this.poolWaterBoxes.push(
+          new THREE.Box3(
+            new THREE.Vector3(loc.houseCenterX + facadeX + roadFaceSign * 2.2 - 1.7, -1, loc.z - 7.6 - 2.0),
+            new THREE.Vector3(loc.houseCenterX + facadeX + roadFaceSign * 2.2 + 1.7, 2, loc.z - 7.6 + 2.0)
+          )
+        );
         group.add(basePlinth, body, flatRoof, roofFascia, midTerrace, terraceGlass, terraceRail, glassCurtain, curtainMullion, poolBorder, poolWater);
 
         addRecessedWindow(facadeX + roadFaceSign * 0.02, 5.4, 3.4, 1.65, 2.0);
@@ -38337,40 +38622,62 @@ export class ThreeDrivingEngine {
       group.visible = loc.tierIndex === this.activeHomeTierIndex || is2004 || isIkoyiMansion;
       const tireMat = new THREE.MeshStandardMaterial({ color: 0x09090b, roughness: 0.85 });
       const rimMat = new THREE.MeshStandardMaterial({ color: 0xd4d4d8, roughness: 0.25, metalness: 0.85 });
+      const sharedTireGeo = new THREE.CylinderGeometry(0.38, 0.38, 0.28, 12);
+      sharedTireGeo.rotateZ(Math.PI / 2);
+      const sharedRimGeo = new THREE.CylinderGeometry(0.22, 0.22, 0.30, 10);
+      sharedRimGeo.rotateZ(Math.PI / 2);
       const attachFourWheels = (carGrp: THREE.Group, halfW: number, halfL: number) => {
-        [[-halfW, halfL], [halfW, halfL], [-halfW, -halfL], [halfW, -halfL]].forEach(([wx, wz]) => {
-          const wheel = new THREE.Mesh(new THREE.CylinderGeometry(0.36, 0.36, 0.24, 12), tireMat);
-          wheel.rotation.z = Math.PI / 2;
-          wheel.position.set(wx, 0.36, wz);
-          const rim = new THREE.Mesh(new THREE.CylinderGeometry(0.2, 0.2, 0.26, 10), rimMat);
-          rim.rotation.z = Math.PI / 2;
-          rim.position.set(wx, 0.36, wz);
+        const wheelX = Math.max(halfW, 1.02);
+        [[-wheelX, halfL], [wheelX, halfL], [-wheelX, -halfL], [wheelX, -halfL]].forEach(([wx, wz]) => {
+          const wheel = new THREE.Mesh(sharedTireGeo, tireMat);
+          wheel.position.set(wx, 0.38, wz);
+          const rim = new THREE.Mesh(sharedRimGeo, rimMat);
+          rim.position.set(wx, 0.38, wz);
           carGrp.add(wheel, rim);
         });
       };
       if (is2004) {
-        const luxColors = [0xfacc15, 0x0f172a, 0xf8fafc, 0x94a3b8];
-        [-14.5, -8.5, 8.5, 14.5].forEach((cz, idx) => {
-          const carGrp = new THREE.Group();
-          const localX = apronLocalX + roadFaceSign * 2.2;
-          carGrp.position.set(localX, 0.04, cz);
-          const body = new THREE.Mesh(
-            new THREE.BoxGeometry(1.95, 0.72, 4.4),
-            new THREE.MeshStandardMaterial({ color: luxColors[idx], roughness: 0.25, metalness: 0.65 })
-          );
-          body.position.y = 0.62;
-          const cabin = new THREE.Mesh(
-            new THREE.BoxGeometry(1.75, 0.55, 2.3),
-            new THREE.MeshStandardMaterial({ color: 0x020617, roughness: 0.15, metalness: 0.85 })
-          );
-          cabin.position.set(0, 1.2, -0.15);
-          attachFourWheels(carGrp, 0.94, 1.38);
-          carGrp.add(body, cabin);
-          group.add(carGrp);
-          const wx = loc.houseCenterX + localX;
-          const wz = loc.z + cz;
-          this.parkedNeighborCarBoxes.push({ minX: wx - 1.0, maxX: wx + 1.0, minZ: wz - 2.2, maxZ: wz + 2.2 });
-        });
+        // Expanded 2004 Apartments 32-car paved garage lot (2 rows x 16 bays) with all 4 tyres properly visible
+        const expandedLot = new THREE.Mesh(
+          new THREE.PlaneGeometry(24.0, 56.0),
+          apronMat
+        );
+        expandedLot.rotation.x = -Math.PI / 2;
+        expandedLot.position.set(apronLocalX + roadFaceSign * 3.0, 0.028, 0);
+        group.add(expandedLot);
+
+        const sharedBodyGeo = new THREE.BoxGeometry(1.88, 0.66, 4.3);
+        const sharedCabGeo = new THREE.BoxGeometry(1.66, 0.5, 2.2);
+        const sharedCabMat = new THREE.MeshStandardMaterial({ color: 0x020617, roughness: 0.15, metalness: 0.85 });
+        const luxColors = [0xfacc15, 0x0f172a, 0xf8fafc, 0x94a3b8, 0x1d4ed8, 0xb91c1c, 0x059669, 0x64748b];
+        const colorMats = luxColors.map((c) => new THREE.MeshStandardMaterial({ color: c, roughness: 0.25, metalness: 0.65 }));
+
+        for (let r = 0; r < 2; r++) {
+          const rowLocalX = apronLocalX + roadFaceSign * (r === 0 ? -1.8 : 7.8);
+          for (let c = 0; c < 16; c++) {
+            const cz = -24.0 + c * 3.2;
+            const stripe = new THREE.Mesh(new THREE.PlaneGeometry(4.8, 0.1), bayLineMat);
+            stripe.rotation.x = -Math.PI / 2;
+            stripe.position.set(rowLocalX, 0.033, cz - 1.5);
+            group.add(stripe);
+
+            const carGrp = new THREE.Group();
+            carGrp.position.set(rowLocalX, 0.04, cz);
+            carGrp.rotation.y = Math.PI / 2;
+            const body = new THREE.Mesh(sharedBodyGeo, colorMats[(r * 16 + c) % colorMats.length]);
+            body.position.y = 0.72;
+            const cabin = new THREE.Mesh(sharedCabGeo, sharedCabMat);
+            cabin.position.set(0, 1.26, -0.15);
+            attachFourWheels(carGrp, 0.98, 1.38);
+            carGrp.add(body, cabin);
+            group.add(carGrp);
+            const wx = loc.houseCenterX + rowLocalX;
+            const wz = loc.z + cz;
+            if (c % 2 === 0) {
+              this.parkedNeighborCarBoxes.push({ minX: wx - 2.2, maxX: wx + 2.2, minZ: wz - 1.0, maxZ: wz + 1.0 });
+            }
+          }
+        }
       } else if (loc.tierIndex >= 2) {
         const neighborColors = [0x1d4ed8, 0xe2e8f0];
         const neighborZList = isIkoyiMansion ? [-10.5, 10.5] : [-5.0, 5.0];
@@ -38500,17 +38807,30 @@ export class ThreeDrivingEngine {
 
     // (Real CMS Cathedral Church of Christ is built via CmsCathedral.ts at x=166..212, z=5844..5938)
 
-    // Spawn 6 Shared ATM Kiosks across Lagos
-    const atmBodyMat = new THREE.MeshStandardMaterial({ color: 0x1e293b, roughness: 0.4, metalness: 0.5 });
+    // Spawn 10 Physical Interactive ATM Kiosks across Lagos (5 Mainland, 5 Island)
+    const atmBodyMat = new THREE.MeshStandardMaterial({ color: 0x1e293b, roughness: 0.35, metalness: 0.55 });
+    const atmTrimMat = new THREE.MeshStandardMaterial({ color: 0x0ea5e9, roughness: 0.3, metalness: 0.45 });
     const atmScreenMat = new THREE.MeshBasicMaterial({ color: 0x22d3ee });
     LAGOS_6_ATMS.forEach((atm) => {
       const a = new THREE.Group();
       a.position.set(atm.x, 0, atm.z);
-      const body = new THREE.Mesh(new THREE.BoxGeometry(1.4, 2.4, 1.4), atmBodyMat);
-      body.position.y = 1.2;
-      const scr = new THREE.Mesh(new THREE.PlaneGeometry(0.8, 0.55), atmScreenMat);
-      scr.position.set(0, 1.45, 0.72);
-      a.add(body, scr);
+      const pad = new THREE.Mesh(new THREE.BoxGeometry(2.6, 0.14, 2.6), atmBodyMat);
+      pad.position.y = 0.07;
+      const body = new THREE.Mesh(new THREE.BoxGeometry(1.5, 2.5, 1.3), atmBodyMat);
+      body.position.y = 1.32;
+      const canopy = new THREE.Mesh(new THREE.BoxGeometry(2.1, 0.28, 1.9), atmTrimMat);
+      canopy.position.set(0, 2.68, 0.15);
+      const scr = new THREE.Mesh(new THREE.PlaneGeometry(0.9, 0.6), atmScreenMat);
+      scr.position.set(0, 1.58, 0.67);
+      const keypad = new THREE.Mesh(new THREE.BoxGeometry(0.85, 0.12, 0.28), atmTrimMat);
+      keypad.position.set(0, 1.08, 0.72);
+      const signTex = createSignboardTexture('ATM 24/7', atm.bankLabel.slice(0, 26), '#0369a1');
+      const signBoard = new THREE.Mesh(
+        new THREE.BoxGeometry(1.9, 0.5, 0.12),
+        new THREE.MeshBasicMaterial({ map: signTex })
+      );
+      signBoard.position.set(0, 3.05, 0.15);
+      a.add(pad, body, canopy, scr, keypad, signBoard);
       this.scene.add(a);
     });
   }
@@ -39159,21 +39479,29 @@ export class ThreeDrivingEngine {
       const accentHex = this.parseCatalogHex(hotel.accentHex, 0xec4899);
       const accentMat = new THREE.MeshStandardMaterial({ color: accentHex, roughness: 0.3 });
 
-      // Wide Drive-In Hotel Forecourt Car Park facing road
-      const apronOffsetLocalX = isIsland ? -10.8 : 20.8;
-      const apron = new THREE.Mesh(new THREE.PlaneGeometry(isIsland ? 12.2 : 24.0, 36), apronMat);
+      // Expanded Drive-In Hotel Forecourt Car Park (>= 12 parking bays at every hotel & lodging)
+      const apronOffsetLocalX = isIsland ? -16.8 : 22.8;
+      const apronW = isIsland ? 20.0 : 28.0;
+      const apronL = 54.0;
+      const apron = new THREE.Mesh(new THREE.PlaneGeometry(apronW, apronL), apronMat);
       apron.rotation.x = -Math.PI / 2;
       apron.position.set(apronOffsetLocalX, 0.028, 0);
       group.add(apron);
 
       const hotelStopMat = new THREE.MeshStandardMaterial({ color: 0x94a3b8, roughness: 0.75 });
-      [-11, -4, 4, 11].forEach((hz) => {
-        const stripe = new THREE.Mesh(new THREE.PlaneGeometry(4.8, 0.2), new THREE.MeshBasicMaterial({ color: accentHex }));
-        stripe.rotation.x = -Math.PI / 2;
-        stripe.position.set(apronOffsetLocalX + roadFaceSign * 0.4, 0.036, hz);
-        const stop = new THREE.Mesh(new THREE.BoxGeometry(0.28, 0.16, 2.0), hotelStopMat);
-        stop.position.set(apronOffsetLocalX - roadFaceSign * 2.2, 0.09, hz);
-        group.add(stripe, stop);
+      const stripeGeo = new THREE.PlaneGeometry(4.8, 0.16);
+      const stripeMatH = new THREE.MeshBasicMaterial({ color: accentHex });
+      const stopGeo = new THREE.BoxGeometry(0.28, 0.16, 2.0);
+      // 2 columns x 6 bays = 12 car park spaces per hotel!
+      [-4.2, 4.2].forEach((colOff) => {
+        [-20, -12, -4, 4, 12, 20].forEach((hz) => {
+          const stripe = new THREE.Mesh(stripeGeo, stripeMatH);
+          stripe.rotation.x = -Math.PI / 2;
+          stripe.position.set(apronOffsetLocalX + roadFaceSign * colOff, 0.036, hz);
+          const stop = new THREE.Mesh(stopGeo, hotelStopMat);
+          stop.position.set(apronOffsetLocalX + roadFaceSign * (colOff - 2.2), 0.09, hz);
+          group.add(stripe, stop);
+        });
       });
 
       // Multi-Floor Tower Shell with Architectural Stone Plinth & Corner Pilasters
@@ -39311,15 +39639,15 @@ export class ThreeDrivingEngine {
 
       this.addStaticSceneObject(group, hotel.z - 160, hotel.z + 160);
 
-      const apronCenterX = isIsland ? hotel.x - 10.8 : hotel.x + 20.8;
-      const apronHalfW = isIsland ? 6.2 : 12.2;
+      const apronCenterX = isIsland ? hotel.x - 16.8 : hotel.x + 22.8;
+      const apronHalfW = isIsland ? 10.2 : 14.2;
       this.hotelZones.push({
         hotel,
         x: hotel.x,
         z: hotel.z,
         apronBox: new THREE.Box3(
-          new THREE.Vector3(apronCenterX - apronHalfW, -1.0, hotel.z - 20),
-          new THREE.Vector3(apronCenterX + apronHalfW, 6.0, hotel.z + 20)
+          new THREE.Vector3(apronCenterX - apronHalfW, -1.0, hotel.z - 28),
+          new THREE.Vector3(apronCenterX + apronHalfW, 6.0, hotel.z + 28)
         ),
         lobbyBox: new THREE.Box3(
           new THREE.Vector3(hotel.x - 10, -1.0, hotel.z - 14),
@@ -39365,7 +39693,7 @@ export class ThreeDrivingEngine {
       const isLeft = (shop.side ?? 'RIGHT') === 'LEFT';
       const baseZ = shop.distanceMarkerMeters;
       // Set back off the direct expressway behind dedicated Drive-In Car Parks
-      const baseX = isIsland ? 133.5 : isLeft ? 48.5 : -48.5;
+      const baseX = isIsland ? 142.5 : isLeft ? 48.5 : -48.5;
       const roadFaceSign = isIsland ? -1 : isLeft ? -1 : 1; // points toward road
 
       const group = new THREE.Group();
@@ -40910,6 +41238,21 @@ export class ThreeDrivingEngine {
               if (m.emissiveMap && !isSharedCachedTexture(m.emissiveMap)) {
                 m.emissiveMap.dispose?.();
               }
+              if (m.normalMap && !isSharedCachedTexture(m.normalMap)) {
+                m.normalMap.dispose?.();
+              }
+              if (m.roughnessMap && !isSharedCachedTexture(m.roughnessMap)) {
+                m.roughnessMap.dispose?.();
+              }
+              if (m.metalnessMap && !isSharedCachedTexture(m.metalnessMap)) {
+                m.metalnessMap.dispose?.();
+              }
+              if (m.bumpMap && !isSharedCachedTexture(m.bumpMap)) {
+                m.bumpMap.dispose?.();
+              }
+              if (m.alphaMap && !isSharedCachedTexture(m.alphaMap)) {
+                m.alphaMap.dispose?.();
+              }
               m.dispose?.();
             }
           }
@@ -41082,6 +41425,10 @@ export class ThreeDrivingEngine {
     this.lufasoMonkeys = [];
     this.beachHorses = [];
     this.mountedBeachHorse = null;
+    this.poolWaterBoxes = [];
+    this.beachNpcCrowds = [];
+    this.isPlayerSwimming = false;
+    this.swimSavedOutfitId = null;
     this.zBandCullables = [];
     try {
       this.roadsideAdTex?.dispose();

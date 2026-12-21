@@ -1367,6 +1367,49 @@ function computeGlobalDayRolloverEffects(params: {
     feedMessages.push('🏭 APAPA WAREHOUSE RENT: -₦30,000,000 yearly lease billed.');
   }
 
+  // 4d. Weekly Conductor Salary (₦20,000/week)
+  if (
+    save.conductorActiveId &&
+    save.conductorNextBillingDay &&
+    targetDay >= save.conductorNextBillingDay
+  ) {
+    const weeklyFee = 20_000;
+    const availWallet = save.walletNaira || 0;
+    const condLabel = save.conductorActiveName || 'Conductor';
+    if (nextBank >= weeklyFee) {
+      nextBank -= weeklyFee;
+      patch.conductorNextBillingDay = targetDay + 7;
+      logs.push({
+        id: `fin-cond-${targetDay}`,
+        title: `Weekly Conductor Salary (${condLabel})`,
+        amount: weeklyFee,
+        kind: 'DEBIT',
+        category: 'BILL',
+        time: clockDisplay,
+        dayNumber: targetDay,
+      });
+      feedMessages.push(`🧑🏾‍🦱 CONDUCTOR PAID: -₦20,000 weekly salary for ${condLabel}.`);
+    } else if (availWallet >= weeklyFee) {
+      patch.walletNaira = availWallet - weeklyFee;
+      patch.conductorNextBillingDay = targetDay + 7;
+      logs.push({
+        id: `fin-cond-${targetDay}`,
+        title: `Weekly Conductor Salary (${condLabel})`,
+        amount: weeklyFee,
+        kind: 'DEBIT',
+        category: 'BILL',
+        time: clockDisplay,
+        dayNumber: targetDay,
+      });
+      feedMessages.push(`🧑🏾‍🦱 CONDUCTOR PAID (Cash): -₦20,000 weekly salary for ${condLabel}.`);
+    } else {
+      patch.conductorActiveId = null;
+      patch.conductorActiveName = '';
+      patch.conductorNextBillingDay = 0;
+      feedMessages.push('⚠️ CONDUCTOR LEFT: Could not pay ₦20,000 weekly fee. You are back in Solo mode.');
+    }
+  }
+
   // 5. Annual Business Tax Rollover Notice & Jan 15 Overdue Penalty
   const currentYear = getGameYearFromDay(targetDay);
   const prevYear = currentYear - 1;
@@ -1597,6 +1640,7 @@ export default function App() {
   const [isCreatorPlusOpen, setIsCreatorPlusOpen] = useState<boolean>(false);
   const [isEnforcementOpen, setIsEnforcementOpen] = useState<boolean>(false);
   const [isAtmOsOpen, setIsAtmOsOpen] = useState<boolean>(false);
+  const [activeAtmLabel, setActiveAtmLabel] = useState<string>(LAGOS_6_ATMS[0].bankLabel);
   const [isPhoneRepairOpen, setIsPhoneRepairOpen] = useState<boolean>(false);
   const [isSupremeCourtOpen, setIsSupremeCourtOpen] = useState<boolean>(false);
   const [isDeveloperModeOpen, setIsDeveloperModeOpen] = useState<boolean>(false);
@@ -7464,12 +7508,18 @@ export default function App() {
     if (!profile) return;
 
     if (walletNaira < profile.dailyFee) {
-      addFeedMessage(`⚠️ Need ₦${profile.dailyFee.toLocaleString()} cash in Wallet to hire ${profile.name}!`);
+      addFeedMessage(`⚠️ Need ₦${profile.dailyFee.toLocaleString()} cash in Wallet for ${profile.name}'s weekly fee (₦20,000/week)!`);
       return;
     }
 
     setWalletNaira((w: number) => w - profile.dailyFee);
     soundEngine.playDoorSlap();
+    const curDayNow = saveData.dayNumber || gameState.dayNumber || 1;
+    updateSave({
+      conductorNextBillingDay: curDayNow + 7,
+      conductorActiveId: profile.id,
+      conductorActiveName: profile.name,
+    });
 
     setGameState((prev) => ({
       ...prev,
@@ -7483,7 +7533,7 @@ export default function App() {
       },
     }));
 
-    addFeedMessage(`🧑🏾‍🦱 HIRED: ${profile.name} (${profile.nickname}) is on duty at the passenger door!`);
+    addFeedMessage(`🧑🏾‍🦱 HIRED: ${profile.name} (${profile.nickname}) — ₦20,000/week! They will automatically shout for passengers.`);
     setIsConductorModalOpen(false);
   };
 
@@ -7850,6 +7900,7 @@ export default function App() {
         bankBalanceNaira: nextBank,
         rentedCommercial: [...existing, newProp],
         financeLogs: nextLogs,
+        ...(propId === 'rent-cvillage-tech' ? { phoneRepairShopOwned: true } : {}),
       });
       setGameState((prev) => ({
         ...prev,
@@ -14125,6 +14176,18 @@ export default function App() {
       if (!saveData.laptopOwned) {
         return { ok: false, msg: 'You do not own a laptop yet.' };
       }
+      const hasPhysicalShop = Boolean(
+        saveData.phoneRepairShopOwned ||
+          (saveData.rentedCommercial || []).some((p) => p.id === 'rent-cvillage-tech')
+      );
+      if (!hasPhysicalShop || !saveData.repairWorkstationOwned) {
+        return {
+          ok: false,
+          msg: !hasPhysicalShop
+            ? 'Lease the Computer Village Phone & Gadget Shop from Eko Homes Agency first!'
+            : 'Buy the Repair Workstation (₦350,000) inside your shop before repairing laptops or phones!',
+        };
+      }
       const broken = Boolean(saveData.laptopBroken) || (saveData.laptopHealth ?? 100) <= 0;
       const curHealth = Number.isFinite(saveData.laptopHealth) ? (saveData.laptopHealth as number) : 100;
       if (!broken && curHealth >= 100) {
@@ -14340,6 +14403,18 @@ export default function App() {
           msg: `Learn Phone Repair at Computer Village (₦${PHONE_REPAIR_TRAINING_COST.toLocaleString()}) before DIY phone repairs!`,
         };
       }
+      const hasPhysicalShop = Boolean(
+        saveData.phoneRepairShopOwned ||
+          (saveData.rentedCommercial || []).some((p) => p.id === 'rent-cvillage-tech')
+      );
+      if (!hasPhysicalShop || !saveData.repairWorkstationOwned) {
+        return {
+          ok: false,
+          msg: !hasPhysicalShop
+            ? 'Rent the Computer Village Phone & Gadget Shop from Eko Homes Agency first!'
+            : 'Buy the Repair Workstation (₦350,000) inside your shop before repairing phones!',
+        };
+      }
       const curBag = Array.isArray(saveData.bagInventory) ? saveData.bagInventory : gameStateRef.current.inventory || [];
       if (!curBag.some((i) => i.id === 'phone_repair_kit' && i.quantity > 0)) {
         return { ok: false, msg: 'Need a Phone Repair Kit in your Bag (buy at Computer Village).' };
@@ -14383,6 +14458,18 @@ export default function App() {
 
   const handleTechRepairPhonePart = useCallback(
     (part: PhoneHardwarePartKey, payFrom: 'WALLET' | 'BANK' = 'WALLET'): { ok: boolean; msg: string } => {
+      const hasPhysicalShop = Boolean(
+        saveData.phoneRepairShopOwned ||
+          (saveData.rentedCommercial || []).some((p) => p.id === 'rent-cvillage-tech')
+      );
+      if (!hasPhysicalShop || !saveData.repairWorkstationOwned) {
+        return {
+          ok: false,
+          msg: !hasPhysicalShop
+            ? 'Lease the Computer Village Phone & Gadget Shop from Eko Homes Agency first!'
+            : 'Buy the Repair Workstation (₦350,000) inside your shop before repairing phones!',
+        };
+      }
       const curHealth = saveData.phoneHealth || { battery: 100, chargingPort: 100, screen: 100 };
       const curIssues = saveData.phoneIssues || { battery: false, chargingPort: false, screen: false };
       if (!curIssues[part] && (curHealth[part] ?? 100) >= 95) {
@@ -14421,6 +14508,18 @@ export default function App() {
       return {
         ok: false,
         msg: `Learn Laptop Repair at Computer Village (₦${LAPTOP_REPAIR_TRAINING_COST.toLocaleString()}) first!`,
+      };
+    }
+    const hasPhysicalShop = Boolean(
+      saveData.phoneRepairShopOwned ||
+        (saveData.rentedCommercial || []).some((p) => p.id === 'rent-cvillage-tech')
+    );
+    if (!hasPhysicalShop || !saveData.repairWorkstationOwned) {
+      return {
+        ok: false,
+        msg: !hasPhysicalShop
+          ? 'Lease the Computer Village Phone & Gadget Shop from Eko Homes Agency first!'
+          : 'Buy the Repair Workstation (₦350,000) inside your shop before repairing laptops!',
       };
     }
     const curHealth = Number.isFinite(saveData.laptopHealth) ? (saveData.laptopHealth as number) : 100;
@@ -20616,6 +20715,45 @@ export default function App() {
                 handleStartShift(false);
               }}
               onOpenLeaderboard={() => setIsLeaderboardOpen(true)}
+              onHostHousePartyBroadcast={(isActive, feeNaira = 25000) => {
+                if (!isActive) return true;
+                const avail = bankBalanceNaira >= feeNaira ? 'BANK' : walletNaira >= feeNaira ? 'WALLET' : null;
+                if (!avail) return false;
+                if (avail === 'BANK') {
+                  const nextBank = bankBalanceNaira - feeNaira;
+                  updateSave({ bankBalanceNaira: nextBank });
+                  setGameState((prev) => ({ ...prev, bankBalanceNaira: nextBank }));
+                } else {
+                  const nextWallet = walletNaira - feeNaira;
+                  updateSave({ walletNaira: nextWallet });
+                  setWalletNaira(nextWallet);
+                  setGameState((prev) => ({ ...prev, walletNaira: nextWallet }));
+                }
+                handleHostHousePartyBroadcast(gameState.house?.title || 'Your Lagos Home');
+                return true;
+              }}
+              karmaScore={saveData.karmaScore ?? 10}
+              lastCharityDonateDay={saveData.lastCharityDonateDay ?? 0}
+              onDonateToOrphanage={(amountNaira: number, karmaGain: number, orgName: string) => {
+                const curDay = saveData.dayNumber || gameState.dayNumber || 1;
+                const curMonth = Math.floor((Math.max(1, curDay) - 1) / 30);
+                const lastMonth = (saveData.lastCharityDonateDay ?? 0) > 0 ? Math.floor(((saveData.lastCharityDonateDay ?? 0) - 1) / 30) : -1;
+                if (lastMonth === curMonth) {
+                  return { ok: false, msg: 'Monthly Charity limit reached! Donate again next month.' };
+                }
+                if (bankBalanceNaira < amountNaira) {
+                  return { ok: false, msg: 'Insufficient bank balance for this donation.' };
+                }
+                const nextBank = bankBalanceNaira - amountNaira;
+                const nextKarma = Math.min(100, (saveData.karmaScore ?? 10) + karmaGain);
+                updateSave({
+                  bankBalanceNaira: nextBank,
+                  karmaScore: nextKarma,
+                  lastCharityDonateDay: curDay,
+                });
+                setGameState((prev) => ({ ...prev, bankBalanceNaira: nextBank }));
+                return { ok: true, msg: `🤲 Donated ₦${amountNaira.toLocaleString()} to ${orgName} (+${karmaGain} Karma -> ${nextKarma})!` };
+              }}
               sponsoredPhoneApps={saveData.sponsoredPhoneApps || []}
               pikpokPosts={saveData.pikpokPosts || []}
               pikpokFollowing={saveData.pikpokFollowing || []}
@@ -22513,6 +22651,10 @@ export default function App() {
             onGoHome={handleGoHomeFromDrive}
             onUpdateSave={handleDrivingUpdateSave}
             onOpenPosOrBank={openPosOrBank}
+            onOpenAtmOs={(bankLabel) => {
+              setActiveAtmLabel(bankLabel || LAGOS_6_ATMS[0].bankLabel);
+              setIsAtmOsOpen(true);
+            }}
             actionFeed={actionFeed}
             addFeedMessage={addFeedMessage}
             onCompleteTutorialDrive={handleCompleteTutorialDrive}
@@ -22885,6 +23027,7 @@ export default function App() {
             laptopBtcBalance={saveData.laptopBtcBalance ?? 0}
             onToggleLaptopInBag={handleToggleLaptopInBag}
             onRepairLaptopAtComputerVillage={handleRepairLaptopAtComputerVillage}
+            onOpenPhoneRepairShop={() => setIsPhoneRepairOpen(true)}
             phoneLeftAtHome={Boolean(saveData.phoneLeftAtHome)}
             phoneHealth={saveData.phoneHealth || { battery: 100, chargingPort: 100, screen: 100 }}
             phoneIssues={saveData.phoneIssues || { battery: false, chargingPort: false, screen: false }}
@@ -23391,6 +23534,45 @@ export default function App() {
               handleStartShift(false);
             }}
             onOpenLeaderboard={() => setIsLeaderboardOpen(true)}
+            onHostHousePartyBroadcast={(isActive, feeNaira = 25000) => {
+              if (!isActive) return true;
+              const avail = bankBalanceNaira >= feeNaira ? 'BANK' : walletNaira >= feeNaira ? 'WALLET' : null;
+              if (!avail) return false;
+              if (avail === 'BANK') {
+                const nextBank = bankBalanceNaira - feeNaira;
+                updateSave({ bankBalanceNaira: nextBank });
+                setGameState((prev) => ({ ...prev, bankBalanceNaira: nextBank }));
+              } else {
+                const nextWallet = walletNaira - feeNaira;
+                updateSave({ walletNaira: nextWallet });
+                setWalletNaira(nextWallet);
+                setGameState((prev) => ({ ...prev, walletNaira: nextWallet }));
+              }
+              handleHostHousePartyBroadcast(gameState.house?.title || 'Your Lagos Home');
+              return true;
+            }}
+            karmaScore={saveData.karmaScore ?? 10}
+            lastCharityDonateDay={saveData.lastCharityDonateDay ?? 0}
+            onDonateToOrphanage={(amountNaira: number, karmaGain: number, orgName: string) => {
+              const curDay = saveData.dayNumber || gameState.dayNumber || 1;
+              const curMonth = Math.floor((Math.max(1, curDay) - 1) / 30);
+              const lastMonth = (saveData.lastCharityDonateDay ?? 0) > 0 ? Math.floor(((saveData.lastCharityDonateDay ?? 0) - 1) / 30) : -1;
+              if (lastMonth === curMonth) {
+                return { ok: false, msg: 'Monthly Charity limit reached! Donate again next month.' };
+              }
+              if (bankBalanceNaira < amountNaira) {
+                return { ok: false, msg: 'Insufficient bank balance for this donation.' };
+              }
+              const nextBank = bankBalanceNaira - amountNaira;
+              const nextKarma = Math.min(100, (saveData.karmaScore ?? 10) + karmaGain);
+              updateSave({
+                bankBalanceNaira: nextBank,
+                karmaScore: nextKarma,
+                lastCharityDonateDay: curDay,
+              });
+              setGameState((prev) => ({ ...prev, bankBalanceNaira: nextBank }));
+              return { ok: true, msg: `🤲 Donated ₦${amountNaira.toLocaleString()} to ${orgName} (+${karmaGain} Karma -> ${nextKarma})!` };
+            }}
               sponsoredPhoneApps={saveData.sponsoredPhoneApps || []}
               pikpokPosts={saveData.pikpokPosts || []}
               pikpokFollowing={saveData.pikpokFollowing || []}
@@ -23845,16 +24027,13 @@ export default function App() {
                 setIsWalletModalOpen(false);
                 setCivilRegistryLaunchNonce((n) => n + 1);
               }}
-              onOpenGym={() => setIsGymModalOpen(true)}
               onOpenCreatorPlus={() => setIsCreatorPlusOpen(true)}
               onOpenEnforcement={() => setIsEnforcementOpen(true)}
               onOpenAtmOs={() => setIsAtmOsOpen(true)}
-              onOpenPhoneRepair={() => setIsPhoneRepairOpen(true)}
               karmaScore={saveData.karmaScore ?? 10}
               onOpenSupremeCourt={() => setIsSupremeCourtOpen(true)}
               onOpenIkoyiPenthouse={() => setIsIkoyiModalOpen(true)}
               onOpenChurch={() => setIsChurchOpen(true)}
-              onOpenCharity={() => setIsCharityOpen(true)}
             />
           </Suspense>
         </ErrorBoundary>
@@ -23907,8 +24086,10 @@ export default function App() {
               lastCharityDay={saveData.lastCharityDonateDay ?? 0}
               onDonateToOrphanage={(amountNaira: number, karmaGain: number, orgName: string) => {
                 const curDay = saveData.dayNumber || gameState.dayNumber || 1;
-                if ((saveData.lastCharityDonateDay ?? 0) >= curDay) {
-                  return { ok: false, msg: 'Daily orphanage donation limit reached! Come back tomorrow.' };
+                const curMonth = Math.floor((Math.max(1, curDay) - 1) / 30);
+                const lastMonth = (saveData.lastCharityDonateDay ?? 0) > 0 ? Math.floor(((saveData.lastCharityDonateDay ?? 0) - 1) / 30) : -1;
+                if (lastMonth === curMonth) {
+                  return { ok: false, msg: 'Monthly charity donation limit reached! Come back next month.' };
                 }
                 if (bankBalanceNaira < amountNaira) {
                   return { ok: false, msg: 'Insufficient bank balance for this donation.' };
@@ -24070,7 +24251,7 @@ export default function App() {
                           : 'bg-amber-400 hover:bg-amber-300 text-stone-950 font-black'
                       }`}
                     >
-                      {isCurrent ? 'ACTIVE' : `HIRE ₦${c.dailyFee.toLocaleString()}`}
+                      {isCurrent ? 'ACTIVE' : `HIRE ₦${c.dailyFee.toLocaleString()}/wk`}
                     </button>
                   </div>
                 );
@@ -24692,7 +24873,7 @@ export default function App() {
           <AtmOsModal
             isOpen={isAtmOsOpen}
             onClose={() => setIsAtmOsOpen(false)}
-            atmLabel={LAGOS_6_ATMS[0].bankLabel}
+            atmLabel={activeAtmLabel || LAGOS_6_ATMS[0].bankLabel}
             bankBalanceNaira={bankBalanceNaira}
             walletNaira={walletNaira}
             bankStanding={saveData.bankStanding || 'CLEAN'}
@@ -24738,22 +24919,26 @@ export default function App() {
         </Suspense>
       )}
 
-      {/* RENTABLE PHONE REPAIR SHOP MODAL */}
+      {/* AGENCY-LEASED PHONE & LAPTOP REPAIR SHOP MODAL */}
       {isPhoneRepairOpen && (
         <Suspense fallback={null}>
           <PhoneRepairShopModal
             isOpen={isPhoneRepairOpen}
             onClose={() => setIsPhoneRepairOpen(false)}
-            shopOwned={Boolean(saveData.phoneRepairShopOwned)}
+            shopOwned={Boolean(
+              saveData.phoneRepairShopOwned ||
+                (saveData.rentedCommercial || []).some((p) => p.id === 'rent-cvillage-tech')
+            )}
+            workstationOwned={Boolean(saveData.repairWorkstationOwned)}
             bankBalanceNaira={bankBalanceNaira}
             partsInventory={saveData.phoneRepairParts || {}}
-            onRentShop={() => {
-              const cost = 450_000;
-              if (bankBalanceNaira < cost) return;
+            onBuyWorkstation={() => {
+              const cost = 350_000;
+              if (saveData.repairWorkstationOwned || bankBalanceNaira < cost) return;
               const nextBank = bankBalanceNaira - cost;
-              updateSave({ bankBalanceNaira: nextBank, phoneRepairShopOwned: true });
+              updateSave({ bankBalanceNaira: nextBank, repairWorkstationOwned: true });
               setGameState((prev) => ({ ...prev, bankBalanceNaira: nextBank }));
-              addFeedMessage('🔧 Rented Ikeja Computer Village Phone Repair Kiosk!');
+              addFeedMessage('🛠️ Bought Repair Workstation (100 dedicated parts-only storage slots unlocked)!');
             }}
             onBuyPart={(partId, bulk) => {
               const def = PHONE_REPAIR_PARTS.find((p) => p.id === partId);
@@ -24761,8 +24946,16 @@ export default function App() {
               const cost = bulk ? def.bulkPackPriceNaira : def.unitPriceNaira;
               const qtyAdd = bulk ? def.bulkQty : 1;
               if (bankBalanceNaira < cost) return;
-              const nextBank = bankBalanceNaira - cost;
               const curParts = saveData.phoneRepairParts || {};
+              const totalStored = PHONE_REPAIR_PARTS.reduce(
+                (sum, p) => sum + Math.max(0, Math.floor(curParts[p.id] || 0)),
+                0
+              );
+              if (totalStored + qtyAdd > 100) {
+                addFeedMessage(`⚠️ Repair parts storage full (${totalStored}/100 slots). Dedicated to repair parts only!`);
+                return;
+              }
+              const nextBank = bankBalanceNaira - cost;
               updateSave({
                 bankBalanceNaira: nextBank,
                 phoneRepairParts: { ...curParts, [partId]: (curParts[partId] || 0) + qtyAdd },
@@ -24770,6 +24963,10 @@ export default function App() {
               setGameState((prev) => ({ ...prev, bankBalanceNaira: nextBank }));
             }}
             onCompleteRepair={(partId, feeNaira) => {
+              if (!saveData.repairWorkstationOwned) {
+                addFeedMessage('⚠️ Buy the Repair Workstation first before repairing phones or laptops!');
+                return;
+              }
               const curParts = saveData.phoneRepairParts || {};
               const nextBank = bankBalanceNaira + feeNaira;
               updateSave({

@@ -7,7 +7,9 @@ export type AvatarPoseMode =
   | 'SIT_RELAX'
   | 'SIT_TYPING'
   | 'LIE_BED'
-  | 'RECLINE_LOUNGER';
+  | 'RECLINE_LOUNGER'
+  | 'SWIMMING'
+  | 'GEN_PULL';
 
 export interface AvatarPoseTarget {
   mode: AvatarPoseMode;
@@ -165,6 +167,43 @@ export function applyAvatarPose(
     elbowLx = -0.35;
     elbowRx = -0.35;
     headRotX = 0.22;
+  } else if (pose === 'SWIMMING') {
+    // Horizontal prone freestyle swim with alternating arm strokes & flutter kicks
+    targetHumanRotX = Math.PI / 2 - 0.14;
+    targetContainerY = floorY - 0.28 * scale + Math.sin(t * 2.2) * 0.04;
+    const stroke = t * 5.2;
+    armLx = Math.sin(stroke) * 1.45 - 0.9;
+    armRx = Math.sin(stroke + Math.PI) * 1.45 - 0.9;
+    armLz = -0.32;
+    armRz = 0.32;
+    elbowLx = -0.35 - Math.max(0, Math.cos(stroke)) * 0.65;
+    elbowRx = -0.35 - Math.max(0, Math.cos(stroke + Math.PI)) * 0.65;
+    const kick = t * 11.5;
+    legLx = Math.sin(kick) * 0.34;
+    legRx = -Math.sin(kick) * 0.34;
+    kneeLx = 0.16 + Math.max(0, -Math.sin(kick)) * 0.24;
+    kneeRx = 0.16 + Math.max(0, Math.sin(kick)) * 0.24;
+    torsoRotY = Math.sin(stroke) * 0.22;
+    torsoRotZ = Math.cos(stroke) * 0.16;
+    headRotX = -0.82;
+    headRotY = Math.sin(stroke) * 0.18;
+  } else if (pose === 'GEN_PULL') {
+    // Crouching beside generator, pulling starter cord / flipping breaker switch
+    targetContainerY = floorY - 0.08 * scale;
+    const pullCycle = Math.sin(t * 9.5);
+    torsoRotX = 0.48 + Math.max(0, -pullCycle) * 0.14;
+    torsoRotY = pullCycle * 0.24;
+    legLx = -0.35;
+    legRx = -0.22;
+    kneeLx = 0.52;
+    kneeRx = 0.38;
+    armLx = -0.78;
+    armLz = -0.18;
+    elbowLx = -0.45;
+    armRx = -0.58 + pullCycle * 0.72;
+    armRz = 0.22;
+    elbowRx = -0.62 - Math.max(0, -pullCycle) * 0.85;
+    headRotX = 0.28;
   } else if (pose === 'LIE_BED') {
     targetHumanRotX = -Math.PI / 2;
     targetContainerY = bedTopY + 0.115 * scale;

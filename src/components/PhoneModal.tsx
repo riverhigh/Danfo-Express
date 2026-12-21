@@ -122,6 +122,7 @@ import { useMultiplayerStore } from '../game/multiplayer/socketClient';
 import { BillboardAdminModal } from './BillboardAdminModal';
 import { Bonkia3310Phone } from './Bonkia3310Phone';
 import { PikPokView } from './PikPokView';
+import { CHARITY_MONTHLY_TIERS } from './CharityOrphanageModal';
 import { SponsoredPhoneApp, PikPokPost } from '../types/game';
 import type { MultiplayerCompetitionMode } from '../types/multiplayer';
 import {
@@ -259,6 +260,7 @@ import {
   HOME_APP_TO_MARKET_ID,
   MARKET_ID_TO_HOME_APP,
   STARTER_PHONE_APP_IDS,
+  formatAppSize,
   getCarrierSignalAtPlace,
   isHomeBroadbandActive,
   createDefaultHomeBroadband,
@@ -710,6 +712,10 @@ interface PhoneModalProps {
   onCreatePikpokPost?: (caption: string, compressedImageDataUrl?: string) => void;
   onTogglePikpokLike?: (postId: string) => void;
   onCompleteDroneCareerGig?: (gigId: string, gigTitle: string, payoutNaira: number, batteryCost: number) => { ok: boolean; msg: string };
+  onHostHousePartyBroadcast?: (isActive: boolean, feeNaira?: number) => boolean;
+  karmaScore?: number;
+  lastCharityDonateDay?: number;
+  onDonateToOrphanage?: (amountNaira: number, karmaGain: number, orgName: string) => { ok: boolean; msg: string };
 }
 
 export type PhoneApp =
@@ -749,6 +755,8 @@ export type PhoneApp =
   | 'FLEET_HIRE'
   | 'VEHICLE_CARE'
   | 'PIKPOK'
+  | 'EVENTS'
+  | 'CHARITY'
   | 'SPONSORED_BIZ';
 
 type HomeAppId =
@@ -786,7 +794,9 @@ type HomeAppId =
   | 'SERVER_CONNECT'
   | 'SOLAR_FIRST'
   | 'DARKWEB'
-  | 'PIKPOK';
+  | 'PIKPOK'
+  | 'EVENTS'
+  | 'CHARITY';
 
 const PHONE_APP_ORDER_STORAGE_KEY = 'lagos_phone_app_order_v3';
 const HOME_APPS_PER_PAGE = 8;
@@ -826,6 +836,8 @@ const DEFAULT_HOME_APP_ORDER: HomeAppId[] = [
   'SOLAR_FIRST',
   'DARKWEB',
   'PIKPOK',
+  'EVENTS',
+  'CHARITY',
 ];
 
 function loadSavedHomeAppOrder(): HomeAppId[] {
@@ -900,6 +912,10 @@ export const PhoneModal: React.FC<PhoneModalProps> = ({
   onCreatePikpokPost,
   onTogglePikpokLike,
   onCompleteDroneCareerGig,
+  onHostHousePartyBroadcast,
+  karmaScore = 10,
+  lastCharityDonateDay = 0,
+  onDonateToOrphanage,
   phoneModel = 'BONKIA_3310',
   onBuyEyefon15,
   onBuyMjiDrone,
@@ -1441,7 +1457,10 @@ export const PhoneModal: React.FC<PhoneModalProps> = ({
   const tundaUnreadCount = useDanfoStore((s) => s.tundaUnreadCount);
   const toggleTundaLike = useDanfoStore((s) => s.toggleTundaLike);
   const clearTundaUnread = useDanfoStore((s) => s.clearTundaUnread);
-  const [bankTab, setBankTab] = useState<'OVERVIEW' | 'TRANSFER' | 'SHOP'>('OVERVIEW');
+  const [bankTab, setBankTab] = useState<'OVERVIEW' | 'TRANSFER'>('OVERVIEW');
+  const [eventsPartyActive, setEventsPartyActive] = useState<boolean>(false);
+  const [charityFeedback, setCharityFeedback] = useState<string>('');
+  const [eventsFeedback, setEventsFeedback] = useState<string>('');
   const [transferRecipient, setTransferRecipient] = useState<string>('Landlord (Chief Adeyemi)');
   const [transferAmount, setTransferAmount] = useState<number>(2000);
   const [transferMemo, setTransferMemo] = useState<string>('Monthly Apartment Rent');
@@ -2165,6 +2184,16 @@ export const PhoneModal: React.FC<PhoneModalProps> = ({
                       onOpenLeaderboard();
                     }
                     break;
+                  case 'EVENTS':
+                    soundEngine.playCoin();
+                    setEventsFeedback('');
+                    setActiveApp('EVENTS');
+                    break;
+                  case 'CHARITY':
+                    soundEngine.playCoin();
+                    setCharityFeedback('');
+                    setActiveApp('CHARITY');
+                    break;
                   case 'CONTACTS':
                     soundEngine.playCoin();
                     setSelectedContactId(null);
@@ -2436,11 +2465,29 @@ export const PhoneModal: React.FC<PhoneModalProps> = ({
                   }
                   break;
                 case 'RANKINGS':
-                  label = 'Rankings';
+                  label = 'Forbees';
                   labelClass = 'text-orange-700 font-semibold';
                   iconNode = (
                     <div className="w-14 h-14 rounded-2xl bg-gradient-to-br from-amber-400 to-orange-500 flex items-center justify-center shadow-md shadow-orange-200">
                       <Trophy className="w-7 h-7 text-white" />
+                    </div>
+                  );
+                  break;
+                case 'EVENTS':
+                  label = 'Events';
+                  labelClass = 'text-fuchsia-700 font-semibold';
+                  iconNode = (
+                    <div className="w-14 h-14 rounded-2xl bg-gradient-to-br from-fuchsia-500 to-rose-600 flex items-center justify-center shadow-md shadow-rose-200">
+                      <Sparkles className="w-7 h-7 text-white" />
+                    </div>
+                  );
+                  break;
+                case 'CHARITY':
+                  label = 'Charity';
+                  labelClass = 'text-emerald-700 font-semibold';
+                  iconNode = (
+                    <div className="w-14 h-14 rounded-2xl bg-gradient-to-br from-emerald-500 to-teal-600 flex items-center justify-center shadow-md shadow-emerald-200">
+                      <Heart className="w-7 h-7 text-white" />
                     </div>
                   );
                   break;
@@ -3070,7 +3117,7 @@ export const PhoneModal: React.FC<PhoneModalProps> = ({
                       <Store className="w-8 h-8 text-sky-500 mx-auto" />
                       <div className="text-sm font-black text-slate-900">{missingSpec.name} Not Installed</div>
                       <p className="text-xs text-slate-600">
-                        Download <strong>{missingSpec.name}</strong> ({missingSpec.sizeMb} MB) from App Market to use it.
+                        Download <strong>{missingSpec.name}</strong> ({formatAppSize(missingSpec.sizeMb)}) from App Market to use it.
                       </p>
                       <div className="flex gap-2">
                         <button
@@ -3114,7 +3161,7 @@ export const PhoneModal: React.FC<PhoneModalProps> = ({
                   {spec?.name || 'App'} Is Not Installed
                 </div>
                 <p className="text-xs text-slate-600 max-w-[250px]">
-                  New phones only come with Phone, Network, Hotspot, Contacts, and App Market. Install {spec?.name || 'this app'} ({spec?.sizeMb ?? 18} MB) in App Market first.
+                  New phones only come with Phone, Network, Hotspot, Contacts, and App Market. Install {spec?.name || 'this app'} ({formatAppSize(spec?.sizeMb ?? 500)}) in App Market first.
                 </p>
                 <div className="flex gap-2 w-full max-w-[240px]">
                   <button
@@ -4389,7 +4436,7 @@ export const PhoneModal: React.FC<PhoneModalProps> = ({
                   </div>
                 </div>
 
-                <div className="grid grid-cols-3 gap-1 bg-slate-100 p-1 rounded-xl text-[11px] font-bold">
+                <div className="grid grid-cols-2 gap-1 bg-slate-100 p-1 rounded-xl text-[11px] font-bold">
                   <button
                     onClick={() => setBankTab('OVERVIEW')}
                     className={`py-1.5 rounded-lg cursor-pointer transition ${
@@ -4405,14 +4452,6 @@ export const PhoneModal: React.FC<PhoneModalProps> = ({
                     }`}
                   >
                     Transfer
-                  </button>
-                  <button
-                    onClick={() => setBankTab('SHOP')}
-                    className={`py-1.5 rounded-lg cursor-pointer transition ${
-                      bankTab === 'SHOP' ? 'bg-white text-slate-900 shadow-xs' : 'text-slate-500 hover:text-slate-800'
-                    }`}
-                  >
-                    Quick Buy
                   </button>
                 </div>
 
@@ -4531,39 +4570,7 @@ export const PhoneModal: React.FC<PhoneModalProps> = ({
                   </div>
                 )}
 
-                {bankTab === 'SHOP' && (
-                  <div className="space-y-2">
-                    <div className="text-[11px] font-semibold text-slate-500">
-                      Instant Bank Purchases (1.0 MB/order)
-                    </div>
-                    {[
-                      { id: 'online-fuel', name: 'Fuel Voucher (+25% Tank)', price: 1800, icon: '⛽', desc: 'Delivered to your Danfo immediately', kind: 'FUEL' as const },
-                      { id: 'online-boost', name: 'Nitro Boost Pack (+2 Canisters)', price: 1200, icon: '🚀', desc: 'Restocks highway boost canisters', kind: 'BOOST' as const },
-                      { id: 'online-snack', name: 'Gala & Lacasera Combo', price: 900, icon: '🥐', desc: '+35 Hunger & +18 Energy', kind: 'SNACK' as const },
-                      { id: 'online-coolant', name: 'Coolant & Patch Kit', price: 1100, icon: '🧊', desc: 'Cools engine & +15% Bus Health', kind: 'COOLANT' as const },
-                    ].map((item) => (
-                      <div
-                        key={item.id}
-                        className="p-3 bg-white border border-slate-200 rounded-2xl flex items-center justify-between gap-2 shadow-xs"
-                      >
-                        <div className="flex items-center gap-2.5 min-w-0">
-                          <span className="text-2xl shrink-0">{item.icon}</span>
-                          <div className="min-w-0">
-                            <div className="font-bold text-xs text-slate-900 truncate">{item.name}</div>
-                            <div className="text-[11px] text-slate-500 truncate">{item.desc}</div>
-                          </div>
-                        </div>
-                        <button
-                          onClick={() => handleBankOnlinePurchase(item)}
-                          disabled={!hasInternetGlobal || (gameState.bankBalanceNaira || 0) < item.price}
-                          className="px-3 py-1.5 bg-emerald-500 hover:bg-emerald-600 disabled:bg-slate-200 disabled:text-slate-400 text-white font-bold text-[11px] rounded-xl shrink-0 cursor-pointer tabular-nums"
-                        >
-                          ₦{item.price.toLocaleString()}
-                        </button>
-                      </div>
-                    ))}
-                  </div>
-                )}
+
 
                 {bankTab === 'OVERVIEW' && (
                   <div className="space-y-2.5">
@@ -4916,9 +4923,184 @@ export const PhoneModal: React.FC<PhoneModalProps> = ({
                     </button>
                   </div>
                 ))}
+
+                {/* Quick Buy (Moved from Eko Bank App) */}
+                <div className="pt-3 border-t border-slate-200 space-y-2">
+                  <div className="text-[11px] font-black uppercase tracking-wider text-orange-600">
+                    Quick Buy Instant Essentials
+                  </div>
+                  <div className="text-[10px] text-slate-500">
+                    Paid from Eko Bank · Delivered immediately (1.0 MB/order)
+                  </div>
+                  {[
+                    { id: 'online-fuel', name: 'Fuel Voucher (+25% Tank)', price: 1800, icon: '⛽', desc: 'Delivered to your Danfo immediately', kind: 'FUEL' as const },
+                    { id: 'online-boost', name: 'Nitro Boost Pack (+2 Canisters)', price: 1200, icon: '🚀', desc: 'Restocks highway boost canisters', kind: 'BOOST' as const },
+                    { id: 'online-snack', name: 'Gala & Lacasera Combo', price: 900, icon: '🥐', desc: '+35 Hunger & +18 Energy', kind: 'SNACK' as const },
+                    { id: 'online-coolant', name: 'Coolant & Patch Kit', price: 1100, icon: '🧊', desc: 'Cools engine & +15% Bus Health', kind: 'COOLANT' as const },
+                  ].map((item) => (
+                    <div
+                      key={item.id}
+                      className="p-3 bg-white border border-slate-200 rounded-2xl flex items-center justify-between gap-2 shadow-xs"
+                    >
+                      <div className="flex items-center gap-2.5 min-w-0">
+                        <span className="text-2xl shrink-0">{item.icon}</span>
+                        <div className="min-w-0">
+                          <div className="font-bold text-xs text-slate-900 truncate">{item.name}</div>
+                          <div className="text-[11px] text-slate-500 truncate">{item.desc}</div>
+                        </div>
+                      </div>
+                      <button
+                        onClick={() => handleBankOnlinePurchase(item)}
+                        disabled={!hasInternetGlobal || (gameState.bankBalanceNaira || 0) < item.price}
+                        className="px-3 py-1.5 bg-emerald-500 hover:bg-emerald-600 disabled:bg-slate-200 disabled:text-slate-400 text-white font-bold text-[11px] rounded-xl shrink-0 cursor-pointer tabular-nums"
+                      >
+                        ₦{item.price.toLocaleString()}
+                      </button>
+                    </div>
+                  ))}
+                </div>
               </div>
             </div>
           )}
+
+          {/* ======================================================== */}
+          {/* APP: EVENTS (HOST HOUSE PARTY & LIVE SOCIAL INVITES)     */}
+          {/* ======================================================== */}
+          {activeApp === 'EVENTS' && (
+            <div className="flex-1 bg-slate-50 text-slate-900 flex flex-col overflow-hidden">
+              <div className="h-12 bg-white border-b border-slate-200 px-3.5 flex items-center gap-2.5 shrink-0">
+                <button
+                  onClick={() => setActiveApp('HOME')}
+                  className="w-8 h-8 rounded-xl bg-slate-100 hover:bg-slate-200 flex items-center justify-center text-slate-700 cursor-pointer"
+                >
+                  <ArrowLeft className="w-4 h-4" />
+                </button>
+                <div>
+                  <h2 className="font-bold text-sm text-fuchsia-700">Events</h2>
+                  <span className="text-[10px] text-slate-500">Host House Parties &amp; Lagos Invites</span>
+                </div>
+              </div>
+
+              <div className="flex-1 p-4 overflow-y-auto space-y-3">
+                <div className="p-4 rounded-2xl bg-gradient-to-br from-fuchsia-600 to-rose-600 text-white space-y-2 shadow-md">
+                  <div className="flex items-center gap-2">
+                    <Sparkles className="w-5 h-5" />
+                    <span className="font-black text-sm">House Party Hosting</span>
+                  </div>
+                  <p className="text-xs text-white/90 leading-relaxed">
+                    Broadcast a live Lagos house party invite across your residence. Guests pull up, vibe to music, and boost your Social &amp; Fun.
+                  </p>
+                </div>
+
+                <div className="p-3.5 rounded-2xl bg-white border border-slate-200 space-y-3 shadow-xs">
+                  <div className="flex items-center justify-between text-xs">
+                    <span className="font-bold text-slate-700">Party Status</span>
+                    <span className={`font-black ${eventsPartyActive ? 'text-emerald-600' : 'text-slate-400'}`}>
+                      {eventsPartyActive ? 'LIVE NOW 🎉' : 'Not Active'}
+                    </span>
+                  </div>
+                  <div className="text-[11px] text-slate-500">
+                    Hosting DJ, lights &amp; drinks broadcast: <strong className="text-slate-800">₦25,000</strong>
+                  </div>
+                  <button
+                    type="button"
+                    onClick={() => {
+                      if (!eventsPartyActive) {
+                        if (onHostHousePartyBroadcast) {
+                          const ok = onHostHousePartyBroadcast(true, 25000);
+                          if (ok) {
+                            setEventsPartyActive(true);
+                            setEventsFeedback('🎉 House party is LIVE! Guests are on their way to your home.');
+                            soundEngine.playCoin();
+                          } else {
+                            setEventsFeedback('Need ₦25,000 in Cash or Bank to broadcast a house party.');
+                          }
+                        } else {
+                          setEventsFeedback('Party broadcast unavailable right now.');
+                        }
+                      } else {
+                        onHostHousePartyBroadcast?.(false, 0);
+                        setEventsPartyActive(false);
+                        setEventsFeedback('House party ended.');
+                      }
+                    }}
+                    className={`w-full py-2.5 rounded-xl font-black text-xs text-white cursor-pointer ${
+                      eventsPartyActive ? 'bg-rose-600 hover:bg-rose-700' : 'bg-fuchsia-600 hover:bg-fuchsia-700'
+                    }`}
+                  >
+                    {eventsPartyActive ? 'End House Party' : 'Host House Party (₦25,000)'}
+                  </button>
+                  {eventsFeedback && (
+                    <div className="text-xs font-bold text-center text-fuchsia-700">{eventsFeedback}</div>
+                  )}
+                </div>
+              </div>
+            </div>
+          )}
+
+          {/* ======================================================== */}
+          {/* APP: CHARITY (MONTHLY DONATIONS ₦100,000 – ₦10,000,000)  */}
+          {/* ======================================================== */}
+          {activeApp === 'CHARITY' && (() => {
+            const curDay = gameState.dayNumber || 1;
+            const currentMonth = Math.floor((Math.max(1, curDay) - 1) / 30);
+            const lastMonth = lastCharityDonateDay > 0 ? Math.floor((lastCharityDonateDay - 1) / 30) : -1;
+            const donatedThisMonth = lastMonth === currentMonth;
+            return (
+              <div className="flex-1 bg-slate-50 text-slate-900 flex flex-col overflow-hidden">
+                <div className="h-12 bg-white border-b border-slate-200 px-3.5 flex items-center gap-2.5 shrink-0">
+                  <button
+                    onClick={() => setActiveApp('HOME')}
+                    className="w-8 h-8 rounded-xl bg-slate-100 hover:bg-slate-200 flex items-center justify-center text-slate-700 cursor-pointer"
+                  >
+                    <ArrowLeft className="w-4 h-4" />
+                  </button>
+                  <div>
+                    <h2 className="font-bold text-sm text-emerald-700">Charity</h2>
+                    <span className="text-[10px] text-slate-500">
+                      Karma: {karmaScore >= 0 ? `+${karmaScore}` : karmaScore} · Monthly Giving (₦100k – ₦10M)
+                    </span>
+                  </div>
+                </div>
+
+                <div className="flex-1 p-3.5 overflow-y-auto space-y-2.5">
+                  <div className="p-3 rounded-2xl bg-emerald-600 text-white text-xs leading-relaxed shadow-xs">
+                    Give back once a month from <strong>₦100,000</strong> up to <strong>₦10,000,000</strong> directly from your Bank account to support Lagos communities and boost your Karma.
+                  </div>
+
+                  {CHARITY_MONTHLY_TIERS.map((org) => (
+                    <div
+                      key={org.id}
+                      className="p-3 bg-white border border-slate-200 rounded-2xl flex items-center justify-between gap-2 shadow-xs"
+                    >
+                      <div className="min-w-0">
+                        <div className="text-xs font-bold text-slate-900 truncate">{org.name}</div>
+                        <div className="text-[11px] font-bold text-emerald-600 tabular-nums">
+                          ₦{org.amount.toLocaleString()}/mo · +{org.karmaGain} Karma
+                        </div>
+                      </div>
+                      <button
+                        type="button"
+                        disabled={donatedThisMonth || (gameState.bankBalanceNaira || 0) < org.amount || !onDonateToOrphanage}
+                        onClick={() => {
+                          if (!onDonateToOrphanage) return;
+                          const res = onDonateToOrphanage(org.amount, org.karmaGain, org.name);
+                          setCharityFeedback(res.msg);
+                          if (res.ok) soundEngine.playCoin();
+                        }}
+                        className="px-3 py-1.5 rounded-xl bg-emerald-500 hover:bg-emerald-600 disabled:bg-slate-200 disabled:text-slate-400 text-white font-bold text-[11px] shrink-0 cursor-pointer"
+                      >
+                        {donatedThisMonth ? 'Done' : 'Donate'}
+                      </button>
+                    </div>
+                  ))}
+                  {charityFeedback && (
+                    <div className="text-xs font-bold text-center text-emerald-700 pt-1">{charityFeedback}</div>
+                  )}
+                </div>
+              </div>
+            );
+          })()}
 
           {/* ======================================================== */}
           {/* APP 4: HOUSING INFO (READ-ONLY RESIDENCE & UTILITY STATUS) */}
