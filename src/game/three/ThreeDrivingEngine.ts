@@ -37973,9 +37973,9 @@ export class ThreeDrivingEngine {
       if (loc.tierIndex >= 2) {
         const curbStoneMat = new THREE.MeshStandardMaterial({ color: 0xe2e8f0, roughness: 0.7 });
         const mulchBedMat = new THREE.MeshStandardMaterial({ color: 0x9a5b32, roughness: 0.92 });
-        const medianZOffsets = isIkoyiMansion ? [-17.5, 17.5] : is2004 ? [-11.5, 11.5] : [-9.5, 9.5];
-        const curbW = isIkoyiMansion ? 6.4 : apronW - 5.5;
-        const curbLocalX = isIkoyiMansion ? apronLocalX - roadFaceSign * 5.2 : apronLocalX - roadFaceSign * 0.6;
+        const medianZOffsets = isIkoyiMansion ? [-17.5, 17.5] : is2004 ? [-16.0, 14.0] : [-9.5, 9.5];
+        const curbW = isIkoyiMansion ? 6.4 : is2004 ? 5.0 : apronW - 5.5;
+        const curbLocalX = isIkoyiMansion ? apronLocalX - roadFaceSign * 5.2 : is2004 ? apronLocalX + roadFaceSign * 6.9 : apronLocalX - roadFaceSign * 0.6;
         medianZOffsets.forEach((mz) => {
           const curb = new THREE.Mesh(new THREE.BoxGeometry(curbW, 0.22, 1.35), curbStoneMat);
           curb.position.set(curbLocalX, 0.11, mz);
@@ -37983,17 +37983,19 @@ export class ThreeDrivingEngine {
           mulch.position.set(curbLocalX, 0.12, mz);
           group.add(curb, mulch);
         });
-        // Crisp white parking stall dividers along the bays
-        const stallZList = isIkoyiMansion
-          ? [-15.5, -11.5, -6.5, -2.5, 2.5, 6.5, 11.5, 15.5]
-          : [-15.5, -12.5, -6.5, -3.5, 3.5, 6.5, 12.5, 15.5];
-        const stallLineX = isIkoyiMansion ? apronLocalX + roadFaceSign * 7.0 : apronLocalX + roadFaceSign * 2.2;
-        stallZList.forEach((bz) => {
-          const stallLine = new THREE.Mesh(new THREE.PlaneGeometry(4.6, 0.14), bayLineMat);
-          stallLine.rotation.x = -Math.PI / 2;
-          stallLine.position.set(stallLineX, 0.033, bz);
-          group.add(stallLine);
-        });
+        // Crisp white parking stall dividers along the bays (2004 draws its own 7-bay dividers aligned to the west row)
+        if (!is2004) {
+          const stallZList = isIkoyiMansion
+            ? [-15.5, -11.5, -6.5, -2.5, 2.5, 6.5, 11.5, 15.5]
+            : [-15.5, -12.5, -6.5, -3.5, 3.5, 6.5, 12.5, 15.5];
+          const stallLineX = isIkoyiMansion ? apronLocalX + roadFaceSign * 7.0 : apronLocalX + roadFaceSign * 2.2;
+          stallZList.forEach((bz) => {
+            const stallLine = new THREE.Mesh(new THREE.PlaneGeometry(4.6, 0.14), bayLineMat);
+            stallLine.rotation.x = -Math.PI / 2;
+            stallLine.position.set(stallLineX, 0.033, bz);
+            group.add(stallLine);
+          });
+        }
       }
 
       // Beautify Residential Street: Warm Avenue Lanterns & Ornamental Palm Planters
@@ -38022,14 +38024,16 @@ export class ThreeDrivingEngine {
 
       const stripeMat = new THREE.MeshBasicMaterial({ color: loc.accentColor });
       const stopMat = new THREE.MeshStandardMaterial({ color: 0x94a3b8, roughness: 0.8 });
-      [-6.5, 6.5].forEach((sz) => {
-        const stripe = new THREE.Mesh(new THREE.PlaneGeometry(4.8, 0.22), stripeMat);
-        stripe.rotation.x = -Math.PI / 2;
-        stripe.position.set(apronLocalX, 0.032, sz);
-        const stop = new THREE.Mesh(new THREE.BoxGeometry(0.28, 0.16, 2.0), stopMat);
-        stop.position.set(apronLocalX - roadFaceSign * 2.4, 0.09, sz);
-        group.add(stripe, stop);
-      });
+      if (!is2004) {
+        [-6.5, 6.5].forEach((sz) => {
+          const stripe = new THREE.Mesh(new THREE.PlaneGeometry(4.8, 0.22), stripeMat);
+          stripe.rotation.x = -Math.PI / 2;
+          stripe.position.set(apronLocalX, 0.032, sz);
+          const stop = new THREE.Mesh(new THREE.BoxGeometry(0.28, 0.16, 2.0), stopMat);
+          stop.position.set(apronLocalX - roadFaceSign * 2.4, 0.09, sz);
+          group.add(stripe, stop);
+        });
+      }
       const bayExitDir = loc.feederZ >= loc.z ? 1 : -1;
       const houseParkBayBorder = new THREE.Mesh(
         new THREE.PlaneGeometry(3.4, 6.8),
@@ -38670,47 +38674,52 @@ export class ThreeDrivingEngine {
         });
       };
       if (is2004) {
-        // Expanded 2004 Apartments 32-car paved garage lot (2 rows x 16 bays) with all 4 tyres properly visible
+        // 2004 Apartments 7-car paved garage row on the west flank, well past the gate barrier (z=7292)
+        // and clear of the gate opening (x=20.25..35.75) so the entrance lane stays completely open
+        const rowLocalX = apronLocalX + roadFaceSign * 6.9; // World x = 14.6 (cars span 12.45..16.75)
+        const bayCount = 7;
+        const baySpacing = 4.0;
+        const firstBayZ = -13.0; // World z = 7302.0 (10m south past gate barrier at z = 7292)
+
         const expandedLot = new THREE.Mesh(
-          new THREE.PlaneGeometry(24.0, 56.0),
+          new THREE.PlaneGeometry(18.0, 38.0),
           apronMat
         );
         expandedLot.rotation.x = -Math.PI / 2;
-        expandedLot.position.set(apronLocalX + roadFaceSign * 3.0, 0.028, 0);
+        expandedLot.position.set(apronLocalX + roadFaceSign * 3.0, 0.028, -1.0);
         group.add(expandedLot);
 
         const sharedBodyGeo = new THREE.BoxGeometry(1.88, 0.66, 4.3);
         const sharedCabGeo = new THREE.BoxGeometry(1.66, 0.5, 2.2);
         const sharedCabMat = new THREE.MeshStandardMaterial({ color: 0x020617, roughness: 0.15, metalness: 0.85 });
-        const luxColors = [0xfacc15, 0x0f172a, 0xf8fafc, 0x94a3b8, 0x1d4ed8, 0xb91c1c, 0x059669, 0x64748b];
+        const luxColors = [0xfacc15, 0x0f172a, 0xf8fafc, 0x94a3b8, 0x1d4ed8, 0xb91c1c, 0x059669];
         const colorMats = luxColors.map((c) => new THREE.MeshStandardMaterial({ color: c, roughness: 0.25, metalness: 0.65 }));
 
-        for (let r = 0; r < 2; r++) {
-          const rowLocalX = apronLocalX + roadFaceSign * (r === 0 ? -1.8 : 7.8);
-          for (let c = 0; c < 16; c++) {
-            const cz = -24.0 + c * 3.2;
-            const stripe = new THREE.Mesh(new THREE.PlaneGeometry(4.8, 0.1), bayLineMat);
-            stripe.rotation.x = -Math.PI / 2;
-            stripe.position.set(rowLocalX, 0.033, cz - 1.5);
-            group.add(stripe);
+        for (let c = 0; c < bayCount; c++) {
+          const cz = firstBayZ + c * baySpacing;
+          const stripe = new THREE.Mesh(new THREE.PlaneGeometry(4.8, 0.1), bayLineMat);
+          stripe.rotation.x = -Math.PI / 2;
+          stripe.position.set(rowLocalX, 0.033, cz - baySpacing * 0.5);
+          group.add(stripe);
 
-            const carGrp = new THREE.Group();
-            carGrp.position.set(rowLocalX, 0.04, cz);
-            carGrp.rotation.y = Math.PI / 2;
-            const body = new THREE.Mesh(sharedBodyGeo, colorMats[(r * 16 + c) % colorMats.length]);
-            body.position.y = 0.72;
-            const cabin = new THREE.Mesh(sharedCabGeo, sharedCabMat);
-            cabin.position.set(0, 1.26, -0.15);
-            attachFourWheels(carGrp, 0.98, 1.38);
-            carGrp.add(body, cabin);
-            group.add(carGrp);
-            const wx = loc.houseCenterX + rowLocalX;
-            const wz = loc.z + cz;
-            if (c % 2 === 0) {
-              this.parkedNeighborCarBoxes.push({ minX: wx - 2.2, maxX: wx + 2.2, minZ: wz - 1.0, maxZ: wz + 1.0 });
-            }
-          }
+          const carGrp = new THREE.Group();
+          carGrp.position.set(rowLocalX, 0.04, cz);
+          carGrp.rotation.y = Math.PI / 2;
+          const body = new THREE.Mesh(sharedBodyGeo, colorMats[c % colorMats.length]);
+          body.position.y = 0.72;
+          const cabin = new THREE.Mesh(sharedCabGeo, sharedCabMat);
+          cabin.position.set(0, 1.26, -0.15);
+          attachFourWheels(carGrp, 0.98, 1.38);
+          carGrp.add(body, cabin);
+          group.add(carGrp);
+          const wx = loc.houseCenterX + rowLocalX;
+          const wz = loc.z + cz;
+          this.parkedNeighborCarBoxes.push({ minX: wx - 2.2, maxX: wx + 2.2, minZ: wz - 1.0, maxZ: wz + 1.0 });
         }
+        const closingStripe = new THREE.Mesh(new THREE.PlaneGeometry(4.8, 0.1), bayLineMat);
+        closingStripe.rotation.x = -Math.PI / 2;
+        closingStripe.position.set(rowLocalX, 0.033, firstBayZ + (bayCount - 0.5) * baySpacing);
+        group.add(closingStripe);
       } else if (loc.tierIndex >= 2) {
         const neighborColors = [0x1d4ed8, 0xe2e8f0];
         const neighborZList = isIkoyiMansion ? [-10.5, 10.5] : [-5.0, 5.0];
