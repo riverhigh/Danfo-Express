@@ -1,5 +1,4 @@
 import * as THREE from 'three';
-import { RoomEnvironment } from 'three/examples/jsm/environments/RoomEnvironment.js';
 import { CameraViewMode, WalkCameraMode, BusUpgrades, JunctionStop, DoorState, GasStationBay, RoadsideShop, DeliveryJob, GraphicsQualityPreset, ApartmentUnitType } from '../../types/game';
 import type { CoopConductorSpot, CoopPassengerSeatState, CoopRivalCrewState, MultiplayerPlayerState } from '../../types/multiplayer';
 import { soundEngine } from '../../audio/soundEngine';
@@ -1527,7 +1526,8 @@ export class ThreeDrivingEngine {
     this.graphicsQuality = initialGraphicsQuality || getStoredGraphicsQuality();
     const qCfgInit =
       GRAPHICS_QUALITY_PRESETS[this.graphicsQuality] || GRAPHICS_QUALITY_PRESETS.MEDIUM_30FPS;
-    this.rearMirrorQualityDisabled = this.graphicsQuality === 'LOW_24FPS';
+    this.rearMirrorQualityDisabled =
+      this.graphicsQuality === 'LOW_24FPS' || this.graphicsQuality === 'MEDIUM_30FPS';
     const width = container.clientWidth || 800;
     const height = container.clientHeight || 500;
 
@@ -1562,10 +1562,12 @@ export class ThreeDrivingEngine {
 
     // 3. WebGL Renderer (Inspect context directly without opening a second probe WebGL context)
     const rendererOpts: THREE.WebGLRendererParameters = {
-      antialias: !this.isAndroid && this.graphicsQuality !== 'LOW_24FPS',
+      antialias:
+        !this.isAndroid &&
+        this.graphicsQuality !== 'LOW_24FPS' &&
+        this.graphicsQuality !== 'MEDIUM_30FPS',
       alpha: false,
-      powerPreference:
-        this.isRealAndroid ? 'high-performance' : this.isAndroid || this.graphicsQuality === 'LOW_24FPS' ? 'default' : 'high-performance',
+      powerPreference: 'default',
     };
     try {
       this.renderer = new THREE.WebGLRenderer(rendererOpts);
@@ -1604,7 +1606,7 @@ export class ThreeDrivingEngine {
               ? Math.min(0.8, qCfgInit.maxPixelRatio)
               : this.isAndroid
                 ? Math.min(1.1, qCfgInit.maxPixelRatio)
-                : Math.min(1.45, qCfgInit.maxPixelRatio)
+                : Math.min(1.25, qCfgInit.maxPixelRatio)
           )
     );
     this.renderer.setSize(width, height);
@@ -6027,27 +6029,10 @@ export class ThreeDrivingEngine {
       this.npcHeadPointLights.push(nl);
     }
 
-    const viewportWidth = this.container?.clientWidth || (typeof window !== 'undefined' ? window.innerWidth : 800);
-    if (
-      !this.isSoftwareGl &&
-      !this.isAndroid &&
-      viewportWidth >= 640 &&
-      (this.graphicsQuality === 'HIGH_45FPS' || this.graphicsQuality === 'ULTRA_60FPS')
-    ) {
-      try {
-        const pmrem = new THREE.PMREMGenerator(this.renderer);
-        pmrem.compileEquirectangularShader();
-        const envRoom = new RoomEnvironment();
-        const envRT = pmrem.fromScene(envRoom, 0.04);
-        this.envMapTarget = envRT;
-        this.scene.environment = envRT.texture;
-        this.scene.environmentIntensity = 0.85;
-        envRoom.dispose();
-        pmrem.dispose();
-      } catch {
-        // Fallback safely if environment map generation fails on low-end GPUs
-      }
-    }
+    // Skip synchronous PMREMGenerator/RoomEnvironment baking during startup:
+    // compiling PBR environment-map shaders across ~1,100 MeshStandardMaterials
+    // causes multi-second first-frame hangs and VRAM spikes on integrated/iframe GPUs.
+    // The AmbientLight + HemisphereLight + DirectionalLight rig handles tropical lighting directly.
   }
 
   public rollNightPolicePresence() {
@@ -18020,12 +18005,12 @@ export class ThreeDrivingEngine {
     this.graphicsQuality = preset;
     const isLowQuality = preset === 'LOW_24FPS';
     const cfg = GRAPHICS_QUALITY_PRESETS[preset] || GRAPHICS_QUALITY_PRESETS.MEDIUM_30FPS;
-    this.rearMirrorQualityDisabled = isLowQuality;
+    this.rearMirrorQualityDisabled = isLowQuality || preset === 'MEDIUM_30FPS';
     if (this.rearMirrorQualityDisabled) {
       this.disposeRearMirrorResources();
     }
     this.roadManager?.setDrawDistance(cfg.drawDistanceMeters, isLowQuality);
-    const shadowsActive = Boolean(cfg.shadowsEnabled && !this.isSoftwareGl);
+    const shadowsActive = Boolean(preset === 'ULTRA_60FPS' && cfg.shadowsEnabled && !this.isSoftwareGl);
     if (this.sunLight) {
       this.sunLight.castShadow = shadowsActive;
     }
@@ -18051,8 +18036,8 @@ export class ThreeDrivingEngine {
             this.isRealAndroid
               ? Math.min(0.8, cfg.maxPixelRatio)
               : this.isAndroid
-                ? Math.min(1.25, cfg.maxPixelRatio)
-                : cfg.maxPixelRatio
+                ? Math.min(1.1, cfg.maxPixelRatio)
+                : Math.min(1.25, cfg.maxPixelRatio)
           );
       this.renderer.setPixelRatio(targetPr);
       this.renderer.shadowMap.enabled = shadowsActive && !this.isRealAndroid;
@@ -20834,6 +20819,10 @@ export class ThreeDrivingEngine {
       const ctx = canvas.getContext('2d');
       const tex = new THREE.CanvasTexture(canvas);
       tex.colorSpace = THREE.SRGBColorSpace;
+      tex.generateMipmaps = false;
+      tex.minFilter = THREE.LinearFilter;
+      tex.magFilter = THREE.LinearFilter;
+      tex.anisotropy = 1;
       if (ctx && bannerAds.length > 0) {
         const ad = bannerAds[bi % bannerAds.length];
         drawAdSlideOntoCanvas(ctx, ad, 256, 512, 'LAGOS STREET BANNER', () => {
@@ -20887,6 +20876,8 @@ export class ThreeDrivingEngine {
       const headsInst = new THREE.InstancedMesh(headGeo, bulbMat, lampPositions.length * 2);
       const solarsInst = new THREE.InstancedMesh(this.sharedSolarPanelGeo!, this.sharedSolarPanelMat!, lampPositions.length);
 
+      // Group divider banners per material slot so ~170 banners render in just 3 draw calls!
+      const bannerBuckets: number[][] = bannerMats.map(() => []);
       lampPositions.forEach((lz, idx) => {
         this.staticStreetLampPositions.push({ x: 0, y: 10.6, z: lz });
         dummy.rotation.set(0, 0, 0);
@@ -20912,13 +20903,26 @@ export class ThreeDrivingEngine {
         dummy.updateMatrix();
         solarsInst.setMatrixAt(idx, dummy.matrix);
 
-        // Customizable double-sided vertical street-lamp banners mounted on opposite sides of the divider pole
-        const bMat = bannerMats[idx % bannerMats.length];
-        const bL = new THREE.Mesh(bannerGeo, bMat);
-        bL.position.set(-0.92, 6.2, lz);
-        const bR = new THREE.Mesh(bannerGeo, bMat);
-        bR.position.set(0.92, 6.2, lz);
-        group.add(bL, bR);
+        bannerBuckets[idx % bannerMats.length].push(lz);
+      });
+
+      bannerBuckets.forEach((zList, slotIdx) => {
+        if (zList.length === 0) return;
+        const bInst = new THREE.InstancedMesh(bannerGeo, bannerMats[slotIdx], zList.length * 2);
+        dummy.rotation.set(0, 0, 0);
+        dummy.scale.set(1, 1, 1);
+        zList.forEach((lz, j) => {
+          dummy.position.set(-0.92, 6.2, lz);
+          dummy.updateMatrix();
+          bInst.setMatrixAt(j * 2, dummy.matrix);
+
+          dummy.position.set(0.92, 6.2, lz);
+          dummy.updateMatrix();
+          bInst.setMatrixAt(j * 2 + 1, dummy.matrix);
+        });
+        bInst.instanceMatrix.needsUpdate = true;
+        bInst.computeBoundingSphere();
+        group.add(bInst);
       });
 
       [polesInst, armsInst, headsInst, solarsInst].forEach((inst) => {
@@ -34212,21 +34216,22 @@ export class ThreeDrivingEngine {
 
       const presetMirrorCadence =
         this.graphicsQuality === 'ULTRA_60FPS'
-          ? 6
+          ? 18
           : this.graphicsQuality === 'HIGH_45FPS'
-            ? 10
-            : 14;
+            ? 24
+            : 30;
       const baseCadence = this.isRealAndroid
-        ? Math.max(18, presetMirrorCadence + 8)
+        ? Math.max(24, presetMirrorCadence + 8)
         : this.isAndroid
-          ? Math.max(12, presetMirrorCadence + 4)
+          ? Math.max(20, presetMirrorCadence + 4)
           : isWebGL2
             ? presetMirrorCadence
-            : Math.max(12, presetMirrorCadence + 4);
-      const speedCadence = Math.abs(speedKmH) < 1.0 ? Math.max(18, baseCadence * 2) : baseCadence;
-      const rearCadence = Math.min(40, speedCadence + this.rearMirrorSlowStrikeCount * 4);
+            : Math.max(20, presetMirrorCadence + 6);
+      const speedCadence = Math.abs(speedKmH) < 1.0 ? Math.max(30, baseCadence * 2) : baseCadence;
+      const rearCadence = Math.min(60, speedCadence + this.rearMirrorSlowStrikeCount * 8);
 
-      const allowRearMirrorRender = this.graphicsQuality !== 'LOW_24FPS';
+      const allowRearMirrorRender =
+        this.graphicsQuality === 'HIGH_45FPS' || this.graphicsQuality === 'ULTRA_60FPS';
       if (allowRearMirrorRender && !this.rearMirrorPboPending && this.mirrorRenderTick % rearCadence === 0) {
         if (!this.rearMirrorTarget || this.rearMirrorPboW !== rmW || this.rearMirrorPboH !== rmH) {
           this.disposeRearMirrorResources();
@@ -34304,26 +34309,26 @@ export class ThreeDrivingEngine {
               gl.readPixels(0, 0, rmW, rmH, gl.RGBA, gl.UNSIGNED_BYTE, 0);
               gl.bindBuffer(gl.PIXEL_PACK_BUFFER, null);
               this.rearMirrorPboSync = gl.fenceSync(gl.SYNC_GPU_COMMANDS_COMPLETE, 0);
-              gl.flush();
               this.rearMirrorPboPending = Boolean(this.rearMirrorPboSync);
             }
           } else if (this.rearMirrorPixelBuf) {
-            this.renderer.readRenderTargetPixels(this.rearMirrorTarget, 0, 0, rmW, rmH, this.rearMirrorPixelBuf);
-            flushMirrorPixels();
+            // Avoid synchronous readRenderTargetPixels stall on WebGL1
+            this.rearMirrorReadbackDisabled = true;
+            this.disposeRearMirrorResources();
           }
 
           this.renderer.setRenderTarget(prevTarget);
           this.renderer.setViewport(0, 0, fullW, fullH);
           const readElapsed = performance.now() - tReadStart;
-          const strikeLimit = isWebGL2 ? 12 : 8;
-          const slowThresholdMs = isWebGL2 ? 28 : 22;
+          const strikeLimit = 3;
+          const slowThresholdMs = 16;
           if (readElapsed > slowThresholdMs) {
             this.rearMirrorSlowStrikeCount++;
             if (this.rearMirrorSlowStrikeCount >= strikeLimit) {
               this.rearMirrorReadbackDisabled = true;
               this.disposeRearMirrorResources();
             }
-          } else if (readElapsed <= 8 && this.rearMirrorSlowStrikeCount > 0) {
+          } else if (readElapsed <= 6 && this.rearMirrorSlowStrikeCount > 0) {
             this.rearMirrorSlowStrikeCount--;
           }
         } catch {
@@ -40860,6 +40865,13 @@ export class ThreeDrivingEngine {
     this.sharedStreetPoleMat = null;
     this.sharedSolarPanelGeo = null;
     this.sharedSolarPanelMat = null;
+    for (const lb of this.lampBannerEntries) {
+      try {
+        lb.tex.dispose();
+        lb.canvas.width = 0;
+        lb.canvas.height = 0;
+      } catch {}
+    }
     this.lampBannerEntries = [];
     this.mainlandDividerSpans = [];
     this.fireStationLightMeshes = [];

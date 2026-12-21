@@ -35,11 +35,13 @@ export function getScratchCanvas(width: number, height: number): {
   if (!sharedScratchCanvas) {
     sharedScratchCanvas = document.createElement('canvas');
   }
-  sharedScratchCanvas.width = Math.max(1, Math.round(width));
-  sharedScratchCanvas.height = Math.max(1, Math.round(height));
+  const targetW = Math.max(1, Math.round(width));
+  const targetH = Math.max(1, Math.round(height));
+  if (sharedScratchCanvas.width !== targetW) sharedScratchCanvas.width = targetW;
+  if (sharedScratchCanvas.height !== targetH) sharedScratchCanvas.height = targetH;
   const ctx = sharedScratchCanvas.getContext('2d', { willReadFrequently: true }) || sharedScratchCanvas.getContext('2d')!;
   ctx.setTransform(1, 0, 0, 1, 0, 0);
-  ctx.clearRect(0, 0, sharedScratchCanvas.width, sharedScratchCanvas.height);
+  ctx.clearRect(0, 0, targetW, targetH);
   return { canvas: sharedScratchCanvas, ctx };
 }
 
@@ -66,23 +68,26 @@ export function finalizeCanvasToTexture(
     wrapT,
     repeatX = 1,
     repeatY = 1,
-    anisotropy = 2,
-    generateMipmaps = true,
+    anisotropy,
+    generateMipmaps,
   } = options;
+  // Default mipmaps ON only for repeating surface textures (asphalt, curb, water, facades);
+  // keep signage/UI textures crisp & mipmap-free to save VRAM and startup time.
+  const useMipmaps = generateMipmaps !== undefined ? generateMipmaps : wrapRepeat;
+  const safeAnisotropy = useMipmaps
+    ? Math.min(2, Math.max(1, anisotropy ?? (IS_MOBILE_VIEWPORT ? 1 : 2)))
+    : 1;
 
   let tex: THREE.Texture;
   try {
     const w = Math.max(1, canvas.width);
     const h = Math.max(1, canvas.height);
     const img = ctx.getImageData(0, 0, w, h);
-    const dataCopy = new Uint8Array(img.data.buffer.slice(0));
-    const dataTex = new THREE.DataTexture(dataCopy, w, h, THREE.RGBAFormat);
+    // img.data owns its freshly allocated ArrayBuffer; wrap without cloning to halve startup memory churn.
+    const dataView = new Uint8Array(img.data.buffer, img.data.byteOffset, img.data.byteLength);
+    const dataTex = new THREE.DataTexture(dataView, w, h, THREE.RGBAFormat);
     dataTex.flipY = true;
     tex = dataTex;
-    if (canvas === sharedScratchCanvas) {
-      sharedScratchCanvas.width = 1;
-      sharedScratchCanvas.height = 1;
-    }
   } catch {
     const fallbackCanvas = document.createElement('canvas');
     fallbackCanvas.width = Math.max(1, canvas.width);
@@ -104,10 +109,10 @@ export function finalizeCanvasToTexture(
     if (wrapT !== undefined) tex.wrapT = wrapT;
     if (repeatX !== 1 || repeatY !== 1) tex.repeat.set(repeatX, repeatY);
   }
-  tex.generateMipmaps = generateMipmaps;
-  tex.minFilter = generateMipmaps ? THREE.LinearMipmapLinearFilter : THREE.LinearFilter;
+  tex.generateMipmaps = useMipmaps;
+  tex.minFilter = useMipmaps ? THREE.LinearMipmapLinearFilter : THREE.LinearFilter;
   tex.magFilter = THREE.LinearFilter;
-  tex.anisotropy = generateMipmaps ? Math.max(1, anisotropy) : 1;
+  tex.anisotropy = safeAnisotropy;
   tex.needsUpdate = true;
   return tex;
 }
@@ -123,11 +128,12 @@ export function createStaticDataTexture(
   return finalizeCanvasToTexture(canvas, ctx, options);
 }
 
-function registerSharedTexture(tex: THREE.Texture, keepMipmaps: boolean = true): THREE.Texture {
-  tex.generateMipmaps = keepMipmaps;
-  tex.minFilter = keepMipmaps ? THREE.LinearMipmapLinearFilter : THREE.LinearFilter;
+function registerSharedTexture(tex: THREE.Texture, keepMipmaps?: boolean): THREE.Texture {
+  const useMipmaps = keepMipmaps !== undefined ? keepMipmaps : tex.generateMipmaps;
+  tex.generateMipmaps = useMipmaps;
+  tex.minFilter = useMipmaps ? THREE.LinearMipmapLinearFilter : THREE.LinearFilter;
   tex.magFilter = THREE.LinearFilter;
-  tex.anisotropy = keepMipmaps ? 2 : 1;
+  tex.anisotropy = useMipmaps && !IS_MOBILE_VIEWPORT ? 2 : 1;
   (tex as any).__isSharedCachedTex = true;
   sharedTextureSet.add(tex);
   return tex;
