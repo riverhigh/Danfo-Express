@@ -93,7 +93,7 @@ import {
   OFFICE_SPACES_FOR_RENT,
 } from '../economyData';
 import type { OfficeSpaceSpec, RamazonBuyerHubId } from '../../types/game';
-import { buildStylizedHuman, isSharedHumanResource } from './ProceduralHuman';
+import { buildStylizedHuman, disposeHumanResources, isSharedHumanResource } from './ProceduralHuman';
 import { buildCmsCathedralMarina, CmsCathedralBuildResult } from './CmsCathedral';
 import { buildCmsTerminalMarinaHub, CmsTerminalHubBuildResult } from './CmsTerminalHub';
 import {
@@ -22106,6 +22106,7 @@ export class ThreeDrivingEngine {
       const prevRotY = this.driverCharacterGroup.rotation.y;
       const prevVis = this.driverCharacterGroup.visible;
       this.scene.remove(this.driverCharacterGroup);
+      disposeHumanResources(this.driverCharacterGroup);
       this.driverCharacterGroup = buildStylizedHuman({
         outfit,
         gender: this.playerGender,
@@ -22123,6 +22124,7 @@ export class ThreeDrivingEngine {
       const wasVisible = this.playerDriverMesh ? this.playerDriverMesh.visible : true;
       if (this.playerDriverMesh) {
         this.playerSeatedMount.parent.remove(this.playerDriverMesh);
+        disposeHumanResources(this.playerDriverMesh);
       }
       const seated = buildStylizedHuman({
         outfit,
@@ -28991,7 +28993,8 @@ export class ThreeDrivingEngine {
   private setupAmbientPedestrians() {
     this.ambientPedestrians = [];
     const shirtPalette = [0xef4444, 0x3b82f6, 0x22c55e, 0xfacc15, 0xa855f7, 0xf97316, 0x06b6d4, 0xf43f5e];
-    const hairStyles = ['SHORT_FADE', 'DREADS', 'CAP', 'LONG_SLEEK', 'AFRO_PUFF', 'BEANIE', 'BERET'] as const;
+    const hairStyles = ['SHORT_FADE', 'LOW_CUT', 'DREADS', 'CORNROWS', 'CAP', 'BEANIE', 'BERET'] as const;
+    const femaleHairStyles = ['BOX_BRAIDS', 'PONYTAIL', 'BOB_WIG', 'CORNROWS', 'LONG_SLEEK', 'AFRO_PUFF', 'GELE'] as const;
     const skinTones = [0x4a2c18, 0x3e2723, 0x5c341e, 0x361e10];
 
     const sidewalkPeds = this.isAndroid ? 20 : 34;
@@ -29009,9 +29012,12 @@ export class ThreeDrivingEngine {
         topColor: shirtPalette[i % shirtPalette.length],
         accentColor: i % 3 === 0 ? 0xfacc15 : 0xf8fafc,
         pantsColor: i % 4 === 0 ? 0x0f172a : 0x1e293b,
-        hairStyle: isWoman ? (i % 3 === 0 ? 'AFRO_PUFF' : 'LONG_SLEEK') : hairStyles[i % hairStyles.length],
-        hairColor: i % 5 === 0 ? 0x881337 : 0x161210,
+        hairStyle: isWoman
+          ? femaleHairStyles[i % femaleHairStyles.length]
+          : hairStyles[i % hairStyles.length],
+        hairColor: i % 5 === 0 ? 0x6b1d2f : 0x161210,
         skinColor: skinTones[i % skinTones.length],
+        facialHair: !isWoman && i % 4 === 0 ? 'GOATEE' : !isWoman && i % 6 === 0 ? 'BEARD' : 'NONE',
         isWoman,
         hasBag: isWoman && i % 4 === 1,
         hasShades: i % 7 === 0,
@@ -29392,22 +29398,51 @@ export class ThreeDrivingEngine {
 
         const stepDist = Math.hypot(pos.x - prevPedX, pos.z - prevPedZ);
         if (!isLowQuality || Math.abs(pos.z - streamZ) <= 55) {
+          const ud = ped.group.userData as {
+            leftKnee?: THREE.Object3D;
+            rightKnee?: THREE.Object3D;
+            leftAnkle?: THREE.Object3D;
+            rightAnkle?: THREE.Object3D;
+            leftElbow?: THREE.Object3D;
+            rightElbow?: THREE.Object3D;
+            torso?: THREE.Object3D;
+            isWoman?: boolean;
+          };
           if (stepDist > 0.002) {
-            ped.phase += stepDist * 3.1;
-            const walkSwing = Math.sin(ped.phase) * 0.42;
+            ped.phase += stepDist * 3.15;
+            const walkSwing = Math.sin(ped.phase) * 0.44;
             ped.legL.rotation.x = walkSwing;
             ped.legR.rotation.x = -walkSwing;
             ped.armL.rotation.x = -walkSwing * 0.7;
             ped.armR.rotation.x = walkSwing * 0.7;
+            if (ud.leftKnee) ud.leftKnee.rotation.x = 0.03 + Math.max(0, -Math.cos(ped.phase + 0.35)) * 0.56;
+            if (ud.rightKnee) ud.rightKnee.rotation.x = 0.03 + Math.max(0, Math.cos(ped.phase + 0.35)) * 0.56;
+            if (ud.leftAnkle) ud.leftAnkle.rotation.x = Math.cos(ped.phase) * 0.2;
+            if (ud.rightAnkle) ud.rightAnkle.rotation.x = -Math.cos(ped.phase) * 0.2;
+            if (ud.leftElbow) ud.leftElbow.rotation.x = -0.2 - Math.max(0, Math.sin(ped.phase)) * 0.22;
+            if (ud.rightElbow) ud.rightElbow.rotation.x = -0.2 - Math.max(0, -Math.sin(ped.phase)) * 0.22;
+            if (ud.torso) {
+              ud.torso.rotation.y = Math.sin(ped.phase) * 0.06;
+              ud.torso.rotation.z = Math.cos(ped.phase) * (ud.isWoman ? 0.04 : 0.02);
+            }
           } else {
-            ped.legL.rotation.x = THREE.MathUtils.lerp(ped.legL.rotation.x, 0, Math.min(1, dt * 10));
-            ped.legR.rotation.x = THREE.MathUtils.lerp(ped.legR.rotation.x, 0, Math.min(1, dt * 10));
-            ped.armL.rotation.x = THREE.MathUtils.lerp(ped.armL.rotation.x, 0, Math.min(1, dt * 10));
-            ped.armR.rotation.x = THREE.MathUtils.lerp(ped.armR.rotation.x, 0, Math.min(1, dt * 10));
+            const pA = Math.min(1, dt * 10);
+            ped.legL.rotation.x = THREE.MathUtils.lerp(ped.legL.rotation.x, 0, pA);
+            ped.legR.rotation.x = THREE.MathUtils.lerp(ped.legR.rotation.x, 0, pA);
+            ped.armL.rotation.x = THREE.MathUtils.lerp(ped.armL.rotation.x, 0, pA);
+            ped.armR.rotation.x = THREE.MathUtils.lerp(ped.armR.rotation.x, 0, pA);
+            if (ud.leftKnee) ud.leftKnee.rotation.x = THREE.MathUtils.lerp(ud.leftKnee.rotation.x, 0, pA);
+            if (ud.rightKnee) ud.rightKnee.rotation.x = THREE.MathUtils.lerp(ud.rightKnee.rotation.x, 0, pA);
+            if (ud.leftAnkle) ud.leftAnkle.rotation.x = THREE.MathUtils.lerp(ud.leftAnkle.rotation.x, 0, pA);
+            if (ud.rightAnkle) ud.rightAnkle.rotation.x = THREE.MathUtils.lerp(ud.rightAnkle.rotation.x, 0, pA);
+            if (ud.torso) {
+              ud.torso.rotation.y = THREE.MathUtils.lerp(ud.torso.rotation.y, 0, pA);
+              ud.torso.rotation.z = THREE.MathUtils.lerp(ud.torso.rotation.z, 0, pA);
+            }
           }
         }
-        ped.armL.rotation.z = 0;
-        ped.armR.rotation.z = 0;
+        ped.armL.rotation.z = -0.075;
+        ped.armR.rotation.z = 0.075;
       }
     }
   }
@@ -30939,76 +30974,129 @@ export class ThreeDrivingEngine {
             const yawDiff = (((this.driverFacingYaw - this.driverCharacterGroup.rotation.y + Math.PI) % twoPi + twoPi) % twoPi) - Math.PI;
             this.driverCharacterGroup.rotation.y += yawDiff * Math.min(1.0, dt * 12);
 
-            const idleBreath = performance.now() * 0.0022;
-            const idleWeight = Math.max(0, 1 - gaitAmp * 2.5);
-            const hipAmp = THREE.MathUtils.lerp(0.56, 0.9, runMix);
+            const {
+              leftAnkle,
+              rightAnkle,
+              isWoman,
+            } = this.driverCharacterGroup.userData as {
+              leftAnkle?: THREE.Object3D;
+              rightAnkle?: THREE.Object3D;
+              isWoman?: boolean;
+            };
+            const animAlpha = 1 - Math.exp(-14 * Math.max(0.001, dt));
+            const lerpJ = (cur: number, tgt: number) => cur + (tgt - cur) * animAlpha;
+
+            const idleTime = performance.now() * 0.001;
+            const idleBreath = Math.sin(idleTime * 1.9);
+            const idleShift = Math.sin(idleTime * 0.72);
+            const idleWeight = Math.max(0, 1 - gaitAmp * 2.4);
+
+            const hipAmp = THREE.MathUtils.lerp(isWoman ? 0.5 : 0.56, 0.9, runMix);
             const hipSwing = Math.sin(phase) * hipAmp * gaitAmp;
+            const targetLegLx = hipSwing;
+            const targetLegRx = -hipSwing;
+            const targetLegLz = (-0.024 + idleShift * 0.015) * idleWeight;
+            const targetLegRz = (0.024 + idleShift * 0.015) * idleWeight;
             if (leftLeg) {
-              leftLeg.rotation.x = hipSwing;
-              leftLeg.rotation.z = -0.018 * idleWeight;
+              leftLeg.rotation.x = lerpJ(leftLeg.rotation.x, targetLegLx);
+              leftLeg.rotation.z = lerpJ(leftLeg.rotation.z, targetLegLz);
             }
             if (rightLeg) {
-              rightLeg.rotation.x = -hipSwing;
-              rightLeg.rotation.z = 0.018 * idleWeight;
+              rightLeg.rotation.x = lerpJ(rightLeg.rotation.x, targetLegRx);
+              rightLeg.rotation.z = lerpJ(rightLeg.rotation.z, targetLegRz);
             }
 
-            // Knees flex strictly backward (>= 0 in Three.js +X rotation) during leg swing-through
-            const kneeMaxFlex = THREE.MathUtils.lerp(0.7, 1.2, runMix);
-            if (leftKnee) {
-              leftKnee.rotation.x = (0.04 + Math.max(0, -Math.cos(phase + 0.35)) * kneeMaxFlex) * gaitAmp;
-            }
-            if (rightKnee) {
-              rightKnee.rotation.x = (0.04 + Math.max(0, Math.cos(phase + 0.35)) * kneeMaxFlex) * gaitAmp;
-            }
+            // Knees flex strictly backward (+X) on the passing/recovery leg
+            const kneeMaxFlex = THREE.MathUtils.lerp(0.68, 1.22, runMix);
+            const targetKneeL = (0.03 + Math.max(0, -Math.cos(phase + 0.35)) * kneeMaxFlex) * gaitAmp;
+            const targetKneeR = (0.03 + Math.max(0, Math.cos(phase + 0.35)) * kneeMaxFlex) * gaitAmp;
+            if (leftKnee) leftKnee.rotation.x = lerpJ(leftKnee.rotation.x, targetKneeL);
+            if (rightKnee) rightKnee.rotation.x = lerpJ(rightKnee.rotation.x, targetKneeR);
 
-            // Natural relaxed counter-swinging shoulders, slightly angled cross-body + organic wrists & palms
+            // Real heel-to-toe ankle lift & toe push-off synced to stride phase
+            const ankleAmp = THREE.MathUtils.lerp(0.24, 0.36, runMix) * gaitAmp;
+            if (leftAnkle) leftAnkle.rotation.x = lerpJ(leftAnkle.rotation.x, Math.cos(phase) * ankleAmp);
+            if (rightAnkle) rightAnkle.rotation.x = lerpJ(rightAnkle.rotation.x, -Math.cos(phase) * ankleAmp);
+
+            // Outward relaxed shoulder drape (-Z left arm, +Z right arm) so hands clear hips cleanly
             const armRatio = THREE.MathUtils.lerp(0.74, 0.96, runMix);
-            const idleArmSway = Math.sin(idleBreath) * 0.032 * idleWeight;
+            const baseArmOut = isWoman ? 0.072 : 0.088;
+            const idleArmSway = idleBreath * 0.028 * idleWeight;
             if (leftArm) {
-              leftArm.rotation.x = -hipSwing * armRatio + idleArmSway - 0.05 * idleWeight;
-              leftArm.rotation.y = -hipSwing * THREE.MathUtils.lerp(0.12, 0.22, runMix) * gaitAmp;
-              leftArm.rotation.z = THREE.MathUtils.lerp(0.065, 0.11, runMix) + Math.cos(idleBreath) * 0.015 * idleWeight;
+              leftArm.rotation.x = lerpJ(leftArm.rotation.x, -hipSwing * armRatio + idleArmSway - 0.04 * idleWeight);
+              leftArm.rotation.y = lerpJ(leftArm.rotation.y, -hipSwing * THREE.MathUtils.lerp(0.12, 0.22, runMix) * gaitAmp);
+              leftArm.rotation.z = lerpJ(
+                leftArm.rotation.z,
+                -THREE.MathUtils.lerp(baseArmOut, 0.125, runMix) - Math.cos(idleTime * 1.9) * 0.014 * idleWeight
+              );
             }
             if (rightArm) {
-              rightArm.rotation.x = hipSwing * armRatio - idleArmSway - 0.05 * idleWeight;
-              rightArm.rotation.y = -hipSwing * THREE.MathUtils.lerp(0.12, 0.22, runMix) * gaitAmp;
-              rightArm.rotation.z = -THREE.MathUtils.lerp(0.065, 0.11, runMix) - Math.cos(idleBreath) * 0.015 * idleWeight;
+              rightArm.rotation.x = lerpJ(rightArm.rotation.x, hipSwing * armRatio - idleArmSway - 0.04 * idleWeight);
+              rightArm.rotation.y = lerpJ(rightArm.rotation.y, -hipSwing * THREE.MathUtils.lerp(0.12, 0.22, runMix) * gaitAmp);
+              rightArm.rotation.z = lerpJ(
+                rightArm.rotation.z,
+                THREE.MathUtils.lerp(baseArmOut, 0.125, runMix) + Math.cos(idleTime * 1.9) * 0.014 * idleWeight
+              );
             }
-            const baseElbowBend = THREE.MathUtils.lerp(-0.24, -1.12, runMix);
-            const swingElbowBend = THREE.MathUtils.lerp(0.32, 0.46, runMix);
+
+            const baseElbowBend = THREE.MathUtils.lerp(-0.22, -1.12, runMix);
+            const swingElbowBend = THREE.MathUtils.lerp(0.28, 0.46, runMix);
             if (leftElbow) {
-              leftElbow.rotation.x =
-                baseElbowBend -
-                Math.max(0, Math.sin(phase)) * swingElbowBend * gaitAmp -
-                Math.sin(idleBreath) * 0.04 * idleWeight;
+              leftElbow.rotation.x = lerpJ(
+                leftElbow.rotation.x,
+                baseElbowBend - Math.max(0, Math.sin(phase)) * swingElbowBend * gaitAmp - idleBreath * 0.03 * idleWeight
+              );
             }
             if (rightElbow) {
-              rightElbow.rotation.x =
-                baseElbowBend -
-                Math.max(0, -Math.sin(phase)) * swingElbowBend * gaitAmp +
-                Math.sin(idleBreath) * 0.04 * idleWeight;
+              rightElbow.rotation.x = lerpJ(
+                rightElbow.rotation.x,
+                baseElbowBend - Math.max(0, -Math.sin(phase)) * swingElbowBend * gaitAmp + idleBreath * 0.03 * idleWeight
+              );
             }
-            // Fluid wrist lag / natural palm pronation so hands never appear rigid or stiff
-            const wristSwing = Math.cos(phase) * THREE.MathUtils.lerp(0.22, 0.3, runMix) * gaitAmp;
+
+            // Fluid wrist lag / natural palm pronation
+            const wristSwing = Math.cos(phase) * THREE.MathUtils.lerp(0.2, 0.28, runMix) * gaitAmp;
             if (leftWrist) {
-              leftWrist.rotation.x = -0.08 * (1 - runMix) + wristSwing + Math.sin(idleBreath * 1.1) * 0.05 * idleWeight;
-              leftWrist.rotation.y = -0.14 * gaitAmp;
-              leftWrist.rotation.z = -0.09;
+              leftWrist.rotation.x = lerpJ(
+                leftWrist.rotation.x,
+                -0.08 * (1 - runMix) + wristSwing + Math.sin(idleTime * 2.1) * 0.04 * idleWeight
+              );
+              leftWrist.rotation.y = lerpJ(leftWrist.rotation.y, -0.14 * gaitAmp);
+              leftWrist.rotation.z = lerpJ(leftWrist.rotation.z, 0.08);
             }
             if (rightWrist) {
-              rightWrist.rotation.x = -0.08 * (1 - runMix) - wristSwing - Math.sin(idleBreath * 1.1) * 0.05 * idleWeight;
-              rightWrist.rotation.y = 0.14 * gaitAmp;
-              rightWrist.rotation.z = 0.09;
+              rightWrist.rotation.x = lerpJ(
+                rightWrist.rotation.x,
+                -0.08 * (1 - runMix) - wristSwing - Math.sin(idleTime * 2.1) * 0.04 * idleWeight
+              );
+              rightWrist.rotation.y = lerpJ(rightWrist.rotation.y, 0.14 * gaitAmp);
+              rightWrist.rotation.z = lerpJ(rightWrist.rotation.z, -0.08);
             }
+
+            // Gender-aware hip sway + counter-rotation + natural forward run lean + subtle turn banking
+            const turnLean = THREE.MathUtils.clamp(-yawDiff * 0.16, -0.14, 0.14) * gaitAmp;
+            const swayAmp = isWoman ? THREE.MathUtils.lerp(0.048, 0.06, runMix) : THREE.MathUtils.lerp(0.024, 0.034, runMix);
             if (torso) {
-              torso.rotation.y = Math.sin(phase) * THREE.MathUtils.lerp(0.065, 0.12, runMix) * gaitAmp;
-              torso.rotation.x =
-                THREE.MathUtils.lerp(0.04, 0.22, runMix) * gaitAmp + Math.sin(idleBreath) * 0.015 * idleWeight;
-              torso.rotation.z = Math.cos(phase) * 0.025 * gaitAmp;
+              torso.rotation.y = lerpJ(torso.rotation.y, Math.sin(phase) * THREE.MathUtils.lerp(0.068, 0.125, runMix) * gaitAmp);
+              torso.rotation.x = lerpJ(
+                torso.rotation.x,
+                THREE.MathUtils.lerp(0.045, 0.22, runMix) * gaitAmp + idleBreath * 0.018 * idleWeight
+              );
+              torso.rotation.z = lerpJ(
+                torso.rotation.z,
+                Math.cos(phase) * swayAmp * gaitAmp + idleShift * (isWoman ? 0.026 : 0.016) * idleWeight + turnLean
+              );
             }
             if (head) {
-              head.rotation.y = -Math.sin(phase) * THREE.MathUtils.lerp(0.035, 0.06, runMix) * gaitAmp;
-              head.rotation.x = -THREE.MathUtils.lerp(0.02, 0.14, runMix) * gaitAmp;
+              const idleLookYaw = Math.sin(idleTime * 0.45) * 0.095 * idleWeight;
+              head.rotation.y = lerpJ(
+                head.rotation.y,
+                -Math.sin(phase) * THREE.MathUtils.lerp(0.038, 0.068, runMix) * gaitAmp + idleLookYaw
+              );
+              head.rotation.x = lerpJ(
+                head.rotation.x,
+                -THREE.MathUtils.lerp(0.02, 0.14, runMix) * gaitAmp + idleBreath * 0.014 * idleWeight
+              );
             }
           }
         }

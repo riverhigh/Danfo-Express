@@ -146,7 +146,19 @@ export type LagosDestination =
 
 export type WalkCameraMode = 'THIRD_PERSON' | 'ABOVE' | 'EYES';
 
-export type HairStyleId = 'SHORT_FADE' | 'DREADS' | 'LONG_SLEEK' | 'AFRO_PUFF' | 'CAP' | 'FILA' | 'FEDORA';
+export type HairStyleId =
+  | 'SHORT_FADE'
+  | 'LOW_CUT'
+  | 'DREADS'
+  | 'CORNROWS'
+  | 'LONG_SLEEK'
+  | 'BOX_BRAIDS'
+  | 'PONYTAIL'
+  | 'BOB_WIG'
+  | 'AFRO_PUFF'
+  | 'CAP'
+  | 'FILA'
+  | 'FEDORA';
 
 export interface PlayerOutfit {
   id: string;
