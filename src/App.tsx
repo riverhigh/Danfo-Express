@@ -22970,9 +22970,15 @@ export default function App() {
                 return { ok: true, msg: `🏦 Activated ${bankName} Account (Debit card arrives Day ${curDay + 7})! Next: drive to your Mushin Starter House (380m).` };
               }
               if (actionId === 'COMPLETE_MAINLAND_PARK') {
-                if (walletNaira + bankBalanceNaira < 5000) return { ok: false, msg: 'Need ₦5,000 for Mainland Park Chairman weekly dues!' };
-                const nextW = walletNaira >= 5000 ? walletNaira - 5000 : walletNaira;
-                const nextB = walletNaira >= 5000 ? bankBalanceNaira : Math.max(0, bankBalanceNaira - 5000);
+                if ((saveData.storyQuestStep || 'SIM_UMBRELLA') !== 'MAINLAND_PARK' && (saveData.mainlandParkTicketExpiryDay ?? 0) > curDay) {
+                  return { ok: true, msg: 'Mainland Park weekly dues already paid!' };
+                }
+                const fee = 5000;
+                if (walletNaira + bankBalanceNaira < fee) return { ok: false, msg: 'Need ₦5,000 for Mainland Park Chairman weekly dues!' };
+                const takeWallet = Math.min(walletNaira, fee);
+                const takeBank = fee - takeWallet;
+                const nextW = walletNaira - takeWallet;
+                const nextB = Math.max(0, bankBalanceNaira - takeBank);
                 updateSave({
                   walletNaira: nextW,
                   bankBalanceNaira: nextB,
@@ -22989,9 +22995,15 @@ export default function App() {
                 return { ok: true, msg: 'Passengers ready — let’s hustle!' };
               }
               if (actionId === 'COMPLETE_ISLAND_PARK') {
-                if (walletNaira + bankBalanceNaira < 15000) return { ok: false, msg: 'Need ₦15,000 for Island Park Chairman weekly dues!' };
-                const nextW = walletNaira >= 15000 ? walletNaira - 15000 : walletNaira;
-                const nextB = walletNaira >= 15000 ? bankBalanceNaira : Math.max(0, bankBalanceNaira - 15000);
+                if ((saveData.storyQuestStep || 'SIM_UMBRELLA') !== 'ISLAND_PARK' && (saveData.islandParkTicketExpiryDay ?? 0) > curDay) {
+                  return { ok: true, msg: 'Island Park weekly dues already paid!' };
+                }
+                const fee = 15000;
+                if (walletNaira + bankBalanceNaira < fee) return { ok: false, msg: 'Need ₦15,000 for Island Park Chairman weekly dues!' };
+                const takeWallet = Math.min(walletNaira, fee);
+                const takeBank = fee - takeWallet;
+                const nextW = walletNaira - takeWallet;
+                const nextB = Math.max(0, bankBalanceNaira - takeBank);
                 updateSave({
                   walletNaira: nextW,
                   bankBalanceNaira: nextB,
@@ -23006,9 +23018,10 @@ export default function App() {
                 if (walletNaira + bankBalanceNaira < rasakiFee) {
                   return { ok: false, msg: 'Need ₦20,000 (Wallet or Bank) to hire Rasaki for his first week!' };
                 }
-                const useWallet = walletNaira >= rasakiFee;
-                const nextW = useWallet ? walletNaira - rasakiFee : walletNaira;
-                const nextB = useWallet ? bankBalanceNaira : Math.max(0, bankBalanceNaira - rasakiFee);
+                const takeWallet = Math.min(walletNaira, rasakiFee);
+                const takeBank = rasakiFee - takeWallet;
+                const nextW = walletNaira - takeWallet;
+                const nextB = Math.max(0, bankBalanceNaira - takeBank);
                 updateSave({
                   walletNaira: nextW,
                   bankBalanceNaira: nextB,
@@ -23018,7 +23031,6 @@ export default function App() {
                   rasakiDeferredAtIslandPark: false,
                   rasakiHiredOnce: true,
                 });
-                setWalletNaira(nextW);
                 setGameState((prev) => ({
                   ...prev,
                   walletNaira: nextW,

@@ -2914,10 +2914,10 @@ export const ThreeDrivingSimulator: React.FC<ThreeDrivingSimulatorProps> = ({
   onAdvanceStoryQuestRef.current = onAdvanceStoryQuest;
 
   useEffect(() => {
-    if (mainlandPassengersUnlocked && !passengerTutorialSeen) {
+    if (storyQuestStep === 'GRIND_200K' && mainlandPassengersUnlocked && !passengerTutorialSeen) {
       setShowPassengerTutorialModal(true);
     }
-  }, [mainlandPassengersUnlocked, passengerTutorialSeen]);
+  }, [storyQuestStep, mainlandPassengersUnlocked, passengerTutorialSeen]);
 
   // LASTWA 70-30 Red-Light Pursuit States
   const prevZForLightsRef = useRef<number>(0);
@@ -2974,6 +2974,8 @@ export const ThreeDrivingSimulator: React.FC<ThreeDrivingSimulatorProps> = ({
       activeNdleaEvent ||
       activeMarketVendor ||
       activeBlackMarketVendor ||
+      showPassengerTutorialModal ||
+      showRasakiOfferModal ||
       towOverlayText
   );
   const hideDrivingHudRef = useRef<boolean>(false);
@@ -11996,6 +11998,8 @@ export const ThreeDrivingSimulator: React.FC<ThreeDrivingSimulatorProps> = ({
                                   addFeedMessage(r.msg);
                                   if (r.ok) {
                                     soundEngine.playCoin();
+                                    nearbyStoryParkRef.current = null;
+                                    setNearbyStoryPark(null);
                                     setShowPassengerTutorialModal(true);
                                   }
                                 }}
@@ -12012,6 +12016,8 @@ export const ThreeDrivingSimulator: React.FC<ThreeDrivingSimulatorProps> = ({
                                   addFeedMessage(r.msg);
                                   if (r.ok) {
                                     soundEngine.playCoin();
+                                    nearbyStoryParkRef.current = null;
+                                    setNearbyStoryPark(null);
                                     setShowRasakiOfferModal(true);
                                   }
                                 }}
@@ -15085,7 +15091,7 @@ export const ThreeDrivingSimulator: React.FC<ThreeDrivingSimulatorProps> = ({
 
       {/* Prominent Park Chairman Action Banner (Mainland ₦5k/wk & Island ₦15k/wk) */}
       {!hideDrivingHud && nearbyStoryPark && onAdvanceStoryQuest && (
-        <div className="fixed bottom-28 left-1/2 -translate-x-1/2 z-[155] w-[92vw] max-w-md bg-stone-950/95 border-2 border-amber-400/80 rounded-2xl p-3.5 shadow-2xl flex items-center justify-between gap-3">
+        <div className="fixed bottom-28 left-1/2 -translate-x-1/2 z-[155] w-[92vw] max-w-md bg-stone-950/95 border-2 border-amber-400/80 rounded-2xl p-3.5 shadow-2xl flex items-center justify-between gap-3 pointer-events-auto">
           <div className="min-w-0">
             <div className="text-[10px] font-['Bungee'] text-amber-300 uppercase">
               {nearbyStoryPark.corridor === 'ISLAND' ? 'ISLAND PARK CHAIRMAN' : 'MAINLAND PARK CHAIRMAN'}
@@ -15100,12 +15106,15 @@ export const ThreeDrivingSimulator: React.FC<ThreeDrivingSimulatorProps> = ({
           <button
             type="button"
             onClick={() => {
-              const action = nearbyStoryPark.corridor === 'ISLAND' ? 'COMPLETE_ISLAND_PARK' : 'COMPLETE_MAINLAND_PARK';
+              const corridor = nearbyStoryPark.corridor;
+              const action = corridor === 'ISLAND' ? 'COMPLETE_ISLAND_PARK' : 'COMPLETE_MAINLAND_PARK';
               const r = onAdvanceStoryQuest(action);
               addFeedMessage(r.msg);
               if (r.ok) {
                 soundEngine.playCoin();
-                if (nearbyStoryPark.corridor === 'MAINLAND') {
+                nearbyStoryParkRef.current = null;
+                setNearbyStoryPark(null);
+                if (corridor === 'MAINLAND') {
                   setShowPassengerTutorialModal(true);
                 } else {
                   setShowRasakiOfferModal(true);
@@ -15121,7 +15130,7 @@ export const ThreeDrivingSimulator: React.FC<ThreeDrivingSimulatorProps> = ({
 
       {/* Revisit Island Park to Hire Rasaki Later */}
       {!hideDrivingHud && !nearbyStoryPark && nearIslandParkForRasaki && !gameState.conductor.hasConductor && !showRasakiOfferModal && (
-        <div className="fixed bottom-28 left-1/2 -translate-x-1/2 z-[155] w-[92vw] max-w-md bg-stone-950/95 border-2 border-emerald-400/80 rounded-2xl p-3.5 shadow-2xl flex items-center justify-between gap-3">
+        <div className="fixed bottom-28 left-1/2 -translate-x-1/2 z-[155] w-[92vw] max-w-md bg-stone-950/95 border-2 border-emerald-400/80 rounded-2xl p-3.5 shadow-2xl flex items-center justify-between gap-3 pointer-events-auto">
           <div className="min-w-0">
             <div className="text-[10px] font-['Bungee'] text-emerald-300 uppercase">RASAKI IS WAITING</div>
             <div className="text-xs font-bold text-white truncate">{nearIslandParkForRasaki.name}</div>
@@ -15139,16 +15148,31 @@ export const ThreeDrivingSimulator: React.FC<ThreeDrivingSimulatorProps> = ({
 
       {/* Passenger Unlock Tutorial Pop-up Guide */}
       {showPassengerTutorialModal && (
-        <div className="fixed inset-0 z-[220] bg-black/80 backdrop-blur-sm flex items-center justify-center p-4">
-          <div className="w-full max-w-md bg-stone-950 border-2 border-emerald-400/80 rounded-3xl p-5 shadow-2xl space-y-4">
-            <div className="space-y-1">
-              <div className="text-[10px] font-mono font-black uppercase text-emerald-300">
-                MAINLAND PASSENGERS UNLOCKED!
+        <div className="fixed inset-0 z-[9999] bg-black/85 backdrop-blur-sm flex items-center justify-center p-3 sm:p-4 pointer-events-auto">
+          <div className="w-full max-w-md max-h-[90dvh] overflow-y-auto bg-stone-950 border-2 border-emerald-400/80 rounded-3xl p-5 shadow-2xl space-y-4">
+            <div className="flex items-start justify-between gap-3">
+              <div className="space-y-1 min-w-0">
+                <div className="text-[10px] font-mono font-black uppercase text-emerald-300">
+                  MAINLAND PASSENGERS UNLOCKED!
+                </div>
+                <h2 className="text-lg font-['Bungee'] text-white">HOW TO PICK UP PASSENGERS</h2>
+                <p className="text-xs text-stone-300">
+                  {mainlandParkTicketExpiryDay > 0
+                    ? `You paid the Mainland Park Chairman (₦5,000/wk · valid until Day ${mainlandParkTicketExpiryDay}). Follow these steps to start earning:`
+                    : 'You paid the Mainland Park Chairman (₦5,000/week). Follow these steps to start earning:'}
+                </p>
               </div>
-              <h2 className="text-lg font-['Bungee'] text-white">HOW TO PICK UP PASSENGERS</h2>
-              <p className="text-xs text-stone-300">
-                You paid the Mainland Park Chairman (₦{mainlandParkTicketExpiryDay ? `valid until Day ${mainlandParkTicketExpiryDay}` : '₦5,000/week'}). Follow these steps to start earning:
-              </p>
+              <button
+                type="button"
+                onClick={() => {
+                  setShowPassengerTutorialModal(false);
+                  onAdvanceStoryQuest?.('DISMISS_PASSENGER_TUTORIAL');
+                }}
+                aria-label="Close passenger guide"
+                className="p-1.5 rounded-lg bg-stone-800 text-stone-300 hover:text-white shrink-0 cursor-pointer"
+              >
+                <X className="w-4 h-4" />
+              </button>
             </div>
             <div className="space-y-2 text-xs text-stone-200 bg-stone-900/90 border border-stone-800 rounded-2xl p-3.5">
               <div className="flex items-start gap-2.5">
@@ -15176,7 +15200,7 @@ export const ThreeDrivingSimulator: React.FC<ThreeDrivingSimulatorProps> = ({
                 setShowPassengerTutorialModal(false);
                 onAdvanceStoryQuest?.('DISMISS_PASSENGER_TUTORIAL');
               }}
-              className="w-full min-h-[46px] py-3 px-4 rounded-xl bg-emerald-400 hover:bg-emerald-300 text-stone-950 font-['Bungee'] text-xs shadow cursor-pointer"
+              className="w-full min-h-[46px] py-3 px-4 rounded-xl bg-emerald-400 hover:bg-emerald-300 active:scale-[0.99] text-stone-950 font-['Bungee'] text-xs shadow cursor-pointer"
             >
               GOT IT — START HUSTLING!
             </button>
@@ -15186,18 +15210,30 @@ export const ThreeDrivingSimulator: React.FC<ThreeDrivingSimulatorProps> = ({
 
       {/* Rasaki Conductor Offer Modal (Island Park) */}
       {showRasakiOfferModal && (
-        <div className="fixed inset-0 z-[225] bg-black/80 backdrop-blur-sm flex items-center justify-center p-4">
-          <div className="w-full max-w-md bg-stone-950 border-2 border-amber-400/85 rounded-3xl p-5 shadow-2xl space-y-4">
+        <div className="fixed inset-0 z-[9999] bg-black/85 backdrop-blur-sm flex items-center justify-center p-3 sm:p-4 pointer-events-auto">
+          <div className="w-full max-w-md max-h-[90dvh] overflow-y-auto bg-stone-950 border-2 border-amber-400/85 rounded-3xl p-5 shadow-2xl space-y-4">
             <div className="flex items-center gap-3">
               <div className="w-12 h-12 rounded-2xl bg-amber-400/20 border border-amber-400/60 flex items-center justify-center text-2xl shrink-0">
                 🧑🏾‍🦱
               </div>
-              <div>
+              <div className="min-w-0 flex-1">
                 <div className="text-[10px] font-mono font-black uppercase text-amber-300">
                   ISLAND MOTOR PARK · CONDUCTOR
                 </div>
                 <h2 className="text-lg font-['Bungee'] text-white">MEET RASAKI</h2>
               </div>
+              <button
+                type="button"
+                onClick={() => {
+                  const r = onAdvanceStoryQuest?.('DEFER_RASAKI');
+                  if (r) addFeedMessage(r.msg);
+                  setShowRasakiOfferModal(false);
+                }}
+                aria-label="Meet Rasaki later"
+                className="p-1.5 rounded-lg bg-stone-800 text-stone-300 hover:text-white shrink-0 cursor-pointer"
+              >
+                <X className="w-4 h-4" />
+              </button>
             </div>
             <p className="text-xs text-stone-200 leading-relaxed bg-stone-900 border border-stone-800 rounded-2xl p-3.5">
               &ldquo;Oga boss, abeg give me work! Make me your conductor for <strong className="text-emerald-300">₦20,000/week</strong>.
@@ -15221,7 +15257,7 @@ export const ThreeDrivingSimulator: React.FC<ThreeDrivingSimulatorProps> = ({
                     }
                   }
                 }}
-                className="min-h-[46px] py-3 px-4 rounded-xl bg-emerald-400 hover:bg-emerald-300 text-stone-950 font-['Bungee'] text-xs shadow cursor-pointer"
+                className="min-h-[46px] py-3 px-4 rounded-xl bg-emerald-400 hover:bg-emerald-300 active:scale-[0.99] text-stone-950 font-['Bungee'] text-xs shadow cursor-pointer"
               >
                 HIRE RASAKI (₦20K/WK)
               </button>
