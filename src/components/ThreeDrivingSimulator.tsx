@@ -3255,14 +3255,14 @@ export const ThreeDrivingSimulator: React.FC<ThreeDrivingSimulatorProps> = ({
     return { laneOffset: 0, headingYaw: 0 };
   };
 
-  // Start parked inside Kirikiri Jail Yard (21.5, 2.0) in Story Mode or chosen Motor Park Departure Bay 02
+  // Start parked inside Kirikiri Jail Yard (31.5, 2.0) in Story Mode or chosen Motor Park Departure Bay 02
   const resumedCoords = resolveResumedVehicleCoords(
     gameState.distanceTraveledMeters || 0,
     initialParkCoords,
     initialSpawnStop
   );
   const initialLaneOffset = isFreshShiftStart
-    ? (initialStoryMode ? 21.5 : (initialParkCoords ? initialParkCoords.x : -20.4))
+    ? (initialStoryMode ? 31.5 : (initialParkCoords ? initialParkCoords.x : -20.4))
     : resumedCoords.laneOffset;
   const initialHeadingYaw = isFreshShiftStart
     ? (initialStoryMode ? -0.16 : (initialParkCoords ? initialParkCoords.yaw : 0))
@@ -3333,7 +3333,7 @@ export const ThreeDrivingSimulator: React.FC<ThreeDrivingSimulatorProps> = ({
       ? 2.0
       : (parkCoords && isFreshReset ? parkCoords.z : savedDist);
     if (isFreshReset) {
-      simRef.current.laneOffset = storyActive ? 21.5 : (parkCoords ? parkCoords.x : -20.4);
+      simRef.current.laneOffset = storyActive ? 31.5 : (parkCoords ? parkCoords.x : -20.4);
       simRef.current.headingYaw = storyActive ? -0.16 : (parkCoords ? parkCoords.yaw : 0);
       simRef.current.distanceTraveled = storyActive ? 2.0 : (parkCoords ? parkCoords.z : 0);
       prevZForLightsRef.current = simRef.current.distanceTraveled;

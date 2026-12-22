@@ -14311,7 +14311,7 @@ export class ThreeDrivingEngine {
 
   /**
    * 3D NIGERIA POLICE FORCE · KIRIKIRI DIVISION & CORRECTIONAL COMPOUND (+X SIDE, z = -22 .. +34)
-   * Story Mode spawns the Keke Napep cleanly inside this police/prison courtyard at (21.5, 2.0),
+   * Story Mode spawns the Keke Napep cleanly inside this police/prison courtyard at world (31.5, 2.0),
    * facing the open steel gates onto the expressway (NO passengers allowed during Story Mode).
    */
   private buildJailHouse() {
@@ -14349,7 +14349,7 @@ export class ThreeDrivingEngine {
     exitApron.position.set(14.8, 0.02, 21.5);
     jail.add(exitApron);
 
-    // Painted Green Exit Lane Markers guiding player from (21.5, 2.0) out the Station Gate
+    // Painted Green Exit Lane Markers guiding player from world (31.5, 2.0) out the Station Gate
     const exitGuidePoints: [number, number, number][] = [
       [21.5, 7, 0],
       [20.6, 13, -0.25],
