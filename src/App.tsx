@@ -2107,11 +2107,21 @@ export default function App() {
         },
         jerrycans: targetSave.jerrycans || prev.jerrycans || [],
         selectedJerrycanId: null,
-        tutorialSafehouse: {
-          active: true,
-          targetMeters: SAFEHOUSE_TUTORIAL_METERS,
-          completed: false,
-        },
+        tutorialSafehouse: (() => {
+          const pastPark = Boolean(
+            targetSave.tutorialDriveCompleted ||
+              targetSave.mainlandPassengersUnlocked ||
+              (targetSave.mainlandParkTicketExpiryDay ?? 0) > 0 ||
+              !['SIM_UMBRELLA', 'MECHANIC_INTRO', 'GAS_FILL', 'TONY_BANK', 'SAFEHOUSE_DRIVE', 'SAFEHOUSE_REST', 'MAINLAND_PARK'].includes(
+                targetSave.storyQuestStep || 'SIM_UMBRELLA'
+              )
+          );
+          return {
+            active: !pastPark,
+            targetMeters: SAFEHOUSE_TUTORIAL_METERS,
+            completed: pastPark,
+          };
+        })(),
         distanceTraveledMeters: 0,
         targetDistanceMeters: 5800,
         junctions,
@@ -2217,11 +2227,21 @@ export default function App() {
             ],
         jerrycans: loaded.jerrycans || [],
         selectedJerrycanId: null,
-        tutorialSafehouse: {
-          active: Boolean(loaded.storyIntroCompleted && !loaded.tutorialDriveCompleted),
-          targetMeters: SAFEHOUSE_TUTORIAL_METERS,
-          completed: Boolean(loaded.tutorialDriveCompleted),
-        },
+        tutorialSafehouse: (() => {
+          const pastPark = Boolean(
+            loaded.tutorialDriveCompleted ||
+              loaded.mainlandPassengersUnlocked ||
+              (loaded.mainlandParkTicketExpiryDay ?? 0) > 0 ||
+              !['SIM_UMBRELLA', 'MECHANIC_INTRO', 'GAS_FILL', 'TONY_BANK', 'SAFEHOUSE_DRIVE', 'SAFEHOUSE_REST', 'MAINLAND_PARK'].includes(
+                loaded.storyQuestStep || 'SIM_UMBRELLA'
+              )
+          );
+          return {
+            active: Boolean(loaded.storyIntroCompleted && !pastPark),
+            targetMeters: SAFEHOUSE_TUTORIAL_METERS,
+            completed: pastPark,
+          };
+        })(),
         totalShiftsCompleted: loaded.totalShiftsCompleted || 0,
         nepaBillDue: loaded.nepaBillDue ?? 4500,
         rentDue: rentInterestEval.rentDue,
@@ -2273,10 +2293,18 @@ export default function App() {
         setGlobalGraphicsQuality(loaded.graphicsQuality);
       }
 
+      const loadedPastPark = Boolean(
+        loaded.tutorialDriveCompleted ||
+          loaded.mainlandPassengersUnlocked ||
+          (loaded.mainlandParkTicketExpiryDay ?? 0) > 0 ||
+          !['SIM_UMBRELLA', 'MECHANIC_INTRO', 'GAS_FILL', 'TONY_BANK', 'SAFEHOUSE_DRIVE', 'SAFEHOUSE_REST', 'MAINLAND_PARK'].includes(
+            loaded.storyQuestStep || 'SIM_UMBRELLA'
+          )
+      );
       if (!loaded.storyIntroCompleted) {
         setIsHome2DOpen(false);
         setStoryCutsceneMode('INTRO');
-      } else if (!loaded.tutorialDriveCompleted) {
+      } else if (!loadedPastPark) {
         launchTutorialDrive(loaded);
       } else {
         setStoryCutsceneMode(null);
@@ -5566,11 +5594,25 @@ export default function App() {
       updateSave({ storyQuestStep: 'WIRE_BEACH_MEET' });
       addFeedMessage('🏖️ WIRE COLE CALL: Pull up to Oniru Beach — Don Kulio bottle OR learn real money!');
     }
+    if (
+      (saveData.mainlandPassengersUnlocked || (saveData.mainlandParkTicketExpiryDay ?? 0) > 0) &&
+      (!saveData.tutorialDriveCompleted || gameState.tutorialSafehouse?.active)
+    ) {
+      if (!saveData.tutorialDriveCompleted) {
+        updateSave({ tutorialDriveCompleted: true });
+      }
+      if (gameState.tutorialSafehouse?.active) {
+        setGameState((prev) => ({
+          ...prev,
+          tutorialSafehouse: { active: false, targetMeters: SAFEHOUSE_TUTORIAL_METERS, completed: true },
+        }));
+      }
+    }
     if (!saveData.legit1mCelebrated && bankBalanceNaira >= 1_000_000 && (saveData.efccTraceMeter ?? 0) < 20) {
       updateSave({ legit1mCelebrated: true });
       addFeedMessage('🎉 CHINEDU DM: My guy!! You hit ₦1,000,000 clean! Respect from day one — sky is the limit!');
     }
-  }, [saveData.storyQuestStep, saveData.danfoDealAccepted, saveData.ownedVehicles, saveData.wireColeBagDay, saveData.dayNumber, saveData.legit1mCelebrated, saveData.efccTraceMeter, bankBalanceNaira, updateSave, addFeedMessage]);
+  }, [saveData.storyQuestStep, saveData.danfoDealAccepted, saveData.ownedVehicles, saveData.wireColeBagDay, saveData.dayNumber, saveData.legit1mCelebrated, saveData.efccTraceMeter, saveData.mainlandPassengersUnlocked, saveData.mainlandParkTicketExpiryDay, saveData.tutorialDriveCompleted, gameState.tutorialSafehouse?.active, bankBalanceNaira, updateSave, addFeedMessage]);
 
   const prevStoryQuestStepRef = useRef<string | undefined>(saveData.storyQuestStep);
   useEffect(() => {
@@ -22984,10 +23026,16 @@ export default function App() {
                   bankBalanceNaira: nextB,
                   mainlandParkTicketExpiryDay: curDay + 7,
                   mainlandPassengersUnlocked: true,
+                  tutorialDriveCompleted: true,
                   passengerTutorialSeen: false,
                   storyQuestStep: 'GRIND_200K',
                 });
-                setGameState((prev) => ({ ...prev, walletNaira: nextW, bankBalanceNaira: nextB }));
+                setGameState((prev) => ({
+                  ...prev,
+                  walletNaira: nextW,
+                  bankBalanceNaira: nextB,
+                  tutorialSafehouse: { active: false, targetMeters: SAFEHOUSE_TUTORIAL_METERS, completed: true },
+                }));
                 return { ok: true, msg: '🪪 Paid Mainland Park Chairman (₦5,000/wk)! Passengers unlocked — hustle for ₦200k bus down payment (or take a ₦75k starter loan at your Bank).' };
               }
               if (actionId === 'DISMISS_PASSENGER_TUTORIAL') {
@@ -23008,9 +23056,15 @@ export default function App() {
                   walletNaira: nextW,
                   bankBalanceNaira: nextB,
                   islandParkTicketExpiryDay: curDay + 7,
+                  tutorialDriveCompleted: true,
                   storyQuestStep: 'GRIND_300K',
                 });
-                setGameState((prev) => ({ ...prev, walletNaira: nextW, bankBalanceNaira: nextB }));
+                setGameState((prev) => ({
+                  ...prev,
+                  walletNaira: nextW,
+                  bankBalanceNaira: nextB,
+                  tutorialSafehouse: { active: false, targetMeters: SAFEHOUSE_TUTORIAL_METERS, completed: true },
+                }));
                 return { ok: true, msg: '🌴 Paid Island Park Chairman (₦15,000/wk)! A guy called Rasaki wants to talk to you!' };
               }
               if (actionId === 'ACCEPT_RASAKI') {

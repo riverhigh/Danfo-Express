@@ -4266,11 +4266,22 @@ export const ThreeDrivingSimulator: React.FC<ThreeDrivingSimulatorProps> = ({
     soundEngine.playConductorShout();
     soundEngine.playDoorSlap();
 
-    if (isStoryMode) {
-      const storyShout = '📢 "Coming out of Kirikiri! Headed straight to Mushin Compound!"';
+    if (isStoryMode || !mainlandPassengersUnlockedRef.current) {
+      const needsChairman = !mainlandPassengersUnlockedRef.current;
+      const storyShout = needsChairman
+        ? '📢 "Heading to Mainland Park Chairman (₦5,000/wk) to unlock passengers!"'
+        : '📢 "Coming out of Kirikiri! Headed straight to Mushin Compound!"';
       setConductorShoutText(storyShout);
-      setConductorShoutEffect('Story Mode: Reach your Mushin room (380m) to unlock passengers');
-      addFeedMessage('🗣️ STORY DRIVE: Reach your Mushin compound before picking up commuters!');
+      setConductorShoutEffect(
+        needsChairman
+          ? 'Pay Mainland Park Chairman (₦5,000/wk) to unlock passenger pickups'
+          : 'Story Mode: Reach your Mushin room (380m) to unlock passengers'
+      );
+      addFeedMessage(
+        needsChairman
+          ? '🪪 PASSENGERS LOCKED: Pay the Mainland Park Chairman (₦5,000/wk) first!'
+          : '🗣️ STORY DRIVE: Reach your Mushin compound before picking up commuters!'
+      );
       if (conductorShoutTimerRef.current !== null) window.clearTimeout(conductorShoutTimerRef.current);
       conductorShoutTimerRef.current = window.setTimeout(() => {
         setConductorShoutText('');
@@ -4776,14 +4787,12 @@ export const ThreeDrivingSimulator: React.FC<ThreeDrivingSimulatorProps> = ({
       else if (prev === 'CABIN_VIEW') next = 'THIRD_PERSON';
       else if (prev === 'THIRD_PERSON') next = 'TOP_DOWN';
       else if (prev === 'TOP_DOWN') next = 'ORBIT';
-      else if (prev === 'ORBIT') next = 'DRONE';
       else next = 'FIRST_PERSON';
     } else {
       if (prev === 'FIRST_PERSON') next = 'CABIN_VIEW';
       else if (prev === 'CABIN_VIEW') next = 'THIRD_PERSON';
       else if (prev === 'THIRD_PERSON') next = 'TOP_DOWN';
       else if (prev === 'TOP_DOWN') next = 'ORBIT';
-      else if (prev === 'ORBIT') next = 'DRONE';
       else next = 'FIRST_PERSON';
     }
 
@@ -12199,7 +12208,7 @@ export const ThreeDrivingSimulator: React.FC<ThreeDrivingSimulatorProps> = ({
 
                 {/* Single Ultra-Compact Status Chip under GPS (Passengers · AC; Boost/Cam/ODO inside Car Menu) */}
                 <div className="flex items-center gap-1">
-                  {!gameState.tutorialSafehouse?.active && (
+                  {(!gameState.tutorialSafehouse?.active || mainlandPassengersUnlocked) && (
                     <button
                       type="button"
                       onClick={() => setShowPassengersDrawer((v) => !v)}
@@ -12325,7 +12334,7 @@ export const ThreeDrivingSimulator: React.FC<ThreeDrivingSimulatorProps> = ({
             </div>
 
             {/* Expandable Passengers & Conductor Quick Sheet */}
-            {showPassengersDrawer && !gameState.tutorialSafehouse?.active && (
+            {showPassengersDrawer && (!gameState.tutorialSafehouse?.active || mainlandPassengersUnlocked) && (
               <div className="pointer-events-auto bg-stone-950/95 border border-white/15 rounded-2xl p-3 shadow-2xl space-y-2.5 max-w-sm animate-in fade-in slide-in-from-top-2 duration-150">
                 <div className="flex items-center justify-between gap-2">
                   <div className="min-w-0">
@@ -15542,19 +15551,6 @@ export const ThreeDrivingSimulator: React.FC<ThreeDrivingSimulatorProps> = ({
                           <Radio className="w-3 h-3 shrink-0" />
                           <span>{isRadioOn ? 'FM ON' : 'Radio'}</span>
                         </button>
-                        {onOpenLeaderboard && (
-                          <button
-                            type="button"
-                            onClick={() => {
-                              setShowCarActionsMenu(false);
-                              onOpenLeaderboard();
-                            }}
-                            className="px-2 py-1.5 rounded-lg bg-white/5 hover:bg-white/10 text-amber-300 text-[10px] font-bold flex items-center gap-1 cursor-pointer"
-                          >
-                            <Trophy className="w-3 h-3 shrink-0" />
-                            <span>Ranks</span>
-                          </button>
-                        )}
                         <button
                           type="button"
                           onClick={toggleAudioMute}
@@ -16016,19 +16012,6 @@ export const ThreeDrivingSimulator: React.FC<ThreeDrivingSimulatorProps> = ({
                           <Radio className="w-3 h-3 shrink-0" />
                           <span>{isRadioOn ? 'FM ON' : 'Radio'}</span>
                         </button>
-                        {onOpenLeaderboard && (
-                          <button
-                            type="button"
-                            onClick={() => {
-                              setShowCarActionsMenu(false);
-                              onOpenLeaderboard();
-                            }}
-                            className="px-2 py-1.5 rounded-lg bg-white/5 hover:bg-white/10 text-amber-300 text-[10px] font-bold flex items-center gap-1 cursor-pointer"
-                          >
-                            <Trophy className="w-3 h-3 shrink-0" />
-                            <span>Ranks</span>
-                          </button>
-                        )}
                         <button
                           type="button"
                           onClick={toggleAudioMute}
