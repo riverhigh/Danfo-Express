@@ -6,7 +6,7 @@ export type ScreenState = 'MENU' | 'SHIFT_ACTIVE' | 'SHIFT_RESULTS';
 
 export type SaveSlotId = 1 | 2 | 3;
 
-export type DrivingControlMode = 'BUTTONS' | 'STEERING_WHEEL';
+export type DrivingControlMode = 'BUTTONS';
 
 export interface BusCustomization {
   colorHex: string;

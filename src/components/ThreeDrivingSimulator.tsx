@@ -61,7 +61,6 @@ import {
   OfficeNpcEmployeeRecord,
   CbcCompanyRecord,
   ImportedResaleVehicleUnit,
-  DrivingControlMode,
   InventoryItem,
   PhoneHardwareHealth,
   PhoneHardwareIssues,
@@ -84,13 +83,6 @@ import {
   FreightVoyageOrder,
   ActiveOutDriveJob,
 } from '../types/game';
-import {
-  DRIVING_CONTROL_EVENT,
-  DRIVING_CONTROL_MENU_OPTIONS,
-  getStoredDrivingControlMode,
-  isValidDrivingControlMode,
-  setStoredDrivingControlMode,
-} from '../game/drivingControls';
 import {
   BAG_MAX_ITEMS,
   VEHICLE_STORAGE_MAX_ITEMS,
@@ -416,8 +408,6 @@ interface ThreeDrivingSimulatorProps {
   isOverlayOpen?: boolean;
   busColorHex?: string;
   busStripeColorHex?: string;
-  drivingControlMode?: string;
-  onChangeDrivingControlMode?: (mode: any) => void;
   onOpenInventory: () => void;
   onOpenWallet?: () => void;
   walletCardCount?: number;
@@ -866,8 +856,6 @@ export const ThreeDrivingSimulator: React.FC<ThreeDrivingSimulatorProps> = ({
   isOverlayOpen = false,
   busColorHex = '#facc15',
   busStripeColorHex = '#111317',
-  drivingControlMode,
-  onChangeDrivingControlMode,
   onOpenInventory,
   onOpenWallet,
   walletCardCount = 0,
@@ -1676,50 +1664,6 @@ export const ThreeDrivingSimulator: React.FC<ThreeDrivingSimulatorProps> = ({
   const [floatingViralFx, setFloatingViralFx] = useState<{ id: number; text: string; isCash?: boolean } | null>(null);
   const [showCarActionsMenu, setShowCarActionsMenu] = useState<boolean>(false);
   const [showRearMirrorToggle, setShowRearMirrorToggle] = useState<boolean>(false);
-  const [activeDrivingMode, setActiveDrivingMode] = useState<DrivingControlMode>(() =>
-    isValidDrivingControlMode(drivingControlMode) ? drivingControlMode : getStoredDrivingControlMode()
-  );
-  useEffect(() => {
-    if (isValidDrivingControlMode(drivingControlMode)) {
-      setActiveDrivingMode(drivingControlMode);
-    }
-  }, [drivingControlMode]);
-  useEffect(() => {
-    const onModeEvent = (ev: Event) => {
-      const detail = (ev as CustomEvent<DrivingControlMode>).detail;
-      if (isValidDrivingControlMode(detail)) {
-        setActiveDrivingMode(detail);
-      }
-    };
-    window.addEventListener(DRIVING_CONTROL_EVENT, onModeEvent);
-    return () => window.removeEventListener(DRIVING_CONTROL_EVENT, onModeEvent);
-  }, []);
-  const handleSelectDrivingMode = useCallback(
-    (nextMode: DrivingControlMode) => {
-      const safe = setStoredDrivingControlMode(nextMode);
-      setActiveDrivingMode(safe);
-      onChangeDrivingControlMode?.(safe);
-    },
-    [onChangeDrivingControlMode]
-  );
-  const wheelVisualElRef = useRef<HTMLDivElement | null>(null);
-  const wheelSteerRef = useRef<{
-    active: boolean;
-    pointerId: number | null;
-    centerX: number;
-    centerY: number;
-    lastAngleDeg: number;
-    lastClientX: number;
-    angleDeg: number;
-  }>({
-    active: false,
-    pointerId: null,
-    centerX: 0,
-    centerY: 0,
-    lastAngleDeg: 0,
-    lastClientX: 0,
-    angleDeg: 0,
-  });
   const [bootCargoPrompt, setBootCargoPrompt] = useState<{
     stopUid: string;
     stopName: string;
@@ -3208,12 +3152,6 @@ export const ThreeDrivingSimulator: React.FC<ThreeDrivingSimulatorProps> = ({
       inputsRef.current.brake = false;
       inputsRef.current.steerLeft = false;
       inputsRef.current.steerRight = false;
-      wheelSteerRef.current.active = false;
-      wheelSteerRef.current.pointerId = null;
-      wheelSteerRef.current.angleDeg = 0;
-      if (wheelVisualElRef.current) {
-        wheelVisualElRef.current.style.transform = 'rotate(0deg)';
-      }
       setSteerBtnActive(null);
       setIsGasPressed(false);
       setIsBrakePressed(false);
@@ -4922,12 +4860,6 @@ export const ThreeDrivingSimulator: React.FC<ThreeDrivingSimulatorProps> = ({
     setShowCarActionsMenu(false);
     walkSprintRef.current = false;
     setIsWalkSprinting(false);
-    wheelSteerRef.current.active = false;
-    wheelSteerRef.current.pointerId = null;
-    wheelSteerRef.current.angleDeg = 0;
-    if (wheelVisualElRef.current) {
-      wheelVisualElRef.current.style.transform = 'rotate(0deg)';
-    }
     if (!nextStep) {
       setIsBoutiqueOpen(false);
       setPreviewOutfitId(null);
@@ -7233,22 +7165,13 @@ export const ThreeDrivingSimulator: React.FC<ThreeDrivingSimulatorProps> = ({
       const steerRate = sim.speed > 140 ? 125 : sim.speed > 95 ? 165 : sim.speed > 55 ? 215 : sim.speed > 25 ? 280 : 340;
       const centerDamp = sim.speed > 110 ? 22.0 : 16.5;
       if (!isCoopAiDriverActive) {
-        if (wheelSteerRef.current.active) {
-          sim.steeringAngle = THREE.MathUtils.clamp((wheelSteerRef.current.angleDeg / 135) * 100, -100, 100);
-        } else if (inp.steerLeft) {
+        if (inp.steerLeft) {
           sim.steeringAngle = Math.max(-100, sim.steeringAngle - steerRate * dt);
         } else if (inp.steerRight) {
           sim.steeringAngle = Math.min(100, sim.steeringAngle + steerRate * dt);
         } else {
           sim.steeringAngle = THREE.MathUtils.damp(sim.steeringAngle, 0, centerDamp, dt);
           if (Math.abs(sim.steeringAngle) < 0.25) sim.steeringAngle = 0;
-        }
-      }
-      if (!wheelSteerRef.current.active) {
-        const nextVisualDeg = (sim.steeringAngle / 100) * 135;
-        wheelSteerRef.current.angleDeg = nextVisualDeg;
-        if (wheelVisualElRef.current) {
-          wheelVisualElRef.current.style.transform = `rotate(${nextVisualDeg.toFixed(1)}deg)`;
         }
       }
       const rawSteer = sim.steeringAngle / 100;
@@ -11702,34 +11625,6 @@ export const ThreeDrivingSimulator: React.FC<ThreeDrivingSimulatorProps> = ({
                 </div>
                 <div className="flex items-center justify-between gap-1.5 pt-1 border-t border-white/10">
                   <span className="text-[10px] font-mono font-bold text-stone-400 uppercase tracking-wider shrink-0">
-                    Steering Mode
-                  </span>
-                  <div className="flex items-center gap-1">
-                    {DRIVING_CONTROL_MENU_OPTIONS.map((opt) => {
-                      const active = activeDrivingMode === opt.id;
-                      return (
-                        <button
-                          key={opt.id}
-                          type="button"
-                          onClick={() => {
-                            handleSelectDrivingMode(opt.id);
-                            soundEngine.playCoin();
-                          }}
-                          className={`px-2 py-1 rounded-lg text-[10px] font-mono font-black border transition-colors cursor-pointer ${
-                            active
-                              ? 'bg-emerald-400 text-stone-950 border-emerald-300 shadow'
-                              : 'bg-stone-900 text-stone-300 border-stone-700 hover:border-stone-500'
-                          }`}
-                          title={opt.description}
-                        >
-                          {opt.shortLabel}
-                        </button>
-                      );
-                    })}
-                  </div>
-                </div>
-                <div className="flex items-center justify-between gap-1.5 pt-1 border-t border-white/10">
-                  <span className="text-[10px] font-mono font-bold text-stone-400 uppercase tracking-wider shrink-0">
                     Afrobeat FM & Audio
                   </span>
                   <div className="flex items-center gap-1">
@@ -15601,18 +15496,6 @@ export const ThreeDrivingSimulator: React.FC<ThreeDrivingSimulatorProps> = ({
                         </button>
                         <button
                           type="button"
-                          onClick={() =>
-                            handleSelectDrivingMode(
-                              activeDrivingMode === 'STEERING_WHEEL' ? 'BUTTONS' : 'STEERING_WHEEL'
-                            )
-                          }
-                          className="px-2 py-1.5 rounded-lg bg-white/5 hover:bg-white/10 text-cyan-200 text-[10px] font-bold flex items-center gap-1 cursor-pointer"
-                        >
-                          <Car className="w-3 h-3 shrink-0" />
-                          <span>{activeDrivingMode === 'STEERING_WHEEL' ? 'Wheel' : 'Buttons'}</span>
-                        </button>
-                        <button
-                          type="button"
                           onClick={handleToggleRadio}
                           className={`px-2 py-1.5 rounded-lg text-[10px] font-bold flex items-center gap-1 cursor-pointer ${
                             isRadioOn
@@ -16361,90 +16244,6 @@ export const ThreeDrivingSimulator: React.FC<ThreeDrivingSimulatorProps> = ({
                 </button>
               </div>
 
-              {activeDrivingMode === 'STEERING_WHEEL' && (
-                <div
-                  onPointerDown={(e) => {
-                    e.stopPropagation();
-                    try { (e.currentTarget as HTMLElement).setPointerCapture(e.pointerId); } catch {}
-                    const rect = e.currentTarget.getBoundingClientRect();
-                    const cx = rect.left + rect.width / 2;
-                    const cy = rect.top + rect.height / 2;
-                    const startAngle = (Math.atan2(e.clientY - cy, e.clientX - cx) * 180) / Math.PI;
-                    wheelSteerRef.current = {
-                      active: true,
-                      pointerId: e.pointerId,
-                      centerX: cx,
-                      centerY: cy,
-                      lastAngleDeg: startAngle,
-                      lastClientX: e.clientX,
-                      angleDeg: wheelSteerRef.current.angleDeg || 0,
-                    };
-                    inputsRef.current.steerLeft = false;
-                    inputsRef.current.steerRight = false;
-                    setSteerBtnActive(null);
-                  }}
-                  onPointerMove={(e) => {
-                    if (!wheelSteerRef.current.active || wheelSteerRef.current.pointerId !== e.pointerId) return;
-                    e.stopPropagation();
-                    const dx = e.clientX - wheelSteerRef.current.centerX;
-                    const dy = e.clientY - wheelSteerRef.current.centerY;
-                    const radius = Math.hypot(dx, dy);
-                    const curAngle = (Math.atan2(dy, dx) * 180) / Math.PI;
-                    let deltaDeg = 0;
-                    if (radius >= 14) {
-                      deltaDeg = ((curAngle - wheelSteerRef.current.lastAngleDeg + 540) % 360) - 180;
-                    } else {
-                      deltaDeg = (e.clientX - wheelSteerRef.current.lastClientX) * 1.45;
-                    }
-                    wheelSteerRef.current.lastAngleDeg = curAngle;
-                    wheelSteerRef.current.lastClientX = e.clientX;
-                    const nextDeg = THREE.MathUtils.clamp(wheelSteerRef.current.angleDeg + deltaDeg, -135, 135);
-                    wheelSteerRef.current.angleDeg = nextDeg;
-                    simRef.current.steeringAngle = (nextDeg / 135) * 100;
-                    if (wheelVisualElRef.current) {
-                      wheelVisualElRef.current.style.transform = `rotate(${nextDeg.toFixed(1)}deg)`;
-                    }
-                  }}
-                  onPointerUp={(e) => {
-                    if (wheelSteerRef.current.pointerId !== e.pointerId) return;
-                    e.stopPropagation();
-                    try { (e.currentTarget as HTMLElement).releasePointerCapture(e.pointerId); } catch {}
-                    wheelSteerRef.current.active = false;
-                    wheelSteerRef.current.pointerId = null;
-                  }}
-                  onPointerCancel={(e) => {
-                    if (wheelSteerRef.current.pointerId !== e.pointerId) return;
-                    wheelSteerRef.current.active = false;
-                    wheelSteerRef.current.pointerId = null;
-                  }}
-                  className="relative w-[124px] h-[124px] sm:w-[144px] sm:h-[144px] rounded-full bg-stone-950/70 border border-white/15 shadow-2xl flex items-center justify-center select-none touch-none cursor-grab active:cursor-grabbing"
-                  title="Drag Steering Wheel Left / Right"
-                >
-                  <div
-                    ref={wheelVisualElRef}
-                    className="w-[112px] h-[112px] sm:w-[130px] sm:h-[130px] pointer-events-none will-change-transform"
-                  >
-                    <svg viewBox="0 0 120 120" className="w-full h-full drop-shadow-[0_6px_14px_rgba(0,0,0,0.85)]">
-                      {/* Outer Leather/Rubber Rim */}
-                      <circle cx="60" cy="60" r="49" fill="none" stroke="#1c1917" strokeWidth="14" />
-                      <circle cx="60" cy="60" r="49" fill="none" stroke="#44403c" strokeWidth="1.5" strokeOpacity="0.6" />
-                      <circle cx="60" cy="60" r="42" fill="none" stroke="#0c0a09" strokeWidth="1.5" strokeOpacity="0.85" />
-                      {/* Top-Center Lagos Amber Alignment Stripe */}
-                      <path d="M 54 11 A 49 49 0 0 1 66 11" fill="none" stroke="#facc15" strokeWidth="14" strokeLinecap="butt" />
-                      {/* 3 Metallic Spokes */}
-                      <rect x="13" y="55" width="32" height="10" rx="4" fill="#292524" stroke="#57534e" strokeWidth="1" />
-                      <rect x="75" y="55" width="32" height="10" rx="4" fill="#292524" stroke="#57534e" strokeWidth="1" />
-                      <rect x="55" y="72" width="10" height="35" rx="4" fill="#292524" stroke="#57534e" strokeWidth="1" />
-                      {/* Center Hub Cap */}
-                      <circle cx="60" cy="60" r="19" fill="#1c1917" stroke="#facc15" strokeWidth="2.5" />
-                      <circle cx="60" cy="60" r="11" fill="#0c0a09" />
-                      <circle cx="60" cy="60" r="4.5" fill="#facc15" />
-                    </svg>
-                  </div>
-                </div>
-              )}
-
-              {activeDrivingMode !== 'STEERING_WHEEL' && (
                 <div className="relative w-[168px] min-[400px]:w-[188px] sm:w-[216px] h-[72px] sm:h-[82px] rounded-xl bg-stone-950/65 backdrop-blur-xs border border-white/15 shadow-xl flex items-center justify-between gap-2.5 p-1.5 select-none touch-none">
                   {/* Steer Left Button */}
                   <button
@@ -16506,7 +16305,6 @@ export const ThreeDrivingSimulator: React.FC<ThreeDrivingSimulatorProps> = ({
                     <ChevronRight className="w-8 h-8 stroke-[2.75]" />
                   </button>
                 </div>
-              )}
             </div>
           ) : (
             /* ── ON-FOOT WALK MODE JOYSTICK, SPRINT TOGGLE & HUD TOGGLE (BOTTOM-LEFT) ── */

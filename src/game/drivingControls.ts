@@ -12,12 +12,6 @@ export interface DrivingControlMenuOption {
 
 export const DRIVING_CONTROL_MENU_OPTIONS: DrivingControlMenuOption[] = [
   {
-    id: 'STEERING_WHEEL',
-    label: 'Steering Wheel',
-    shortLabel: 'Wheel',
-    description: 'Tight rotary touch wheel with direct lock-to-lock steering & auto-center',
-  },
-  {
     id: 'BUTTONS',
     label: 'Left / Right Buttons',
     shortLabel: 'Buttons',
@@ -26,34 +20,25 @@ export const DRIVING_CONTROL_MENU_OPTIONS: DrivingControlMenuOption[] = [
 ];
 
 export function isValidDrivingControlMode(value: unknown): value is DrivingControlMode {
-  return value === 'BUTTONS' || value === 'STEERING_WHEEL';
+  return value === 'BUTTONS';
 }
 
 export function getStoredDrivingControlMode(): DrivingControlMode {
-  try {
-    const raw = localStorage.getItem(DRIVING_CONTROL_STORAGE_KEY);
-    if (isValidDrivingControlMode(raw)) {
-      return raw;
-    }
-  } catch {
-    // ignore storage errors
-  }
-  return 'STEERING_WHEEL';
+  return 'BUTTONS';
 }
 
-export function setStoredDrivingControlMode(mode: DrivingControlMode): DrivingControlMode {
-  const safe: DrivingControlMode = isValidDrivingControlMode(mode) ? mode : 'STEERING_WHEEL';
+export function setStoredDrivingControlMode(_mode: DrivingControlMode): DrivingControlMode {
   try {
-    localStorage.setItem(DRIVING_CONTROL_STORAGE_KEY, safe);
+    localStorage.setItem(DRIVING_CONTROL_STORAGE_KEY, 'BUTTONS');
   } catch {
     // ignore storage errors
   }
   try {
     if (typeof window !== 'undefined') {
-      window.dispatchEvent(new CustomEvent(DRIVING_CONTROL_EVENT, { detail: safe }));
+      window.dispatchEvent(new CustomEvent(DRIVING_CONTROL_EVENT, { detail: 'BUTTONS' }));
     }
   } catch {
     // ignore event errors
   }
-  return safe;
+  return 'BUTTONS';
 }
