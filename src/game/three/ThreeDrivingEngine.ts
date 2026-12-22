@@ -1619,7 +1619,7 @@ export class ThreeDrivingEngine {
             this.isRealAndroid
               ? Math.min(0.8, qCfgInit.maxPixelRatio)
               : this.isAndroid
-                ? Math.min(1.1, qCfgInit.maxPixelRatio)
+                ? Math.min(1.0, qCfgInit.maxPixelRatio)
                 : Math.min(1.25, qCfgInit.maxPixelRatio)
           )
     );
@@ -1627,7 +1627,7 @@ export class ThreeDrivingEngine {
     this.renderer.clear();
     this.renderer.toneMapping = this.isRealAndroid ? THREE.NoToneMapping : THREE.ACESFilmicToneMapping;
     this.renderer.toneMappingExposure = 1.16;
-    this.renderer.shadowMap.enabled = Boolean(this.graphicsQuality === 'ULTRA_60FPS' && qCfgInit.shadowsEnabled && !this.isSoftwareGl && !this.isRealAndroid);
+    this.renderer.shadowMap.enabled = Boolean(this.graphicsQuality === 'ULTRA_60FPS' && qCfgInit.shadowsEnabled && !this.isSoftwareGl && !this.isAndroid);
     this.renderer.shadowMap.type = this.isAndroid ? THREE.BasicShadowMap : THREE.PCFSoftShadowMap;
     this.renderer.domElement.addEventListener('webglcontextlost', this.onWebglContextLost);
     this.renderer.domElement.addEventListener('webglcontextrestored', this.onWebglContextRestored);
@@ -2252,7 +2252,7 @@ export class ThreeDrivingEngine {
       return 0.028;
     }
     // 5b. MMIA Airport Express Spur, Parking Lots & Terminal Forecourt (-X side, z = 1525..1724)
-    if (x <= -13.5 && x >= -146.5 && z >= 1525 && z <= 1724) {
+    if (x <= -24.0 && x >= -146.5 && z >= 1525 && z <= 1724) {
       return 0.028;
     }
     // 5b2. Parallel Market Shortcut Corridors (Oshodi Market & Yaba Backstreet)
@@ -3664,14 +3664,14 @@ export class ThreeDrivingEngine {
           collisionMsg = '🔒 IKOYI LOCKED: Meet Alhaji Bangote at Bangote Refinery (11,260m) for Bourdillon Estate clearance!';
         }
       } else {
-        // 2.6 MMIA Airport Spur, Parking Lots & Departures Terminal Forecourt Containment (z = 1550..1722, x < -13.2)
+        // 2.6 MMIA Airport Spur, Parking Lots & Departures Terminal Forecourt Containment (z = 1550..1722, x < -24.0)
       const inAirportZone =
-        (targetX < -13.2 && targetZ >= 1550 && targetZ <= 1722) ||
-        (this.lastBusPosX < -13.2 && this.lastBusPosZ >= 1550 && this.lastBusPosZ <= 1722);
+        (targetX < -24.0 && targetZ >= 1550 && targetZ <= 1722) ||
+        (this.lastBusPosX < -24.0 && this.lastBusPosZ >= 1550 && this.lastBusPosZ <= 1722);
 
       if (inAirportZone) {
         if (newX > -46) {
-          // Airport Access Road Throat connecting expressway (-13.5) to Terminal Loop (-46)
+          // Airport Access Road Throat connecting expressway (-24.0) to Terminal Loop (-46)
           if (newZ < 1580) {
             newZ = 1580;
             collided = true;
@@ -3681,12 +3681,12 @@ export class ThreeDrivingEngine {
             collided = true;
             collisionMsg = '🛫 Airport Access Road curb! Stay on the MMIA Airport Loop!';
           }
-          // Center landscaped palm median (x = -44..-24, z = 1628..1650)
-          if (newX < -24 && newX > -44 && newZ > 1628 && newZ < 1650) {
+          // Center landscaped palm median shifted back clear of expressway (x = -45..-33, z = 1628..1650)
+          if (newX < -33 && newX > -45 && newZ > 1628 && newZ < 1650) {
             if (Math.abs(this.lastBusPosZ - 1639) >= 7.5) {
               newZ = this.lastBusPosZ >= 1639 ? 1650 : 1628;
             } else {
-              newX = this.lastBusPosX >= -34 ? -24 : -44;
+              newX = this.lastBusPosX >= -39 ? -33 : -45;
             }
             collided = true;
             collisionMsg = '🌴 Airport Boulevard median curb!';
@@ -5250,9 +5250,9 @@ export class ThreeDrivingEngine {
     if (!this.busRoot) return null;
     const x = this.busRoot.position.x;
     const z = this.busRoot.position.z;
-    if (Math.abs(x) <= 14.2) return null;
+    if (Math.abs(x) <= 24.0) return null;
 
-    if (x < -14.2 && z >= 1565 && z <= 1705) {
+    if (x < -24.0 && z >= 1565 && z <= 1705) {
       return {
         active: true,
         id: 'airport-spur',
@@ -14959,6 +14959,19 @@ export class ThreeDrivingEngine {
     this.addStaticSceneObject(market, startZ - 140, endZ + 140);
   }
 
+  private marketStallMatCache = new Map<string, THREE.MeshStandardMaterial>();
+
+  private getMarketStallMat(
+    key: string,
+    factory: () => THREE.MeshStandardMaterial
+  ): THREE.MeshStandardMaterial {
+    const existing = this.marketStallMatCache.get(key);
+    if (existing) return existing;
+    const mat = factory();
+    this.marketStallMatCache.set(key, mat);
+    return mat;
+  }
+
   private createMarketStallUnit(
     parent: THREE.Group,
     x: number,
@@ -14978,8 +14991,8 @@ export class ThreeDrivingEngine {
     stall.position.set(x, this.getWalkSurfaceHeightAt(x, z), z);
     stall.rotation.y = rotY;
 
-    // 1. Wooden Display Table
-    const woodMat = new THREE.MeshStandardMaterial({ color: 0x78350f, roughness: 0.85 });
+    // 1. Wooden Display Table (shared materials to reduce mobile GPU shader/memory pressure)
+    const woodMat = this.getMarketStallMat('wood', () => new THREE.MeshStandardMaterial({ color: 0x78350f, roughness: 0.85 }));
     const tableTop = new THREE.Mesh(new THREE.BoxGeometry(1.6, 0.1, 2.8), woodMat);
     tableTop.position.set(0, 0.85, 0);
     const tableLegs = new THREE.Mesh(new THREE.BoxGeometry(1.4, 0.8, 2.6), woodMat);
@@ -14989,61 +15002,55 @@ export class ThreeDrivingEngine {
     // 2. Large Vibrant Canvas Parasol Market Umbrella (2.6m diameter)
     const umbrellaPole = new THREE.Mesh(
       new THREE.CylinderGeometry(0.04, 0.04, 2.9),
-      new THREE.MeshStandardMaterial({ color: 0x52525b, metalness: 0.6 })
+      this.getMarketStallMat('pole', () => new THREE.MeshStandardMaterial({ color: 0x52525b, metalness: 0.6 }))
     );
     umbrellaPole.position.set(-0.2, 1.45, 0);
     const umbrellaCanopy = new THREE.Mesh(
       new THREE.ConeGeometry(1.5, 0.6, 12),
-      new THREE.MeshStandardMaterial({ color: umbrellaColor, roughness: 0.4, side: THREE.DoubleSide })
+      this.getMarketStallMat(`umb:${umbrellaColor}`, () => new THREE.MeshStandardMaterial({ color: umbrellaColor, roughness: 0.4, side: THREE.DoubleSide }))
     );
     umbrellaCanopy.position.set(-0.2, 2.9, 0);
     stall.add(umbrellaPole, umbrellaCanopy);
 
     // 3. Merchandised Goods on Table
     if (template.goodsType === 'PEPPERS') {
+      const basinMat = this.getMarketStallMat('basin', () => new THREE.MeshStandardMaterial({ color: 0x94a3b8, metalness: 0.5 }));
       [-0.8, 0, 0.8].forEach((pz, idx) => {
-        const basin = new THREE.Mesh(
-          new THREE.CylinderGeometry(0.38, 0.3, 0.16, 10),
-          new THREE.MeshStandardMaterial({ color: 0x94a3b8, metalness: 0.5 })
-        );
+        const basin = new THREE.Mesh(new THREE.CylinderGeometry(0.38, 0.3, 0.16, 10), basinMat);
         basin.position.set(0.1, 0.95, pz);
+        const pepperColor = idx === 1 ? 0xdc2626 : idx === 0 ? 0xef4444 : 0xb91c1c;
         const producePile = new THREE.Mesh(
           new THREE.ConeGeometry(0.34, 0.32, 8),
-          new THREE.MeshStandardMaterial({ color: idx === 1 ? 0xdc2626 : (idx === 0 ? 0xef4444 : 0xb91c1c), roughness: 0.3 })
+          this.getMarketStallMat(`pep:${pepperColor}`, () => new THREE.MeshStandardMaterial({ color: pepperColor, roughness: 0.3 }))
         );
         producePile.position.set(0.1, 1.15, pz);
         stall.add(basin, producePile);
       });
     } else if (template.goodsType === 'PLANTAIN') {
+      const plantainMat = this.getMarketStallMat('plantain', () => new THREE.MeshStandardMaterial({ color: 0xfacc15, roughness: 0.5 }));
+      const yamMat = this.getMarketStallMat('yam', () => new THREE.MeshStandardMaterial({ color: 0x78350f, roughness: 0.9 }));
       for (let pz = -0.9; pz <= 0.9; pz += 0.45) {
-        const plantain = new THREE.Mesh(
-          new THREE.CylinderGeometry(0.12, 0.14, 0.65, 8),
-          new THREE.MeshStandardMaterial({ color: 0xfacc15, roughness: 0.5 })
-        );
+        const plantain = new THREE.Mesh(new THREE.CylinderGeometry(0.12, 0.14, 0.65, 8), plantainMat);
         plantain.rotation.z = Math.PI / 2;
         plantain.position.set(0.1, 0.96, pz);
-        const yam = new THREE.Mesh(
-          new THREE.CylinderGeometry(0.1, 0.1, 0.7, 8),
-          new THREE.MeshStandardMaterial({ color: 0x78350f, roughness: 0.9 })
-        );
+        const yam = new THREE.Mesh(new THREE.CylinderGeometry(0.1, 0.1, 0.7, 8), yamMat);
         yam.position.set(-0.3, 0.96, pz);
         stall.add(plantain, yam);
       }
     } else if (template.goodsType === 'ELECTRONICS') {
+      const wooferMat = this.getMarketStallMat('woofer', () => new THREE.MeshStandardMaterial({ color: 0x09090b, roughness: 0.3 }));
       [-0.7, 0.1, 0.7].forEach((ez) => {
-        const woofer = new THREE.Mesh(
-          new THREE.BoxGeometry(0.45, 0.55, 0.45),
-          new THREE.MeshStandardMaterial({ color: 0x09090b, roughness: 0.3 })
-        );
+        const woofer = new THREE.Mesh(new THREE.BoxGeometry(0.45, 0.55, 0.45), wooferMat);
         woofer.position.set(0.1, 1.18, ez);
         stall.add(woofer);
       });
     } else if (template.goodsType === 'ANKARA') {
       const ankaraColors = [0xf59e0b, 0x10b981, 0x3b82f6, 0xec4899];
       [-0.8, -0.3, 0.3, 0.8].forEach((az, idx) => {
+        const c = ankaraColors[idx % ankaraColors.length];
         const roll = new THREE.Mesh(
           new THREE.CylinderGeometry(0.14, 0.14, 0.65, 8),
-          new THREE.MeshStandardMaterial({ color: ankaraColors[idx % ankaraColors.length], roughness: 0.6 })
+          this.getMarketStallMat(`ank:${c}`, () => new THREE.MeshStandardMaterial({ color: c, roughness: 0.6 }))
         );
         roll.position.set(0.1, 0.98, az);
         stall.add(roll);
@@ -15051,19 +15058,19 @@ export class ThreeDrivingEngine {
     } else if (template.goodsType === 'PROVISIONS') {
       const cooler = new THREE.Mesh(
         new THREE.BoxGeometry(0.65, 0.48, 0.8),
-        new THREE.MeshStandardMaterial({ color: 0x2563eb, roughness: 0.4 })
+        this.getMarketStallMat('cooler', () => new THREE.MeshStandardMaterial({ color: 0x2563eb, roughness: 0.4 }))
       );
       cooler.position.set(0.1, 1.15, -0.6);
       const carton = new THREE.Mesh(
         new THREE.BoxGeometry(0.5, 0.4, 0.7),
-        new THREE.MeshStandardMaterial({ color: 0xd97706, roughness: 0.8 })
+        this.getMarketStallMat('carton', () => new THREE.MeshStandardMaterial({ color: 0xd97706, roughness: 0.8 }))
       );
       carton.position.set(0.1, 1.12, 0.6);
       stall.add(cooler, carton);
     } else {
       const box = new THREE.Mesh(
         new THREE.BoxGeometry(0.8, 0.45, 2.2),
-        new THREE.MeshStandardMaterial({ color: template.color, roughness: 0.6 })
+        this.getMarketStallMat(`box:${template.color}`, () => new THREE.MeshStandardMaterial({ color: template.color, roughness: 0.6 }))
       );
       box.position.set(0.1, 1.12, 0);
       stall.add(box);
@@ -15081,10 +15088,13 @@ export class ThreeDrivingEngine {
     stall.add(vendor);
 
     // 5. Overhead Floating Stall Signboard
-    const signTex = createSignboardTexture(template.name, template.specialty, '#b45309');
+    const signKey = `sign:${template.name}|${template.specialty}`;
     const signboard = new THREE.Mesh(
       new THREE.BoxGeometry(0.1, 0.65, 2.6),
-      new THREE.MeshStandardMaterial({ map: signTex, roughness: 0.4 })
+      this.getMarketStallMat(signKey, () => {
+        const signTex = createSignboardTexture(template.name, template.specialty, '#b45309');
+        return new THREE.MeshStandardMaterial({ map: signTex, roughness: 0.4 });
+      })
     );
     signboard.position.set(0.85, 2.1, 0);
     stall.add(signboard);
@@ -15646,19 +15656,19 @@ export class ThreeDrivingEngine {
       airportGroup.add(col);
     });
 
-    // Green Turn-In Guide Strips connecting Expressway (-13.5) seamlessly onto the Airport Access Throat
+    // Green Turn-In Guide Strips strictly outside widened Expressway edge (-24.0) onto the Airport Access Throat
     for (let az = 1592; az <= 1688; az += 16) {
       if (az >= 1628 && az <= 1650) continue;
-      const guideStrip = new THREE.Mesh(new THREE.PlaneGeometry(5.5, 0.75), greenGuideMat);
+      const guideStrip = new THREE.Mesh(new THREE.PlaneGeometry(3.6, 0.75), greenGuideMat);
       guideStrip.rotation.x = -Math.PI / 2;
-      guideStrip.position.set(-16.0, 0.042, az);
+      guideStrip.position.set(-26.2, 0.042, az);
       airportGroup.add(guideStrip);
     }
 
-    // 2. Drivable Airport Ground Deck (Throat + Forecourt + Parking Lots: x = -142.5..-13.5, z = 1525..1722)
-    const airportThroatRoad = new THREE.Mesh(new THREE.PlaneGeometry(34, 122), roadMat);
+    // 2. Drivable Airport Ground Deck (Throat + Forecourt + Parking Lots: x = -142.5..-24.0, z = 1525..1722)
+    const airportThroatRoad = new THREE.Mesh(new THREE.PlaneGeometry(23, 122), roadMat);
     airportThroatRoad.rotation.x = -Math.PI / 2;
-    airportThroatRoad.position.set(-30, 0.026, 1639);
+    airportThroatRoad.position.set(-35.5, 0.026, 1639);
     airportGroup.add(airportThroatRoad);
 
     const forecourtAsphalt = new THREE.Mesh(new THREE.PlaneGeometry(98, 174), darkAsphaltMat);
@@ -15666,24 +15676,24 @@ export class ThreeDrivingEngine {
     forecourtAsphalt.position.set(-95, 0.027, 1635);
     airportGroup.add(forecourtAsphalt);
 
-    // Outer landscaped grass aprons flanking the throat
-    const southGrass = new THREE.Mesh(new THREE.PlaneGeometry(36, 56), grassMat);
+    // Outer landscaped grass aprons flanking the throat (starting strictly outside -24.0 expressway edge)
+    const southGrass = new THREE.Mesh(new THREE.PlaneGeometry(26, 56), grassMat);
     southGrass.rotation.x = -Math.PI / 2;
-    southGrass.position.set(-32, 0.018, 1552);
-    const northGrass = new THREE.Mesh(new THREE.PlaneGeometry(36, 36), grassMat);
+    southGrass.position.set(-37, 0.018, 1552);
+    const northGrass = new THREE.Mesh(new THREE.PlaneGeometry(26, 36), grassMat);
     northGrass.rotation.x = -Math.PI / 2;
-    northGrass.position.set(-32, 0.018, 1718);
+    northGrass.position.set(-37, 0.018, 1718);
     airportGroup.add(southGrass, northGrass);
 
-    // Throat center landscaped palm median (x = -44..-24, z = 1629..1649) matching collision bounds
-    const median = new THREE.Mesh(new THREE.BoxGeometry(20, 0.28, 18), curbMat);
-    median.position.set(-34, 0.14, 1639);
+    // Throat center landscaped palm median (x = -45..-33, z = 1629..1649) shifted back clear of expressway
+    const median = new THREE.Mesh(new THREE.BoxGeometry(12, 0.28, 18), curbMat);
+    median.position.set(-39, 0.14, 1639);
     airportGroup.add(median);
 
-    // North & South Access Road Curbs + Airport Entrance Gate Arch (at x = -22, well above tall buses)
+    // North & South Access Road Curbs + Airport Entrance Gate Arch (at x = -33, 9m clear of the -24 expressway edge!)
     [1579.2, 1698.8].forEach((cz) => {
-      const spurCurb = new THREE.Mesh(new THREE.BoxGeometry(34, 0.34, 1.4), curbMat);
-      spurCurb.position.set(-30, 0.17, cz);
+      const spurCurb = new THREE.Mesh(new THREE.BoxGeometry(22.5, 0.34, 1.4), curbMat);
+      spurCurb.position.set(-35.75, 0.17, cz);
       airportGroup.add(spurCurb);
     });
     const gateArchTex = createAirportGantrySignTexture(
@@ -15694,16 +15704,16 @@ export class ThreeDrivingEngine {
       new THREE.BoxGeometry(0.45, 2.4, 24),
       new THREE.MeshStandardMaterial({ map: gateArchTex, roughness: 0.25 })
     );
-    gateSign.position.set(-22, 9.2, 1639);
+    gateSign.position.set(-33, 9.2, 1639);
     airportGroup.add(gateSign);
     [1582, 1639, 1696].forEach((gz) => {
       const gp = new THREE.Mesh(new THREE.CylinderGeometry(0.26, 0.3, 9.4, 10), steelMat);
-      gp.position.set(-22, 4.7, gz);
+      gp.position.set(-33, 4.7, gz);
       airportGroup.add(gp);
     });
     [1590, 1688].forEach((bz) => {
       const gDot = new THREE.Mesh(new THREE.SphereGeometry(0.48, 10, 10), greenGuideMat);
-      gDot.position.set(-14.6, 1.4, bz);
+      gDot.position.set(-24.8, 1.4, bz);
       airportGroup.add(gDot);
     });
 
@@ -15728,7 +15738,7 @@ export class ThreeDrivingEngine {
     };
 
     this.ensureSharedRoadLightingResources();
-    for (let lx = -41; lx <= -26; lx += 14) {
+    for (let lx = -43; lx <= -35; lx += 8) {
       const lampPost = new THREE.Mesh(new THREE.CylinderGeometry(0.1, 0.14, 9.8, 8), steelMat);
       lampPost.position.set(lx, 4.9, 1639);
       const lampHead = new THREE.Mesh(new THREE.BoxGeometry(1.4, 0.16, 0.65), this.nightRoadLampBulbMats[0]);
@@ -15808,8 +15818,8 @@ export class ThreeDrivingEngine {
       [-85, 1645],
       [-107, 1630],
       [-107, 1646],
-      [-34, 1632],
-      [-34, 1646],
+      [-39, 1632],
+      [-39, 1646],
       [-48, 1558],
       [-48, 1713],
     ].forEach(([px, pz]) => addAirportPalm(px, pz, 0.96));
@@ -16360,7 +16370,7 @@ export class ThreeDrivingEngine {
 
     // 10. Light AI Airport Traffic Looping Smoothly Along Access Road & Departures Drop-Off Lane
     const airportLoopWaypoints: Array<{ x: number; z: number; pauseSec?: number }> = [
-      { x: -16, z: 1608 },
+      { x: -28.5, z: 1608 },
       { x: -56, z: 1618 },
       { x: -116, z: 1618 },
       { x: -124, z: 1626 },
@@ -16368,8 +16378,8 @@ export class ThreeDrivingEngine {
       { x: -124, z: 1666 },
       { x: -116, z: 1676 },
       { x: -56, z: 1676 },
-      { x: -16, z: 1676 },
-      { x: -16, z: 1640 },
+      { x: -28.5, z: 1676 },
+      { x: -28.5, z: 1640 },
     ];
     const airportAiConfigs: Array<{ busId: string; colorHex: string; label: string; wpIdx: number; speed: number }> = [
       { busId: 'COROLLA_2007', colorHex: '#eab308', label: 'Airport Taxi', wpIdx: 0, speed: 6.2 },
@@ -18222,12 +18232,12 @@ export class ThreeDrivingEngine {
             this.isRealAndroid
               ? Math.min(0.8, cfg.maxPixelRatio)
               : this.isAndroid
-                ? Math.min(1.1, cfg.maxPixelRatio)
+                ? Math.min(1.0, cfg.maxPixelRatio)
                 : Math.min(1.25, cfg.maxPixelRatio)
           );
       this.renderer.setPixelRatio(targetPr);
-      this.renderer.shadowMap.enabled = shadowsActive && !this.isRealAndroid;
-      this.renderer.shadowMap.needsUpdate = shadowsActive && !this.isRealAndroid;
+      this.renderer.shadowMap.enabled = shadowsActive && !this.isAndroid;
+      this.renderer.shadowMap.needsUpdate = shadowsActive && !this.isAndroid;
       this.onResize();
     }
     if (this.camera) {
@@ -21442,7 +21452,11 @@ export class ThreeDrivingEngine {
     const canvas = document.createElement('canvas');
     canvas.width = this.isAndroid || this.isSoftwareGl ? 512 : 768;
     canvas.height = this.isAndroid || this.isSoftwareGl ? 128 : 192;
-    const ctx = canvas.getContext('2d')!;
+    const ctx = canvas.getContext('2d');
+    if (!ctx) {
+      this.mallNetworkMat = new THREE.MeshStandardMaterial({ color: 0x0f172a, roughness: 0.2 });
+      return this.mallNetworkMat;
+    }
     const tex = new THREE.CanvasTexture(canvas);
     tex.colorSpace = THREE.SRGBColorSpace;
     tex.generateMipmaps = false;
@@ -21763,33 +21777,38 @@ export class ThreeDrivingEngine {
 
     // RIGHT-EDGE VERTICAL DIGITAL LED CLOCK TOWER (Time / Date / 30°C synced live)
     const clockCanvas = document.createElement('canvas');
-    clockCanvas.width = 512;
-    clockCanvas.height = 768;
-    const clockCtx = clockCanvas.getContext('2d')!;
-    const clockTex = new THREE.CanvasTexture(clockCanvas);
-    clockTex.colorSpace = THREE.SRGBColorSpace;
-    clockTex.generateMipmaps = false;
-    clockTex.minFilter = THREE.LinearFilter;
-    clockTex.magFilter = THREE.LinearFilter;
-    clockTex.anisotropy = 1;
-    this.marylandClockCanvas = clockCanvas;
-    this.marylandClockCtx = clockCtx;
-    this.marylandClockTex = clockTex;
+    clockCanvas.width = this.isAndroid ? 256 : 512;
+    clockCanvas.height = this.isAndroid ? 384 : 768;
+    const clockCtx = clockCanvas.getContext('2d');
+    if (clockCtx) {
+      if (this.isAndroid) {
+        clockCtx.scale(0.5, 0.5);
+      }
+      const clockTex = new THREE.CanvasTexture(clockCanvas);
+      clockTex.colorSpace = THREE.SRGBColorSpace;
+      clockTex.generateMipmaps = false;
+      clockTex.minFilter = THREE.LinearFilter;
+      clockTex.magFilter = THREE.LinearFilter;
+      clockTex.anisotropy = 1;
+      this.marylandClockCanvas = clockCanvas;
+      this.marylandClockCtx = clockCtx;
+      this.marylandClockTex = clockTex;
 
-    const clockDisplay = new THREE.Mesh(
-      new THREE.PlaneGeometry(5.8, 7.7),
-      new THREE.MeshStandardMaterial({
-        map: clockTex,
-        emissive: 0xffffff,
-        emissiveMap: clockTex,
-        emissiveIntensity: 0.9,
-        roughness: 0.18,
-      })
-    );
-    clockDisplay.rotation.y = Math.PI / 2;
-    clockDisplay.position.set(-38.42, 9.4, -25.4);
-    mallGroup.add(clockDisplay);
-    this.updateMarylandDigitalClock(746, 1);
+      const clockDisplay = new THREE.Mesh(
+        new THREE.PlaneGeometry(5.8, 7.7),
+        new THREE.MeshStandardMaterial({
+          map: clockTex,
+          emissive: 0xffffff,
+          emissiveMap: clockTex,
+          emissiveIntensity: 0.9,
+          roughness: 0.18,
+        })
+      );
+      clockDisplay.rotation.y = Math.PI / 2;
+      clockDisplay.position.set(-38.42, 9.4, -25.4);
+      mallGroup.add(clockDisplay);
+      this.updateMarylandDigitalClock(746, 1);
+    }
 
     // Forecourt lighting poles mounted cleanly outside the 48m road
     this.addStreetLampFixture(mallGroup, -24.4, 0.03, -12, -1, -28.5, -12, true, { x: -28.5, y: 8.5, z: mallCenterZ - 12 });
@@ -21915,11 +21934,13 @@ export class ThreeDrivingEngine {
     wDashInst.instanceMatrix.needsUpdate = true;
     tunnelGroup.add(outerCurbInst, medSegInst, yLineInst, wDashInst);
 
-    // 2b. High-Resolution 2048x512 Donny Walker Mural Retaining Walls + Golden-Yellow Tunnel Interior
+    // 2b. High-Resolution Donny Walker Mural Retaining Walls + Golden-Yellow Tunnel Interior
+    // Scaled 0.5x (1024x256) to cut VRAM 4x on mobile Safari/WebKit while keeping artwork sharp.
     const wallTex = createStaticDataTexture(
-      2048,
-      512,
+      1024,
+      256,
       (wCtx) => {
+        wCtx.scale(0.5, 0.5);
         // Bold Crimson Red Retaining Wall Background
         wCtx.fillStyle = '#dc2626';
         wCtx.fillRect(0, 0, 2048, 512);
@@ -22031,7 +22052,7 @@ export class ThreeDrivingEngine {
       },
       { srgb: true, wrapRepeat: true }
     );
-    wallTex.anisotropy = 4;
+    wallTex.anisotropy = this.isAndroid ? 1 : 2;
     wallTex.needsUpdate = true;
     const retainingWallMat = new THREE.MeshStandardMaterial({
       map: wallTex,
@@ -31680,8 +31701,8 @@ export class ThreeDrivingEngine {
     if (Number.isFinite(streamZ)) {
       const worldCullMargin = isLowQualityMode
         ? Math.max(125, activeDrawDist + 20)
-        : this.isRealAndroid
-          ? Math.min(175, Math.max(135, activeDrawDist + 25))
+        : this.isAndroid
+          ? Math.min(185, Math.max(135, activeDrawDist + 25))
           : Math.max(300, activeDrawDist + 120);
       this.updateWorldZBandCulling(streamZ, worldCullMargin);
     }
@@ -32077,10 +32098,10 @@ export class ThreeDrivingEngine {
     // 12d. Animate MMIA Ikeja Airport Radar, Aviation Beacon & Background Takeoff/Landing Planes
     if (this.airportSpurGroup) {
       const nearIkejaOshodiAirport =
-        (streamZ >= -140 && streamZ <= 2750) ||
-        (busZ >= -140 && busZ <= 2750) ||
-        this.busRoot.position.x < -20 ||
-        (isSteppedDown && this.driverWalkPos.x < -20);
+        (streamZ >= 950 && streamZ <= 2350) ||
+        (busZ >= 950 && busZ <= 2350) ||
+        (this.busRoot.position.x < -28 && busZ >= 800 && busZ <= 2450) ||
+        (isSteppedDown && this.driverWalkPos.x < -28 && streamZ >= 800 && streamZ <= 2450);
       this.airportSpurGroup.visible = nearIkejaOshodiAirport;
       if (nearIkejaOshodiAirport) {
         if (this.airportTowerRadar) {
@@ -32960,8 +32981,8 @@ export class ThreeDrivingEngine {
     const trafficDrawDist = GRAPHICS_QUALITY_PRESETS[this.graphicsQuality]?.drawDistanceMeters || 210;
     const trafficCullDist = isLowTrafficQuality
       ? Math.max(92, trafficDrawDist - 5)
-      : this.isRealAndroid
-        ? Math.min(145, Math.max(95, trafficDrawDist))
+      : this.isAndroid
+        ? Math.min(165, Math.max(100, trafficDrawDist))
         : Math.min(340, Math.max(130, trafficDrawDist + 15));
     const inMainlandTrafficZone = streamZ <= 5650;
     const inBridgeTrafficZone = streamZ >= 1750 && streamZ <= 5850;
@@ -35136,7 +35157,7 @@ export class ThreeDrivingEngine {
 
     // MMIA Ikeja Airport Forecourt, Parking & Runway 09/27 on Mini-Map (z = 1480..1800)
     if (Math.abs(mapZ - 1635) <= viewRadiusM + 140) {
-      const spX1 = cx - (-14 - mapX) * pxPerMeter;
+      const spX1 = cx - (-24 - mapX) * pxPerMeter;
       const spX2 = cx - (-144 - mapX) * pxPerMeter;
       const spYTop = cy - (1716 - mapZ) * pxPerMeter;
       const spYBot = cy - (1554 - mapZ) * pxPerMeter;
@@ -36064,7 +36085,7 @@ export class ThreeDrivingEngine {
       };
     }
 
-    if (this.busRoot && this.busRoot.position.x < -14.0 && this.busRoot.position.z >= 1550 && this.busRoot.position.z <= 1722) {
+    if (this.busRoot && this.busRoot.position.x < -24.0 && this.busRoot.position.z >= 1550 && this.busRoot.position.z <= 1722) {
       return {
         ...base,
         currentStreetName: 'MMIA Airport Terminal Road (Ikeja)',
@@ -41228,6 +41249,8 @@ export class ThreeDrivingEngine {
     this.marylandClockCanvas = null;
     this.marylandClockCtx = null;
     this.marylandClockTex = null;
+    this.marketStallMatCache.forEach((m) => m.dispose());
+    this.marketStallMatCache.clear();
     this.outDriveDropoffCar = null;
     if (this.renderer?.domElement) {
       this.renderer.domElement.removeEventListener('webglcontextlost', this.onWebglContextLost);

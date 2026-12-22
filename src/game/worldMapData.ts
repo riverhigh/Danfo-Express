@@ -469,10 +469,10 @@ export const LAGOS_ROAD_POLYLINES: RoadPolyline[] = [
     kind: 'SPUR',
     widthMeters: 18,
     points: [
-      { x: -12, z: 1612 },
+      { x: -24, z: 1612 },
       { x: -124, z: 1612 },
       { x: -124, z: 1668 },
-      { x: -12, z: 1668 },
+      { x: -24, z: 1668 },
     ],
   },
   {
