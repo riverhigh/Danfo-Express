@@ -419,6 +419,8 @@ export interface SaveData {
 }
 
 export const MONTHLY_BILL_CYCLE_DAYS = 30;
+/** Shared Lagos world clock rate (+15% faster than prior 1.53 in-game mins / real second) */
+export const WORLD_MINUTES_PER_REAL_SECOND = 1.53 * 1.15;
 
 export function formatWorldClock(totalMinutes: number): string {
   const safeMin = Math.floor(((totalMinutes % 1440) + 1440) % 1440);

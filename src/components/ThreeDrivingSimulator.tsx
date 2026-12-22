@@ -274,7 +274,7 @@ import {
   Wallet,
 } from 'lucide-react';
 import { NeedsPanel } from './NeedsPanel';
-import { formatWorldClock, isNightWorldMinutes, formatGameDate } from '../hooks/useGameSave';
+import { formatWorldClock, isNightWorldMinutes, formatGameDate, WORLD_MINUTES_PER_REAL_SECOND } from '../hooks/useGameSave';
 import {
   HomeBroadbandState,
   MOBILE_CARRIERS,
@@ -7040,8 +7040,8 @@ export const ThreeDrivingSimulator: React.FC<ThreeDrivingSimulatorProps> = ({
         hungerEnergyDrainAccRef.current = 0;
       }
 
-      // Advance live Lagos world clock (+2% faster: 1.5 * 1.02 = 1.53 in-game mins per real second)
-      worldMinutesRef.current += dt * 1.53;
+      // Advance live Lagos world clock (+15% faster via shared WORLD_MINUTES_PER_REAL_SECOND)
+      worldMinutesRef.current += dt * WORLD_MINUTES_PER_REAL_SECOND;
       if (worldMinutesRef.current >= 1440) {
         worldMinutesRef.current -= 1440;
       }

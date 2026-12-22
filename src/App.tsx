@@ -7,6 +7,7 @@ import {
   formatGameDate,
   isNightWorldMinutes,
   MONTHLY_BILL_CYCLE_DAYS,
+  WORLD_MINUTES_PER_REAL_SECOND,
 } from './hooks/useGameSave';
 import {
   GameState,
@@ -2952,6 +2953,28 @@ export default function App() {
       addFeedMessage,
     ]
   );
+
+  // Keep Lagos world clock ticking smoothly inside Home at the exact same +15% faster rate
+  const handleAdvanceWorldTimeRef = useRef(handleAdvanceWorldTime);
+  handleAdvanceWorldTimeRef.current = handleAdvanceWorldTime;
+  useEffect(() => {
+    if (activeSlotId === null || !isHome2DOpen) return;
+    let lastTickMs = performance.now();
+    let minuteAcc = 0;
+    const iv = window.setInterval(() => {
+      const now = performance.now();
+      const rawDt = (now - lastTickMs) / 1000;
+      lastTickMs = now;
+      const dt = Number.isFinite(rawDt) && rawDt > 0 ? Math.min(rawDt, 5.0) : 1.0;
+      minuteAcc += dt * WORLD_MINUTES_PER_REAL_SECOND;
+      if (minuteAcc >= 5) {
+        const stepMins = Math.floor(minuteAcc / 5) * 5;
+        minuteAcc -= stepMins;
+        handleAdvanceWorldTimeRef.current(stepMins);
+      }
+    }, 1000);
+    return () => window.clearInterval(iv);
+  }, [activeSlotId, isHome2DOpen]);
 
   const handleDrivingUpdateSave = useCallback(
     (partial: Partial<SaveData>) => {
