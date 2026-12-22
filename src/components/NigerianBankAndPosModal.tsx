@@ -73,7 +73,8 @@ export const NigerianBankAndPosModal: React.FC<NigerianBankAndPosModalProps> = (
   playerName,
   onUpdateBalances,
 }) => {
-  const [mode, setMode] = useState<BankingModalMode>(allowBankHall ? initialMode : 'POS_KIOSK');
+  const isPosOnly = !allowBankHall || initialMode === 'POS_KIOSK';
+  const [mode, setMode] = useState<BankingModalMode>(isPosOnly ? 'POS_KIOSK' : 'BANK_HALL');
 
   // POS Kiosk States
   const [posAction, setPosAction] = useState<'WITHDRAW' | 'DEPOSIT'>('WITHDRAW');
@@ -126,7 +127,7 @@ export const NigerianBankAndPosModal: React.FC<NigerianBankAndPosModalProps> = (
       setIsCountingCash(false);
       return;
     }
-    setMode(allowBankHall ? initialMode : 'POS_KIOSK');
+    setMode(!allowBankHall || initialMode === 'POS_KIOSK' ? 'POS_KIOSK' : 'BANK_HALL');
     setPosError(null);
     setTellerError(null);
     if (walletNaira > 5000) {
@@ -444,36 +445,28 @@ export const NigerianBankAndPosModal: React.FC<NigerianBankAndPosModalProps> = (
             <Building2 className="w-6 h-6 text-sky-400/70 shrink-0" />
           </div>
 
-          {/* 3. Mode Switcher Segmented Control */}
-          <div className="p-1.5 rounded-2xl bg-stone-950 border border-stone-800 flex flex-col justify-center gap-1.5">
-            <button
-              onClick={() => setMode('POS_KIOSK')}
-              className={`w-full py-2 px-3 rounded-xl font-mono font-bold text-xs flex items-center justify-center gap-2 transition-colors cursor-pointer whitespace-nowrap ${
-                mode === 'POS_KIOSK'
-                  ? 'bg-amber-400 text-stone-950 font-black shadow'
-                  : 'text-stone-400 hover:text-white'
-              }`}
-            >
-              <CreditCard className="w-3.5 h-3.5" />
-              <span>POS Kiosk (Min ₦20k dep)</span>
-            </button>
-            {allowBankHall ? (
-              <button
-                onClick={() => setMode('BANK_HALL')}
-                className={`w-full py-2 px-3 rounded-xl font-mono font-bold text-xs flex items-center justify-center gap-2 transition-colors cursor-pointer whitespace-nowrap ${
-                  mode === 'BANK_HALL'
-                    ? 'bg-rose-500 text-white font-black shadow'
-                    : 'text-stone-400 hover:text-white'
-                }`}
-              >
-                <Building2 className="w-3.5 h-3.5" />
-                <span>Enter Bank (Min ₦60k dep)</span>
-              </button>
-            ) : (
-              <div className="w-full py-2 px-3 rounded-xl font-mono font-bold text-[10px] text-stone-400 bg-stone-900/70 border border-stone-800 flex items-center justify-center gap-1.5 text-center">
-                <span>🔒 Step Out &amp; Walk Into Bank</span>
-              </div>
-            )}
+          {/* 3. Physical Location Badge (Bank Hall & POS Stand are strictly separate) */}
+          <div className="p-2.5 rounded-2xl bg-stone-950 border border-stone-800 flex flex-col justify-center gap-1 text-center">
+            <div className={`py-2 px-3 rounded-xl font-mono font-black text-xs flex items-center justify-center gap-2 ${
+              mode === 'POS_KIOSK' ? 'bg-amber-400 text-stone-950' : 'bg-rose-500 text-white'
+            }`}>
+              {mode === 'POS_KIOSK' ? (
+                <>
+                  <CreditCard className="w-3.5 h-3.5" />
+                  <span>POS Kiosk Only (Min ₦20k dep)</span>
+                </>
+              ) : (
+                <>
+                  <Building2 className="w-3.5 h-3.5" />
+                  <span>Bank Hall Only (Min ₦60k dep)</span>
+                </>
+              )}
+            </div>
+            <div className="font-mono text-[10px] text-stone-400">
+              {mode === 'POS_KIOSK'
+                ? 'Need a Bank Hall? Physically drive to a Bank.'
+                : 'Need POS? Physically visit a roadside POS stand.'}
+            </div>
           </div>
         </div>
 
@@ -595,15 +588,6 @@ export const NigerianBankAndPosModal: React.FC<NigerianBankAndPosModalProps> = (
                       <AlertTriangle className="w-4 h-4 text-rose-400 shrink-0 mt-0.5" />
                       <span>{posError}</span>
                     </div>
-                    {allowBankHall && parsedPosAmount > 100000 && (
-                      <button
-                        onClick={() => setMode('BANK_HALL')}
-                        className="w-full py-2.5 px-4 bg-rose-500 hover:bg-rose-400 text-white font-mono font-black text-xs rounded-xl flex items-center justify-center gap-2 shadow-lg cursor-pointer"
-                      >
-                        <Building2 className="w-4 h-4" />
-                        <span>GO INTO THE BANK HALL (FOR &gt;₦100,000 WITHDRAWAL)</span>
-                      </button>
-                    )}
                   </div>
                 )}
 
@@ -671,19 +655,9 @@ export const NigerianBankAndPosModal: React.FC<NigerianBankAndPosModalProps> = (
                   </div>
                 )}
 
-                {allowBankHall ? (
-                  <button
-                    onClick={() => setMode('BANK_HALL')}
-                    className="w-full py-2.5 px-3 rounded-xl bg-stone-900 hover:bg-stone-800 border border-stone-700 text-xs font-mono font-bold text-amber-300 flex items-center justify-center gap-2 transition-colors cursor-pointer"
-                  >
-                    <Building2 className="w-4 h-4" />
-                    <span>Need &gt;₦100,000? Enter Bank Branch Hall ➔</span>
-                  </button>
-                ) : (
-                  <div className="w-full py-2.5 px-3 rounded-xl bg-stone-900/70 border border-stone-800 text-[11px] font-mono text-stone-400 text-center">
-                    Need Banking Hall (min ₦60k deposit)? Park &amp; walk inside Eko Crest Bank.
-                  </div>
-                )}
+                <div className="w-full py-2.5 px-3 rounded-xl bg-stone-900/70 border border-stone-800 text-[11px] font-mono text-stone-400 text-center">
+                  Need Banking Hall (min ₦60k deposit)? Physically drive to &amp; walk inside a Bank branch.
+                </div>
               </div>
             </div>
           </div>

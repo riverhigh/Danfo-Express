@@ -6003,7 +6003,7 @@ export const PlayerHome2D: React.FC<PlayerHome2DProps> = ({
                   🏠 STORY MISSION · REST IN YOUR ROOM
                 </div>
                 <p className="text-[11px] text-amber-100/90 leading-snug">
-                  Tap your bed or hit Rest Now to recover energy. Tony will text you about opening your bank account.
+                  Tap your bed or hit Rest Now to recover energy, then drive to Mainland Motor Park to meet the Park Chairman.
                 </p>
               </div>
               <button
@@ -7466,7 +7466,7 @@ export const PlayerHome2D: React.FC<PlayerHome2DProps> = ({
                     const heatMsg = streetHeat > 0 ? ` · -${opt.heatCool} Heat` : '';
                     if (storyQuestStep === 'SAFEHOUSE_REST') {
                       onCompleteStorySafehouseRest?.();
-                      setStatusToast('💬 New SMS from Tony! Check your phone — visit Eko Crest Bank (950m) to register your account.');
+                      setStatusToast('🪪 Rested! Drive to Mainland Motor Park to meet the Park Chairman & pay ₦5k weekly to unlock passengers.');
                     } else {
                       setStatusToast(
                         opt.mins >= 120 && !hasCoolingRest

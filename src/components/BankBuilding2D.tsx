@@ -30,6 +30,10 @@ interface BankBuilding2DProps {
   primaryBankId?: string;
   openedBankIds?: string[];
   onOpenOrSwitchBank?: (bankName: string, openFeeNaira: number) => void;
+  starterBankLoanTaken?: boolean;
+  starterBankLoanBalanceNaira?: number;
+  onTakeStarterBankLoan?: () => { ok: boolean; msg: string };
+  onRepayStarterBankLoan?: (amountNaira: number) => { ok: boolean; msg: string };
 }
 
 export interface NigerianBankSpec {
@@ -96,10 +100,10 @@ interface BankZone {
 }
 
 const BANK_ZONES: Record<BankZoneId, BankZone> = {
-  POS_OUTSIDE: { id: 'POS_OUTSIDE', label: 'Aunty POS Stand', xPercent: 16, yPercent: 64 },
-  MANTRAP: { id: 'MANTRAP', label: 'Security Mantrap', xPercent: 39, yPercent: 58 },
-  QUEUE_LOUNGE: { id: 'QUEUE_LOUNGE', label: 'Ticket Queue Lounge', xPercent: 60, yPercent: 62 },
-  TELLER_COUNTER: { id: 'TELLER_COUNTER', label: 'Counter 02 Teller', xPercent: 83, yPercent: 48 },
+  POS_OUTSIDE: { id: 'POS_OUTSIDE', label: 'Aunty POS Stand', xPercent: 50, yPercent: 56 },
+  MANTRAP: { id: 'MANTRAP', label: 'Security Mantrap', xPercent: 18, yPercent: 58 },
+  QUEUE_LOUNGE: { id: 'QUEUE_LOUNGE', label: 'Ticket Queue Lounge', xPercent: 48, yPercent: 60 },
+  TELLER_COUNTER: { id: 'TELLER_COUNTER', label: 'Counter 02 Teller', xPercent: 80, yPercent: 50 },
 };
 
 const QUEUE_AHEAD = [
@@ -132,12 +136,17 @@ export const BankBuilding2D: React.FC<BankBuilding2DProps> = ({
   primaryBankId = '',
   openedBankIds = [],
   onOpenOrSwitchBank,
+  starterBankLoanTaken = false,
+  starterBankLoanBalanceNaira = 0,
+  onTakeStarterBankLoan,
+  onRepayStarterBankLoan,
 }) => {
-  const isStandalonePos = initialMode === 'POS_KIOSK';
+  const isStandalonePos = !allowBankHall || initialMode === 'POS_KIOSK';
   const effectiveInitialMode: BankingHallMode = isStandalonePos ? 'POS_KIOSK' : 'BANK_HALL';
   const [mode, setMode] = useState<BankingHallMode>(effectiveInitialMode);
   const [selectedStoryBank, setSelectedStoryBank] = useState<string>(primaryBankId || 'Eko Crest Bank');
   const activeBankSpec = NIGERIAN_BANK_SPECS.find((b) => b.name === (primaryBankId || selectedStoryBank)) || NIGERIAN_BANK_SPECS[0];
+  const [loanFeedback, setLoanFeedback] = useState<{ ok: boolean; msg: string } | null>(null);
   const [activeZone, setActiveZone] = useState<BankZoneId>(
     effectiveInitialMode === 'POS_KIOSK' ? 'POS_OUTSIDE' : 'MANTRAP'
   );
@@ -190,7 +199,7 @@ export const BankBuilding2D: React.FC<BankBuilding2DProps> = ({
       setIsCountingCash(false);
       return;
     }
-    const nextMode: BankingHallMode = allowBankHall ? initialMode : 'POS_KIOSK';
+    const nextMode: BankingHallMode = !allowBankHall || initialMode === 'POS_KIOSK' ? 'POS_KIOSK' : 'BANK_HALL';
     setMode(nextMode);
     setActiveZone(
       nextMode === 'POS_KIOSK'
@@ -203,6 +212,7 @@ export const BankBuilding2D: React.FC<BankBuilding2DProps> = ({
     );
     setPosError(null);
     setTellerError(null);
+    setLoanFeedback(null);
 
     if (walletNaira > 5000) {
       const excess = Math.max(0, Math.round(walletNaira - 5000));
@@ -255,14 +265,19 @@ export const BankBuilding2D: React.FC<BankBuilding2DProps> = ({
     : 'B-040';
 
   const handleSelectZone = (zoneId: BankZoneId) => {
+    if (isStandalonePos) {
+      if (zoneId !== 'POS_OUTSIDE') {
+        soundEngine.playPosBeep(false);
+        setPosError('POS Stand is separate from banks. Drive to a physical Bank branch and walk inside for Bank Hall services.');
+      }
+      return;
+    }
     if (zoneId === 'POS_OUTSIDE') {
-      setActiveZone(zoneId);
-      setMode('POS_KIOSK');
       return;
     }
     if (!allowBankHall) {
       soundEngine.playPosBeep(false);
-      setPosError('Step out of your vehicle and walk inside Eko Crest Bank to enter the Banking Hall.');
+      setPosError('Step out of your vehicle and walk inside a Bank branch to enter the Banking Hall.');
       return;
     }
     setActiveZone(zoneId);
@@ -514,123 +529,130 @@ export const BankBuilding2D: React.FC<BankBuilding2DProps> = ({
             </div>
           </div>
 
-          {/* 2D Architectural Cutaway Map */}
-          <div className="relative w-full h-48 sm:h-56 rounded-xl overflow-hidden border-2 border-stone-700 bg-[#18191e]">
-            {/* Asphalt Forecourt (Left) + Marble Bank Hall Floor (Right) */}
-            <div
-              className="absolute inset-y-0 left-0 w-[33%] bg-stone-800 border-r-4 border-stone-600"
-              style={{
-                backgroundImage:
-                  'repeating-linear-gradient(0deg, rgba(255,255,255,0.03) 0px, rgba(255,255,255,0.03) 14px, transparent 14px, transparent 28px)',
-              }}
-            />
-            <div
-              className="absolute inset-y-0 right-0 w-[67%]"
-              style={{
-                backgroundColor: '#252834',
-                backgroundImage:
-                  'linear-gradient(to right, rgba(255,255,255,0.04) 1px, transparent 1px), linear-gradient(to bottom, rgba(255,255,255,0.04) 1px, transparent 1px)',
-                backgroundSize: '28px 28px',
-              }}
-            />
-
-            {/* Zone 1: Outside POS Umbrella Kiosk */}
-            <button
-              type="button"
-              onClick={() => handleSelectZone('POS_OUTSIDE')}
-              className={`absolute left-[4%] top-[16%] w-[24%] h-[68%] rounded-xl border-2 p-2 flex flex-col items-center justify-between text-center transition-all cursor-pointer ${
-                activeZone === 'POS_OUTSIDE'
-                  ? 'border-sky-400 bg-sky-950/60 shadow-[0_0_20px_rgba(56,189,248,0.3)]'
-                  : 'border-stone-600 bg-stone-900/75 hover:border-sky-500/60'
-              }`}
-            >
-              <div className="w-10 h-10 rounded-full bg-gradient-to-br from-sky-400 to-amber-400 border-2 border-white/70 flex items-center justify-center text-base shadow">
-                ⛱️
+          {/* 2D Architectural Cutaway Map — Strictly Separated Physical Locations */}
+          {isStandalonePos ? (
+            <div className="relative w-full h-40 sm:h-44 rounded-xl overflow-hidden border-2 border-sky-500/50 bg-[#18191e] flex items-center justify-center p-4">
+              <div
+                className="absolute inset-0 bg-stone-800/80"
+                style={{
+                  backgroundImage:
+                    'repeating-linear-gradient(0deg, rgba(255,255,255,0.03) 0px, rgba(255,255,255,0.03) 14px, transparent 14px, transparent 28px)',
+                }}
+              />
+              <div className="relative z-10 flex flex-col sm:flex-row items-center gap-4 text-center sm:text-left">
+                <div className="w-16 h-16 rounded-full bg-gradient-to-br from-sky-400 to-amber-400 border-2 border-white/80 flex items-center justify-center text-3xl shadow-lg shrink-0">
+                  ⛱️
+                </div>
+                <div className="space-y-1">
+                  <div className="text-sm font-black font-['Bungee'] text-sky-300">
+                    ROADSIDE POS UMBRELLA STAND
+                  </div>
+                  <div className="text-xs font-mono text-stone-200">
+                    Quick cash deposits &amp; withdrawals up to ₦100,000 · POS fees apply.
+                  </div>
+                  <div className="text-[11px] font-mono text-amber-300">
+                    Bank Hall, account registration &amp; loans are separate — physically visit a Bank branch.
+                  </div>
+                </div>
               </div>
-              <div>
-                <div className="text-[10px] font-black text-sky-300 leading-tight">AUNTY POS</div>
-                <div className="text-[9px] font-mono text-stone-300">Min ₦300 fee</div>
-              </div>
-            </button>
-
-            {/* Zone 2: Security Mantrap Airlock */}
-            <button
-              type="button"
-              onClick={() => handleSelectZone('MANTRAP')}
-              className={`absolute left-[31%] top-[24%] w-[15%] h-[52%] rounded-xl border-2 p-1.5 flex flex-col items-center justify-center gap-1 text-center transition-all cursor-pointer ${
-                activeZone === 'MANTRAP'
-                  ? 'border-amber-400 bg-amber-950/60'
-                  : passedMantrap
-                  ? 'border-emerald-500/60 bg-emerald-950/30'
-                  : 'border-stone-500 bg-stone-900/90 hover:border-amber-400'
-              }`}
-            >
-              <ShieldCheck className={`w-5 h-5 ${passedMantrap ? 'text-emerald-400' : 'text-amber-400'}`} />
-              <div className="text-[9px] font-mono font-bold text-white leading-tight">
-                {passedMantrap ? 'CLEAR' : 'MANTRAP'}
-              </div>
-            </button>
-
-            {/* Zone 3: Ticket Dispenser & Queue Benches */}
-            <button
-              type="button"
-              onClick={() => handleSelectZone('QUEUE_LOUNGE')}
-              className={`absolute left-[49%] top-[14%] w-[22%] h-[72%] rounded-xl border-2 p-2 flex flex-col items-center justify-between text-center transition-all cursor-pointer ${
-                activeZone === 'QUEUE_LOUNGE'
-                  ? 'border-amber-400 bg-amber-950/40'
-                  : 'border-stone-600 bg-stone-900/70 hover:border-amber-400/60'
-              }`}
-            >
-              <div className="w-full px-1.5 py-0.5 rounded bg-stone-950 border border-rose-500/50 text-[9px] font-mono font-black text-rose-300">
-                NOW: #{currentServingTicket}
-              </div>
-              <div className="flex items-center gap-1 text-xs">
-                {QUEUE_AHEAD.map((c, idx) => (
-                  <span
-                    key={c.ticket}
-                    className={idx < queueIndex ? 'opacity-25' : 'opacity-100'}
-                    title={c.name}
-                  >
-                    🧍🏾
-                  </span>
-                ))}
-              </div>
-              <div className="text-[9px] font-mono font-bold text-stone-200 leading-tight">
-                {hasTicket ? `Token #${playerTicket}` : 'Queue Seats'}
-              </div>
-            </button>
-
-            {/* Zone 4: Bulletproof Teller Counter 02 */}
-            <button
-              type="button"
-              onClick={() => handleSelectZone('TELLER_COUNTER')}
-              className={`absolute left-[74%] top-[12%] w-[23%] h-[76%] rounded-xl border-2 p-2 flex flex-col items-center justify-between text-center transition-all cursor-pointer ${
-                activeZone === 'TELLER_COUNTER' || isPlayerTurnAtTeller
-                  ? 'border-emerald-400 bg-emerald-950/50 shadow-[0_0_20px_rgba(16,185,129,0.28)]'
-                  : 'border-stone-600 bg-stone-900/70 hover:border-emerald-400/60'
-              }`}
-            >
-              <div className="w-full h-2.5 rounded bg-sky-300/30 border border-sky-200/40" title="Bulletproof Glass" />
-              <div className="text-lg">👨🏾‍💼</div>
-              <div>
-                <div className="text-[10px] font-black text-emerald-300 leading-tight">COUNTER 02</div>
-                <div className="text-[9px] font-mono text-stone-300">₦0 Fee · Bulk</div>
-              </div>
-            </button>
-
-            {/* Animated 2D Driver Avatar Token */}
-            <div
-              className="absolute -translate-x-1/2 -translate-y-1/2 transition-all duration-500 ease-out pointer-events-none z-20 flex flex-col items-center"
-              style={{ left: `${avatarPos.xPercent}%`, top: `${avatarPos.yPercent}%` }}
-            >
-              <div className="w-8 h-8 rounded-full bg-amber-400 border-2 border-white shadow-[0_4px_14px_rgba(0,0,0,0.8)] flex items-center justify-center text-sm font-black text-stone-950">
-                🧑🏾‍✈️
-              </div>
-              <span className="mt-0.5 px-1.5 py-0.5 rounded bg-stone-950/90 border border-amber-400/60 text-[8px] font-mono font-bold text-amber-300 whitespace-nowrap">
-                {playerName}
-              </span>
             </div>
-          </div>
+          ) : (
+            <div className="relative w-full h-48 sm:h-56 rounded-xl overflow-hidden border-2 border-stone-700 bg-[#18191e]">
+              {/* Full-Width Marble Banking Hall Floor (No POS Stand Inside Bank) */}
+              <div
+                className="absolute inset-0 w-full"
+                style={{
+                  backgroundColor: '#252834',
+                  backgroundImage:
+                    'linear-gradient(to right, rgba(255,255,255,0.04) 1px, transparent 1px), linear-gradient(to bottom, rgba(255,255,255,0.04) 1px, transparent 1px)',
+                  backgroundSize: '28px 28px',
+                }}
+              />
+
+              {/* Zone 1: Security Mantrap Airlock */}
+              <button
+                type="button"
+                onClick={() => handleSelectZone('MANTRAP')}
+                className={`absolute left-[5%] top-[20%] w-[24%] h-[60%] rounded-xl border-2 p-2 flex flex-col items-center justify-center gap-1 text-center transition-all cursor-pointer ${
+                  activeZone === 'MANTRAP'
+                    ? 'border-amber-400 bg-amber-950/60'
+                    : passedMantrap
+                    ? 'border-emerald-500/60 bg-emerald-950/30'
+                    : 'border-stone-500 bg-stone-900/90 hover:border-amber-400'
+                }`}
+              >
+                <ShieldCheck className={`w-6 h-6 ${passedMantrap ? 'text-emerald-400' : 'text-amber-400'}`} />
+                <div className="text-[10px] font-mono font-bold text-white leading-tight">
+                  {passedMantrap ? 'CLEAR' : 'MANTRAP'}
+                </div>
+              </button>
+
+              {/* Zone 2: Ticket Dispenser & Queue Benches */}
+              <button
+                type="button"
+                onClick={() => handleSelectZone('QUEUE_LOUNGE')}
+                className={`absolute left-[34%] top-[14%] w-[29%] h-[72%] rounded-xl border-2 p-2 flex flex-col items-center justify-between text-center transition-all cursor-pointer ${
+                  activeZone === 'QUEUE_LOUNGE'
+                    ? 'border-amber-400 bg-amber-950/40'
+                    : 'border-stone-600 bg-stone-900/70 hover:border-amber-400/60'
+                }`}
+              >
+                <div className="w-full px-1.5 py-0.5 rounded bg-stone-950 border border-rose-500/50 text-[9px] font-mono font-black text-rose-300">
+                  NOW: #{currentServingTicket}
+                </div>
+                <div className="flex items-center gap-1 text-sm">
+                  {QUEUE_AHEAD.map((c, idx) => (
+                    <span
+                      key={c.ticket}
+                      className={idx < queueIndex ? 'opacity-25' : 'opacity-100'}
+                      title={c.name}
+                    >
+                      🧍🏾
+                    </span>
+                  ))}
+                </div>
+                <div className="text-[9px] font-mono font-bold text-stone-200 leading-tight">
+                  {hasTicket ? `Token #${playerTicket}` : 'Queue Seats'}
+                </div>
+              </button>
+
+              {/* Zone 3: Bulletproof Teller Counter 02 */}
+              <button
+                type="button"
+                onClick={() => handleSelectZone('TELLER_COUNTER')}
+                className={`absolute left-[68%] top-[12%] w-[27%] h-[76%] rounded-xl border-2 p-2 flex flex-col items-center justify-between text-center transition-all cursor-pointer ${
+                  activeZone === 'TELLER_COUNTER' || isPlayerTurnAtTeller
+                    ? 'border-emerald-400 bg-emerald-950/50 shadow-[0_0_20px_rgba(16,185,129,0.28)]'
+                    : 'border-stone-600 bg-stone-900/70 hover:border-emerald-400/60'
+                }`}
+              >
+                <div className="w-full h-2.5 rounded bg-sky-300/30 border border-sky-200/40" title="Bulletproof Glass" />
+                <div className="text-xl">👨🏾‍💼</div>
+                <div>
+                  <div className="text-[10px] font-black text-emerald-300 leading-tight">COUNTER 02</div>
+                  <div className="text-[9px] font-mono text-stone-300">₦0 Fee · Loans &amp; Bulk</div>
+                </div>
+              </button>
+
+              {/* Animated 2D Driver Avatar Token */}
+              <div
+                className="absolute -translate-x-1/2 -translate-y-1/2 transition-all duration-500 ease-out pointer-events-none z-20 flex flex-col items-center"
+                style={{ left: `${avatarPos.xPercent}%`, top: `${avatarPos.yPercent}%` }}
+              >
+                <div className="w-8 h-8 rounded-full bg-amber-400 border-2 border-white shadow-[0_4px_14px_rgba(0,0,0,0.8)] flex items-center justify-center text-sm font-black text-stone-950">
+                  🧑🏾‍✈️
+                </div>
+                <span className="mt-0.5 px-1.5 py-0.5 rounded bg-stone-950/90 border border-amber-400/60 text-[8px] font-mono font-bold text-amber-300 whitespace-nowrap">
+                  {playerName}
+                </span>
+              </div>
+            </div>
+          )}
+          {!isStandalonePos && (
+            <div className="text-[10.5px] font-mono text-stone-400">
+              Need fast cash under ₦100k? POS stands are separate — drive to a roadside POS umbrella.
+            </div>
+          )}
         </section>
 
         {/* TONY BANK STORY QUEST ACTIVATION & MULTI-BANK LOCK-IN PERKS (ONLY INSIDE BANKING HALL) */}
@@ -721,6 +743,92 @@ export const BankBuilding2D: React.FC<BankBuilding2DProps> = ({
                   return null;
                 })()}
               </>
+            )}
+          </div>
+        )}
+
+        {/* STARTER BANK LOAN (BAD CREDIT: BORROW ₦75,000, REPAY ₦200,000) — BANK HALL ONLY */}
+        {!isStandalonePos && allowBankHall && onTakeStarterBankLoan && primaryBankId && (
+          <div className="bg-stone-900 border border-rose-400/50 rounded-2xl p-4 space-y-3">
+            <div className="flex items-start justify-between gap-3">
+              <div>
+                <div className="text-xs font-['Bungee'] text-rose-300">
+                  💳 STARTER CREDIT LOAN · BAD CREDIT TERMS
+                </div>
+                <p className="text-xs text-stone-300 mt-0.5 leading-relaxed">
+                  {!starterBankLoanTaken ? (
+                    <>
+                      Need help reaching your <strong className="text-amber-300">₦200,000</strong> bus down payment? Borrow{' '}
+                      <strong className="text-emerald-300">₦75,000</strong> now into your bank account. Because of your credit history, total repayment is{' '}
+                      <strong className="text-rose-300">₦200,000</strong>.
+                    </>
+                  ) : starterBankLoanBalanceNaira > 0 ? (
+                    <>
+                      Outstanding starter loan balance:{' '}
+                      <strong className="text-rose-300 tabular-nums">₦{starterBankLoanBalanceNaira.toLocaleString()}</strong> / ₦200,000. Repay from Bank or Wallet below.
+                    </>
+                  ) : (
+                    <span className="text-emerald-300 font-bold">Starter loan fully repaid! Credit standing restored.</span>
+                  )}
+                </p>
+              </div>
+              {starterBankLoanTaken && (
+                <span
+                  className={`px-2 py-1 rounded-lg text-[10px] font-mono font-black shrink-0 ${
+                    starterBankLoanBalanceNaira > 0
+                      ? 'bg-rose-500/20 border border-rose-400/60 text-rose-200'
+                      : 'bg-emerald-500/20 border border-emerald-400/60 text-emerald-200'
+                  }`}
+                >
+                  {starterBankLoanBalanceNaira > 0 ? 'OWING' : 'PAID OFF'}
+                </span>
+              )}
+            </div>
+
+            {!starterBankLoanTaken ? (
+              <button
+                type="button"
+                onClick={() => {
+                  const res = onTakeStarterBankLoan();
+                  setLoanFeedback(res);
+                  if (res.ok) soundEngine.playBankTellerStamp();
+                }}
+                className="w-full min-h-[44px] py-2.5 px-4 rounded-xl bg-rose-500 hover:bg-rose-400 active:scale-[0.99] text-white font-['Bungee'] text-xs shadow cursor-pointer"
+              >
+                BORROW ₦75,000 NOW (REPAY ₦200,000)
+              </button>
+            ) : starterBankLoanBalanceNaira > 0 && onRepayStarterBankLoan ? (
+              <div className="grid grid-cols-3 gap-2">
+                {[25_000, 50_000, starterBankLoanBalanceNaira].map((amt, idx) => {
+                  const label = idx === 2 ? `PAY ALL (₦${amt.toLocaleString()})` : `PAY ₦${(amt / 1000).toFixed(0)}k`;
+                  return (
+                    <button
+                      key={`${idx}-${amt}`}
+                      type="button"
+                      onClick={() => {
+                        const res = onRepayStarterBankLoan(amt);
+                        setLoanFeedback(res);
+                        if (res.ok) soundEngine.playCoin();
+                      }}
+                      className="min-h-[40px] px-2 rounded-xl bg-emerald-400 hover:bg-emerald-300 text-stone-950 font-['Bungee'] text-[10px] sm:text-xs cursor-pointer"
+                    >
+                      {label}
+                    </button>
+                  );
+                })}
+              </div>
+            ) : null}
+
+            {loanFeedback && (
+              <div
+                className={`p-2.5 rounded-xl border text-xs font-mono ${
+                  loanFeedback.ok
+                    ? 'bg-emerald-950/60 border-emerald-500/50 text-emerald-200'
+                    : 'bg-rose-950/60 border-rose-500/50 text-rose-200'
+                }`}
+              >
+                {loanFeedback.msg}
+              </div>
             )}
           </div>
         )}

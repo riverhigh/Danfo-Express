@@ -138,9 +138,9 @@ export const STORY_QUEST_META: Record<StoryQuestStepId, StoryQuestMeta> = {
   },
   MECHANIC_INTRO: {
     step: 'MECHANIC_INTRO',
-    stageLabel: 'MISSION 2/4 · PRE-SAFEHOUSE',
-    title: '🔧 Drive to Baba Suwe Mechanic',
-    instruction: 'Pull into Baba Suwe Mechanic Compound (95m) for your starter Keke checkup.',
+    stageLabel: 'OPTIONAL · MECHANIC',
+    title: '🔧 Baba Suwe Mechanic (Optional)',
+    instruction: 'Pull into Baba Suwe Mechanic Compound (95m) anytime you need Keke repairs.',
     isPreSafehouse: true,
     target: {
       id: 'story-mech-0',
@@ -152,9 +152,9 @@ export const STORY_QUEST_META: Record<StoryQuestStepId, StoryQuestMeta> = {
   },
   GAS_FILL: {
     step: 'GAS_FILL',
-    stageLabel: 'MISSION 3/4 · PRE-SAFEHOUSE',
+    stageLabel: 'MISSION 2/4 · PRE-SAFEHOUSE',
     title: '⛽ Drive to KonOil Fuel Station',
-    instruction: 'Pull into KonOil Express (210m) & refuel your 44% Keke tank with Chinedu’s ₦10k.',
+    instruction: 'Pull into KonOil Express (210m) & refuel your 44% Keke tank with Chinedu’s ₦10k. Next: Bank.',
     isPreSafehouse: true,
     target: {
       id: 'story-gas-0',
@@ -167,8 +167,8 @@ export const STORY_QUEST_META: Record<StoryQuestStepId, StoryQuestMeta> = {
   SAFEHOUSE_DRIVE: {
     step: 'SAFEHOUSE_DRIVE',
     stageLabel: 'MISSION 4/4 · PRE-SAFEHOUSE',
-    title: '🏠 Drive to Mushin Safe House',
-    instruction: 'Follow the GPS into Mushin Residential Street, step out of your Keke, and walk into Room 3.',
+    title: '🏠 Drive to Mushin Starter House',
+    instruction: 'Follow the GPS to your starter house, step out of your Keke, and walk into Room 3.',
     isPreSafehouse: true,
     target: {
       id: 'tutorial-safehouse',
@@ -180,9 +180,9 @@ export const STORY_QUEST_META: Record<StoryQuestStepId, StoryQuestMeta> = {
   },
   SAFEHOUSE_REST: {
     step: 'SAFEHOUSE_REST',
-    stageLabel: 'ACT 1 · SAFE HOUSE',
+    stageLabel: 'ACT 1 · STARTER HOUSE',
     title: '🛏️ Rest Inside Your Room',
-    instruction: 'Sleep on your bed inside Room 3 to recover energy & receive Tony’s SMS about opening your bank account.',
+    instruction: 'Sleep on your bed inside Room 3 to recover energy, then head to Mainland Park to meet the Chairman.',
     isPreSafehouse: false,
     target: {
       id: 'story-safehouse-rest',
@@ -194,10 +194,10 @@ export const STORY_QUEST_META: Record<StoryQuestStepId, StoryQuestMeta> = {
   },
   TONY_BANK: {
     step: 'TONY_BANK',
-    stageLabel: 'ACT 1 · BANKING',
+    stageLabel: 'MISSION 3/4 · PRE-SAFEHOUSE',
     title: '🏦 Drive to Eko Crest Bank',
-    instruction: 'Drive to Eko Crest Bank (950m), step out & enter the Banking Hall to activate Tony’s ₦1M account.',
-    isPreSafehouse: false,
+    instruction: 'Physically drive to Eko Crest Bank (950m), step out & enter the Banking Hall to open your starter account.',
+    isPreSafehouse: true,
     target: {
       id: 'story-bank-mainland',
       name: 'Eko Crest Commercial Bank (Mainland)',
@@ -208,9 +208,9 @@ export const STORY_QUEST_META: Record<StoryQuestStepId, StoryQuestMeta> = {
   },
   MAINLAND_PARK: {
     step: 'MAINLAND_PARK',
-    stageLabel: 'ACT 1 · UNION PERMIT',
-    title: '🪪 Drive to Mainland Motor Park',
-    instruction: 'Drive to Ikeja, Ojuelegba, or Mile 2 Motor Park to pay your ₦5,000 Mainland permit.',
+    stageLabel: 'ACT 1 · MAINLAND CHAIRMAN',
+    title: '🪪 Meet Mainland Park Chairman',
+    instruction: 'Go to Ikeja, Ojuelegba, or Mile 2 Motor Park and pay ₦5,000 weekly to unlock passengers.',
     isPreSafehouse: false,
     target: {
       id: 'story-mainland-park',
@@ -222,17 +222,17 @@ export const STORY_QUEST_META: Record<StoryQuestStepId, StoryQuestMeta> = {
   },
   GRIND_200K: {
     step: 'GRIND_200K',
-    stageLabel: 'ACT 2 · DANFO TARGET',
-    title: '🚐 Save ₦200,000 in Bank',
-    instruction: 'Pick up commuters across the Mainland & deposit earnings until Bank hits ₦200,000.',
+    stageLabel: 'ACT 2 · ₦200K BUS TARGET',
+    title: '🚐 Hustle ₦200k for Bus Down Payment',
+    instruction: 'Carry passengers to save ₦200k, or borrow ₦75k at your Bank (repay ₦200k due to bad credit).',
     isPreSafehouse: false,
     target: null,
   },
   ISLAND_PARK: {
     step: 'ISLAND_PARK',
-    stageLabel: 'ACT 2 · ISLAND PERMIT',
-    title: '🌴 Drive to Island Motor Park',
-    instruction: 'Cross the bridge to Lekki Phase 1 / Ikate / Epe Park & pay ₦15,000 Island work permit.',
+    stageLabel: 'ACT 2 · ISLAND CHAIRMAN',
+    title: '🌴 Drive Bus to Island Motor Park',
+    instruction: 'Physically drive your bus to Lekki Phase 1 / Ikate / Epe Park, pay Chairman ₦15,000/wk & meet Rasaki.',
     isPreSafehouse: false,
     target: {
       id: 'story-island-park',

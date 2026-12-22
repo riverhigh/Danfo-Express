@@ -5583,9 +5583,12 @@ export default function App() {
   useEffect(() => {
     const step = saveData.storyQuestStep || 'SIM_UMBRELLA';
     const curDay = saveData.dayNumber || 1;
-    if (step === 'GRIND_200K' && (bankBalanceNaira >= 200_000 || saveData.danfoDealAccepted)) {
+    const hasBusVehicle =
+      Boolean(saveData.danfoDealAccepted) ||
+      (saveData.ownedVehicles || []).some((v) => v !== 'KEKE_NAPEP');
+    if (step === 'GRIND_200K' && hasBusVehicle) {
       updateSave({ storyQuestStep: 'ISLAND_PARK' });
-      addFeedMessage('🚐 ₦200k TARGET HIT! Drive to an Island Motor Park (Lekki Phase 1) for your ₦15,000 Island Work Permit!');
+      addFeedMessage('🚐 BUS ACQUIRED! Physically drive your bus to Island Motor Park (Lekki Phase 1) to meet the Chairman (₦15,000/wk) & meet Rasaki!');
     } else if (step === 'GRIND_300K' && bankBalanceNaira >= 300_000 && (!saveData.wireColeRideStage || saveData.wireColeRideStage === 'NONE')) {
       updateSave({ wireColeRideStage: 'WAITING_PICKUP' });
       addFeedMessage('💼 ₦300k HIT! Pick up commuters at any bus stop — a sharp passenger with a leather bag is waiting!');
@@ -5597,7 +5600,7 @@ export default function App() {
       updateSave({ legit1mCelebrated: true });
       addFeedMessage('🎉 CHINEDU DM: My guy!! You hit ₦1,000,000 clean! Respect from day one — sky is the limit!');
     }
-  }, [saveData.storyQuestStep, saveData.danfoDealAccepted, saveData.wireColeBagDay, saveData.dayNumber, saveData.legit1mCelebrated, saveData.efccTraceMeter, bankBalanceNaira, updateSave, addFeedMessage]);
+  }, [saveData.storyQuestStep, saveData.danfoDealAccepted, saveData.ownedVehicles, saveData.wireColeBagDay, saveData.dayNumber, saveData.legit1mCelebrated, saveData.efccTraceMeter, bankBalanceNaira, updateSave, addFeedMessage]);
 
   const prevStoryQuestStepRef = useRef<string | undefined>(saveData.storyQuestStep);
   useEffect(() => {
@@ -5839,6 +5842,90 @@ export default function App() {
     updateSave,
     addFeedMessage,
   ]);
+
+  // Starter Bank Loan (Bad Credit: Borrow ₦75,000 cash into Bank, repay ₦200,000)
+  const handleTakeStarterBankLoan = useCallback((): { ok: boolean; msg: string } => {
+    if (!saveData.primaryBankId) {
+      return { ok: false, msg: 'Open a bank account inside the Banking Hall first.' };
+    }
+    if (saveData.starterBankLoanTaken) {
+      return { ok: false, msg: 'You already took the ₦75,000 starter loan.' };
+    }
+    const loanPrincipal = 75_000;
+    const loanRepaymentTotal = 200_000;
+    const nextBank = bankBalanceNaira + loanPrincipal;
+    const loanLog: FinanceLogEntry = {
+      id: `fin-starter-loan-${Date.now()}`,
+      title: 'Starter Bank Loan (+₦75k · Bad Credit Repay ₦200k)',
+      amount: loanPrincipal,
+      kind: 'CREDIT',
+      category: 'BANK',
+      time: gameStateRef.current.shiftClockDisplay || '08:00 AM',
+      dayNumber: saveData.dayNumber || 1,
+    };
+    const nextLogs = [loanLog, ...(saveData.financeLogs || gameStateRef.current.financeLogs || [])].slice(0, 40);
+    updateSave({
+      bankBalanceNaira: nextBank,
+      starterBankLoanTaken: true,
+      starterBankLoanBalanceNaira: loanRepaymentTotal,
+      financeLogs: nextLogs,
+    });
+    setGameState((prev) => ({ ...prev, bankBalanceNaira: nextBank, financeLogs: nextLogs }));
+    addFeedMessage('🏦 STARTER LOAN APPROVED: +₦75,000 deposited to your Bank! Total repayment due: ₦200,000 (bad credit terms).');
+    return {
+      ok: true,
+      msg: 'Approved! +₦75,000 deposited into your bank account. Repayment balance set to ₦200,000 (bad credit terms).',
+    };
+  }, [saveData.primaryBankId, saveData.starterBankLoanTaken, saveData.dayNumber, saveData.financeLogs, bankBalanceNaira, updateSave, addFeedMessage]);
+
+  const handleRepayStarterBankLoan = useCallback(
+    (amountNaira: number): { ok: boolean; msg: string } => {
+      const remaining = Math.max(0, Math.round(saveData.starterBankLoanBalanceNaira ?? 0));
+      if (!saveData.starterBankLoanTaken || remaining <= 0) {
+        return { ok: false, msg: 'No starter bank loan balance remaining.' };
+      }
+      const payAmt = Math.min(remaining, Math.max(0, Math.round(amountNaira)));
+      if (payAmt <= 0) {
+        return { ok: false, msg: 'Enter a valid repayment amount.' };
+      }
+      if (bankBalanceNaira < payAmt && walletNaira < payAmt) {
+        return { ok: false, msg: `Need ₦${payAmt.toLocaleString()} in Bank or Wallet to repay.` };
+      }
+      const useBank = bankBalanceNaira >= payAmt;
+      const nextBank = useBank ? bankBalanceNaira - payAmt : bankBalanceNaira;
+      const nextWallet = useBank ? walletNaira : walletNaira - payAmt;
+      const nextRemaining = Math.max(0, remaining - payAmt);
+      const repayLog: FinanceLogEntry = {
+        id: `fin-starter-repay-${Date.now()}`,
+        title: `Starter Loan Repayment${nextRemaining === 0 ? ' (Paid Off)' : ''}`,
+        amount: payAmt,
+        kind: 'DEBIT',
+        category: 'BANK',
+        time: gameStateRef.current.shiftClockDisplay || '08:00 AM',
+        dayNumber: saveData.dayNumber || 1,
+      };
+      const nextLogs = [repayLog, ...(saveData.financeLogs || gameStateRef.current.financeLogs || [])].slice(0, 40);
+      updateSave({
+        bankBalanceNaira: nextBank,
+        walletNaira: nextWallet,
+        starterBankLoanBalanceNaira: nextRemaining,
+        financeLogs: nextLogs,
+      });
+      setGameState((prev) => ({
+        ...prev,
+        bankBalanceNaira: nextBank,
+        walletNaira: nextWallet,
+        financeLogs: nextLogs,
+      }));
+      const msg =
+        nextRemaining === 0
+          ? `🎉 Paid ₦${payAmt.toLocaleString()} — Starter loan fully cleared!`
+          : `Paid ₦${payAmt.toLocaleString()} toward starter loan. Remaining: ₦${nextRemaining.toLocaleString()}.`;
+      addFeedMessage(`🏦 ${msg}`);
+      return { ok: true, msg };
+    },
+    [saveData.starterBankLoanTaken, saveData.starterBankLoanBalanceNaira, saveData.dayNumber, saveData.financeLogs, bankBalanceNaira, walletNaira, updateSave, addFeedMessage]
+  );
 
   // Pay weekly ₦50,000 minimum or extra/custom amount from Bank App on Brother Chinedu's ₦7,000,000 Rustic Danfo
   const handlePayDanfoWeeklyInstallment = useCallback(
@@ -20559,23 +20646,8 @@ export default function App() {
           storyQuestStep={saveData.storyQuestStep || 'SIM_UMBRELLA'}
           onCompleteStorySafehouseRest={() => {
             if ((saveData.storyQuestStep || 'SIM_UMBRELLA') === 'SAFEHOUSE_REST') {
-              const curDay = saveData.dayNumber || gameState.dayNumber || 1;
-              const tonySms: PhoneMessage = {
-                id: `tony-bank-sms-${Date.now()}`,
-                sender: 'Tony (Bank Plug)',
-                avatar: '🏦',
-                preview: 'Walk into Eko Crest Bank (950m) to register your account!',
-                fullText: 'My guy, good rest! Go to Eko Crest Bank (950m), step out of your Keke, and walk inside the Banking Hall to register your starter account. Each bank has different perks — pick wisely!',
-                timestamp: gameState.shiftClockDisplay || 'Just now',
-                unread: true,
-                createdDay: curDay,
-                expiresDay: curDay + 14,
-              };
-              updateSave({
-                storyQuestStep: 'TONY_BANK',
-                dynamicPhoneMessages: [tonySms, ...(saveData.dynamicPhoneMessages || [])],
-              });
-              addFeedMessage('💬 SMS FROM TONY: Check your Messages! Walk inside Eko Crest Bank (950m) to register your account.');
+              updateSave({ storyQuestStep: 'MAINLAND_PARK' });
+              addFeedMessage('🪪 Rested! Drive to Mainland Motor Park (Ikeja / Ojuelegba / Mile 2) to meet the Chairman & pay ₦5,000/week to unlock passengers.');
             }
           }}
           {...homeEcosystemProps}
@@ -21065,8 +21137,24 @@ export default function App() {
               bankBalanceNaira={bankBalanceNaira}
               playerName={saveData.playerName || 'Captain'}
               onUpdateBalances={handleUpdateWalletAndBank}
+              storyQuestStep={saveData.storyQuestStep || 'SIM_UMBRELLA'}
+              onCompleteTonyBankStory={(bankName) => {
+                const curDay = saveData.dayNumber || gameState.dayNumber || 1;
+                updateSave({
+                  storyQuestStep: 'SAFEHOUSE_DRIVE',
+                  tonyAccountLimitNaira: 1_000_000,
+                  debitCardArrivalDay: curDay + 7,
+                  primaryBankId: bankName,
+                  openedBankIds: Array.from(new Set([...(saveData.openedBankIds || []), bankName])),
+                });
+                addFeedMessage(`🏦 Activated ${bankName} account (Debit Card arrives Day ${curDay + 7})! Next: drive to your Mushin Starter House (380m).`);
+              }}
               primaryBankId={saveData.primaryBankId || ''}
               openedBankIds={saveData.openedBankIds || []}
+              starterBankLoanTaken={Boolean(saveData.starterBankLoanTaken)}
+              starterBankLoanBalanceNaira={saveData.starterBankLoanBalanceNaira ?? 0}
+              onTakeStarterBankLoan={handleTakeStarterBankLoan}
+              onRepayStarterBankLoan={handleRepayStarterBankLoan}
               onOpenOrSwitchBank={(bankName, openFeeNaira) => {
                 const alreadyOpened = (saveData.openedBankIds || []).includes(bankName) || saveData.primaryBankId === bankName;
                 if (!alreadyOpened && openFeeNaira > 0) {
@@ -22900,6 +22988,18 @@ export default function App() {
             ownedPoloHorseIds={saveData.ownedPoloHorseIds || []}
             bronzeCrossEquipped={Boolean(saveData.bronzeCrossEquipped)}
             storyQuestStep={saveData.storyQuestStep || 'SIM_UMBRELLA'}
+            mainlandPassengersUnlocked={Boolean(
+              saveData.mainlandPassengersUnlocked ||
+                (saveData.mainlandParkTicketExpiryDay ?? 0) > 0 ||
+                (saveData.totalShiftsCompleted ?? 0) > 0 ||
+                !['SIM_UMBRELLA', 'MECHANIC_INTRO', 'GAS_FILL', 'TONY_BANK', 'SAFEHOUSE_DRIVE', 'SAFEHOUSE_REST', 'MAINLAND_PARK'].includes(
+                  saveData.storyQuestStep || 'SIM_UMBRELLA'
+                )
+            )}
+            passengerTutorialSeen={Boolean(saveData.passengerTutorialSeen)}
+            rasakiDeferredAtIslandPark={Boolean(saveData.rasakiDeferredAtIslandPark)}
+            mainlandParkTicketExpiryDay={saveData.mainlandParkTicketExpiryDay ?? 0}
+            islandParkTicketExpiryDay={saveData.islandParkTicketExpiryDay ?? 0}
             wireColeRideStage={saveData.wireColeRideStage || 'NONE'}
             onSetWireColeRideStage={(stage) => updateSave({ wireColeRideStage: stage })}
             onTriggerWireBagEvent={() => {
@@ -22911,25 +23011,21 @@ export default function App() {
               if (actionId === 'COMPLETE_SIM_UMBRELLA') {
                 const carrierId = (payload?.carrierId as MobileCarrierId) || saveData.mobileCarrierId || 'NTM';
                 const nextW = walletNaira + 10_000;
-                updateSave({ walletNaira: nextW, mobileCarrierId: carrierId, storyQuestStep: 'MECHANIC_INTRO' });
+                updateSave({ walletNaira: nextW, mobileCarrierId: carrierId, storyQuestStep: 'GAS_FILL' });
                 setGameState((prev) => ({ ...prev, walletNaira: nextW }));
-                return { ok: true, msg: `📲 Registered ${carrierId} SIM on Bonkia 3310! Chinedu sent +₦10,000. Next: drive to Baba Suwe Mechanic (95m)!` };
+                return { ok: true, msg: `📲 Registered ${carrierId} SIM on Bonkia 3310! Chinedu sent +₦10,000. Next: drive to KonOil Fuel Station (210m)!` };
               }
               if (actionId === 'COMPLETE_MECHANIC') {
                 updateSave({ storyQuestStep: 'GAS_FILL' });
                 return { ok: true, msg: '🔧 Mechanic checkup complete! Next: drive to KonOil Fuel Station (210m) to fill your 44% Keke tank!' };
               }
               if (actionId === 'COMPLETE_GAS_FILL') {
-                updateSave({ storyQuestStep: 'SAFEHOUSE_DRIVE' });
-                return { ok: true, msg: '⛽ Tank refilled! Now follow the green sky-beam to your Mushin Safehouse (380m)!' };
-              }
-              if (actionId === 'COMPLETE_SAFEHOUSE_REST') {
                 const tonySms: PhoneMessage = {
                   id: `tony-bank-sms-${Date.now()}`,
                   sender: 'Tony (Bank Plug)',
                   avatar: '🏦',
                   preview: 'Walk into Eko Crest Bank (950m) to register your account!',
-                  fullText: 'My guy, good rest! Go to Eko Crest Bank (950m), step out of your Keke, and walk inside the Banking Hall to register your starter account. Each bank has different perks — pick wisely!',
+                  fullText: 'My guy, tank full! Physically drive to Eko Crest Bank (950m), step out, and walk inside the Banking Hall to register your starter account. Each bank has different perks — and POS stands are separate!',
                   timestamp: gameState.shiftClockDisplay || 'Just now',
                   unread: true,
                   createdDay: curDay,
@@ -22939,34 +23035,91 @@ export default function App() {
                   storyQuestStep: 'TONY_BANK',
                   dynamicPhoneMessages: [tonySms, ...(saveData.dynamicPhoneMessages || [])],
                 });
-                return { ok: true, msg: '💬 Rested! Tony sent you a text — walk inside Eko Crest Bank (950m) & pick 1 of 4 banks.' };
+                return { ok: true, msg: '⛽ Tank refilled! Next: physically drive to Eko Crest Bank (950m) & walk inside to open your account.' };
+              }
+              if (actionId === 'COMPLETE_SAFEHOUSE_REST') {
+                updateSave({ storyQuestStep: 'MAINLAND_PARK' });
+                return { ok: true, msg: '🪪 Rested! Drive to Mainland Motor Park to meet the Chairman & pay ₦5,000/week to unlock passengers.' };
               }
               if (actionId === 'COMPLETE_TONY_BANK') {
                 const bankName = typeof payload?.bankName === 'string' && payload.bankName ? payload.bankName : 'Eko Crest Bank';
                 updateSave({
-                  storyQuestStep: 'MAINLAND_PARK',
+                  storyQuestStep: 'SAFEHOUSE_DRIVE',
                   tonyAccountLimitNaira: 1_000_000,
                   debitCardArrivalDay: curDay + 7,
                   primaryBankId: bankName,
                   openedBankIds: Array.from(new Set([...(saveData.openedBankIds || []), bankName])),
                 });
-                return { ok: true, msg: `🏦 Tony activated your ${bankName} Account (Debit card arrives Day ${curDay + 7})! Drive to a Mainland Park.` };
+                return { ok: true, msg: `🏦 Activated ${bankName} Account (Debit card arrives Day ${curDay + 7})! Next: drive to your Mushin Starter House (380m).` };
               }
               if (actionId === 'COMPLETE_MAINLAND_PARK') {
-                if (walletNaira + bankBalanceNaira < 5000) return { ok: false, msg: 'Need ₦5,000 for Mainland Keke permit!' };
+                if (walletNaira + bankBalanceNaira < 5000) return { ok: false, msg: 'Need ₦5,000 for Mainland Park Chairman weekly dues!' };
                 const nextW = walletNaira >= 5000 ? walletNaira - 5000 : walletNaira;
                 const nextB = walletNaira >= 5000 ? bankBalanceNaira : Math.max(0, bankBalanceNaira - 5000);
-                updateSave({ walletNaira: nextW, bankBalanceNaira: nextB, mainlandParkTicketExpiryDay: curDay + 7, storyQuestStep: 'GRIND_200K' });
+                updateSave({
+                  walletNaira: nextW,
+                  bankBalanceNaira: nextB,
+                  mainlandParkTicketExpiryDay: curDay + 7,
+                  mainlandPassengersUnlocked: true,
+                  passengerTutorialSeen: false,
+                  storyQuestStep: 'GRIND_200K',
+                });
                 setGameState((prev) => ({ ...prev, walletNaira: nextW, bankBalanceNaira: nextB }));
-                return { ok: true, msg: '🪪 Paid ₦5,000 Mainland Park permit! Grind passengers until ₦200k in Bank.' };
+                return { ok: true, msg: '🪪 Paid Mainland Park Chairman (₦5,000/wk)! Passengers unlocked — hustle for ₦200k bus down payment (or take a ₦75k starter loan at your Bank).' };
+              }
+              if (actionId === 'DISMISS_PASSENGER_TUTORIAL') {
+                updateSave({ passengerTutorialSeen: true });
+                return { ok: true, msg: 'Passengers ready — let’s hustle!' };
               }
               if (actionId === 'COMPLETE_ISLAND_PARK') {
-                if (walletNaira + bankBalanceNaira < 15000) return { ok: false, msg: 'Need ₦15,000 for Island Park permit!' };
+                if (walletNaira + bankBalanceNaira < 15000) return { ok: false, msg: 'Need ₦15,000 for Island Park Chairman weekly dues!' };
                 const nextW = walletNaira >= 15000 ? walletNaira - 15000 : walletNaira;
                 const nextB = walletNaira >= 15000 ? bankBalanceNaira : Math.max(0, bankBalanceNaira - 15000);
-                updateSave({ walletNaira: nextW, bankBalanceNaira: nextB, islandParkTicketExpiryDay: curDay + 7, storyQuestStep: 'GRIND_300K' });
+                updateSave({
+                  walletNaira: nextW,
+                  bankBalanceNaira: nextB,
+                  islandParkTicketExpiryDay: curDay + 7,
+                  storyQuestStep: 'GRIND_300K',
+                });
                 setGameState((prev) => ({ ...prev, walletNaira: nextW, bankBalanceNaira: nextB }));
-                return { ok: true, msg: '🌴 Paid ₦15,000 Island Park permit! Earn ₦300k in Bank for the next chapter.' };
+                return { ok: true, msg: '🌴 Paid Island Park Chairman (₦15,000/wk)! A guy called Rasaki wants to talk to you!' };
+              }
+              if (actionId === 'ACCEPT_RASAKI') {
+                const rasakiFee = 20_000;
+                if (walletNaira + bankBalanceNaira < rasakiFee) {
+                  return { ok: false, msg: 'Need ₦20,000 (Wallet or Bank) to hire Rasaki for his first week!' };
+                }
+                const useWallet = walletNaira >= rasakiFee;
+                const nextW = useWallet ? walletNaira - rasakiFee : walletNaira;
+                const nextB = useWallet ? bankBalanceNaira : Math.max(0, bankBalanceNaira - rasakiFee);
+                updateSave({
+                  walletNaira: nextW,
+                  bankBalanceNaira: nextB,
+                  conductorActiveId: 'rasaki',
+                  conductorActiveName: 'Rasaki Catch-It',
+                  conductorNextBillingDay: curDay + 7,
+                  rasakiDeferredAtIslandPark: false,
+                  rasakiHiredOnce: true,
+                });
+                setWalletNaira(nextW);
+                setGameState((prev) => ({
+                  ...prev,
+                  walletNaira: nextW,
+                  bankBalanceNaira: nextB,
+                  conductor: {
+                    ...prev.conductor,
+                    hasConductor: true,
+                    id: 'rasaki',
+                    name: 'Rasaki Catch-It',
+                    nickname: 'Agbero Pro',
+                  },
+                }));
+                soundEngine.playDoorSlap();
+                return { ok: true, msg: '🧑🏾‍🦱 Rasaki hired (₦20,000/week)! He now auto-shouts stops and auto-collects passenger fares!' };
+              }
+              if (actionId === 'DEFER_RASAKI') {
+                updateSave({ rasakiDeferredAtIslandPark: true });
+                return { ok: true, msg: '👍 Told Rasaki you will meet him later at Island Park whenever you are ready.' };
               }
               if (actionId === 'WIRE_BAG_KEEP') {
                 const nextW = walletNaira + 100_000;
@@ -23353,23 +23506,8 @@ export default function App() {
             storyQuestStep={saveData.storyQuestStep || 'SIM_UMBRELLA'}
             onCompleteStorySafehouseRest={() => {
               if ((saveData.storyQuestStep || 'SIM_UMBRELLA') === 'SAFEHOUSE_REST') {
-                const curDay = saveData.dayNumber || gameState.dayNumber || 1;
-                const tonySms: PhoneMessage = {
-                  id: `tony-bank-sms-${Date.now()}`,
-                  sender: 'Tony (Bank Plug)',
-                  avatar: '🏦',
-                  preview: 'Walk into Eko Crest Bank (950m) to register your account!',
-                  fullText: 'My guy, good rest! Go to Eko Crest Bank (950m), step out of your Keke, and walk inside the Banking Hall to register your starter account. Each bank has different perks — pick wisely!',
-                  timestamp: gameState.shiftClockDisplay || 'Just now',
-                  unread: true,
-                  createdDay: curDay,
-                  expiresDay: curDay + 14,
-                };
-                updateSave({
-                  storyQuestStep: 'TONY_BANK',
-                  dynamicPhoneMessages: [tonySms, ...(saveData.dynamicPhoneMessages || [])],
-                });
-                addFeedMessage('💬 SMS FROM TONY: Check your Messages! Walk inside Eko Crest Bank (950m) to register your account.');
+                updateSave({ storyQuestStep: 'MAINLAND_PARK' });
+                addFeedMessage('🪪 Rested! Drive to Mainland Motor Park (Ikeja / Ojuelegba / Mile 2) to meet the Chairman & pay ₦5,000/week to unlock passengers.');
               }
             }}
             {...homeEcosystemProps}
@@ -23478,11 +23616,11 @@ export default function App() {
                         <span>DEPOSIT ₦{excessToBank.toLocaleString()} TO BANK</span>
                       </button>
                       <button
-                        onClick={() => openPosOrBank('BANK_HALL')}
+                        onClick={() => openPosOrBank('BANK_HALL', true)}
                         className="py-3 px-4 bg-sky-500 hover:bg-sky-400 text-stone-950 font-black font-mono rounded-xl text-xs transition-colors flex items-center justify-center gap-1.5 cursor-pointer"
                       >
-                        <CreditCard className="w-4 h-4" />
-                        <span>BANK / POS</span>
+                        <Building2 className="w-4 h-4" />
+                        <span>BANK HALL</span>
                       </button>
                     </div>
                   </div>
@@ -23490,10 +23628,10 @@ export default function App() {
                   <div className="bg-emerald-950/40 border border-emerald-500/40 rounded-2xl px-3.5 py-2.5 text-xs font-mono text-emerald-300 flex items-center justify-between gap-2">
                     <span>✅ {formatGameDate(res.dayNumber, 'short')} cash reconciled in bank! Ready for {formatGameDate(saveData.dayNumber || res.dayNumber, 'short')}.</span>
                     <button
-                      onClick={() => openPosOrBank('POS_KIOSK')}
+                      onClick={() => openPosOrBank('POS_KIOSK', false)}
                       className="px-2.5 py-1 rounded-lg bg-stone-900 border border-stone-700 text-sky-300 text-[11px] font-bold shrink-0 cursor-pointer"
                     >
-                      POS / Bank
+                      POS Stand
                     </button>
                   </div>
                 )}
@@ -23546,16 +23684,20 @@ export default function App() {
             onCompleteTonyBankStory={(bankName) => {
               const curDay = saveData.dayNumber || gameState.dayNumber || 1;
               updateSave({
-                storyQuestStep: 'MAINLAND_PARK',
+                storyQuestStep: 'SAFEHOUSE_DRIVE',
                 tonyAccountLimitNaira: 1_000_000,
                 debitCardArrivalDay: curDay + 7,
                 primaryBankId: bankName,
                 openedBankIds: Array.from(new Set([...(saveData.openedBankIds || []), bankName])),
               });
-              addFeedMessage(`🏦 TONY: Activated ${bankName} account (Debit Card arrives Day ${curDay + 7})! Drive to a Mainland Motor Park for your ₦5,000 permit.`);
+              addFeedMessage(`🏦 Activated ${bankName} account (Debit Card arrives Day ${curDay + 7})! Next: drive to your Mushin Starter House (380m).`);
             }}
             primaryBankId={saveData.primaryBankId || ''}
             openedBankIds={saveData.openedBankIds || []}
+            starterBankLoanTaken={Boolean(saveData.starterBankLoanTaken)}
+            starterBankLoanBalanceNaira={saveData.starterBankLoanBalanceNaira ?? 0}
+            onTakeStarterBankLoan={handleTakeStarterBankLoan}
+            onRepayStarterBankLoan={handleRepayStarterBankLoan}
             onOpenOrSwitchBank={(bankName, openFeeNaira) => {
               const alreadyOpened = (saveData.openedBankIds || []).includes(bankName) || saveData.primaryBankId === bankName;
               if (!alreadyOpened && openFeeNaira > 0) {

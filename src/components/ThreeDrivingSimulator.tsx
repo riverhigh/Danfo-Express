@@ -538,6 +538,11 @@ interface ThreeDrivingSimulatorProps {
   ownedPoloHorseIds?: string[];
   bronzeCrossEquipped?: boolean;
   storyQuestStep?: string;
+  mainlandPassengersUnlocked?: boolean;
+  passengerTutorialSeen?: boolean;
+  rasakiDeferredAtIslandPark?: boolean;
+  mainlandParkTicketExpiryDay?: number;
+  islandParkTicketExpiryDay?: number;
   wireColeRideStage?: 'NONE' | 'WAITING_PICKUP' | 'ONBOARD';
   onSetWireColeRideStage?: (stage: 'NONE' | 'WAITING_PICKUP' | 'ONBOARD') => void;
   onTriggerWireBagEvent?: () => void;
@@ -960,6 +965,11 @@ export const ThreeDrivingSimulator: React.FC<ThreeDrivingSimulatorProps> = ({
   ownedPoloHorseIds = [],
   bronzeCrossEquipped = false,
   storyQuestStep = 'SIM_UMBRELLA',
+  mainlandPassengersUnlocked = true,
+  passengerTutorialSeen = true,
+  rasakiDeferredAtIslandPark = false,
+  mainlandParkTicketExpiryDay = 0,
+  islandParkTicketExpiryDay = 0,
   wireColeRideStage = 'NONE',
   onSetWireColeRideStage,
   onTriggerWireBagEvent,
@@ -1863,6 +1873,9 @@ export const ThreeDrivingSimulator: React.FC<ThreeDrivingSimulatorProps> = ({
   const lastShoutAtRef = useRef<number>(0);
   const shoutHailCooldownRef = useRef<number>(0);
   const conductorAutoShoutTimerRef = useRef<number>(0);
+  const conductorAutoCollectTimerRef = useRef<number>(0);
+  const mainlandLockToastAtRef = useRef<number>(0);
+  const handleCollectFaresRef = useRef<(() => void) | null>(null);
 
   useEffect(() => {
     fareBargainModeRef.current = fareBargainMode;
@@ -2392,6 +2405,10 @@ export const ThreeDrivingSimulator: React.FC<ThreeDrivingSimulatorProps> = ({
   const nearbyPosUmbrellaRef = useRef<{ id: string; name: string; junctionName: string } | null>(null);
   const [nearbyStoryPark, setNearbyStoryPark] = useState<{ id: string; name: string; corridor: 'MAINLAND' | 'ISLAND' } | null>(null);
   const nearbyStoryParkRef = useRef<{ id: string; name: string; corridor: 'MAINLAND' | 'ISLAND' } | null>(null);
+  const [nearIslandParkForRasaki, setNearIslandParkForRasaki] = useState<{ id: string; name: string } | null>(null);
+  const nearIslandParkForRasakiRef = useRef<{ id: string; name: string } | null>(null);
+  const [showPassengerTutorialModal, setShowPassengerTutorialModal] = useState<boolean>(false);
+  const [showRasakiOfferModal, setShowRasakiOfferModal] = useState<boolean>(false);
   const [isPoliceModalOpen, setIsPoliceModalOpen] = useState<boolean>(false);
   const isPoliceModalOpenRef = useRef<boolean>(false);
   useEffect(() => {
@@ -2945,8 +2962,18 @@ export const ThreeDrivingSimulator: React.FC<ThreeDrivingSimulatorProps> = ({
   const onTriggerWireBagEventRef = useRef(onTriggerWireBagEvent);
   onTriggerWireBagEventRef.current = onTriggerWireBagEvent;
   storyQuestStepRef.current = storyQuestStep;
+  const mainlandPassengersUnlockedRef = useRef(mainlandPassengersUnlocked);
+  mainlandPassengersUnlockedRef.current = mainlandPassengersUnlocked;
+  const rasakiDeferredRef = useRef(rasakiDeferredAtIslandPark);
+  rasakiDeferredRef.current = rasakiDeferredAtIslandPark;
   const onAdvanceStoryQuestRef = useRef(onAdvanceStoryQuest);
   onAdvanceStoryQuestRef.current = onAdvanceStoryQuest;
+
+  useEffect(() => {
+    if (mainlandPassengersUnlocked && !passengerTutorialSeen) {
+      setShowPassengerTutorialModal(true);
+    }
+  }, [mainlandPassengersUnlocked, passengerTutorialSeen]);
 
   // LASTWA 70-30 Red-Light Pursuit States
   const prevZForLightsRef = useRef<number>(0);
@@ -5307,7 +5334,15 @@ export const ThreeDrivingSimulator: React.FC<ThreeDrivingSimulatorProps> = ({
     }
 
     const nextWallet = snap.walletNaira + totalFareCollected;
-    gameStateRef.current = { ...snap, walletNaira: nextWallet };
+    const nextPassengersRef = currentPassengers.map((p) =>
+      settledIds.has(p.id) ? { ...p, paid: true, changeGiven: p.changeNeeded } : p
+    );
+    gameStateRef.current = {
+      ...snap,
+      walletNaira: nextWallet,
+      bus: { ...snap.bus, passengers: nextPassengersRef },
+      conductor: { ...snap.conductor, collectedCash: snap.conductor.collectedCash + totalFareCollected },
+    };
     soundEngine.playCoin();
     faresCollectedRef.current += totalFareCollected;
     triggerCashToast(totalFareCollected, `+₦${totalFareCollected.toLocaleString()} Fares Settled!`);
@@ -5332,6 +5367,35 @@ export const ThreeDrivingSimulator: React.FC<ThreeDrivingSimulatorProps> = ({
         : `💵 COLLECTED ₦${totalFareCollected.toLocaleString()} from ${settledCount} passenger(s)! Exact cash balanced.`
     );
   }, [onUpdateSave, addFeedMessage, triggerCashToast, setGameState]);
+
+  handleCollectFaresRef.current = handleCollectFares;
+
+  // Conductor Auto-Collect Fares (Rasaki & hired conductors automatically collect affordable unpaid fares)
+  useEffect(() => {
+    const id = window.setInterval(() => {
+      const snap = gameStateRef.current;
+      if (!snap.conductor?.hasConductor) {
+        conductorAutoCollectTimerRef.current = 0;
+        return;
+      }
+      const pax = snap.bus?.passengers || [];
+      const hasAffordableUnpaid = pax.some((p) => {
+        if (p.paid) return false;
+        const chg = Math.round(p.changeNeeded || 0);
+        return chg === 0 || snap.walletNaira >= chg;
+      });
+      if (!hasAffordableUnpaid) {
+        conductorAutoCollectTimerRef.current = 0;
+        return;
+      }
+      conductorAutoCollectTimerRef.current += 1;
+      if (conductorAutoCollectTimerRef.current >= 3) {
+        conductorAutoCollectTimerRef.current = 0;
+        handleCollectFaresRef.current?.();
+      }
+    }, 1000);
+    return () => window.clearInterval(id);
+  }, []);
 
   // Major Motor Park "Load & Pay": Pay 1-passenger park loading fee to instantly fill seats from the bay
   const handleParkBayLoadAndPay = useCallback(
@@ -5360,6 +5424,10 @@ export const ThreeDrivingSimulator: React.FC<ThreeDrivingSimulatorProps> = ({
       }
       if (parkStop.waitingPassengersCount <= 0) {
         addFeedMessage(`🚏 No commuters queued in ${parkStop.name} bay right now.`);
+        return;
+      }
+      if (!mainlandPassengersUnlockedRef.current) {
+        addFeedMessage('🪪 PASSENGERS LOCKED: Physically drive to Mainland Motor Park, meet the Park Chairman, and pay ₦5,000/week first!');
         return;
       }
       if (isIslandLocationStop(parkStop) && !hasValidIslandWorkPassRef.current) {
@@ -7668,8 +7736,29 @@ export const ThreeDrivingSimulator: React.FC<ThreeDrivingSimulatorProps> = ({
           nearbyStoryParkRef.current = nextStoryPark;
           setNearbyStoryPark(nextStoryPark);
           if (nextStoryPark) {
-            addFeedMessage(`🪪 ARRIVED AT ${nextStoryPark.name.toUpperCase()}: Pay your ${nextStoryPark.corridor === 'ISLAND' ? '₦15k Island' : '₦5k Mainland'} Park permit on the HUD!`);
+            addFeedMessage(
+              `🪪 ARRIVED AT ${nextStoryPark.name.toUpperCase()}: Meet the ${
+                nextStoryPark.corridor === 'ISLAND' ? 'Island Park Chairman (₦15k/wk)' : 'Mainland Park Chairman (₦5k/wk)'
+              } on the HUD!`
+            );
           }
+        }
+
+        let nextRasakiPark: { id: string; name: string } | null = null;
+        if (rasakiDeferredRef.current && !gameStateRef.current.conductor?.hasConductor && sim.speed < 12) {
+          const matchIsland = MOTOR_PARK_SPAWN_LOCATIONS.find((p) => {
+            if (p.corridor !== 'ISLAND') return false;
+            const pc = getParkSpawnCoords(p);
+            const dist = Math.hypot(sim.laneOffset - pc.x, sim.distanceTraveled - p.anchorZ);
+            return dist <= 95;
+          });
+          if (matchIsland) {
+            nextRasakiPark = { id: matchIsland.id, name: matchIsland.name };
+          }
+        }
+        if ((nextRasakiPark?.id || '') !== (nearIslandParkForRasakiRef.current?.id || '')) {
+          nearIslandParkForRasakiRef.current = nextRasakiPark;
+          setNearIslandParkForRasaki(nextRasakiPark);
         }
 
       if (boxGasZone && isCompletelyParked && !sim.isSteppedDown) {
@@ -9078,6 +9167,7 @@ export const ThreeDrivingSimulator: React.FC<ThreeDrivingSimulatorProps> = ({
         const baseBoardingInterval = heatFatigueRef.current ? rawBoardingInterval * 1.35 : rawBoardingInterval;
         const boardingInterval = shoutAttractBoostRef.current > 0 ? Math.max(0.18, baseBoardingInterval * 0.5) : baseBoardingInterval;
         const canBoardNow =
+          mainlandPassengersUnlockedRef.current &&
           isCommercialPaxVehicle &&
           isAtStop &&
           doorReady &&
@@ -9087,6 +9177,22 @@ export const ThreeDrivingSimulator: React.FC<ThreeDrivingSimulatorProps> = ({
           hasDownstreamStops &&
           !waitingBootOpen &&
           !pendingPassengerOfferRef.current;
+
+        if (
+          !mainlandPassengersUnlockedRef.current &&
+          isCommercialPaxVehicle &&
+          isAtStop &&
+          doorReady &&
+          !nearJunc.cleared &&
+          nearJunc.waitingPassengersCount > 0 &&
+          seatsFree
+        ) {
+          const nowMs = Date.now();
+          if (nowMs - mainlandLockToastAtRef.current > 7000) {
+            mainlandLockToastAtRef.current = nowMs;
+            addFeedMessage('🪪 PASSENGERS LOCKED: Meet the Mainland Park Chairman & pay ₦5,000/week first to unlock passenger pickups!');
+          }
+        }
 
         if (canBoardNow) {
           // Conductor auto-shout when hired (solo drivers must shout manually!)
@@ -11557,9 +11663,13 @@ export const ThreeDrivingSimulator: React.FC<ThreeDrivingSimulatorProps> = ({
                     {formatNairaCompact(gameState.walletNaira)}
                   </span>
                   <button
-                    onClick={() => (onOpenPosOrBank ? onOpenPosOrBank('POS_KIOSK', false) : onOpenPhone())}
+                    onClick={() =>
+                      addFeedMessage(
+                        '🏦 Physically drive to a Bank branch (walk inside) or stop by a roadside POS Umbrella Stand to deposit or withdraw cash.'
+                      )
+                    }
                     className="w-5 h-5 sm:w-6 sm:h-6 rounded-lg bg-violet-300 hover:bg-violet-200 text-stone-950 flex items-center justify-center shadow active:scale-95 transition-transform"
-                    title="Roadside POS Kiosk (Withdraw or Min ₦20k Deposit)"
+                    title="Visit a physical Bank Hall or roadside POS Stand"
                   >
                     <Plus className="w-3 h-3 stroke-[2.5]" />
                   </button>
@@ -11979,6 +12089,41 @@ export const ThreeDrivingSimulator: React.FC<ThreeDrivingSimulatorProps> = ({
                             )}
                             {storyQuestStep === 'GAS_FILL' && (parkedBay?.type === 'GAS' || walkInteractTarget?.type === 'GAS' || walkInteractTarget?.type === 'FUEL_PUMP') && (
                               <button type="button" onClick={() => setIsGasModalOpen(true)} className="px-1.5 py-0.5 rounded bg-emerald-400 text-slate-950 font-black text-[8.5px] shrink-0 cursor-pointer">Fuel</button>
+                            )}
+                            {storyQuestStep === 'TONY_BANK' && walkInteractTarget?.type === 'BANK' && (
+                              <button type="button" onClick={() => onOpenPosOrBank?.('BANK_HALL', true)} className="px-1.5 py-0.5 rounded bg-amber-400 text-slate-950 font-black text-[8.5px] shrink-0 cursor-pointer">Bank</button>
+                            )}
+                            {storyQuestStep === 'MAINLAND_PARK' && nearbyStoryPark?.corridor === 'MAINLAND' && (
+                              <button
+                                type="button"
+                                onClick={() => {
+                                  const r = onAdvanceStoryQuest('COMPLETE_MAINLAND_PARK');
+                                  addFeedMessage(r.msg);
+                                  if (r.ok) {
+                                    soundEngine.playCoin();
+                                    setShowPassengerTutorialModal(true);
+                                  }
+                                }}
+                                className="px-1.5 py-0.5 rounded bg-emerald-400 text-slate-950 font-black text-[8.5px] shrink-0 cursor-pointer"
+                              >
+                                Pay ₦5k
+                              </button>
+                            )}
+                            {storyQuestStep === 'ISLAND_PARK' && nearbyStoryPark?.corridor === 'ISLAND' && (
+                              <button
+                                type="button"
+                                onClick={() => {
+                                  const r = onAdvanceStoryQuest('COMPLETE_ISLAND_PARK');
+                                  addFeedMessage(r.msg);
+                                  if (r.ok) {
+                                    soundEngine.playCoin();
+                                    setShowRasakiOfferModal(true);
+                                  }
+                                }}
+                                className="px-1.5 py-0.5 rounded bg-amber-400 text-slate-950 font-black text-[8.5px] shrink-0 cursor-pointer"
+                              >
+                                Pay ₦15k
+                              </button>
                             )}
                             {storyQuestStep === 'WIRE_BEACH_MEET' && atBeachMeet && (
                               <button type="button" onClick={() => { const r = onAdvanceStoryQuest('WIRE_LEARN_MONEY'); addFeedMessage(r.msg); }} className="px-1.5 py-0.5 rounded bg-amber-400 text-slate-950 font-black text-[8.5px] shrink-0 cursor-pointer">Meet</button>
@@ -15039,6 +15184,164 @@ export const ThreeDrivingSimulator: React.FC<ThreeDrivingSimulatorProps> = ({
             >
               ACTIVATE {MOBILE_CARRIERS[selectedSimCarrier].name.toUpperCase()} SIM + COLLECT ₦10,000
             </button>
+          </div>
+        </div>
+      )}
+
+      {/* Prominent Park Chairman Action Banner (Mainland ₦5k/wk & Island ₦15k/wk) */}
+      {!hideDrivingHud && nearbyStoryPark && onAdvanceStoryQuest && (
+        <div className="fixed bottom-28 left-1/2 -translate-x-1/2 z-[155] w-[92vw] max-w-md bg-stone-950/95 border-2 border-amber-400/80 rounded-2xl p-3.5 shadow-2xl flex items-center justify-between gap-3">
+          <div className="min-w-0">
+            <div className="text-[10px] font-['Bungee'] text-amber-300 uppercase">
+              {nearbyStoryPark.corridor === 'ISLAND' ? 'ISLAND PARK CHAIRMAN' : 'MAINLAND PARK CHAIRMAN'}
+            </div>
+            <div className="text-xs font-bold text-white truncate">{nearbyStoryPark.name}</div>
+            <div className="text-[10.5px] text-stone-300">
+              {nearbyStoryPark.corridor === 'ISLAND'
+                ? 'Pay ₦15,000/week Island dues & meet Rasaki.'
+                : 'Pay ₦5,000/week dues to unlock passengers.'}
+            </div>
+          </div>
+          <button
+            type="button"
+            onClick={() => {
+              const action = nearbyStoryPark.corridor === 'ISLAND' ? 'COMPLETE_ISLAND_PARK' : 'COMPLETE_MAINLAND_PARK';
+              const r = onAdvanceStoryQuest(action);
+              addFeedMessage(r.msg);
+              if (r.ok) {
+                soundEngine.playCoin();
+                if (nearbyStoryPark.corridor === 'MAINLAND') {
+                  setShowPassengerTutorialModal(true);
+                } else {
+                  setShowRasakiOfferModal(true);
+                }
+              }
+            }}
+            className="min-h-[42px] px-3.5 py-2 rounded-xl bg-emerald-400 hover:bg-emerald-300 active:scale-95 text-stone-950 font-['Bungee'] text-[10px] shrink-0 cursor-pointer"
+          >
+            {nearbyStoryPark.corridor === 'ISLAND' ? 'PAY ₦15,000/WK' : 'PAY ₦5,000/WK'}
+          </button>
+        </div>
+      )}
+
+      {/* Revisit Island Park to Hire Rasaki Later */}
+      {!hideDrivingHud && !nearbyStoryPark && nearIslandParkForRasaki && !gameState.conductor.hasConductor && !showRasakiOfferModal && (
+        <div className="fixed bottom-28 left-1/2 -translate-x-1/2 z-[155] w-[92vw] max-w-md bg-stone-950/95 border-2 border-emerald-400/80 rounded-2xl p-3.5 shadow-2xl flex items-center justify-between gap-3">
+          <div className="min-w-0">
+            <div className="text-[10px] font-['Bungee'] text-emerald-300 uppercase">RASAKI IS WAITING</div>
+            <div className="text-xs font-bold text-white truncate">{nearIslandParkForRasaki.name}</div>
+            <div className="text-[10.5px] text-stone-300">Auto-shouts &amp; auto-collects fares (₦20,000/week).</div>
+          </div>
+          <button
+            type="button"
+            onClick={() => setShowRasakiOfferModal(true)}
+            className="min-h-[42px] px-3.5 py-2 rounded-xl bg-amber-400 hover:bg-amber-300 active:scale-95 text-stone-950 font-['Bungee'] text-[10px] shrink-0 cursor-pointer"
+          >
+            MEET RASAKI
+          </button>
+        </div>
+      )}
+
+      {/* Passenger Unlock Tutorial Pop-up Guide */}
+      {showPassengerTutorialModal && (
+        <div className="fixed inset-0 z-[220] bg-black/80 backdrop-blur-sm flex items-center justify-center p-4">
+          <div className="w-full max-w-md bg-stone-950 border-2 border-emerald-400/80 rounded-3xl p-5 shadow-2xl space-y-4">
+            <div className="space-y-1">
+              <div className="text-[10px] font-mono font-black uppercase text-emerald-300">
+                MAINLAND PASSENGERS UNLOCKED!
+              </div>
+              <h2 className="text-lg font-['Bungee'] text-white">HOW TO PICK UP PASSENGERS</h2>
+              <p className="text-xs text-stone-300">
+                You paid the Mainland Park Chairman (₦{mainlandParkTicketExpiryDay ? `valid until Day ${mainlandParkTicketExpiryDay}` : '₦5,000/week'}). Follow these steps to start earning:
+              </p>
+            </div>
+            <div className="space-y-2 text-xs text-stone-200 bg-stone-900/90 border border-stone-800 rounded-2xl p-3.5">
+              <div className="flex items-start gap-2.5">
+                <span className="font-mono font-black text-emerald-400">1.</span>
+                <span>Pull up smoothly to any Mainland bus stop. Keke loads automatically; on buses, open the door (<strong>O</strong>).</span>
+              </div>
+              <div className="flex items-start gap-2.5">
+                <span className="font-mono font-black text-amber-400">2.</span>
+                <span>Tap <strong>Shout</strong> to call passengers faster and fill seats quicker.</span>
+              </div>
+              <div className="flex items-start gap-2.5">
+                <span className="font-mono font-black text-sky-400">3.</span>
+                <span>Tap <strong>Collect Fares</strong> (or key <strong>C</strong>) to collect money and balance change float.</span>
+              </div>
+              <div className="flex items-start gap-2.5">
+                <span className="font-mono font-black text-rose-400">4.</span>
+                <span>
+                  Hustle to save <strong>₦200,000</strong> for your Danfo bus down payment — or visit your <strong>Bank Hall</strong> for a <strong>₦75,000 starter loan</strong> (repay ₦200,000 due to bad credit).
+                </span>
+              </div>
+            </div>
+            <button
+              type="button"
+              onClick={() => {
+                setShowPassengerTutorialModal(false);
+                onAdvanceStoryQuest?.('DISMISS_PASSENGER_TUTORIAL');
+              }}
+              className="w-full min-h-[46px] py-3 px-4 rounded-xl bg-emerald-400 hover:bg-emerald-300 text-stone-950 font-['Bungee'] text-xs shadow cursor-pointer"
+            >
+              GOT IT — START HUSTLING!
+            </button>
+          </div>
+        </div>
+      )}
+
+      {/* Rasaki Conductor Offer Modal (Island Park) */}
+      {showRasakiOfferModal && (
+        <div className="fixed inset-0 z-[225] bg-black/80 backdrop-blur-sm flex items-center justify-center p-4">
+          <div className="w-full max-w-md bg-stone-950 border-2 border-amber-400/85 rounded-3xl p-5 shadow-2xl space-y-4">
+            <div className="flex items-center gap-3">
+              <div className="w-12 h-12 rounded-2xl bg-amber-400/20 border border-amber-400/60 flex items-center justify-center text-2xl shrink-0">
+                🧑🏾‍🦱
+              </div>
+              <div>
+                <div className="text-[10px] font-mono font-black uppercase text-amber-300">
+                  ISLAND MOTOR PARK · CONDUCTOR
+                </div>
+                <h2 className="text-lg font-['Bungee'] text-white">MEET RASAKI</h2>
+              </div>
+            </div>
+            <p className="text-xs text-stone-200 leading-relaxed bg-stone-900 border border-stone-800 rounded-2xl p-3.5">
+              &ldquo;Oga boss, abeg give me work! Make me your conductor for <strong className="text-emerald-300">₦20,000/week</strong>.
+              I go <strong className="text-amber-300">auto-shout</strong> every stop to pull passengers fast and{' '}
+              <strong className="text-sky-300">auto-collect all fares</strong> for you while you focus on driving!&rdquo;
+            </p>
+            <div className="text-[11px] font-mono text-stone-400">
+              {islandParkTicketExpiryDay > 0
+                ? `Island Park permit active until Day ${islandParkTicketExpiryDay} (₦15,000/week).`
+                : 'You can hire Rasaki now or meet him back at Island Park anytime.'}
+            </div>
+            <div className="grid grid-cols-1 sm:grid-cols-2 gap-2.5">
+              <button
+                type="button"
+                onClick={() => {
+                  const r = onAdvanceStoryQuest?.('ACCEPT_RASAKI');
+                  if (r) {
+                    addFeedMessage(r.msg);
+                    if (r.ok) {
+                      setShowRasakiOfferModal(false);
+                    }
+                  }
+                }}
+                className="min-h-[46px] py-3 px-4 rounded-xl bg-emerald-400 hover:bg-emerald-300 text-stone-950 font-['Bungee'] text-xs shadow cursor-pointer"
+              >
+                HIRE RASAKI (₦20K/WK)
+              </button>
+              <button
+                type="button"
+                onClick={() => {
+                  const r = onAdvanceStoryQuest?.('DEFER_RASAKI');
+                  if (r) addFeedMessage(r.msg);
+                  setShowRasakiOfferModal(false);
+                }}
+                className="min-h-[46px] py-3 px-4 rounded-xl bg-stone-800 hover:bg-stone-700 border border-stone-600 text-stone-200 font-['Bungee'] text-xs cursor-pointer"
+              >
+                MEET HIM LATER
+              </button>
+            </div>
           </div>
         </div>
       )}
@@ -18897,20 +19200,20 @@ export const ThreeDrivingSimulator: React.FC<ThreeDrivingSimulatorProps> = ({
                     <p className="text-[11px] text-stone-300">{meta.instruction}</p>
                     <div className="space-y-1.5 text-[11px]">
                       <div className="flex items-center gap-2 text-stone-200">
-                        <CheckCircle2 className={`w-4 h-4 shrink-0 ${['MECHANIC_INTRO', 'GAS_FILL', 'SAFEHOUSE_DRIVE'].includes(storyQuestStep) ? 'text-emerald-400' : 'text-stone-500'}`} />
+                        <CheckCircle2 className={`w-4 h-4 shrink-0 ${['GAS_FILL', 'TONY_BANK', 'SAFEHOUSE_DRIVE', 'SAFEHOUSE_REST'].includes(storyQuestStep) ? 'text-emerald-400' : 'text-stone-500'}`} />
                         <span>1. Register SIM at Aunty Nkechi&apos;s Umbrella Kiosk (58m)</span>
                       </div>
                       <div className="flex items-center gap-2 text-stone-200">
-                        <CheckCircle2 className={`w-4 h-4 shrink-0 ${['GAS_FILL', 'SAFEHOUSE_DRIVE'].includes(storyQuestStep) ? 'text-emerald-400' : 'text-stone-500'}`} />
-                        <span>2. Check Keke at Baba Suwe Mechanic (95m)</span>
+                        <CheckCircle2 className={`w-4 h-4 shrink-0 ${['TONY_BANK', 'SAFEHOUSE_DRIVE', 'SAFEHOUSE_REST'].includes(storyQuestStep) ? 'text-emerald-400' : 'text-stone-500'}`} />
+                        <span>2. Refuel 44% Keke tank at KonOil (210m)</span>
                       </div>
                       <div className="flex items-center gap-2 text-stone-200">
-                        <CheckCircle2 className={`w-4 h-4 shrink-0 ${storyQuestStep === 'SAFEHOUSE_DRIVE' ? 'text-emerald-400' : 'text-stone-500'}`} />
-                        <span>3. Refuel 44% Keke tank at KonOil (210m)</span>
+                        <CheckCircle2 className={`w-4 h-4 shrink-0 ${['SAFEHOUSE_DRIVE', 'SAFEHOUSE_REST'].includes(storyQuestStep) ? 'text-emerald-400' : 'text-stone-500'}`} />
+                        <span>3. Open account inside Eko Crest Bank Hall (950m)</span>
                       </div>
                       <div className="flex items-center gap-2 text-stone-200">
-                        <CheckCircle2 className="w-4 h-4 shrink-0 text-stone-500" />
-                        <span>4. Pull into Mushin Safe House green sky-beam (380m)</span>
+                        <CheckCircle2 className={`w-4 h-4 shrink-0 ${storyQuestStep === 'SAFEHOUSE_REST' ? 'text-emerald-400' : 'text-stone-500'}`} />
+                        <span>4. Pull into Mushin Starter House green sky-beam (380m)</span>
                       </div>
                     </div>
                   </div>

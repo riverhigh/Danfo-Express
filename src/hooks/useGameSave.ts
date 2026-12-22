@@ -123,6 +123,12 @@ export interface SaveData {
   debitCardArrivalDay?: number;
   mainlandParkTicketExpiryDay?: number;
   islandParkTicketExpiryDay?: number;
+  starterBankLoanTaken?: boolean;
+  starterBankLoanBalanceNaira?: number;
+  mainlandPassengersUnlocked?: boolean;
+  passengerTutorialSeen?: boolean;
+  rasakiDeferredAtIslandPark?: boolean;
+  rasakiHiredOnce?: boolean;
   wireColeBagDay?: number;
   wireColeExchangeRate?: number;
   wireColeRideStage?: 'NONE' | 'WAITING_PICKUP' | 'ONBOARD';
@@ -530,6 +536,12 @@ export const DEFAULT_SAVE: SaveData = {
   debitCardArrivalDay: 0,
   mainlandParkTicketExpiryDay: 0,
   islandParkTicketExpiryDay: 0,
+  starterBankLoanTaken: false,
+  starterBankLoanBalanceNaira: 0,
+  mainlandPassengersUnlocked: false,
+  passengerTutorialSeen: false,
+  rasakiDeferredAtIslandPark: false,
+  rasakiHiredOnce: false,
   wireColeBagDay: 0,
   wireColeExchangeRate: 500,
   wireColeRideStage: 'NONE',
@@ -945,6 +957,15 @@ function normalizeSave(raw: any): SaveData {
     debitCardArrivalDay: typeof parsed.debitCardArrivalDay === 'number' ? parsed.debitCardArrivalDay : 0,
     mainlandParkTicketExpiryDay: typeof parsed.mainlandParkTicketExpiryDay === 'number' ? parsed.mainlandParkTicketExpiryDay : 0,
     islandParkTicketExpiryDay: typeof parsed.islandParkTicketExpiryDay === 'number' ? parsed.islandParkTicketExpiryDay : 0,
+    starterBankLoanTaken: Boolean(parsed.starterBankLoanTaken),
+    starterBankLoanBalanceNaira:
+      typeof parsed.starterBankLoanBalanceNaira === 'number' && Number.isFinite(parsed.starterBankLoanBalanceNaira)
+        ? Math.max(0, Math.round(parsed.starterBankLoanBalanceNaira))
+        : 0,
+    mainlandPassengersUnlocked: Boolean(parsed.mainlandPassengersUnlocked),
+    passengerTutorialSeen: Boolean(parsed.passengerTutorialSeen),
+    rasakiDeferredAtIslandPark: Boolean(parsed.rasakiDeferredAtIslandPark),
+    rasakiHiredOnce: Boolean(parsed.rasakiHiredOnce),
     wireColeBagDay: typeof parsed.wireColeBagDay === 'number' ? parsed.wireColeBagDay : 0,
     wireColeExchangeRate: typeof parsed.wireColeExchangeRate === 'number' ? parsed.wireColeExchangeRate : 500,
     wireColeRideStage:
