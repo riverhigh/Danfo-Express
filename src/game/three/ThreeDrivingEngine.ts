@@ -2028,7 +2028,7 @@ export class ThreeDrivingEngine {
     // 1. All 6 Lagos Motor Park Tarmac Yards (top Y = 0.06)
     for (const park of MOTOR_PARK_SPAWN_LOCATIONS) {
       const sideSign = park.side === 'RIGHT' ? -1 : 1;
-      const parkExt = park.corridor === 'ISLAND' ? (park.anchorZ >= 6338 ? 25.5 : 9.5) : 0.0;
+      const parkExt = park.corridor === 'ISLAND' ? (park.anchorZ >= 6338 ? 25.5 : 9.5) : 9.8;
       const lx = (x - park.roadCenterX) * -sideSign;
       const lz = (z - park.anchorZ) * park.exitDir;
       if (lz >= -25 && lz <= 46 && lx <= -(13.5 + parkExt) && lx >= -(36.5 + parkExt)) {
@@ -2137,8 +2137,8 @@ export class ThreeDrivingEngine {
         }
       }
     }
-    // 4h. Apapa Wharf & Tin Can Port Spur & Quay Concrete Pad (z = 5226..5314, after Mile 2, x <= -13.0)
-    if (x <= -13.0 && x >= -124.0 && z >= 5226 && z <= 5314) {
+    // 4h. Apapa Wharf & Tin Can Port Spur & Quay Concrete Pad (z = 5226..5314, after Mile 2, x <= -24.0)
+    if (x <= -24.0 && x >= -124.0 && z >= 5226 && z <= 5314) {
       return 0.03;
     }
     // 4i. Lagos Hotels Forecourts & Rooftop Pool Towers
@@ -2284,7 +2284,7 @@ export class ThreeDrivingEngine {
     if (x <= -23.5 && Math.abs(z - 600) <= 15) {
       return 0.03;
     }
-    if (x >= 23.0 && z >= 1994 && z <= 11620) {
+    if (x >= 23.8 && z >= 1994 && z <= 11620) {
       // Widened 86m Over-Water Bridge Elevated Highway Span (y = 6.50m, x = 45..131) with +4 lanes each side & Service Lanes
       if (x >= 44.5 && x <= 131.5 && z >= 2160 && z <= 5500 && (currentY === undefined || currentY >= 3.2)) {
         return 6.50;
@@ -2295,7 +2295,7 @@ export class ThreeDrivingEngine {
         if (rampEval.onRamp) {
           return x >= 44.5 && z >= 2160 ? Math.max(rampEval.y, 6.50) : rampEval.y;
         }
-        if (x >= 13.0 && x <= 28.0 && z >= 1996 && z <= 2044) {
+        if (x >= 22.0 && x <= 28.0 && z >= 1996 && z <= 2044) {
           return 0.02;
         }
       }
@@ -2630,7 +2630,7 @@ export class ThreeDrivingEngine {
       }
     }
     // 6b. Third Mainland Bridge Elevated Deck, Oworonshoki Ramp & Island Boulevards (up to Epe 11620m)
-    if (x >= 13.5 && z >= 1995 && z <= 2190 && this.evaluateOworoRampAt(x, z).onRamp) {
+    if (x >= 23.5 && z >= 1995 && z <= 2190 && this.evaluateOworoRampAt(x, z).onRamp) {
       return this.getSurfaceHeightAt(x, z, this.driverWalkPos.y);
     }
     if (x >= 32.0 && z >= 2000 && z <= 11620) {
@@ -3296,12 +3296,13 @@ export class ThreeDrivingEngine {
     }
 
     // 14g. Third Mainland Bridge Ramps, Widened 86m Elevated Span + Service Lanes, 44m Island Boulevards, Ajah-Epe Bridge & Sangotedo–Epe (+X side)
+    const busPosXFor14g = this.busRoot?.position.x ?? 0;
     if (
-      (z >= 1994 && z <= 2195) ||
-      (z >= 5420 && z <= 11620) ||
-      (this.busRoot && this.busRoot.position.x >= 42.0 && z >= 2135 && z <= 11600)
+      (z >= 1994 && z <= 2195 && busPosXFor14g >= 22.0) ||
+      (z >= 5500 && z <= 11620) ||
+      (this.busRoot && busPosXFor14g >= 42.0 && z >= 2135 && z <= 11600)
     ) {
-      const rampEval = this.evaluateOworoRampAt(Math.max(14, this.busRoot?.position.x ?? 22), z);
+      const rampEval = this.evaluateOworoRampAt(Math.max(22, busPosXFor14g), z);
       const rampMaxX = z >= 1994 && z <= 2195 && rampEval.onRamp ? Math.min(129.8, rampEval.centerX + rampEval.halfW + 6) : 129.8;
       const nearIslandHotel = LAGOS_HOTELS.some((h) => h.corridor === 'ISLAND' && Math.abs(z - h.z) <= 22);
       const nearIslandShopOrBank =
@@ -3354,7 +3355,7 @@ export class ThreeDrivingEngine {
       const atViAdeolaDistrict = z >= 6550 && z <= 6910 && busPosX < 88.0;
       const atViKuramoDistrict = z >= 6922 && z <= 7098 && busPosX > 88.0;
       const onMarinaEastBound =
-        ((z >= 5738 && z <= 5818) || (z >= 5975 && z <= 6337)) && !atAhmaduBelloCross && busPosX >= 113.5;
+        ((z >= 5762 && z <= 5818) || (z >= 5975 && z <= 6337)) && !atAhmaduBelloCross && busPosX >= 114.2;
 
       if (z <= 5500 && z >= 2155 && (!this.busRoot || this.busRoot.position.x >= 42.0)) {
         minX = Math.min(minX, 46.2);
@@ -3410,7 +3411,7 @@ export class ThreeDrivingEngine {
           ? 334.0
           : nearIkoyiLinkApproach
           ? (z <= 6388 ? 184.0 : 152.0)
-          : z <= 5737
+          : z <= 5762
           ? 164.0
           : z <= 5818
           ? (onMarinaEastBound ? 164.0 : 109.0)
@@ -3618,15 +3619,17 @@ export class ThreeDrivingEngine {
         let lx = (newX - park.roadCenterX) * -sideSign + parkExt;
         let lz = (newZ - park.anchorZ) * dirSign;
         const prevLx = (this.lastBusPosX - park.roadCenterX) * -sideSign + parkExt;
-        if (Math.abs(newX - park.roadCenterX) <= 44 + parkExt && lz >= -25 && lz <= 44 && lx < -13.1) {
+        const parkEntryLx = park.corridor === 'MAINLAND' ? -14.0 : -13.1;
+        if (Math.abs(newX - park.roadCenterX) <= 44 + parkExt && lz >= -25 && lz <= 44 && lx < parkEntryLx) {
           if (lz < -16.5 && lx < -14.2) {
             lz = -16.5;
             collided = true;
             isHardHit = true;
             collisionMsg = `🚧 ${park.shortName} back wall! Shift to D to drive forward!`;
           }
-          if (lz < 8.5 && lx > -14.8 && lx < -13.2) {
-            lx = prevLx >= -13.6 ? -13.2 : -14.5;
+          const curbMaxLx = park.corridor === 'MAINLAND' ? -14.0 : -13.2;
+          if (lz < 8.5 && lx > -14.8 && lx < curbMaxLx) {
+            lx = prevLx >= (park.corridor === 'MAINLAND' ? -14.2 : -13.6) ? curbMaxLx : -14.5;
             collided = true;
             collisionMsg = `🚧 ${park.shortName} Departure Platform curb! Drive through the Exit Gate!`;
           }
@@ -3750,26 +3753,30 @@ export class ThreeDrivingEngine {
         const prevRampEval = this.evaluateOworoRampAt(this.lastBusPosX, this.lastBusPosZ);
         const curRampEval = this.evaluateOworoRampAt(newX, newZ);
         const inThirdMainlandOworoRamp =
-          (targetX > 12.6 || this.lastBusPosX > 12.6) &&
+          (targetX > 22.8 || this.lastBusPosX > 23.5) &&
           targetZ >= 1994 &&
           targetZ <= 2195 &&
-          (prevRampEval.onRamp || curRampEval.onRamp || (targetX > 12.6 && targetZ >= 1996 && targetZ <= 2046)) &&
-          !(newZ >= 2160 && newX >= 45.5);
+          (prevRampEval.onRamp || curRampEval.onRamp || (targetX > 22.8 && targetZ >= 1996 && targetZ <= 2046)) &&
+          !(newZ >= 2158 && newX >= 44.5);
         const inThirdMainlandMainDeck =
           !inThirdMainlandOworoRamp &&
-          ((targetZ >= 5420 && targetZ <= 11620) ||
+          ((targetZ >= 5500 && targetZ <= 11620) ||
             ((targetX >= 42.0 || this.lastBusPosX >= 42.0) && targetZ >= 2152 && targetZ <= 11620));
 
         if (inThirdMainlandOworoRamp) {
           // Guide along both curved Oworonshoki ramp parapets smoothly up to the bridge deck junction
           const rampInfo = curRampEval;
           const maxLat = Math.max(7.6, rampInfo.halfW - 0.8);
-          const maxRampT = rampInfo.perp < 0 ? 0.88 : 0.99;
-          if (rampInfo.t >= 0.05 && rampInfo.t <= maxRampT && Math.abs(rampInfo.perp) > maxLat) {
+          const maxRampT = rampInfo.perp < 0 ? 0.86 : 0.97;
+          if (rampInfo.t >= 0.06 && rampInfo.t <= maxRampT && Math.abs(rampInfo.perp) > maxLat) {
             const clampedPerp = THREE.MathUtils.clamp(rampInfo.perp, -maxLat, maxLat);
             const excess = rampInfo.perp - clampedPerp;
-            newX -= excess * rampInfo.uz;
-            newZ += excess * rampInfo.ux;
+            const nextRampX = newX - excess * rampInfo.uz;
+            const nextRampZ = newZ + excess * rampInfo.ux;
+            if (Number.isFinite(nextRampX) && Number.isFinite(nextRampZ)) {
+              newX = nextRampX;
+              newZ = nextRampZ;
+            }
             collided = true;
             isHardHit = false;
             collisionMsg = '🌉 Third Mainland Oworonshoki Ramp parapet! Keep on the curved bridge approach!';
@@ -3833,14 +3840,14 @@ export class ThreeDrivingEngine {
             collisionMsg = '🏁 Epe Expressway Terminus! Loop around toward Sangotedo (Lufaso Park), Ajah & Lekki!';
           }
           // Bidirectional Island Road Containment:
-          const inFalomoCreekSplit = newZ >= 5738 && newZ <= 5818;
+          const inFalomoCreekSplit = newZ >= 5762 && newZ <= 5818;
           const inSouthMarinaSplit = newZ >= 5975 && newZ <= 6337;
           const atAhmaduBelloCross = newZ >= 6138 && newZ <= 6172;
           const atViAdeolaMouth = (newZ >= 6556 && newZ <= 6574) || (newZ >= 6886 && newZ <= 6904);
           const atViKuramoMouth = (newZ >= 6926 && newZ <= 6944) || (newZ >= 7076 && newZ <= 7094);
           const onMarinaEastLane =
-            (inFalomoCreekSplit && (this.lastBusPosX >= 113.5 || targetX >= 114.5)) ||
-            (inSouthMarinaSplit && !atAhmaduBelloCross && (this.lastBusPosX >= 113.5 || targetX >= 114.5));
+            (inFalomoCreekSplit && (this.lastBusPosX >= 114.2 || targetX >= 114.2)) ||
+            (inSouthMarinaSplit && !atAhmaduBelloCross && (this.lastBusPosX >= 114.2 || targetX >= 114.2));
           const atWestIslandGas =
             Math.abs(newZ - 6680) <= 44 ||
             Math.abs(newZ - 7580) <= 44 ||
@@ -3975,7 +3982,7 @@ export class ThreeDrivingEngine {
               ? 129.8
               : newZ <= 5620
               ? 129.8 + ((newZ - 5500) / 120) * 34.2
-              : newZ <= 5737
+              : newZ <= 5762
               ? 164.0
               : newZ <= 5818
               ? (onMarinaEastLane ? 164.0 : 109.0)
@@ -4161,8 +4168,8 @@ export class ThreeDrivingEngine {
             }
           }
         } else if (
-          (targetX < -13.2 && targetZ >= 5226 && targetZ <= 5314) ||
-          (this.lastBusPosX < -13.2 && this.lastBusPosZ >= 5226 && this.lastBusPosZ <= 5314)
+          (targetX < -24.0 && targetZ >= 5226 && targetZ <= 5314) ||
+          (this.lastBusPosX < -24.0 && this.lastBusPosZ >= 5226 && this.lastBusPosZ <= 5314)
         ) {
           // 2.9 Apapa Wharf & Tin Can Customs Port Quay Yard Containment (after Mile 2)
           if (newZ < 5230) {
@@ -5440,7 +5447,7 @@ export class ThreeDrivingEngine {
       }
     }
 
-    if (x >= 18 && z >= 1995 && z <= 2190 && x < 45.5) {
+    if (x >= 23.2 && z >= 1995 && z <= 2190 && x < 45.5) {
       return {
         onBridge: true,
         zone: 'OWORONSHOKI_RAMP',
@@ -30264,9 +30271,11 @@ export class ThreeDrivingEngine {
     this.speedBumpBounce = THREE.MathUtils.damp(this.speedBumpBounce, 0, 10, dt);
     this.speedBumpPitch = THREE.MathUtils.damp(this.speedBumpPitch, 0, 9, dt);
 
+    const safeRideGroundY = Number.isFinite(slopeRide.rideGroundY) ? slopeRide.rideGroundY : 0;
+    const safeBounce = Number.isFinite(this.speedBumpBounce) ? this.speedBumpBounce : 0;
     this.busRoot.position.x = safeX;
     this.busRoot.position.z = safeZ;
-    this.busRoot.position.y = 0.85 + slopeRide.rideGroundY + this.speedBumpBounce;
+    this.busRoot.position.y = 0.85 + safeRideGroundY + safeBounce;
 
     // 2b. Realistic Forward-Kinematics LASTWA Pursuit (steers along heading, respects bridges & never blocks front)
     if (this.lastwaPursuitActive && this.lastwaPursuitCar) {
@@ -32315,7 +32324,7 @@ export class ThreeDrivingEngine {
     if (this.oshodiMarketTraffic && this.oshodiMarketTraffic.length > 0) {
       const oshodiMaxZ = this.isAndroid ? 2210 : 2450;
       const nearOshodiMarket = streamZ >= 1450 && streamZ <= oshodiMaxZ;
-      const isPlayerInMarket = nearOshodiMarket && this.busRoot.position.x < -16.5 && busZ >= 1710 && busZ <= 2150;
+      const isPlayerInMarket = nearOshodiMarket && this.busRoot.position.x < -24.5 && busZ >= 1710 && busZ <= 2150;
       const mktTime = frameNowMs * 0.002;
       for (let vIdx = 0; vIdx < this.oshodiMarketTraffic.length; vIdx++) {
         const veh = this.oshodiMarketTraffic[vIdx];
@@ -32346,7 +32355,11 @@ export class ThreeDrivingEngine {
           const minSafeZ = 4.8;
           if (Math.abs(dx) < 2.2 && Math.abs(dz) < minSafeZ) {
             if (dz < 0) {
-              this.busRoot.position.z = veh.group.position.z - minSafeZ;
+              const pushedZ = veh.group.position.z - minSafeZ;
+              if (Number.isFinite(pushedZ)) {
+                this.busRoot.position.z = pushedZ;
+                this.lastBusPosZ = pushedZ;
+              }
             } else {
               veh.group.position.z = this.busRoot.position.z - minSafeZ;
             }
@@ -33127,10 +33140,18 @@ export class ThreeDrivingEngine {
       this.thirdMainlandWaterTex.offset.x = Math.sin(Date.now() * 0.0005) * 0.02;
     }
     if (this.cmsTerminalHub && streamZ >= 5200 && streamZ <= 6400) {
-      this.cmsTerminalHub.update(performance.now() * 0.001, this.isNightMode);
+      try {
+        this.cmsTerminalHub.update(performance.now() * 0.001, this.isNightMode);
+      } catch (e) {
+        console.warn('CMS terminal update skipped:', e);
+      }
     }
     if (this.ikoyiLinkBridge && streamZ >= 5800 && streamZ <= 7850) {
-      this.ikoyiLinkBridge.update(performance.now() * 0.001, params.worldMinutes);
+      try {
+        this.ikoyiLinkBridge.update(performance.now() * 0.001, params.worldMinutes);
+      } catch (e) {
+        console.warn('Ikoyi link bridge update skipped:', e);
+      }
     }
 
     // 🚆 Animate Ambient 3D Lagos Blue Line Trains along the elevated viaduct
