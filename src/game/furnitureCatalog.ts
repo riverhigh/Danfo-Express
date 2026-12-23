@@ -1001,3 +1001,18 @@ export const HOME_FURNITURE_CATALOG: FurnitureCatalogItem[] = [
     requiresPower: true,
   },
 ];
+
+/** True for powered electronics/gadgets/appliances sold at Alaba Market or Kumia app. */
+export function isElectronicItem(item: FurnitureCatalogItem): boolean {
+  if (item.requiresPower || (item.wattageUnits ?? 0) > 0) return true;
+  return /(tv|monitor|console|pc|laptop|sound|speaker|ac|fridge|freezer|microwave|blender|juicer|washer|washing|purifier|ups|server|projector|lock|hub|display|cctv|coffee|espresso|dispenser|dryer|heater|fan|smart|drone|tablet|work station|workstation)/i.test(item.name);
+}
+
+/** Non-electronic home furniture kept in the Arrange House drawer. */
+export const HOME_FURNITURE_ONLY: FurnitureCatalogItem[] = HOME_FURNITURE_CATALOG.filter((it) => !isElectronicItem(it));
+
+/** Powered electronics & gadgets sold cheaper at Alaba Market or expensive via Kumia (+₦15k delivery). */
+export const ELECTRONICS_CATALOG: FurnitureCatalogItem[] = HOME_FURNITURE_CATALOG.filter((it) => isElectronicItem(it));
+
+export const KUMIA_DELIVERY_FEE_NAIRA = 15_000;
+export const KUMIA_MARKUP_MULT = 1.45;

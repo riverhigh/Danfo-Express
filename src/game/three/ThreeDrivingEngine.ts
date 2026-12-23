@@ -38915,15 +38915,41 @@ export class ThreeDrivingEngine {
       scr.position.set(0, 1.58, 0.67);
       const keypad = new THREE.Mesh(new THREE.BoxGeometry(0.85, 0.12, 0.28), atmTrimMat);
       keypad.position.set(0, 1.08, 0.72);
-      const signTex = createSignboardTexture('ATM 24/7', atm.bankLabel.slice(0, 26), '#0369a1');
+      const signTex = createSignboardTexture('ATM', `${atm.bankLabel.slice(0, 22)} • 24/7 CASH`, '#0f172a');
       const signBoard = new THREE.Mesh(
-        new THREE.BoxGeometry(1.9, 0.5, 0.12),
+        new THREE.BoxGeometry(3.6, 1.15, 0.22),
         new THREE.MeshBasicMaterial({ map: signTex })
       );
-      signBoard.position.set(0, 3.05, 0.15);
+      signBoard.position.set(0, 3.65, 0.15);
+      const signFrame = new THREE.Mesh(
+        new THREE.BoxGeometry(3.75, 1.28, 0.16),
+        new THREE.MeshBasicMaterial({ color: 0xfacc15 })
+      );
+      signFrame.position.set(0, 3.65, 0.12);
+      a.add(signFrame);
       a.add(pad, body, canopy, scr, keypad, signBoard);
       this.scene.add(a);
     });
+
+    // Ikeja Police Station start dead-end: visible "UNDER CONSTRUCTION" roadblock replacing empty invisible wall
+    const constrGrp = new THREE.Group();
+    constrGrp.position.set(0, 0, -17.2);
+    const barMat = new THREE.MeshStandardMaterial({ color: 0xfacc15, roughness: 0.5 });
+    const darkBarMat = new THREE.MeshStandardMaterial({ color: 0x111827, roughness: 0.65 });
+    const wall = new THREE.Mesh(new THREE.BoxGeometry(46, 1.6, 0.8), darkBarMat);
+    wall.position.y = 0.8;
+    const stripe = new THREE.Mesh(new THREE.BoxGeometry(46.2, 0.42, 0.88), barMat);
+    stripe.position.y = 1.25;
+    const cSignTex = createSignboardTexture('UNDER CONSTRUCTION', 'ROAD CLOSED • DETOUR SOUTH TO LAGOS EXPRESS', '#b45309');
+    const cSign = new THREE.Mesh(new THREE.BoxGeometry(11.5, 2.8, 0.3), new THREE.MeshBasicMaterial({ map: cSignTex }));
+    cSign.position.set(0, 3.6, 0.45);
+    const postL = new THREE.Mesh(new THREE.CylinderGeometry(0.14, 0.14, 3.8, 8), darkBarMat);
+    postL.position.set(-4.6, 1.9, 0.45);
+    const postR = new THREE.Mesh(new THREE.CylinderGeometry(0.14, 0.14, 3.8, 8), darkBarMat);
+    postR.position.set(4.6, 1.9, 0.45);
+    constrGrp.add(wall, stripe, cSign, postL, postR);
+    this.scene.add(constrGrp);
+    this.registerZBand(constrGrp, -180, 180);
   }
 
   /**

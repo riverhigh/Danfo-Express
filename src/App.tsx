@@ -22989,8 +22989,8 @@ export default function App() {
                 return { ok: true, msg: `📲 Registered ${carrierId} SIM on Bonkia 3310! Chinedu sent +₦10,000. Next: drive to KonOil Fuel Station (210m)!` };
               }
               if (actionId === 'COMPLETE_MECHANIC') {
-                updateSave({ storyQuestStep: 'GAS_FILL' });
-                return { ok: true, msg: '🔧 Mechanic checkup complete! Next: drive to KonOil Fuel Station (210m) to fill your 44% Keke tank!' };
+                updateSave({ storyQuestStep: 'MAINLAND_PARK' });
+                return { ok: true, msg: '🔧 Mechanic checkup complete! Now drive to Mainland Motor Park to meet the Chairman (₦5,000/week).' };
               }
               if (actionId === 'COMPLETE_GAS_FILL') {
                 const tonySms: PhoneMessage = {
@@ -23011,8 +23011,8 @@ export default function App() {
                 return { ok: true, msg: '⛽ Tank refilled! Next: physically drive to Eko Crest Bank (950m) & walk inside to open your account.' };
               }
               if (actionId === 'COMPLETE_SAFEHOUSE_REST') {
-                updateSave({ storyQuestStep: 'MAINLAND_PARK' });
-                return { ok: true, msg: '🪪 Rested! Drive to Mainland Motor Park to meet the Chairman & pay ₦5,000/week to unlock passengers.' };
+                updateSave({ storyQuestStep: 'MECHANIC_INTRO' });
+                return { ok: true, msg: '🔧 Rested! First visit Baba Suwe Mechanic for your free Day-1 Keke checkup & Repair Kit before meeting the Park Chairman.' };
               }
               if (actionId === 'COMPLETE_TONY_BANK') {
                 const bankName = typeof payload?.bankName === 'string' && payload.bankName ? payload.bankName : 'Eko Crest Bank';
@@ -25117,6 +25117,18 @@ export default function App() {
               if (pin.length !== 4) return { ok: false, msg: 'Enter a valid 4-digit PIN.' };
               if (amt <= 0 || bankBalanceNaira < amt) return { ok: false, msg: 'Insufficient bank funds.' };
               if (walletNaira + amt > 10_000_000) return { ok: false, msg: 'Pocket cash cap is ₦10,000,000!' };
+              // Realistic Nigerian ATM cash availability (sometimes empty or low cash)
+              const atmKey = `${activeAtmLabel || 'ATM'}|d${saveData.dayNumber || 1}`;
+              let hash = 0;
+              for (let hi = 0; hi < atmKey.length; hi++) hash = (hash * 31 + atmKey.charCodeAt(hi)) | 0;
+              const roll = Math.abs(hash) % 10;
+              if (roll === 0 || roll === 1) {
+                return { ok: false, msg: '⚠️ This ATM is TEMPORARILY OUT OF CASH! Try another ATM across Lagos.' };
+              }
+              const atmCashCap = roll <= 3 ? 30_000 : roll <= 5 ? 80_000 : 500_000;
+              if (amt > atmCashCap) {
+                return { ok: false, msg: `⚠️ ATM low on cash — maximum dispense right now is ₦${atmCashCap.toLocaleString()}.` };
+              }
               const nextBank = bankBalanceNaira - amt;
               const nextCash = walletNaira + amt;
               updateSave({ bankBalanceNaira: nextBank, walletNaira: nextCash });
