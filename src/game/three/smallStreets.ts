@@ -401,7 +401,7 @@ export const SMALL_STREET_DISTRICTS: SmallStreetDistrict[] = [
       { id: '2004-driveway', name: '2004 Towers Courtyard Apron', minX: 12, maxX: 46, minZ: 7288, maxZ: 7339, kind: 'DRIVEWAY', roadTier: 1 },
     ],
     signs: [
-      { x: 63.0, z: 7268, rotY: 0, title: '↪ 2004 ESTATE CLOSE', subtitle: 'GATED RESIDENCE · SECURITY CHECKPOINT', color: '#b91c1c' },
+      { x: 47.0, z: 7268, rotY: 0, title: '↪ 2004 ESTATE CLOSE', subtitle: 'GATED RESIDENCE · SECURITY CHECKPOINT', color: '#b91c1c' },
       { x: 39.5, z: 7288, rotY: -Math.PI / 2, title: '↩ LEKKI-EPE FEEDER', subtitle: 'MERGE TO LEKKI TOLL PLAZA', color: '#15803d' },
     ],
     deadEnds: [
@@ -443,7 +443,7 @@ export const SMALL_STREET_DISTRICTS: SmallStreetDistrict[] = [
       { id: 'lekki-driveway', name: 'Lekki Duplex Gate Apron', minX: 35, maxX: 46.5, minZ: 8148, maxZ: 8172, kind: 'DRIVEWAY', roadTier: 1 },
     ],
     signs: [
-      { x: 63.0, z: 8102, rotY: 0, title: '↪ HARMONY ESTATE CLOSE', subtitle: 'GATED LEKKI RESIDENCE · SLOW DOWN', color: '#0369a1' },
+      { x: 47.0, z: 8102, rotY: 0, title: '↪ HARMONY ESTATE CLOSE', subtitle: 'GATED LEKKI RESIDENCE · SLOW DOWN', color: '#0369a1' },
       { x: 41.5, z: 8122, rotY: -Math.PI / 2, title: '↩ ADMIRALTY FEEDER', subtitle: 'MERGE TO LEKKI-EPE EXPRESS', color: '#15803d' },
     ],
     deadEnds: [
@@ -482,7 +482,7 @@ export const SMALL_STREET_DISTRICTS: SmallStreetDistrict[] = [
       barrierWidth: 22.0,
     },
     rects: [
-      { id: 'ikoyi-feeder', name: 'Bourdillon Security Feeder Rd', minX: 108, maxX: 238, minZ: 6904, maxZ: 6928, kind: 'EXIT', roadTier: 3 },
+      { id: 'ikoyi-feeder', name: 'Bourdillon Security Feeder Rd', minX: 124, maxX: 238, minZ: 6904, maxZ: 6928, kind: 'EXIT', roadTier: 3 },
       { id: 'ikoyi-close', name: 'Bourdillon Grand Estate Avenue', minX: 156, maxX: 186, minZ: 6772, maxZ: 6928, kind: 'STREET', roadTier: 2 },
       { id: 'ikoyi-north-loop', name: 'Banana View Executive Drive', minX: 156, maxX: 238, minZ: 6772, maxZ: 6798, kind: 'STREET', roadTier: 2 },
       { id: 'ikoyi-east-blvd', name: 'Alhaji Bangote Billionaires Row', minX: 218, maxX: 238, minZ: 6772, maxZ: 7010, kind: 'STREET', roadTier: 2 },
@@ -493,7 +493,7 @@ export const SMALL_STREET_DISTRICTS: SmallStreetDistrict[] = [
       { id: 'ikoyi-vip-drive-2', name: 'Old Ikoyi Penthouse Court', minX: 206, maxX: 236, minZ: 6940, maxZ: 6968, kind: 'DRIVEWAY', roadTier: 1 },
     ],
     signs: [
-      { x: 113.0, z: 6903, rotY: 0, title: '↩ BOURDILLON GATED ESTATE', subtitle: 'IKOYI VIP COMMUNITY · STRICT SECURITY', color: '#047857' },
+      { x: 129.0, z: 6903, rotY: 0, title: '↩ BOURDILLON GATED ESTATE', subtitle: 'IKOYI VIP COMMUNITY · STRICT SECURITY', color: '#047857' },
       { x: 156.0, z: 6921, rotY: Math.PI / 2, title: '↪ IKOYI EXPRESS FEEDER', subtitle: 'MERGE ONTO VI / IKOYI BOULEVARD', color: '#15803d' },
       { x: 215.0, z: 6775, rotY: 0, title: '🛡️ BILLIONAIRES ROW · IKOYI', subtitle: '24/7 ARMED ESTATE SECURITY PATROL', color: '#0f766e' },
     ],
@@ -599,7 +599,7 @@ export const SMALL_STREET_DISTRICTS: SmallStreetDistrict[] = [
     subtitle: 'Victoria Island West Inner District · Signalized Turn-In & Rejoin',
     side: 'RIGHT',
     roadCenterX: 88,
-    expressHalfW: 22.0,
+    expressHalfW: 36.8,
     corridorType: 'COMMERCIAL_LINK',
     entryZ: 6565,
     exitZ: 6895,
@@ -620,7 +620,7 @@ export const SMALL_STREET_DISTRICTS: SmallStreetDistrict[] = [
       { id: 'vi-ad-exit', name: 'Kuramo Waters Exit Ave', minX: 16, maxX: 68, minZ: 6888, maxZ: 6902, kind: 'EXIT', roadTier: 3 },
     ],
     signs: [
-      { x: 63.0, z: 6552, rotY: 0, title: '↪ ADEOLA ODEKU CRESCENT', subtitle: 'VI INNER BOULEVARD · COMMERCIAL LINK', color: '#0369a1' },
+      { x: 47.0, z: 6552, rotY: 0, title: '↪ ADEOLA ODEKU CRESCENT', subtitle: 'VI INNER BOULEVARD · COMMERCIAL LINK', color: '#0369a1' },
       { x: 32.0, z: 6576, rotY: Math.PI / 2, title: '← AKIN ADESOLA CRES', subtitle: 'SECURITY GATE STRAIGHT AHEAD', color: '#0284c7' },
       { x: 32.0, z: 6716, rotY: 0, title: '↪ SANUSI FAFUNWA ST', subtitle: 'CONTINUE TO KURAMO EXIT', color: '#d97706' },
       { x: 32.0, z: 6883, rotY: -Math.PI / 2, title: '↩ KURAMO EXIT AVE', subtitle: 'REJOIN VI EXPRESSWAY', color: '#15803d' },
@@ -637,7 +637,7 @@ export const SMALL_STREET_DISTRICTS: SmallStreetDistrict[] = [
     subtitle: 'Victoria Island East Waterfront Backstreet · Behind Landmark Centre',
     side: 'LEFT',
     roadCenterX: 88,
-    expressHalfW: 22.0,
+    expressHalfW: 36.8,
     corridorType: 'EXPRESS_BYPASS',
     entryZ: 6935,
     exitZ: 7085,
@@ -648,15 +648,15 @@ export const SMALL_STREET_DISTRICTS: SmallStreetDistrict[] = [
     bonusNaira: 750,
     bypassesCheckpoint: false,
     rects: [
-      { id: 'vi-ku-entry', name: 'Adetokunbo Ademola Turn', minX: 108, maxX: 165, minZ: 6928, maxZ: 6942, kind: 'ENTRY', roadTier: 3 },
+      { id: 'vi-ku-entry', name: 'Adetokunbo Ademola Turn', minX: 124, maxX: 165, minZ: 6928, maxZ: 6942, kind: 'ENTRY', roadTier: 3 },
       { id: 'vi-ku-dead1', name: 'Kuramo Jetty Gate (Dead End)', minX: 163, maxX: 196, minZ: 6928, maxZ: 6942, kind: 'DEAD_END', roadTier: 2 },
       { id: 'vi-ku-dead1-pad', name: 'Jetty Turnaround', minX: 180, maxX: 196, minZ: 6925, maxZ: 6945, kind: 'DEAD_END', roadTier: 2 },
       { id: 'vi-ku-ns1', name: 'Kuramo Waters Inner Way', minX: 151, maxX: 165, minZ: 6928, maxZ: 7092, kind: 'STREET', roadTier: 2 },
       { id: 'vi-ku-dead2', name: 'Landmark Coastal Close', minX: 163, maxX: 194, minZ: 7000, maxZ: 7014, kind: 'DEAD_END', roadTier: 2 },
-      { id: 'vi-ku-exit', name: 'Oniru Royal Exit Link', minX: 108, maxX: 165, minZ: 7078, maxZ: 7092, kind: 'EXIT', roadTier: 3 },
+      { id: 'vi-ku-exit', name: 'Oniru Royal Exit Link', minX: 124, maxX: 165, minZ: 7078, maxZ: 7092, kind: 'EXIT', roadTier: 3 },
     ],
     signs: [
-      { x: 113.0, z: 6922, rotY: 0, title: '↩ ADETOKUNBO ADEMOLA WAY', subtitle: 'VI EAST INNER LOOP · KURAMO', color: '#047857' },
+      { x: 129.0, z: 6922, rotY: 0, title: '↩ ADETOKUNBO ADEMOLA WAY', subtitle: 'VI EAST INNER LOOP · KURAMO', color: '#047857' },
       { x: 149.0, z: 6946, rotY: -Math.PI / 2, title: '→ KURAMO WATERS WAY', subtitle: 'JETTY GATE CLOSED AHEAD', color: '#0284c7' },
       { x: 149.0, z: 7074, rotY: Math.PI / 2, title: '↪ ONIRU ROYAL EXIT', subtitle: 'REJOIN VI / ONIRU EXPRESSWAY', color: '#15803d' },
     ],

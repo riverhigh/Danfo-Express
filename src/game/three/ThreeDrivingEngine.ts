@@ -2028,7 +2028,7 @@ export class ThreeDrivingEngine {
     // 1. All 6 Lagos Motor Park Tarmac Yards (top Y = 0.06)
     for (const park of MOTOR_PARK_SPAWN_LOCATIONS) {
       const sideSign = park.side === 'RIGHT' ? -1 : 1;
-      const parkExt = park.corridor === 'ISLAND' ? 8.0 : 0.0;
+      const parkExt = park.corridor === 'ISLAND' ? (park.anchorZ >= 6338 ? 25.5 : 9.5) : 0.0;
       const lx = (x - park.roadCenterX) * -sideSign;
       const lz = (z - park.anchorZ) * park.exitDir;
       if (lz >= -25 && lz <= 46 && lx <= -(13.5 + parkExt) && lx >= -(36.5 + parkExt)) {
@@ -2205,7 +2205,7 @@ export class ThreeDrivingEngine {
       return 0.03;
     }
     // 4j2. Lekki-Ikoyi Link Bridge Curved Elevated Span & Plaza (evaluated ABOVE beaches so Bar/Oniru sand never overrides bridge deck)
-    if (x >= 108.5 && x <= 334.0 && z >= 6338 && z <= 7526) {
+    if (x >= 123.5 && x <= 334.0 && z >= 6338 && z <= 7526) {
       const linkEval = findClosestIkoyiBridgeSample(x, z);
       if (
         linkEval.absPerp <= IKOYI_LINK_DECK_HALF_WIDTH + 1.2 &&
@@ -2354,7 +2354,7 @@ export class ThreeDrivingEngine {
         return 0.03;
       }
       // Club Muilox VIP Valet Car Park & Terrace (Lekki Toll Gate z = 7435, +X East)
-      if (x >= 109.5 && x <= 141.5 && Math.abs(z - MUILOX_CLUB_LOCATION.z) <= 24) {
+      if (x >= 109.5 && x <= 145.0 && Math.abs(z - MUILOX_CLUB_LOCATION.z) <= 24) {
         return 0.03;
       }
       // Civic Centre Dark-Green Tower Car Park (z = 5892..5938, x = 40..66) & Twin Towers Sky Dining Car Park (z = 6062..6118, x = 34..66)
@@ -2513,7 +2513,7 @@ export class ThreeDrivingEngine {
     // 1. All 6 Lagos Motor Park Bay 02 raised boarding platforms
     for (const park of MOTOR_PARK_SPAWN_LOCATIONS) {
       const sideSign = park.side === 'RIGHT' ? -1 : 1;
-      const parkExt = park.corridor === 'ISLAND' ? 8.0 : 9.8;
+      const parkExt = park.corridor === 'ISLAND' ? (park.anchorZ >= 6338 ? 25.5 : 9.5) : 9.8;
       const lx = (x - park.roadCenterX) * -sideSign;
       const lz = (z - park.anchorZ) * park.exitDir;
       if (lx >= -(17.5 + parkExt) && lx <= -(15.1 + parkExt) && lz >= -12.2 && lz <= 10.2) {
@@ -3298,6 +3298,7 @@ export class ThreeDrivingEngine {
     // 14g. Third Mainland Bridge Ramps, Widened 86m Elevated Span + Service Lanes, 44m Island Boulevards, Ajah-Epe Bridge & Sangotedo–Epe (+X side)
     if (
       (z >= 1994 && z <= 2195) ||
+      (z >= 5420 && z <= 11620) ||
       (this.busRoot && this.busRoot.position.x >= 42.0 && z >= 2135 && z <= 11600)
     ) {
       const rampEval = this.evaluateOworoRampAt(Math.max(14, this.busRoot?.position.x ?? 22), z);
@@ -3381,7 +3382,7 @@ export class ThreeDrivingEngine {
         } else if (nearShopMaxOrAccess) {
           minX = Math.min(minX, 34.0);
         } else if (nearWestIslandPark) {
-          minX = Math.min(minX, 38.0);
+          minX = Math.min(minX, 36.0);
         } else if (nearWestIslandDealership) {
           minX = Math.min(minX, 34.5);
         } else if (nearWestIslandGas) {
@@ -3397,7 +3398,7 @@ export class ThreeDrivingEngine {
         }
       }
       const onIkoyiLinkCurve =
-        z >= 6338 && z <= 7526 && busPosX >= 108.5 && isPointOnIkoyiLinkBridge(busPosX, z, 3.0);
+        z >= 6338 && z <= 7526 && busPosX >= 124.0 && isPointOnIkoyiLinkBridge(busPosX, z, 3.0);
       const nearIkoyiLinkApproach =
         (z >= 6338 && z <= 6388) || (z >= 7475 && z <= 7526);
       const islandMaxX =
@@ -3408,7 +3409,7 @@ export class ThreeDrivingEngine {
           : onIkoyiLinkCurve
           ? 334.0
           : nearIkoyiLinkApproach
-          ? (z <= 6388 ? 184.0 : 136.0)
+          ? (z <= 6388 ? 184.0 : 152.0)
           : z <= 5737
           ? 164.0
           : z <= 5818
@@ -3422,7 +3423,7 @@ export class ThreeDrivingEngine {
           : atViKuramoDistrict
           ? 195.0
           : atEastIslandResMouth
-          ? 154.0
+          ? 184.0
           : nearAjahJetty
           ? 140.5
           : nearBangoteRefinery
@@ -3444,7 +3445,7 @@ export class ThreeDrivingEngine {
           : nearMuiloxClub
           ? 144.0
           : nearEastIslandPark
-          ? 138.0
+          ? 140.0
           : nearIslandHotel
           ? 143.0
           : nearEastIslandGas
@@ -3613,7 +3614,7 @@ export class ThreeDrivingEngine {
         if (park.id === 'ikeja-central') continue;
         const sideSign = park.side === 'RIGHT' ? -1 : 1;
         const dirSign = park.exitDir;
-        const parkExt = park.corridor === 'ISLAND' ? 8.0 : 9.8;
+        const parkExt = park.corridor === 'ISLAND' ? (park.anchorZ >= 6338 ? 25.5 : 9.5) : 9.8;
         let lx = (newX - park.roadCenterX) * -sideSign + parkExt;
         let lz = (newZ - park.anchorZ) * dirSign;
         const prevLx = (this.lastBusPosX - park.roadCenterX) * -sideSign + parkExt;
@@ -3682,7 +3683,7 @@ export class ThreeDrivingEngine {
         }
         if (activeDistrict.id === 'res-ikoyi-close' && !this.isIkoyiUnlocked) {
           // Hard boundary & safe turnaround so players can NEVER glitch into locked Ikoyi and get trapped
-          newX = 113.0;
+          newX = 124.8;
           newZ = Math.min(Math.max(newZ, 6906.4), 6926.0);
           collided = true;
           isHardHit = false;
@@ -3756,9 +3757,8 @@ export class ThreeDrivingEngine {
           !(newZ >= 2160 && newX >= 45.5);
         const inThirdMainlandMainDeck =
           !inThirdMainlandOworoRamp &&
-          (targetX >= 42.0 || this.lastBusPosX >= 42.0) &&
-          targetZ >= 2152 &&
-          targetZ <= 11620;
+          ((targetZ >= 5420 && targetZ <= 11620) ||
+            ((targetX >= 42.0 || this.lastBusPosX >= 42.0) && targetZ >= 2152 && targetZ <= 11620));
 
         if (inThirdMainlandOworoRamp) {
           // Guide along both curved Oworonshoki ramp parapets smoothly up to the bridge deck junction
@@ -3779,15 +3779,15 @@ export class ThreeDrivingEngine {
           const prevLinkEval = findClosestIkoyiBridgeSample(this.lastBusPosX, this.lastBusPosZ);
           const curLinkEval = findClosestIkoyiBridgeSample(newX, newZ);
           const onIkoyiBridgeCurvedSpan =
-            (newX >= 108.5 || this.lastBusPosX >= 108.5) &&
+            (newX >= 125.0 || this.lastBusPosX >= 125.0) &&
             newZ >= 6338 &&
             newZ <= 7526 &&
             ((curLinkEval.t >= 0.005 && curLinkEval.t <= 0.995 && curLinkEval.absPerp <= IKOYI_LINK_DECK_HALF_WIDTH + 2.5) ||
               (prevLinkEval.t >= 0.005 && prevLinkEval.t <= 0.995 && prevLinkEval.absPerp <= IKOYI_LINK_DECK_HALF_WIDTH + 2.5)) &&
             (busGroundRelY >= curLinkEval.sample.y - 4.5 || curLinkEval.sample.y <= 2.6);
 
-          if (onIkoyiBridgeCurvedSpan && this.isHeavyEighteenWheelerPlayer() && (newX > 165.0 || (newZ >= 7475 && newZ <= 7526 && newX > 110.5))) {
-            newX = curLinkEval.t < 0.5 ? 163.5 : 108.5;
+          if (onIkoyiBridgeCurvedSpan && this.isHeavyEighteenWheelerPlayer() && (newX > 165.0 || (newZ >= 7475 && newZ <= 7526 && newX > 125.5))) {
+            newX = curLinkEval.t < 0.5 ? 163.5 : 124.8;
             collided = true;
             isHardHit = false;
             collisionMsg = '🚛 18-WHEELER RESTRICTED: Heavy Bangote trailers must use Victoria Island / Lekki–Epe Expressway! Only cars, Kekes & Danfos allowed on Ikoyi Link Bridge!';
@@ -3886,7 +3886,7 @@ export class ThreeDrivingEngine {
               : atShopMaxOrAccess
               ? 34.0
               : atWestIslandPark
-              ? 38.0
+              ? 36.0
               : atWestIslandDealership
               ? 34.5
               : atWestIslandGas
@@ -3988,7 +3988,7 @@ export class ThreeDrivingEngine {
               : newZ <= 6388
               ? 164.0
               : atIkoyiLinkLekkiMouth
-              ? (!this.isIkoyiUnlocked || this.isHeavyEighteenWheelerPlayer() ? 109.0 : 136.0)
+              ? (!this.isIkoyiUnlocked || this.isHeavyEighteenWheelerPlayer() ? 124.8 : 165.0)
               : atViKuramoMouth
               ? 164.0
               : atEastIslandResMouth
@@ -4014,7 +4014,7 @@ export class ThreeDrivingEngine {
               : atMuiloxValet
               ? 144.0
               : atEastIslandPark
-              ? 138.0
+              ? 140.0
               : atIslandHotel
               ? 143.0
               : atEastIslandGas
@@ -4067,10 +4067,10 @@ export class ThreeDrivingEngine {
                 ? '↩ Ajah Under-Bridge U-Turn outer curb!'
                 : '🌉 Third Mainland Bridge east Service Lane parapet!';
           }
-          if (!this.isIkoyiUnlocked && newZ >= 6760 && newZ <= 7020 && newX > 113.0 && newX < 245.0) {
+          if (!this.isIkoyiUnlocked && newZ >= 6760 && newZ <= 7020 && newX > 125.2 && newX < 245.0) {
             const busRelYCheck = this.busRoot && Number.isFinite(this.busRoot.position.y) ? this.busRoot.position.y - 0.85 : 0;
             if (busRelYCheck < 4.5) {
-              newX = 113.0;
+              newX = 124.8;
               collided = true;
               isHardHit = false;
               collisionMsg = '🔒 IKOYI LOCKED: Meet Alhaji Bangote at Bangote Refinery (11,260m) first!';
@@ -4301,7 +4301,7 @@ export class ThreeDrivingEngine {
         }
 
         // Mainland Expressway Terminus Turnaround Barrier (z = 5375): Adeniji & CMS Marina are Island-only!
-        if (newZ > 5375 && Math.abs(newX) <= 26) {
+        if (newZ > 5375 && newZ < 5480 && Math.abs(newX) <= 26) {
           newZ = 5375;
           collided = true;
           isHardHit = speedMps > 7.0;
@@ -5418,7 +5418,7 @@ export class ThreeDrivingEngine {
     }
     const isSouthbound = Math.cos(this.busHeadingYaw) >= 0;
 
-    if (x >= 109.5 && x <= 325.0 && z >= 6344 && z <= 7522) {
+    if (x >= 124.0 && x <= 334.0 && z >= 6344 && z <= 7522) {
       const linkEval = findClosestIkoyiBridgeSample(x, z);
       const busRelY = Math.max(0, this.busRoot.position.y - 0.85);
       if (
@@ -7929,8 +7929,8 @@ export class ThreeDrivingEngine {
           }
           if (rc === 0 && bx > -52 && bz >= 2615 && bz <= 2935) continue;
           if (rc === 88) {
-            if (bx >= 64.0 && bx <= 112.0) continue;
-            if (bx >= 30 && bx <= 66 && (Math.abs(bz - 6680) <= 38 || Math.abs(bz - 6820) <= 28 || Math.abs(bz - 6960) <= 28)) continue;
+            if (bx >= 42.0 && bx <= 134.0) continue;
+            if (bx >= 26 && bx <= 66 && (Math.abs(bz - 6680) <= 38 || Math.abs(bz - 6820) <= 28 || Math.abs(bz - 6960) <= 28 || Math.abs(bz - 7350) <= 32 || Math.abs(bz - 7440) <= 36)) continue;
             if (
               bx >= 110 &&
               bx <= 156 &&
@@ -10588,18 +10588,18 @@ export class ThreeDrivingEngine {
       '#b45309'
     );
     const toll2Canopy = new THREE.Mesh(
-      new THREE.BoxGeometry(46, 1.4, 7.5),
+      new THREE.BoxGeometry(78, 1.4, 7.5),
       new THREE.MeshStandardMaterial({ color: 0x0f172a, roughness: 0.35 })
     );
     toll2Canopy.position.set(88, 7.2, 9235);
     const toll2Board = new THREE.Mesh(
-      new THREE.BoxGeometry(42, 2.2, 0.4),
+      new THREE.BoxGeometry(72, 2.2, 0.4),
       new THREE.MeshStandardMaterial({ map: toll2Tex, roughness: 0.25 })
     );
     toll2Board.position.set(88, 7.45, 9231);
     tmb.add(toll2Canopy, toll2Board);
 
-    [66.6, 109.4].forEach((px) => {
+    [49.5, 126.5].forEach((px) => {
       const tp = new THREE.Mesh(new THREE.BoxGeometry(1.25, 25.8, 4.4), concreteMat);
       tp.position.set(px, 12.9, 9235);
       tmb.add(tp);
@@ -10713,13 +10713,13 @@ export class ThreeDrivingEngine {
     ajahChannelBed.rotation.x = -Math.PI / 2;
     ajahChannelBed.position.set(255, -9.0, 9395);
     const ajahJettyApron = new THREE.Mesh(new THREE.BoxGeometry(15.0, 0.55, 46.0), roadMat);
-    ajahJettyApron.position.set(129.0, -0.245, 9395);
+    ajahJettyApron.position.set(131.0, -0.245, 9395);
     const ajahPier = new THREE.Mesh(new THREE.BoxGeometry(26.0, 0.36, 15.0), woodPierMat);
     ajahPier.position.set(147.0, 0.0, 9395);
     const ajahJettyRoof = new THREE.Mesh(new THREE.BoxGeometry(10.0, 0.25, 18.0), jettyTealMat);
-    ajahJettyRoof.position.set(129.0, 3.8, 9395);
+    ajahJettyRoof.position.set(131.0, 3.8, 9395);
     [9387, 9403].forEach((pz) => {
-      [125.0, 133.0].forEach((px) => {
+      [127.0, 135.0].forEach((px) => {
         const post = new THREE.Mesh(new THREE.CylinderGeometry(0.18, 0.22, 3.8, 8), steelMat);
         post.position.set(px, 1.9, pz);
         tmb.add(post);
@@ -10745,7 +10745,7 @@ export class ThreeDrivingEngine {
       new THREE.BoxGeometry(0.4, 2.2, 15.0),
       new THREE.MeshStandardMaterial({ map: ajahJettySignTex, roughness: 0.3 })
     );
-    ajahJettySign.position.set(129.0, 5.05, 9395);
+    ajahJettySign.position.set(131.0, 5.05, 9395);
     tmb.add(ajahChannelBed, ajahChannelWater, ajahJettyApron, ajahPier, ajahJettyRoof, ajahBoat, ajahBoatCabin, ajahJettySign);
     this.boatJettyZones.push({
       id: 'jetty-ajah',
@@ -11136,7 +11136,11 @@ export class ThreeDrivingEngine {
       { zStart: 6118, zEnd: 6553 },
       { zStart: 6577, zEnd: 6883 },
       { zStart: 6907, zEnd: 7268 },
-      { zStart: 7288, zEnd: 8102 },
+      { zStart: 7288, zEnd: 7344 },
+      { zStart: 7356, zEnd: 7402 },
+      { zStart: 7496, zEnd: 7536 },
+      { zStart: 7800, zEnd: 7916 },
+      { zStart: 7944, zEnd: 8102 },
       { zStart: 8122, zEnd: 9335 },
       { zStart: 9865, zEnd: 11510 },
     ].forEach((seg) => {
@@ -11156,7 +11160,8 @@ export class ThreeDrivingEngine {
       { zStart: 6920, zEnd: 6923 },
       { zStart: 6947, zEnd: 7073 },
       { zStart: 7097, zEnd: 7414 },
-      { zStart: 7456, zEnd: 7745 },
+      { zStart: 7456, zEnd: 7486 },
+      { zStart: 7526, zEnd: 7745 },
       { zStart: 7775, zEnd: 8335 },
       { zStart: 8375, zEnd: 8886 },
       { zStart: 8954, zEnd: 9095 },
@@ -31133,8 +31138,8 @@ export class ThreeDrivingEngine {
         const maxWalkX = onBeachLat ? 248.0 : onCmsCathedralCourt ? 206.0 : onBourdillonIkoyiClose ? 236.0 : 176;
         this.driverWalkPos.x = Math.max(-162, Math.min(maxWalkX, this.driverWalkPos.x));
         this.driverWalkPos.z = Math.max(-22, Math.min(11600, this.driverWalkPos.z));
-        if (!this.isIkoyiUnlocked && this.driverWalkPos.z >= 6760 && this.driverWalkPos.z <= 7020 && this.driverWalkPos.x > 113.0 && this.driverWalkPos.x < 245.0) {
-          this.driverWalkPos.x = 113.0;
+        if (!this.isIkoyiUnlocked && this.driverWalkPos.z >= 6760 && this.driverWalkPos.z <= 7020 && this.driverWalkPos.x > 125.2 && this.driverWalkPos.x < 245.0) {
+          this.driverWalkPos.x = 125.2;
           if (prevWalkZ >= 6906.0) {
             this.driverWalkPos.z = Math.max(6906.2, this.driverWalkPos.z);
           }
@@ -35756,7 +35761,7 @@ export class ThreeDrivingEngine {
       const dz = park.anchorZ - mapZ;
       if (Math.abs(dz) > viewRadiusM + 45) return;
       const sideSign = park.side === 'RIGHT' ? -1 : 1;
-      const parkExt = Math.abs(park.roadCenterX - 88) < 1 ? 8 : 0;
+      const parkExt = Math.abs(park.roadCenterX - 88) < 1 ? (park.anchorZ >= 6338 ? 25.5 : 9.5) : 0;
       const innerX = park.roadCenterX + sideSign * (14 + parkExt);
       const outerX = park.roadCenterX + sideSign * (34 + parkExt);
       const zMin = Math.min(park.anchorZ - 24 * park.exitDir, park.anchorZ + 44 * park.exitDir);

@@ -5596,7 +5596,7 @@ export function getParkSpawnCoords(park: MotorParkLocation): {
 } {
   const sideSign = park.side === 'RIGHT' ? -1 : 1;
   const dirSign = park.exitDir;
-  const extraIslandOffset = park.corridor === 'ISLAND' ? 8.0 : 9.8;
+  const extraIslandOffset = park.corridor === 'ISLAND' ? (park.anchorZ >= 6338 ? 25.5 : 9.5) : 9.8;
   const x = park.roadCenterX + sideSign * (20.4 + extraIslandOffset);
   const z = park.anchorZ + dirSign * -1.0;
   const yaw = dirSign === 1 ? 0 : Math.PI;

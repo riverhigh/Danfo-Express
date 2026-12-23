@@ -31,15 +31,15 @@ export interface IkoyiLinkBridgeBuildResult {
 
 // Cubic Bezier control points spanning Five Cowrie Creek between
 // Ikoyi (Alexander Rd / Sura Cross-Link East at x=158, z=6360)
-// and Lekki Phase 1 (Admiralty Way at x=109.5, z=7504)
+// and Lekki Phase 1 (Admiralty Way at x=126.0, z=7504)
 const P0 = { x: 158.0, z: 6360.0 };
 const P1 = { x: 315.0, z: 6430.0 };
 const P2 = { x: 315.0, z: 7430.0 };
-const P3 = { x: 109.5, z: 7504.0 };
+const P3 = { x: 126.0, z: 7504.0 };
 
 export const IKOYI_LINK_DECK_HALF_WIDTH = 11.2; // 22.4m total deck width (16.4m drivable carriageway + twin 2.6m walkways + curbs)
 export const IKOYI_LINK_DRIVE_HALF_WIDTH = 8.4; // +/- 8.4m clear asphalt carriageway between pedestrian walkway curbs
-export const IKOYI_LINK_APEX = { x: 268.7, z: 6930.0, y: 14.0 };
+export const IKOYI_LINK_APEX = { x: 271.8, z: 6930.5, y: 14.0 };
 
 export function evaluateIkoyiLinkElevation(t: number): number {
   // Smooth raised-cosine bell curve between t = 0.05 (Ikoyi approach) and t = 0.91 (Lekki Landmark Plaza)
@@ -152,7 +152,7 @@ export function findClosestIkoyiBridgeSample(x: number, z: number): IkoyiLinkClo
 }
 
 export function isPointOnIkoyiLinkBridge(x: number, z: number, marginMeters = 1.6): boolean {
-  if (x < 98 || x > 326 || z < 6338 || z > 7526) return false;
+  if (x < 124.0 || x > 334 || z < 6338 || z > 7526) return false;
   const closest = findClosestIkoyiBridgeSample(x, z);
   return closest.absPerp <= IKOYI_LINK_DECK_HALF_WIDTH + marginMeters;
 }
@@ -342,8 +342,8 @@ export function buildIkoyiLinkBridge(maxAnisotropy: number = 4): IkoyiLinkBridge
   // Ikoyi Alexander Rd seamless connector slab (x = 152..172, z = 6346..6374) & Lekki Admiralty ramp apron
   const ikoyiApron = new THREE.Mesh(new THREE.BoxGeometry(24, 0.58, 28), asphaltMat);
   ikoyiApron.position.set(160, -0.26, 6360);
-  const lekkiApron = new THREE.Mesh(new THREE.BoxGeometry(30, 0.58, 30), asphaltMat);
-  lekkiApron.position.set(112, -0.26, 7504);
+  const lekkiApron = new THREE.Mesh(new THREE.BoxGeometry(20, 0.58, 32), asphaltMat);
+  lekkiApron.position.set(128, -0.26, 7504);
   root.add(ikoyiApron, lekkiApron);
 
   // =========================================================================
@@ -429,24 +429,29 @@ export function buildIkoyiLinkBridge(maxAnisotropy: number = 4): IkoyiLinkBridge
     [-1, 1].forEach((sideSign, sIdx) => {
       const i2 = idx * 2 + sIdx;
 
-      // Raised pedestrian sidewalk (lateral offset ±9.8m)
-      dummy.position.set(seg.cx + seg.nx * sideSign * 9.8, seg.cy + 0.08, seg.cz + seg.nz * sideSign * 9.8);
+      // Raised pedestrian sidewalk (lateral offset ±9.8m) — omit west of x=126.8 so no curb enters Lekki expressway
+      const walkX = seg.cx + seg.nx * sideSign * 9.8;
+      const curbX = seg.cx + seg.nx * sideSign * 8.55;
+      const railX = seg.cx + seg.nx * sideSign * 11.05;
+      const overlapsExpressway = walkX < 126.8 || curbX < 126.8 || railX < 126.8;
+
+      dummy.position.set(walkX, seg.cy + 0.08, seg.cz + seg.nz * sideSign * 9.8);
       dummy.rotation.copy(euler);
-      dummy.scale.set(1, 1, seg.len);
+      dummy.scale.set(overlapsExpressway ? 0 : 1, overlapsExpressway ? 0 : 1, overlapsExpressway ? 0 : seg.len);
       dummy.updateMatrix();
       walkwayInst.setMatrixAt(i2, dummy.matrix);
 
       // Inner yellow-black barrier curb separating carriageway from walkway (lateral ±8.55m)
-      dummy.position.set(seg.cx + seg.nx * sideSign * 8.55, seg.cy + 0.42, seg.cz + seg.nz * sideSign * 8.55);
+      dummy.position.set(curbX, seg.cy + 0.42, seg.cz + seg.nz * sideSign * 8.55);
       dummy.rotation.copy(euler);
-      dummy.scale.set(1, 1, seg.len);
+      dummy.scale.set(overlapsExpressway ? 0 : 1, overlapsExpressway ? 0 : 1, overlapsExpressway ? 0 : seg.len);
       dummy.updateMatrix();
       curbInst.setMatrixAt(i2, dummy.matrix);
 
       // Outer tubular pedestrian guard wall/rail (lateral ±11.05m)
-      dummy.position.set(seg.cx + seg.nx * sideSign * 11.05, seg.cy + 0.56, seg.cz + seg.nz * sideSign * 11.05);
+      dummy.position.set(railX, seg.cy + 0.56, seg.cz + seg.nz * sideSign * 11.05);
       dummy.rotation.copy(euler);
-      dummy.scale.set(1, 1, seg.len);
+      dummy.scale.set(overlapsExpressway ? 0 : 1, overlapsExpressway ? 0 : 1, overlapsExpressway ? 0 : seg.len);
       dummy.updateMatrix();
       railInst.setMatrixAt(i2, dummy.matrix);
 
