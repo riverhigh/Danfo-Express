@@ -20991,13 +20991,19 @@ export class ThreeDrivingEngine {
       [402, 438], // Ikeja / Allen U-turn (420)
       [538, 566], // Olowu Exit (552)
       [672, 700], // Alausa Entry (686)
+      [802, 838], // Ikeja / Agidingbi U-turn (820)
       [878, 906], // Agidingbi Exit (892)
+      [1222, 1258], // Allen / Computer Village U-turn (1240)
       [1518, 1546], // Mushin Exit (1532)
       [1642, 1678], // Airport / NAHCO U-turn (1660)
       [1974, 2022], // Oworonshoki TMB entry (1994)
+      [2302, 2338], // Ilupeju / Mushin U-turn (2320)
       [2720, 3085], // Maryland tunnel & interchange
       [3242, 3278], // Maryland / Anthony U-turn (3260)
+      [3662, 3698], // Fadeyi / Palmgrove U-turn (3680)
+      [4082, 4118], // Yaba / Onipanu U-turn (4100)
       [4502, 4538], // Surulere / Costain U-turn (4520)
+      [4902, 4938], // Ijora / Apapa Approach U-turn (4920)
     ];
     this.mainlandDividerSpans = [];
     let cursor = 40;
