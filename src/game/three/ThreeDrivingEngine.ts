@@ -36906,7 +36906,7 @@ export class ThreeDrivingEngine {
         let bestAtm: { id: string; bankLabel: string; region: 'MAINLAND' | 'ISLAND'; x: number; z: number; dist: number } | null = null;
         for (const atm of LAGOS_6_ATMS) {
           const d = Math.hypot(p.x - atm.x, p.z - atm.z);
-          if (d <= 6.0 && (!bestAtm || d < bestAtm.dist)) {
+          if (d <= 9.0 && (!bestAtm || d < bestAtm.dist)) {
             bestAtm = { id: atm.id, bankLabel: atm.bankLabel, region: atm.region, x: atm.x, z: atm.z, dist: d };
           }
         }

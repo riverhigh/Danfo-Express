@@ -1359,6 +1359,8 @@ export const ThreeDrivingSimulator: React.FC<ThreeDrivingSimulatorProps> = ({
   const unlockedHousesRef = useRef<string[]>(unlockedHouses);
   const ikoyiUnlockedRef = useRef<boolean>(ikoyiUnlocked);
   const heatFatigueRef = useRef<boolean>(heatFatigue);
+  const drunkUntilRef = useRef<number>(0);
+  const [isDrunk, setIsDrunk] = useState<boolean>(false);
   const spawnVehicleAtHouseApronRef = useRef<boolean>(spawnVehicleAtHouseApron);
   const lastHandledStepOutNonceRef = useRef<number>(0);
   const [isHomeParkingOpen, setIsHomeParkingOpen] = useState<boolean>(false);
@@ -6327,6 +6329,11 @@ export const ThreeDrivingSimulator: React.FC<ThreeDrivingSimulatorProps> = ({
       soundEngine.playCoin();
       if (item.category === 'PALM_WINE' || item.category === 'BEER') {
         soundEngine.playSplash();
+        const nowMs = Date.now();
+        const baseUntil = Math.max(nowMs, drunkUntilRef.current);
+        drunkUntilRef.current = Math.min(nowMs + 120_000, baseUntil + 45_000);
+        setIsDrunk(true);
+        addFeedMessage('🍺 DRUNK! Steering inverted (Left ↔ Right) & +40% speed until it wears off!');
       }
       triggerCashToast(-item.priceNaira, `${item.icon} ${item.name}`);
       addFeedMessage(`🌴 LOUNGE BAR: Enjoyed ${item.name} (-₦${item.priceNaira.toLocaleString()}) · ${item.effectSummary}`);
@@ -7170,10 +7177,14 @@ export const ThreeDrivingSimulator: React.FC<ThreeDrivingSimulatorProps> = ({
       // 1. Speed-Adaptive Steering Input & High-Speed Return-to-Center Stability ([-100, 100])
       const steerRate = sim.speed > 140 ? 125 : sim.speed > 95 ? 165 : sim.speed > 55 ? 215 : sim.speed > 25 ? 280 : 340;
       const centerDamp = sim.speed > 110 ? 22.0 : 16.5;
+      const isDrunkNow = Date.now() < drunkUntilRef.current;
+      if (isDrunkNow !== isDrunk) { setIsDrunk(isDrunkNow); }
+      const effSteerLeft = isDrunkNow ? inp.steerRight : inp.steerLeft;
+      const effSteerRight = isDrunkNow ? inp.steerLeft : inp.steerRight;
       if (!isCoopAiDriverActive) {
-        if (inp.steerLeft) {
+        if (effSteerLeft) {
           sim.steeringAngle = Math.max(-100, sim.steeringAngle - steerRate * dt);
-        } else if (inp.steerRight) {
+        } else if (effSteerRight) {
           sim.steeringAngle = Math.min(100, sim.steeringAngle + steerRate * dt);
         } else {
           sim.steeringAngle = THREE.MathUtils.damp(sim.steeringAngle, 0, centerDamp, dt);
@@ -7218,7 +7229,7 @@ export const ThreeDrivingSimulator: React.FC<ThreeDrivingSimulatorProps> = ({
       const isSickSlowCap = Boolean((currentGameState as any).sickness || (currentGameState as any).isSick || (currentGameState.needs?.energy ?? 100) < 30);
       const busTopSpeed = (lowEnergyRestricted || isSickSlowCap)
         ? Math.min(30, curEnergyLvl <= 5 ? 15 : 30)
-        : Math.max(70, currentGameState.bus.maxSpeed || 85) * fatigueMult;
+        : Math.max(70, currentGameState.bus.maxSpeed || 85) * fatigueMult * (Date.now() < drunkUntilRef.current ? 1.4 : 1.0);
       const busBaseAccel = Math.max(8, (currentGameState.bus.acceleration || 18) * (lowEnergyRestricted ? 0.45 : 1.45));
       const rawMaxForwardSpeed = inOshodiMarket ? Math.min(26, busTopSpeed) : (busTopSpeed + boostAddSpeed);
       const effectiveMaxForwardSpeed = speedLimiterRef.current
@@ -12982,15 +12993,7 @@ export const ThreeDrivingSimulator: React.FC<ThreeDrivingSimulatorProps> = ({
                       >
                         Spray &amp; Plates
                       </button>
-                      {ramazonCarried > 0 && (
-                        <button
-                          type="button"
-                          onClick={() => setActiveRamazonOffloadHub(parkedRamazonHub)}
-                          className="px-2 py-1 bg-cyan-400 hover:bg-cyan-300 text-stone-950 font-black text-[10px] rounded-lg cursor-pointer shrink-0"
-                        >
-                          Sell Ramazon
-                        </button>
-                      )}
+
                     </>
                   ) : (
                     <>
@@ -13006,13 +13009,24 @@ export const ThreeDrivingSimulator: React.FC<ThreeDrivingSimulatorProps> = ({
                           Offload Alaba ({alabaCarried})
                         </button>
                       )}
-                      <button
-                        type="button"
-                        onClick={() => setActiveRamazonOffloadHub(parkedRamazonHub)}
-                        className="px-2.5 py-1 bg-cyan-400 hover:bg-cyan-300 text-stone-950 font-black text-[10px] rounded-lg cursor-pointer shrink-0"
-                      >
-                        Sell Ramazon
-                      </button>
+                      {parkedRamazonHub === 'COMPUTER_VILLAGE_IKEJA' && ramazonCarried > 0 && (
+                        <button
+                          type="button"
+                          onClick={() => {
+                            const dayKey = `danfo_ramazon_sold_d${gameStateRef.current.dayNumber || 1}`;
+                            let soldToday = 0;
+                            try { soldToday = Number(localStorage.getItem(dayKey) || '0'); } catch {}
+                            if (soldToday >= 10) {
+                              addFeedMessage('⛔ Ramazon daily Computer Village cap reached (10/day). Come back tomorrow!');
+                              return;
+                            }
+                            setActiveRamazonOffloadHub(parkedRamazonHub);
+                          }}
+                          className="px-2.5 py-1 bg-cyan-400 hover:bg-cyan-300 text-stone-950 font-black text-[10px] rounded-lg cursor-pointer shrink-0"
+                        >
+                          Sell Ramazon (Cap 10/day)
+                        </button>
+                      )}
                       {parkedRamazonHub === 'COMPUTER_VILLAGE_IKEJA' && (
                         <>
                           <button
@@ -16417,6 +16431,12 @@ export const ThreeDrivingSimulator: React.FC<ThreeDrivingSimulatorProps> = ({
                   >
                     <span>🥵</span>
                     <span>Heat Fatigue</span>
+                  </div>
+                )}
+                {!isDashHidden && isDrunk && (
+                  <div className="fixed top-[70px] left-1/2 -translate-x-1/2 z-40 h-5 px-2.5 rounded-full bg-rose-950/92 backdrop-blur-md border border-rose-400/70 text-rose-200 text-[9px] font-black flex items-center gap-1 shadow pointer-events-none animate-pulse">
+                    <span>🍺</span>
+                    <span>DRUNK (L↔R · +40%)</span>
                   </div>
                 )}
               </div>
