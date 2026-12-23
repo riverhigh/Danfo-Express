@@ -14878,7 +14878,8 @@ export class ThreeDrivingEngine {
       { name: 'SEGUN SOUNDS', specialty: 'Headphones, Flash Drives & Powerbanks', color: 0x0284c7, goodsType: 'ELECTRONICS', isWoman: false, outfitColor: 0x0369a1 },
     ];
 
-    this.oshodiMarketVendors = [];
+    // Preserve house-street Suya, Bukka & Shortcut shops registered earlier!
+    if (!Array.isArray(this.oshodiMarketVendors)) this.oshodiMarketVendors = [];
 
     for (let i = 0; i < 16; i++) {
       const zPos = startZ + 25 + i * 23;

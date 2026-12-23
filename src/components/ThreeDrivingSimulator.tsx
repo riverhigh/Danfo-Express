@@ -16398,7 +16398,7 @@ export const ThreeDrivingSimulator: React.FC<ThreeDrivingSimulatorProps> = ({
                       walkSprintRef.current = nextRun;
                       setIsWalkSprinting(nextRun);
                     }}
-                    className={`h-8 px-2.5 rounded-full border text-[9.5px] font-black tracking-wide shadow-lg flex items-center gap-1 active:scale-95 transition-all cursor-pointer ${
+                    className={`h-6 px-2 rounded-full border text-[8.5px] font-black tracking-wide shadow flex items-center gap-0.5 active:scale-95 transition-all cursor-pointer ${
                       isWalkSprinting
                         ? 'bg-emerald-400 border-emerald-200 text-stone-950 shadow-[0_0_12px_rgba(52,211,153,0.55)]'
                         : !ridingHorseInfo && (gameState.needs?.energy ?? 100) < 20
@@ -16407,7 +16407,7 @@ export const ThreeDrivingSimulator: React.FC<ThreeDrivingSimulatorProps> = ({
                     }`}
                     title={ridingHorseInfo ? 'Toggle Horse Walk / Gallop (Hold Shift)' : 'Toggle Run / Walk (Hold Shift)'}
                   >
-                    <Zap className="w-3 h-3" />
+                    <Zap className="w-2.5 h-2.5" />
                     <span>{ridingHorseInfo ? (isWalkSprinting ? 'GALLOP' : 'TROT') : isWalkSprinting ? 'RUN' : 'WALK'}</span>
                     {!ridingHorseInfo && (
                       <span className="text-[8.5px] font-mono opacity-80">
@@ -16417,13 +16417,13 @@ export const ThreeDrivingSimulator: React.FC<ThreeDrivingSimulatorProps> = ({
                   </button>
                 )}
                 {!isDashHidden && heatFatigue && (
-                  <span
-                    className="h-8 px-2 rounded-full bg-amber-950/90 border border-amber-400/50 text-amber-200 text-[9.5px] font-bold flex items-center gap-1 shadow-lg"
+                  <div
+                    className="fixed top-[46px] left-1/2 -translate-x-1/2 z-40 h-5 px-2.5 rounded-full bg-slate-950/88 backdrop-blur-md border border-amber-400/55 text-amber-200 text-[9px] font-bold flex items-center gap-1 shadow pointer-events-none"
                     title="Poor rest from sleeping without fan/AC — rest with power to clear"
                   >
                     <span>🥵</span>
                     <span>Heat Fatigue</span>
-                  </span>
+                  </div>
                 )}
               </div>
               {!isDashHidden && (
