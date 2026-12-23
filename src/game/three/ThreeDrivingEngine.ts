@@ -908,6 +908,7 @@ export class ThreeDrivingEngine {
   private isNightMode: boolean = false;
   private isContextLost: boolean = false;
   private isDisposed: boolean = false;
+  private lastRenderListFlushZ: number = 0;
   private readonly onWebglContextLost = (ev: Event) => {
     ev.preventDefault();
     this.isContextLost = true;
@@ -32960,6 +32961,8 @@ export class ThreeDrivingEngine {
           ? THREE.MathUtils.clamp(chosenLane, 90.2, 103.2)
           : THREE.MathUtils.clamp(chosenLane, 72.8, 85.8);
       }
+      if (!Number.isFinite(spawnZ)) spawnZ = minZ;
+      if (!Number.isFinite(chosenLane)) chosenLane = lanes[0] ?? 0;
       const spawnSurfY = u.isIslandTraffic
         ? this.getSurfaceHeightAt(chosenLane, spawnZ, Math.abs(chosenLane - 88) < 16.8 && spawnZ >= 9415 && spawnZ <= 9855 ? 6.80 : yLevel)
         : yLevel;
@@ -34610,7 +34613,7 @@ export class ThreeDrivingEngine {
             this.rearMirrorPboStallFrames = 0;
           } else {
             this.rearMirrorPboStallFrames++;
-            if (this.rearMirrorPboStallFrames > 60) {
+            if (this.rearMirrorPboStallFrames > 30) {
               gl.deleteSync(this.rearMirrorPboSync);
               this.rearMirrorPboSync = null;
               this.rearMirrorPboPending = false;
@@ -34724,6 +34727,8 @@ export class ThreeDrivingEngine {
               gl.bindBuffer(gl.PIXEL_PACK_BUFFER, this.rearMirrorPbo);
               gl.readPixels(0, 0, rmW, rmH, gl.RGBA, gl.UNSIGNED_BYTE, 0);
               gl.bindBuffer(gl.PIXEL_PACK_BUFFER, null);
+              // Delete stale WebGL2 sync before creating new fence to prevent driver memory leaks
+              if (this.rearMirrorPboSync) { try { gl.deleteSync(this.rearMirrorPboSync); } catch {} this.rearMirrorPboSync = null; }
               this.rearMirrorPboSync = gl.fenceSync(gl.SYNC_GPU_COMMANDS_COMPLETE, 0);
               this.rearMirrorPboPending = Boolean(this.rearMirrorPboSync);
             }
@@ -34814,7 +34819,12 @@ export class ThreeDrivingEngine {
     this.busBody.visible = true;
     try {
       this.renderer.setViewport(0, 0, fullW, fullH);
-      this.renderer.render(this.scene, this.camera);
+      const curZFlush = this.busRoot?.position?.z || 0;
+    if (Math.abs(curZFlush - this.lastRenderListFlushZ) >= 1200) {
+      this.lastRenderListFlushZ = curZFlush;
+      try { this.renderer.renderLists?.dispose(); } catch {}
+    }
+    this.renderer.render(this.scene, this.camera);
     } catch (err) {
       console.warn('WebGL render skipped due to transient context state:', err);
     }
