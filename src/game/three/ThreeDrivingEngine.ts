@@ -268,8 +268,8 @@ export class ThreeDrivingEngine {
   private static readonly TRAFFIC_ISLAND_NORTH_LANES = [90.4, 94.6, 98.8, 103.0, 107.2, 111.6, 115.6, 119.6, 123.6];
   private static readonly TRAFFIC_MARINA_SOUTH_LANES = [127.5, 135.0];
   private static readonly TRAFFIC_MARINA_NORTH_LANES = [151.0, 158.5];
-  private static readonly TRAFFIC_MAINLAND_UTURN_ZS = [420, 1660, 3260, 4520];
-  private static readonly TRAFFIC_ISLAND_UTURN_ZS = [5955, 6155, 6600, 7050, 7440, 7710, 8060, 8540, 9020, 10450, 11050];
+  private static readonly TRAFFIC_MAINLAND_UTURN_ZS = [420, 820, 1240, 1660, 2320, 3260, 3680, 4100, 4520, 4920];
+  private static readonly TRAFFIC_ISLAND_UTURN_ZS = [5955, 6155, 6380, 6600, 6820, 7050, 7250, 7440, 7710, 7900, 8060, 8300, 8540, 8780, 9020, 9950, 10450, 10760, 11050];
   private static readonly TRAFFIC_STREET_ELIGIBLE_TYPES = new Set([
     'LUXURY_CAR',
     'SUV',
@@ -21046,7 +21046,7 @@ export class ThreeDrivingEngine {
           emissiveIntensity: 0.22,
         })
     );
-    const bannerGeo = new THREE.PlaneGeometry(1.15, 2.55);
+    const bannerGeo = new THREE.PlaneGeometry(2.1, 4.4);
     const armGeo = new THREE.BoxGeometry(5.2, 0.12, 0.16);
     const headGeo = new THREE.BoxGeometry(0.75, 0.16, 0.36);
 
@@ -21115,11 +21115,11 @@ export class ThreeDrivingEngine {
         dummy.rotation.set(0, 0, 0);
         dummy.scale.set(1, 1, 1);
         zList.forEach((lz, j) => {
-          dummy.position.set(-0.92, 6.2, lz);
+          dummy.position.set(-1.38, 6.45, lz);
           dummy.updateMatrix();
           bInst.setMatrixAt(j * 2, dummy.matrix);
 
-          dummy.position.set(0.92, 6.2, lz);
+          dummy.position.set(1.38, 6.45, lz);
           dummy.updateMatrix();
           bInst.setMatrixAt(j * 2 + 1, dummy.matrix);
         });

@@ -12825,7 +12825,7 @@ export const ThreeDrivingSimulator: React.FC<ThreeDrivingSimulatorProps> = ({
 
           {/* Parked outside Eko Drip 3D Boutique Prompt */}
           {parkedBoutique && !isSteppedDown && (
-            <div className="w-full pointer-events-auto bg-stone-950/92 border border-emerald-400/70 rounded-xl px-2.5 py-1.5 shadow-lg flex items-center justify-between gap-2">
+            <div className="w-full pointer-events-auto bg-slate-950/88 backdrop-blur-md border border-emerald-300/60 rounded-2xl shadow-[0_8px_24px_rgba(0,0,0,0.45)] px-2.5 py-1.5 shadow-lg flex items-center justify-between gap-2">
               <div className="flex items-center gap-1.5 min-w-0 flex-1">
                 <span className="text-sm shrink-0">👕</span>
                 <div className="min-w-0">
@@ -12848,7 +12848,7 @@ export const ThreeDrivingSimulator: React.FC<ThreeDrivingSimulatorProps> = ({
 
           {/* Parked outside Eko Homes & Tenancy Agency Prompt */}
           {parkedHousingAgency && !isSteppedDown && (
-            <div className="w-full pointer-events-auto bg-stone-950/92 border border-amber-400/70 rounded-xl px-2.5 py-1.5 shadow-lg flex items-center justify-between gap-2">
+            <div className="w-full pointer-events-auto bg-slate-950/88 backdrop-blur-md border border-amber-300/60 rounded-2xl shadow-[0_8px_24px_rgba(0,0,0,0.45)] px-2.5 py-1.5 shadow-lg flex items-center justify-between gap-2">
               <div className="flex items-center gap-1.5 min-w-0 flex-1">
                 <span className="text-sm shrink-0">🏢</span>
                 <div className="min-w-0">
@@ -12871,7 +12871,7 @@ export const ThreeDrivingSimulator: React.FC<ThreeDrivingSimulatorProps> = ({
 
           {/* Parked outside Lagos Civil Registry, License & Passport Office Prompt (Walk-In Required) */}
           {parkedCivilRegistry && !isSteppedDown && (
-            <div className="w-full pointer-events-auto bg-stone-950/92 border border-emerald-400/70 rounded-xl px-2.5 py-1.5 shadow-lg flex items-center justify-between gap-2">
+            <div className="w-full pointer-events-auto bg-slate-950/88 backdrop-blur-md border border-emerald-300/60 rounded-2xl shadow-[0_8px_24px_rgba(0,0,0,0.45)] px-2.5 py-1.5 shadow-lg flex items-center justify-between gap-2">
               <div className="flex items-center gap-1.5 min-w-0 flex-1">
                 <span className="text-sm shrink-0">🪪</span>
                 <div className="min-w-0">
@@ -12917,7 +12917,7 @@ export const ThreeDrivingSimulator: React.FC<ThreeDrivingSimulatorProps> = ({
 
           {/* Parked outside Ikeja Nacho Bus Stop / NAHCO Export Hub Prompt (Walk-In Required) */}
           {parkedNachoExport && !isSteppedDown && (
-            <div className="w-full pointer-events-auto bg-stone-950/92 border border-amber-400/70 rounded-xl px-2.5 py-1.5 shadow-lg flex items-center justify-between gap-2">
+            <div className="w-full pointer-events-auto bg-slate-950/88 backdrop-blur-md border border-amber-300/60 rounded-2xl shadow-[0_8px_24px_rgba(0,0,0,0.45)] px-2.5 py-1.5 shadow-lg flex items-center justify-between gap-2">
               <div className="flex items-center gap-1.5 min-w-0 flex-1">
                 <PlaneTakeoff className="w-4 h-4 text-amber-300 shrink-0" />
                 <div className="min-w-0">
@@ -13136,7 +13136,7 @@ export const ThreeDrivingSimulator: React.FC<ThreeDrivingSimulatorProps> = ({
             const storedId = garageStoredVehicles[parkedGarage.id] || null;
             const storedName = storedId ? (BUS_PRESETS[storedId]?.name || storedId) : null;
             return (
-              <div className="w-full pointer-events-auto bg-stone-950/92 border border-emerald-400/70 rounded-xl px-2.5 py-1.5 shadow-lg flex items-center justify-between gap-2">
+              <div className="w-full pointer-events-auto bg-slate-950/88 backdrop-blur-md border border-emerald-300/60 rounded-2xl shadow-[0_8px_24px_rgba(0,0,0,0.45)] px-2.5 py-1.5 shadow-lg flex items-center justify-between gap-2">
                 <div className="flex items-center gap-1.5 min-w-0 flex-1">
                   <Car className="w-4 h-4 text-emerald-300 shrink-0" />
                   <div className="min-w-0">
@@ -13910,7 +13910,7 @@ export const ThreeDrivingSimulator: React.FC<ThreeDrivingSimulatorProps> = ({
 
           {/* Eko Crest Bank Notification (Walk-In Hall Only, Min ₦60k Deposit; Use POS in Vehicle) */}
           {Math.abs(currentDist - 950) <= 32 && !isSteppedDown && (
-            <div className="w-full bg-stone-950/92 border border-blue-400/80 rounded-xl px-2 py-1 shadow-lg flex items-center gap-2 pointer-events-auto">
+            <div className="w-full bg-slate-950/88 backdrop-blur-md border border-sky-300/65 rounded-2xl shadow-[0_8px_24px_rgba(0,0,0,0.45)] px-2 py-1 shadow-lg flex items-center gap-2 pointer-events-auto">
               <Building2 className="w-4 h-4 text-blue-400 shrink-0" />
               <div className="min-w-0 flex-1">
                 <div className="text-[10px] font-mono font-black text-blue-300 truncate">🏛️ EKO CREST BANK</div>
@@ -14298,7 +14298,7 @@ export const ThreeDrivingSimulator: React.FC<ThreeDrivingSimulatorProps> = ({
             const genHealth = Math.round(gameState.generatorHealth ?? gameState.house?.generatorHealth ?? 100);
             const hasFilledCan = (gameState.jerrycans || []).some((j) => j.filledLiters > 0.1);
             return (
-              <div className="bg-stone-950/92 border border-amber-400/70 rounded-xl p-2 shadow-xl flex flex-col gap-1.5 min-w-[215px]">
+              <div className="bg-slate-950/88 backdrop-blur-md border border-amber-300/60 rounded-2xl shadow-[0_8px_24px_rgba(0,0,0,0.45)] p-2 shadow-xl flex flex-col gap-1.5 min-w-[215px]">
                 <div className="flex items-center justify-between gap-2 text-[10.5px]">
                   <span className="font-black text-amber-300 flex items-center gap-1">
                     <Fuel className="w-3 h-3 shrink-0" />
