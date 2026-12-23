@@ -4366,6 +4366,30 @@ export const PlayerHome2D: React.FC<PlayerHome2DProps> = ({
       );
       trashBin.position.set(-7.2, 0.26, -1.6);
       roomGroups.bathroom_minor.add(trashBin);
+
+      // Starter "Face Me I Slap U" Bath Bucket + Dipping Cup & Starter Potty
+      const starterBucket = new THREE.Group();
+      const bucketBody = new THREE.Mesh(new THREE.CylinderGeometry(0.24, 0.19, 0.42, 14), flatMat('#0284c7'));
+      bucketBody.position.y = 0.21;
+      const bucketWater = new THREE.Mesh(new THREE.CylinderGeometry(0.215, 0.215, 0.04, 14), flatMat('#38bdf8'));
+      bucketWater.position.y = 0.34;
+      const bathBowl = new THREE.Mesh(new THREE.CylinderGeometry(0.11, 0.08, 0.11, 10), flatMat('#facc15'));
+      bathBowl.position.set(0.28, 0.055, 0.12);
+      starterBucket.add(bucketBody, bucketWater, bathBowl);
+      starterBucket.position.set(-8.6, 0.04, -1.35);
+      starterBucket.userData = { action: 'BATH', label: 'Bath Bucket (Starter)' };
+      roomGroups.bathroom_minor.add(starterBucket);
+
+      const starterPotty = new THREE.Group();
+      const pottyBase = new THREE.Mesh(new THREE.CylinderGeometry(0.21, 0.25, 0.24, 12), flatMat('#e2e8f0'));
+      pottyBase.position.y = 0.12;
+      const pottyRim = new THREE.Mesh(new THREE.TorusGeometry(0.16, 0.04, 8, 16), flatMat('#64748b'));
+      pottyRim.rotation.x = Math.PI / 2;
+      pottyRim.position.y = 0.24;
+      starterPotty.add(pottyBase, pottyRim);
+      starterPotty.position.set(-8.5, 0.04, 1.35);
+      starterPotty.userData = { label: 'Starter Potty' };
+      roomGroups.bathroom_minor.add(starterPotty);
     }
 
     // 16. STYLIZED 3D DRIVER AVATAR IN THE APARTMENT (Synced with Boutique Outfits & Gender)

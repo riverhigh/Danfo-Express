@@ -3,8 +3,8 @@ import { HomeStorageBox, InventoryItem, StoredItemRecord } from '../types/game';
 export const COOKED_FOOD_SPOIL_DAYS = 3;
 export const FRIDGE_BASE_CAPACITY = 15;
 export const FRIDGE_UPGRADED_CAPACITY = 35;
-export const CUPBOARD_BASE_CAPACITY = 25;
-export const CUPBOARD_UPGRADED_CAPACITY = 45;
+export const CUPBOARD_BASE_CAPACITY = 200;
+export const CUPBOARD_UPGRADED_CAPACITY = 250;
 
 export function getFridgeCapacity(
   ownedFurniture: string[] = [],

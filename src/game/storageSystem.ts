@@ -350,7 +350,7 @@ export function executeStorageTransfer(
   const fridgeItems = state.fridgeItems || [];
   const cupboardItems = state.cupboardItems || [];
   const fridgeCap = Math.max(1, state.fridgeCapacity ?? 15);
-  const cupboardCap = Math.max(1, state.cupboardCapacity ?? 25);
+  const cupboardCap = Math.max(1, state.cupboardCapacity ?? 200);
 
   const fail = (msg: string): StorageTransferResult => ({
     ok: false,
@@ -624,7 +624,7 @@ export function executeStorageDelete(
   const fridgeItems = state.fridgeItems || [];
   const cupboardItems = state.cupboardItems || [];
   const fridgeCap = Math.max(1, state.fridgeCapacity ?? 15);
-  const cupboardCap = Math.max(1, state.cupboardCapacity ?? 25);
+  const cupboardCap = Math.max(1, state.cupboardCapacity ?? 200);
 
   const fail = (msg: string): StorageTransferResult => ({
     ok: false,

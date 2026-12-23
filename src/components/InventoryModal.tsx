@@ -157,7 +157,7 @@ export const InventoryModal: React.FC<InventoryModalProps> = ({
   fridgeItems = [],
   cupboardItems = [],
   fridgeCapacity = 15,
-  cupboardCapacity = 25,
+  cupboardCapacity = 200,
   currentDay,
   atHome = false,
   phoneHealth = { battery: 100, chargingPort: 100, screen: 100 },

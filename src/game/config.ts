@@ -3415,7 +3415,7 @@ export const REPAIR_KIT_INVENTORY_TEMPLATE = {
 /** New game starter bag starts empty; food sits inside the home cupboard. */
 export const DEFAULT_INVENTORY: import('../types/game').InventoryItem[] = [];
 
-/** Starter home cupboard pantry items: 1 carton noodles (40 pcs) + 1 crate eggs (30 eggs). */
+/** Starter home cupboard pantry items: Noodles, Eggs, 10kg Raw Rice, Garri & Beans. */
 export const DEFAULT_CUPBOARD_PANTRY: import('../types/game').InventoryItem[] = [
   {
     id: 'item-indomie',
@@ -3434,6 +3434,33 @@ export const DEFAULT_CUPBOARD_PANTRY: import('../types/game').InventoryItem[] = 
     icon: '🥚',
     description: '1 starter crate (30 eggs) in your cupboard. Fry with noodles or yam.',
     effect: '+20 Stamina',
+  },
+  {
+    id: 'item-rice',
+    name: 'Raw Rice (10kg Bag)',
+    category: 'GROCERY' as const,
+    quantity: 10,
+    icon: '🍚',
+    description: '10kg starter bag of raw long-grain rice in your cupboard. Cook Jollof or White Rice & Stew!',
+    effect: '10kg Cooking Staple',
+  },
+  {
+    id: 'item-garri',
+    name: 'Ijebu Yellow Garri',
+    category: 'GROCERY' as const,
+    quantity: 4,
+    icon: '🥣',
+    description: 'Starter yellow garri in your cupboard. Soak or make hot Eba anytime!',
+    effect: '+18 Hunger · +10 Energy',
+  },
+  {
+    id: 'item-beans',
+    name: 'Honey Beans (Oloyin)',
+    category: 'GROCERY' as const,
+    quantity: 4,
+    icon: '🫘',
+    description: 'Starter honey beans in your cupboard. Cook porridge beans or Ewa Agoyin!',
+    effect: '+22 Hunger · +14 Energy',
   },
 ];
 
