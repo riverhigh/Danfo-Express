@@ -6564,6 +6564,7 @@ export class ThreeDrivingEngine {
       enforcer.position.set(sp.x, sp.y, sp.z);
       enforcer.rotation.y = sp.rotY;
       this.scene.add(enforcer);
+      this.registerZBand(enforcer, sp.z - 180, sp.z + 180);
       this.nurtwEnforcers.push({
         group: enforcer,
         baseX: sp.x,
@@ -8898,13 +8899,13 @@ export class ThreeDrivingEngine {
     // Parked LASTWA Patrol Vans in Express Merge-Bay Shoulders (service lanes stay 100% open!)
     [
       { x: 56.2, z: 2265, yaw: 0 },
-      { x: 56.2, z: 5310, yaw: 0 },
       { x: 119.8, z: 3875, yaw: Math.PI },
     ].forEach((pv) => {
       const van = this.createProceduralPoliceCar();
       van.position.set(pv.x, 6.5, pv.z);
       van.rotation.y = pv.yaw;
       tmb.add(van);
+      this.registerZBand(van, pv.z - 220, pv.z + 220);
     });
 
     // 6. MAKOKO WATERFRONT STILT VILLAGE (z = 3350..4500, x = 26..42 — clears widened 86m bridge west parapet at x=45.4!)
@@ -20647,9 +20648,9 @@ export class ThreeDrivingEngine {
     group.add(desk);
 
     // 5. OFFICERS:
-    // (a) LASTWA Marshal Balogun (Authentic Cream shirt with Wine accents & Wine trousers)
+    // (a) LASTWA Marshal Balogun (Golden Yellow top with Wine accents & Wine trousers)
     const lastwaOfficer = buildStylizedHuman({
-      topColor: 0xfef08a,
+      topColor: 0xfacc15,
       accentColor: 0x881337,
       pantsColor: 0x881337,
       hairStyle: 'CAP',
@@ -22226,7 +22227,7 @@ export class ThreeDrivingEngine {
     });
 
     corridor.add(tunnelGroup);
-    this.addStaticSceneObject(corridor, 2480, 3260);
+    this.addStaticSceneObject(corridor, 2540, 3260);
   }
 
   public setActiveCrimeDropBeacon(
@@ -32837,7 +32838,7 @@ export class ThreeDrivingEngine {
           }
         }
       }
-      if (streamZ >= 2450 && streamZ <= 3250) { this.updateMarylandDigitalClock(params.worldMinutes, params.dayNumber); }
+      if (streamZ >= 2560 && streamZ <= 3220) { try { this.updateMarylandDigitalClock(params.worldMinutes, params.dayNumber); } catch {} }
     }
 
     // ========================================================
