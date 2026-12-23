@@ -9824,6 +9824,7 @@ export class ThreeDrivingEngine {
       });
 
       tmb.add(bGroup);
+      this.registerZBand(bGroup, bz - 240, bz + 240);
       this.bridgeBillboardWhitePositions.push({ x: bx - 16.0, y: boardCenterY - 1.5, z: bz });
       this.bridgeWaterBillboardMeshes.push({
         group: bGroup,
@@ -21857,7 +21858,7 @@ export class ThreeDrivingEngine {
     tunnelAsphaltTex.needsUpdate = true;
     const tunnelRoadMesh = new THREE.Mesh(
       tunnelRoadGeo,
-      new THREE.MeshStandardMaterial({ map: tunnelAsphaltTex, emissive: 0x332d1f, emissiveIntensity: 0.42, roughness: 0.84, metalness: 0.08 })
+      new THREE.MeshStandardMaterial({ map: tunnelAsphaltTex, emissive: 0x4b4229, emissiveIntensity: 0.72, roughness: 0.84, metalness: 0.08 })
     );
     tunnelRoadMesh.receiveShadow = true;
     tunnelGroup.add(tunnelRoadMesh);
@@ -22159,11 +22160,13 @@ export class ThreeDrivingEngine {
       strip.position.set(lx, 7.50, 2915);
       tunnelGroup.add(strip);
     });
-    // Balanced day/night warm interior bounce PointLights inside Maryland Tunnel
-    [2860, 2915, 2970].forEach((lz) => {
-      const tLight = new THREE.PointLight(0xffe599, 2.8, 95, 1.1);
-      tLight.position.set(0, 6.8, lz);
-      tunnelGroup.add(tLight);
+    // Zero-shader-cost warm interior bounce glow panels inside Maryland Tunnel (avoids PointLight recompilation crash at Ilupeju)
+    const tunnelGlowWashMat = new THREE.MeshBasicMaterial({ color: 0xffe599, transparent: true, opacity: 0.22, depthWrite: false });
+    [-11, 0, 11].forEach((gx) => {
+      const wash = new THREE.Mesh(new THREE.PlaneGeometry(6.5, 134), tunnelGlowWashMat);
+      wash.rotation.x = -Math.PI / 2;
+      wash.position.set(gx, -4.65, 2915);
+      tunnelGroup.add(wash);
     });
 
     // Central Median Twin-Arm Streetlamp Poles (along median inside approach/exit ramps & above overpass)
@@ -34819,12 +34822,7 @@ export class ThreeDrivingEngine {
     this.busBody.visible = true;
     try {
       this.renderer.setViewport(0, 0, fullW, fullH);
-      const curZFlush = this.busRoot?.position?.z || 0;
-    if (Math.abs(curZFlush - this.lastRenderListFlushZ) >= 1200) {
-      this.lastRenderListFlushZ = curZFlush;
-      try { this.renderer.renderLists?.dispose(); } catch {}
-    }
-    this.renderer.render(this.scene, this.camera);
+      this.renderer.render(this.scene, this.camera);
     } catch (err) {
       console.warn('WebGL render skipped due to transient context state:', err);
     }
