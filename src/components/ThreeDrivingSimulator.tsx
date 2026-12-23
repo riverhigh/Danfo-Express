@@ -8758,6 +8758,7 @@ export const ThreeDrivingSimulator: React.FC<ThreeDrivingSimulatorProps> = ({
           const stopNameByPaxId = new Map(matchedDrops.map((m) => [m.p.id, m.stop.name]));
 
           let cashCollected = 0;
+          let baseFareCollected = 0;
           const alightedLogs: string[] = [];
           for (const { p, stop } of matchedDrops) {
             passengersDeliveredRef.current += 1;
@@ -8765,7 +8766,7 @@ export const ThreeDrivingSimulator: React.FC<ThreeDrivingSimulatorProps> = ({
             if (p.archetypeLabel === '🚘 Out Drive VIP') {
               onRecordUberTripRef.current?.(p.fare);
             }
-            const baseFareDue = !p.paid ? Math.max(0, Math.round(p.fare)) : 0;
+            const baseFareDue = !p.paid ? Math.max(200, Math.round(p.fare)) : 0;
             let tipBonus = 0;
             if (p.archetypeLabel?.includes('Flight Rush') && p.patience >= 45) {
               tipBonus = 300;
@@ -8778,11 +8779,14 @@ export const ThreeDrivingSimulator: React.FC<ThreeDrivingSimulatorProps> = ({
               alightedLogs.push(`😤 ROUGH RIDE DEDUCTION: ${p.name} complained about reckless driving (-₦${Math.abs(tipBonus)}).`);
             }
             const dropTotal = Math.max(0, baseFareDue + tipBonus);
+            baseFareCollected += baseFareDue;
             cashCollected += dropTotal;
             alightedLogs.push(
-              dropTotal > 0
+              baseFareDue > 0
                 ? `💵 ALIGHTED & PAID: ${p.name} dropped at ${stop.name} (+₦${dropTotal.toLocaleString()})!`
-                : `🚶 ALIGHTED: ${p.name} dropped off at ${stop.name}.`
+                : dropTotal > 0
+                  ? `😊 ALIGHTED (Fare Paid): ${p.name} dropped at ${stop.name} (+₦${dropTotal.toLocaleString()} tip)!`
+                  : `🚶 ALIGHTED: ${p.name} dropped off at ${stop.name}.`
             );
           }
 
@@ -8796,7 +8800,11 @@ export const ThreeDrivingSimulator: React.FC<ThreeDrivingSimulatorProps> = ({
           if (cashCollected > 0) {
             soundEngine.playCoin();
             faresCollectedRef.current += cashCollected;
-            triggerCashToast(cashCollected, `+₦${cashCollected.toLocaleString()} Drop-Off Fare!`);
+            const toastLabel =
+              baseFareCollected > 0
+                ? `+₦${cashCollected.toLocaleString()} Drop-Off Fare!`
+                : `+₦${cashCollected.toLocaleString()} Tip (Fare Already Paid)`;
+            triggerCashToast(cashCollected, toastLabel);
           }
           if (credEarnedNow > 0) {
             alightedLogs.push(`⭐ STREET CRED +${credEarnedNow} (30 passenger drop-offs!)`);
@@ -9202,7 +9210,7 @@ export const ThreeDrivingSimulator: React.FC<ThreeDrivingSimulatorProps> = ({
                   if (p.archetypeLabel === '🚘 Out Drive VIP') {
                     onRecordUberTripRef.current?.(p.fare);
                   }
-                  const baseFareDue = !p.paid ? Math.max(0, Math.round(p.fare)) : 0;
+                  const baseFareDue = !p.paid ? Math.max(200, Math.round(p.fare)) : 0;
                   let tipBonus = 0;
                   if (p.archetypeLabel?.includes('Flight Rush') && p.patience >= 45) {
                     tipBonus = 300;
@@ -9217,9 +9225,11 @@ export const ThreeDrivingSimulator: React.FC<ThreeDrivingSimulatorProps> = ({
                   const dropTotal = Math.max(0, baseFareDue + tipBonus);
                   cashCollected += dropTotal;
                   feedMsgs.push(
-                    dropTotal > 0
+                    baseFareDue > 0
                       ? `💵 ALIGHTED & PAID: ${p.name} dropped at ${activeJ.name} (+₦${dropTotal.toLocaleString()})!`
-                      : `🚶 ALIGHTED: ${p.name} dropped off at ${activeJ.name}.`
+                      : dropTotal > 0
+                        ? `😊 ALIGHTED (Fare Paid): ${p.name} dropped at ${activeJ.name} (+₦${dropTotal.toLocaleString()} tip)!`
+                        : `🚶 ALIGHTED: ${p.name} dropped off at ${activeJ.name}.`
                   );
                 } else {
                   remainingPassengers.push(p);

@@ -1212,10 +1212,10 @@ export function createBillboardTexture(
 
   const texture = new THREE.CanvasTexture(canvas);
   texture.colorSpace = THREE.SRGBColorSpace;
-  texture.generateMipmaps = true;
-  texture.minFilter = THREE.LinearMipmapLinearFilter;
+  texture.generateMipmaps = !IS_MOBILE_BILLBOARD;
+  texture.minFilter = IS_MOBILE_BILLBOARD ? THREE.LinearFilter : THREE.LinearMipmapLinearFilter;
   texture.magFilter = THREE.LinearFilter;
-  texture.anisotropy = 2;
+  texture.anisotropy = IS_MOBILE_BILLBOARD ? 1 : 2;
   (texture as any).__isSharedCachedTex = true;
 
   if (billboardTextureCache.size >= 24) {

@@ -217,10 +217,15 @@ export class RoadManager {
       { id: 'ml-exit-olowu', name: 'Olowu Street Exit Signal', z: 552, kind: 'STREET_TURN', turnSide: 'RIGHT' },
       { id: 'ml-entry-alausa', name: 'Alausa Secretariat Entry Signal', z: 686, kind: 'STREET_TURN', turnSide: 'LEFT' },
       { id: 'ml-exit-agidingbi', name: 'Agidingbi Street Exit Signal', z: 892, kind: 'STREET_TURN', turnSide: 'LEFT' },
+      { id: 'ml-uturn-ogba', name: 'Ikeja / Ogba U-Turn Signal', z: 1095, kind: 'UTURN', turnSide: 'BOTH' },
+      { id: 'ml-uturn-shogunle', name: 'Shogunle / Oshodi North U-Turn Signal', z: 1400, kind: 'UTURN', turnSide: 'BOTH' },
       { id: 'ml-exit-mushin', name: 'Mushin / Oshodi Ramp Exit Signal', z: 1532, kind: 'STREET_TURN', turnSide: 'RIGHT' },
       { id: 'ml-uturn-nahco', name: 'Airport / NAHCO U-Turn Signal', z: 1660, kind: 'UTURN', turnSide: 'BOTH' },
+      { id: 'ml-uturn-anthony', name: 'Anthony / Ikorodu Rd U-Turn Signal', z: 2560, kind: 'UTURN', turnSide: 'BOTH' },
       { id: 'ml-uturn-maryland', name: 'Maryland / Anthony U-Turn Signal', z: 3260, kind: 'UTURN', turnSide: 'BOTH' },
+      { id: 'ml-uturn-palmgrove', name: 'Palmgrove / Onipanu South U-Turn Signal', z: 3425, kind: 'UTURN', turnSide: 'BOTH' },
       { id: 'ml-uturn-costain', name: 'Surulere / Costain U-Turn Signal', z: 4520, kind: 'UTURN', turnSide: 'BOTH' },
+      { id: 'ml-uturn-ijora', name: 'Ijora / Alaka U-Turn Signal', z: 4720, kind: 'UTURN', turnSide: 'BOTH' },
     ];
     persistentMainlandSignals.forEach((sig, idx) => {
       const gDur = 40;
@@ -249,9 +254,12 @@ export class RoadManager {
       { id: 'isl-uturn-7440', name: 'Club Muilox / Admiralty U-Turn Signal', z: 7440, kind: 'UTURN', turnSide: 'BOTH' },
       { id: 'isl-uturn-7710', name: 'Lekki Phase 1 / ShopMax U-Turn Signal', z: 7710, kind: 'UTURN', turnSide: 'BOTH' },
       { id: 'isl-uturn-8060', name: 'Elegushi / Ikate U-Turn Signal', z: 8060, kind: 'UTURN', turnSide: 'BOTH' },
+      { id: 'isl-uturn-8300', name: 'Lekki / Ikate North U-Turn Signal', z: 8300, kind: 'UTURN', turnSide: 'BOTH' },
       { id: 'isl-uturn-8540', name: 'Jakande Circle Mall U-Turn Signal', z: 8540, kind: 'UTURN', turnSide: 'BOTH' },
+      { id: 'isl-uturn-8780', name: 'Chevron / Orchid U-Turn Signal', z: 8780, kind: 'UTURN', turnSide: 'BOTH' },
       { id: 'isl-uturn-9020', name: 'Chevron Business Hub U-Turn Signal', z: 9020, kind: 'UTURN', turnSide: 'BOTH' },
       { id: 'isl-uturn-10450', name: 'Lufaso Park / Sangotedo U-Turn Signal', z: 10450, kind: 'UTURN', turnSide: 'BOTH' },
+      { id: 'isl-uturn-10760', name: 'Sangotedo / Abijo U-Turn Signal', z: 10760, kind: 'UTURN', turnSide: 'BOTH' },
       { id: 'isl-uturn-11050', name: 'Epe / Bangote U-Turn Signal', z: 11050, kind: 'UTURN', turnSide: 'BOTH' },
     ];
     persistentIslandSignals.forEach((sig, idx) => {

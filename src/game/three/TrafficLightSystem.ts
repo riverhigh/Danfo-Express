@@ -87,6 +87,9 @@ export class TrafficLightSystem {
   private lastwaBatonMat: THREE.MeshBasicMaterial;
   private lastwaConeMat: THREE.MeshStandardMaterial;
   private lastwaBeaconMat: THREE.MeshBasicMaterial;
+  private lastwaPickupGlassMat: THREE.MeshStandardMaterial;
+  private lastwaPickupRedMat: THREE.MeshBasicMaterial;
+  private lastwaPickupBlueMat: THREE.MeshBasicMaterial;
   private elapsedSec: number = 0;
 
   constructor(scene: THREE.Scene) {
@@ -117,10 +120,10 @@ export class TrafficLightSystem {
 
     this.lastwaSkinMat = new THREE.MeshStandardMaterial({ color: 0x5c3a21, roughness: 0.72 });
     this.lastwaCreamMat = new THREE.MeshStandardMaterial({
-      color: 0xfaf0d7,
-      roughness: 0.58,
-      emissive: 0x3f3722,
-      emissiveIntensity: 0.3,
+      color: 0xfacc15,
+      roughness: 0.48,
+      emissive: 0x5c4200,
+      emissiveIntensity: 0.28,
     });
     this.lastwaWineMat = new THREE.MeshStandardMaterial({
       color: 0x8b1d1d,
@@ -134,6 +137,13 @@ export class TrafficLightSystem {
     this.lastwaBatonMat = new THREE.MeshBasicMaterial({ color: 0xff4d1a, toneMapped: false });
     this.lastwaConeMat = new THREE.MeshStandardMaterial({ color: 0xf59e0b, roughness: 0.45 });
     this.lastwaBeaconMat = new THREE.MeshBasicMaterial({ color: 0xfef08a, toneMapped: false });
+    this.lastwaPickupGlassMat = new THREE.MeshStandardMaterial({
+      color: 0x0f172a,
+      roughness: 0.2,
+      metalness: 0.65,
+    });
+    this.lastwaPickupRedMat = new THREE.MeshBasicMaterial({ color: 0xef4444, toneMapped: false });
+    this.lastwaPickupBlueMat = new THREE.MeshBasicMaterial({ color: 0x3b82f6, toneMapped: false });
   }
 
   private getPlaqueMaterial(key: string, title: string, subtitle: string, bgColor: string): THREE.MeshStandardMaterial {
@@ -218,17 +228,39 @@ export class TrafficLightSystem {
       hasLastwaOfficer: options?.hasLastwaOfficer ?? Math.random() < 0.3,
     };
 
-    // Build 3D Traffic Light Overhanging Gantry + roadside LASTWA Officer post
+    // Build 3D Traffic Light Overhanging Gantry + roadside LASTWA squad (2-3 officers + parked off-road pickup)
     const gantry = this.buildTrafficLightGantry(junction);
     junction.gantryGroup = gantry;
-    const officer = this.buildLastwaOfficerMesh();
+    const postGroup = new THREE.Group();
     const curbX = -(roadWidth * 0.5) + 0.65;
-    officer.position.set(curbX, 0.04, -1.9);
-    officer.rotation.y = Math.PI * 0.86;
-    officer.scale.setScalar(1.22);
-    officer.visible = junction.hasLastwaOfficer;
-    gantry.add(officer);
-    junction.lastwaGroup = officer;
+    let idHash = 0;
+    for (let i = 0; i < id.length; i++) idHash = (idHash * 31 + id.charCodeAt(i)) | 0;
+    const officerCount = Math.abs(idHash) % 2 === 0 ? 3 : 2;
+    const armPivots: THREE.Object3D[] = [];
+    const officerSpots = [
+      { x: curbX, z: -1.9, rotY: Math.PI * 0.86 },
+      { x: curbX - 1.35, z: -3.2, rotY: Math.PI * 0.94 },
+      { x: curbX - 2.95, z: -1.4, rotY: Math.PI * 0.78 },
+    ];
+    for (let oi = 0; oi < officerCount; oi++) {
+      const spot = officerSpots[oi];
+      const officer = this.buildLastwaOfficerMesh();
+      officer.position.set(spot.x, 0.04, spot.z);
+      officer.rotation.y = spot.rotY;
+      officer.scale.setScalar(1.22);
+      postGroup.add(officer);
+      if (officer.userData?.armPivot) {
+        armPivots.push(officer.userData.armPivot as THREE.Object3D);
+      }
+    }
+    const pickup = this.buildLastwaPickupMesh();
+    pickup.position.set(curbX - 5.1, 0.04, -5.8);
+    pickup.rotation.y = 0.14;
+    postGroup.add(pickup);
+    postGroup.userData.armPivots = armPivots;
+    postGroup.visible = junction.hasLastwaOfficer;
+    gantry.add(postGroup);
+    junction.lastwaGroup = postGroup;
 
     this.updateVisuals(junction);
     this.scene.add(gantry);
@@ -238,7 +270,7 @@ export class TrafficLightSystem {
   }
 
   /**
-   * Builds a 3D LASTWA Traffic Officer wearing cream top + high-vis vest + wine trousers + glowing traffic baton + roadside cone
+   * Builds a 3D LASTWA Traffic Officer wearing golden yellow shirt + high-vis vest + wine trousers + glowing traffic baton + roadside cone
    */
   private buildLastwaOfficerMesh(): THREE.Group {
     const grp = new THREE.Group();
@@ -314,6 +346,48 @@ export class TrafficLightSystem {
     grp.add(coneBase, coneBody, coneStripe, coneBeacon);
 
     return grp;
+  }
+
+  /**
+   * Builds a low-poly parked LASTWA golden-yellow & wine patrol pickup truck for off-road staging behind junction curbs.
+   */
+  private buildLastwaPickupMesh(): THREE.Group {
+    const truck = new THREE.Group();
+    const chassis = new THREE.Mesh(new THREE.BoxGeometry(1.9, 0.34, 4.7), this.lastwaShoeMat);
+    chassis.position.set(0, 0.48, 0);
+    const body = new THREE.Mesh(new THREE.BoxGeometry(1.86, 0.62, 4.5), this.lastwaCreamMat);
+    body.position.set(0, 0.92, 0);
+    const sideStripe = new THREE.Mesh(new THREE.BoxGeometry(1.9, 0.14, 4.46), this.lastwaWineMat);
+    sideStripe.position.set(0, 0.86, 0);
+    const cab = new THREE.Mesh(new THREE.BoxGeometry(1.72, 0.72, 1.85), this.lastwaCreamMat);
+    cab.position.set(0, 1.56, 0.25);
+    const windshield = new THREE.Mesh(new THREE.BoxGeometry(1.56, 0.5, 0.1), this.lastwaPickupGlassMat);
+    windshield.position.set(0, 1.58, 1.16);
+    const rearGlass = new THREE.Mesh(new THREE.BoxGeometry(1.48, 0.42, 0.1), this.lastwaPickupGlassMat);
+    rearGlass.position.set(0, 1.58, -0.66);
+    const roofBar = new THREE.Mesh(new THREE.BoxGeometry(1.3, 0.1, 0.22), this.lastwaWineMat);
+    roofBar.position.set(0, 1.97, 0.35);
+    const lightR = new THREE.Mesh(new THREE.BoxGeometry(0.46, 0.1, 0.16), this.lastwaPickupRedMat);
+    lightR.position.set(-0.36, 2.04, 0.35);
+    const lightB = new THREE.Mesh(new THREE.BoxGeometry(0.46, 0.1, 0.16), this.lastwaPickupBlueMat);
+    lightB.position.set(0.36, 2.04, 0.35);
+    const bedFloor = new THREE.Mesh(new THREE.BoxGeometry(1.58, 0.18, 1.95), this.lastwaWineMat);
+    bedFloor.position.set(0, 1.21, -1.25);
+    truck.add(chassis, body, sideStripe, cab, windshield, rearGlass, roofBar, lightR, lightB, bedFloor);
+
+    const wheelGeo = new THREE.CylinderGeometry(0.36, 0.36, 0.28, 10);
+    [
+      [-0.95, 1.4],
+      [0.95, 1.4],
+      [-0.95, -1.35],
+      [0.95, -1.35],
+    ].forEach(([wx, wz]) => {
+      const wheel = new THREE.Mesh(wheelGeo, this.lastwaShoeMat);
+      wheel.rotation.z = Math.PI * 0.5;
+      wheel.position.set(wx, 0.36, wz);
+      truck.add(wheel);
+    });
+    return truck;
   }
 
   public rerollLastwaOfficers() {
@@ -573,12 +647,18 @@ export class TrafficLightSystem {
       }
 
       if (junction.hasLastwaOfficer && junction.lastwaGroup?.visible) {
-        const armPivot = junction.lastwaGroup.userData?.armPivot as THREE.Object3D | undefined;
-        if (armPivot) {
-          armPivot.rotation.x =
+        const armPivots = junction.lastwaGroup.userData?.armPivots as THREE.Object3D[] | undefined;
+        const list = armPivots && armPivots.length > 0
+          ? armPivots
+          : junction.lastwaGroup.userData?.armPivot
+            ? [junction.lastwaGroup.userData.armPivot as THREE.Object3D]
+            : [];
+        for (let ai = 0; ai < list.length; ai++) {
+          const phase = ai * 1.15;
+          list[ai].rotation.x =
             junction.state === 'RED' || junction.oppState === 'RED'
-              ? -Math.PI * 0.56 + Math.sin(this.elapsedSec * 6.0) * 0.14
-              : -Math.PI * 0.34 + Math.sin(this.elapsedSec * 3.0) * 0.22;
+              ? -Math.PI * 0.56 + Math.sin(this.elapsedSec * 6.0 + phase) * 0.14
+              : -Math.PI * 0.34 + Math.sin(this.elapsedSec * 3.0 + phase) * 0.22;
         }
       }
     });
@@ -770,5 +850,8 @@ export class TrafficLightSystem {
     this.lastwaBatonMat.dispose();
     this.lastwaConeMat.dispose();
     this.lastwaBeaconMat.dispose();
+    this.lastwaPickupGlassMat.dispose();
+    this.lastwaPickupRedMat.dispose();
+    this.lastwaPickupBlueMat.dispose();
   }
 }

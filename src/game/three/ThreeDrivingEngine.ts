@@ -174,19 +174,22 @@ function buildExtrudedCoastlineMesh(
   return mesh;
 }
 
-// Shared Island Median segments with 36m Two-Way Crossover / U-Turn Breaks (6155, 6600, 7050, 7440, 7710, 8060, 8540, 9020, 10450, 11050)
-const ISLAND_CROSSOVER_ZS: readonly number[] = [6155, 6600, 7050, 7440, 7710, 8060, 8540, 9020, 10450, 11050];
+// Shared Island Median segments with 36m Two-Way Crossover / U-Turn Breaks (6155, 6600, 7050, 7440, 7710, 8060, 8300, 8540, 8780, 9020, 10450, 10760, 11050)
+const ISLAND_CROSSOVER_ZS: readonly number[] = [6155, 6600, 7050, 7440, 7710, 8060, 8300, 8540, 8780, 9020, 10450, 10760, 11050];
 const ISLAND_MEDIAN_SEGMENTS: ReadonlyArray<{ zStart: number; zEnd: number }> = [
   { zStart: 6385, zEnd: 6582 },
   { zStart: 6618, zEnd: 7032 },
   { zStart: 7068, zEnd: 7422 },
   { zStart: 7458, zEnd: 7692 },
   { zStart: 7728, zEnd: 8042 },
-  { zStart: 8078, zEnd: 8522 },
-  { zStart: 8558, zEnd: 9002 },
+  { zStart: 8078, zEnd: 8282 },
+  { zStart: 8318, zEnd: 8522 },
+  { zStart: 8558, zEnd: 8762 },
+  { zStart: 8798, zEnd: 9002 },
   { zStart: 9038, zEnd: 9325 },
   { zStart: 9865, zEnd: 10432 },
-  { zStart: 10468, zEnd: 11032 },
+  { zStart: 10468, zEnd: 10742 },
+  { zStart: 10778, zEnd: 11032 },
   { zStart: 11068, zEnd: 11485 },
 ];
 
@@ -268,7 +271,7 @@ export class ThreeDrivingEngine {
   private static readonly TRAFFIC_ISLAND_NORTH_LANES = [90.4, 94.6, 98.8, 103.0, 107.2, 111.6, 115.6, 119.6, 123.6];
   private static readonly TRAFFIC_MARINA_SOUTH_LANES = [127.5, 135.0];
   private static readonly TRAFFIC_MARINA_NORTH_LANES = [151.0, 158.5];
-  private static readonly TRAFFIC_MAINLAND_UTURN_ZS = [420, 820, 1240, 1660, 2320, 3260, 3680, 4100, 4520, 4920];
+  private static readonly TRAFFIC_MAINLAND_UTURN_ZS = [420, 820, 1095, 1240, 1400, 1660, 2320, 2560, 3260, 3425, 3680, 4100, 4520, 4720, 4920];
   private static readonly TRAFFIC_ISLAND_UTURN_ZS = [5955, 6155, 6380, 6600, 6820, 7050, 7250, 7440, 7710, 7900, 8060, 8300, 8540, 8780, 9020, 9950, 10450, 10760, 11050];
   private static readonly TRAFFIC_STREET_ELIGIBLE_TYPES = new Set([
     'LUXURY_CAR',
@@ -3627,9 +3630,9 @@ export class ThreeDrivingEngine {
           break;
         }
       }
-      // 2. Gbagada Service Spur Roadblock Barricade (z = 600 Right; Oworonshoki z = 2020 is OPEN!)
-      if (targetZ >= 586 && targetZ <= 614 && newX <= -12.8) {
-        newX = -12.6;
+      // 2. Gbagada Service Spur Roadblock Barricade (z = 600 Right, shifted off the 48m expressway; Oworonshoki z = 2020 is OPEN!)
+      if (targetZ >= 586 && targetZ <= 614 && newX <= -24.2) {
+        newX = -24.0;
         collided = true;
         isHardHit = true;
         collisionMsg = '⛔ GBAGADA SERVICE SPUR CLOSED! Take Third Mainland Bridge at Oworonshoki (2020m)!';
@@ -8199,16 +8202,16 @@ export class ThreeDrivingEngine {
         new THREE.BoxGeometry(0.45, 2.8, 20),
         new THREE.MeshStandardMaterial({ map: lockedTex, roughness: 0.3 })
       );
-      rampGantry.position.set(sideSign * 15.2, 5.4, 0);
+      rampGantry.position.set(sideSign * 26.8, 5.4, 0);
       group.add(rampGantry);
 
       [-9.5, 9.5].forEach((gz) => {
         const col = new THREE.Mesh(new THREE.CylinderGeometry(0.28, 0.32, 6.2), concreteMat);
-        col.position.set(sideSign * 15.2, 3.1, gz);
+        col.position.set(sideSign * 26.8, 3.1, gz);
         group.add(col);
       });
 
-      // 3. PHYSICAL 3D ROADBLOCK BARRICADE ACROSS THE RAMP MOUTH (x = sideSign * 14.2)
+      // 3. PHYSICAL 3D ROADBLOCK BARRICADE OFF THE EXPRESSWAY EDGE (x = sideSign * 25.8)
       for (let bz = -10; bz <= 10; bz += 3.2) {
         const isRed = Math.abs(Math.round(bz)) % 2 === 0;
         // Concrete Jersey Barrier block
@@ -8216,7 +8219,7 @@ export class ThreeDrivingEngine {
           new THREE.BoxGeometry(1.1, 1.25, 2.8),
           isRed ? redBarrierMat : whiteBarrierMat
         );
-        jersey.position.set(sideSign * 14.2, 0.62, bz);
+        jersey.position.set(sideSign * 25.8, 0.62, bz);
         group.add(jersey);
 
         // Top Yellow/Black Hazard Barricade Board
@@ -8224,7 +8227,7 @@ export class ThreeDrivingEngine {
           new THREE.BoxGeometry(0.25, 0.65, 2.7),
           isRed ? yellowHazardMat : blackHazardMat
         );
-        hazardBoard.position.set(sideSign * 14.2, 1.65, bz);
+        hazardBoard.position.set(sideSign * 25.8, 1.65, bz);
         group.add(hazardBoard);
 
         // Flashing Red Warning Beacon Light on top of each barrier
@@ -8232,7 +8235,7 @@ export class ThreeDrivingEngine {
           new THREE.SphereGeometry(0.22, 8, 8),
           new THREE.MeshBasicMaterial({ color: isRed ? 0xff0000 : 0xfacc15 })
         );
-        beacon.position.set(sideSign * 14.2, 2.15, bz);
+        beacon.position.set(sideSign * 25.8, 2.15, bz);
         group.add(beacon);
 
         // Orange Traffic Cone in front of the barrier
@@ -8240,13 +8243,13 @@ export class ThreeDrivingEngine {
           new THREE.ConeGeometry(0.32, 0.85, 10),
           new THREE.MeshStandardMaterial({ color: 0xf97316, roughness: 0.4 })
         );
-        cone.position.set(sideSign * 12.9, 0.42, bz);
+        cone.position.set(sideSign * 24.6, 0.42, bz);
         group.add(cone);
       }
 
       // 4. Parked Night Patrol Enforcement Vehicle Guarding Behind the Roadblock (Night Only)
       const policeGuard = this.createProceduralPoliceCar();
-      policeGuard.position.set(sideSign * 17.8, 0.05, 0);
+      policeGuard.position.set(sideSign * 29.4, 0.05, 0);
       policeGuard.rotation.y = sideSign * 0.45;
       policeGuard.visible = this.isNightMode;
       group.add(policeGuard);
@@ -8258,7 +8261,7 @@ export class ThreeDrivingEngine {
         new THREE.MeshBasicMaterial({ color: 0xef4444 })
       );
       miniMapBlock.rotation.x = -Math.PI / 2;
-      miniMapBlock.position.set(sideSign * 18.5, 0.4, 0);
+      miniMapBlock.position.set(sideSign * 30.0, 0.4, 0);
       miniMapBlock.layers.set(1);
       group.add(miniMapBlock);
 
@@ -9618,10 +9621,10 @@ export class ThreeDrivingEngine {
       innerCut.position.set(88.0, 0.044, cz);
       tmb.add(box, innerCut);
     });
-    // Mainland Signalized U-Turn Crossover Yellow Boxes (x=0 at 420, 1660, 3260, 4520)
+    // Mainland Signalized U-Turn Crossover Yellow Boxes
     const mainlandUturnOuterGeo = new THREE.PlaneGeometry(5.2, 22.0);
     const mainlandUturnInnerGeo = new THREE.PlaneGeometry(4.4, 20.6);
-    [420, 1660, 3260, 4520].forEach((mz) => {
+    [420, 1095, 1400, 1660, 2560, 3260, 3425, 4520, 4720].forEach((mz) => {
       const mBox = new THREE.Mesh(mainlandUturnOuterGeo, yellowLineMat);
       mBox.rotation.x = -Math.PI / 2;
       mBox.position.set(0, 0.036, mz);
@@ -21005,16 +21008,21 @@ export class ThreeDrivingEngine {
       [672, 700], // Alausa Entry (686)
       [802, 838], // Ikeja / Agidingbi U-turn (820)
       [878, 906], // Agidingbi Exit (892)
+      [1077, 1113], // Ikeja / Ogba U-turn (1095)
       [1222, 1258], // Allen / Computer Village U-turn (1240)
+      [1382, 1418], // Shogunle / Oshodi North U-turn (1400)
       [1518, 1546], // Mushin Exit (1532)
       [1642, 1678], // Airport / NAHCO U-turn (1660)
       [1974, 2022], // Oworonshoki TMB entry (1994)
       [2302, 2338], // Ilupeju / Mushin U-turn (2320)
+      [2542, 2578], // Anthony / Ikorodu Rd U-turn (2560)
       [2720, 3085], // Maryland tunnel & interchange
       [3242, 3278], // Maryland / Anthony U-turn (3260)
+      [3407, 3443], // Palmgrove / Onipanu South U-turn (3425)
       [3662, 3698], // Fadeyi / Palmgrove U-turn (3680)
       [4082, 4118], // Yaba / Onipanu U-turn (4100)
       [4502, 4538], // Surulere / Costain U-turn (4520)
+      [4702, 4738], // Ijora / Alaka U-turn (4720)
       [4902, 4938], // Ijora / Apapa Approach U-turn (4920)
     ];
     this.mainlandDividerSpans = [];
@@ -28594,7 +28602,6 @@ export class ThreeDrivingEngine {
       { type: 'SUV', lane: -9.1, z: 235, speed: 14.0, dir: 1, color: 0x334155, name: 'Gunmetal Land Cruiser' },
       { type: 'POLICE', lane: -12.3, z: 345, speed: 14.8, dir: 1, name: 'RRS Rapid Response' },
       { type: 'LUXURY_CAR', lane: -18.7, z: 445, speed: 14.6, dir: 1, color: 0x0f172a, name: 'Midnight Executive Benz' },
-      { type: 'SUV', lane: -9.1, z: 550, speed: 14.2, dir: 1, color: 0x475569, name: 'Silver Lexus RX' },
 
       // Outbound Inner Fast Lanes (-5.9 .. -2.7)
       { type: 'SUV', lane: -5.9, z: 95, speed: 15.6, dir: 1, color: 0x09090b, name: 'Black Prado V8' },
@@ -28609,7 +28616,6 @@ export class ThreeDrivingEngine {
       { type: 'LUXURY_CAR', lane: 5.9, z: 270, speed: 15.8, dir: -1, color: 0x1e3a8a, name: 'Oncoming Executive Sedan' },
       { type: 'DISPATCH_BIKE', lane: 2.7, z: 420, speed: 15.4, dir: -1, boxColor: 0xdc2626, brand: 'MAX.NG' },
       { type: 'SUV', lane: 5.9, z: 575, speed: 15.5, dir: -1, color: 0x0f172a, name: 'Oncoming Escort SUV' },
-      { type: 'LUXURY_CAR', lane: 2.7, z: 730, speed: 15.9, dir: -1, color: 0x7c2d12, name: 'Oncoming Sienna' },
 
       // Oncoming Mid Lanes (9.1 .. 15.5, Opposite Direction -Z)
       { type: 'DANFO', lane: 9.1, z: 160, speed: 13.0, dir: -1, name: 'Return Oshodi Express', slogan: 'OSHODI DIRECT' },
@@ -28620,7 +28626,6 @@ export class ThreeDrivingEngine {
       // Oncoming Outer Curb/BRT Lanes (18.7 .. 21.9, Opposite Direction -Z)
       { type: 'BRT', lane: 21.9, z: 140, speed: 11.4, dir: -1, name: 'BRT Return Terminal', slogan: 'BRT 105 • CMS ➔ OSHODI' },
       { type: 'BRT', lane: 18.7, z: 350, speed: 11.6, dir: -1, name: 'BRT Return Ikorodu', slogan: 'BRT 106 • IKEJA ➔ OSHODI' },
-      { type: 'KEKE', lane: 21.9, z: 540, speed: 10.2, dir: -1, name: 'Return Tricycle', slogan: 'GRACE OF GOD' },
       { type: 'BRT', lane: 18.7, z: 720, speed: 11.5, dir: -1, name: 'BRT Costain Return', slogan: 'BRT 110 • COSTAIN ➔ OSHODI' },
     ];
 
@@ -31738,17 +31743,11 @@ export class ThreeDrivingEngine {
     const activeDrawDist = GRAPHICS_QUALITY_PRESETS[this.graphicsQuality]?.drawDistanceMeters || 210;
     if (Number.isFinite(streamZ)) {
       const worldCullMargin = isLowQualityMode
-        ? Math.max(125, activeDrawDist + 20)
+        ? Math.max(115, activeDrawDist + 10)
         : this.isAndroid
-          ? Math.min(185, Math.max(135, activeDrawDist + 25))
+          ? Math.min(145, Math.max(115, activeDrawDist + 10))
           : Math.max(300, activeDrawDist + 120);
       this.updateWorldZBandCulling(streamZ, worldCullMargin);
-      if (this.isAndroid && Math.abs(streamZ - this.lastRenderListFlushZ) >= 500) {
-        this.lastRenderListFlushZ = streamZ;
-        try {
-          (this.renderer as any).renderLists?.dispose?.();
-        } catch {}
-      }
     }
 
     // Retain road & building segments up to 220m behind center (tighter distance culling on LOW_24FPS)
@@ -32088,7 +32087,8 @@ export class ThreeDrivingEngine {
       }
     }
 
-    if (streamZ <= 2300 && this.brtStationCommuterSwarms.length > 0) {
+    const brtSwarmMaxZ = this.isAndroid ? 2120 : 2300;
+    if (streamZ <= brtSwarmMaxZ && this.brtStationCommuterSwarms.length > 0) {
       const brtAnimTime = frameNowMs * 0.003;
       for (let ci = 0; ci < this.brtStationCommuterSwarms.length; ci++) {
         const c = this.brtStationCommuterSwarms[ci];
@@ -32098,7 +32098,8 @@ export class ThreeDrivingEngine {
 
     // 12c. Animate Moving Traffic Inside Oshodi Central Market Shortcut (Danfos & Keke Napeps creeping slowly through market)
     if (this.oshodiMarketTraffic && this.oshodiMarketTraffic.length > 0) {
-      const nearOshodiMarket = streamZ >= 1450 && streamZ <= 2450;
+      const oshodiMaxZ = this.isAndroid ? 2210 : 2450;
+      const nearOshodiMarket = streamZ >= 1450 && streamZ <= oshodiMaxZ;
       const isPlayerInMarket = nearOshodiMarket && this.busRoot.position.x < -16.5 && busZ >= 1710 && busZ <= 2150;
       const mktTime = frameNowMs * 0.002;
       for (let vIdx = 0; vIdx < this.oshodiMarketTraffic.length; vIdx++) {
@@ -32141,9 +32142,10 @@ export class ThreeDrivingEngine {
 
     // 12d. Animate MMIA Ikeja Airport Radar, Aviation Beacon & Background Takeoff/Landing Planes
     if (this.airportSpurGroup) {
+      const airportMainMaxZ = this.isAndroid ? 2110 : 2350;
       const nearIkejaOshodiAirport =
-        (streamZ >= 950 && streamZ <= 2350) ||
-        (busZ >= 950 && busZ <= 2350) ||
+        (streamZ >= 950 && streamZ <= airportMainMaxZ) ||
+        (busZ >= 950 && busZ <= airportMainMaxZ) ||
         (this.busRoot.position.x < -28 && busZ >= 800 && busZ <= 2450) ||
         (isSteppedDown && this.driverWalkPos.x < -28 && streamZ >= 800 && streamZ <= 2450);
       this.airportSpurGroup.visible = nearIkejaOshodiAirport;
