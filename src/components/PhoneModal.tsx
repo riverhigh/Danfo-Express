@@ -1886,6 +1886,7 @@ export const PhoneModal: React.FC<PhoneModalProps> = ({
         danfoLoanState={danfoLoanState}
         onAcceptDanfoOffer={onAcceptDanfoOffer}
         onPayDanfoWeekly={onPayDanfoWeekly}
+        onPayMonthlyBill={onPayMonthlyBill}
         onBuyMobileDataBundle={onBuyMobileDataBundle}
         onSwitchMobileCarrier={onSwitchMobileCarrier}
         onRequestTow={onRequestTow}

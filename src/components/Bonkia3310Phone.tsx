@@ -19,6 +19,7 @@ type BonkiaScreen =
   | 'USSD_RESULT'
   | 'CALLING'
   | 'CONTACTS'
+  | 'BILLS'
   | 'BANK_SMS'
   | 'SIM_DATA'
   | 'SNAKE'
@@ -50,6 +51,7 @@ export interface Bonkia3310PhoneProps {
   danfoLoanState?: DanfoLoanSummary;
   onAcceptDanfoOffer?: () => boolean;
   onPayDanfoWeekly?: (amountNaira?: number, source?: 'ANY' | 'BANK') => boolean;
+  onPayMonthlyBill?: (billType: 'NEPA' | 'RENT', amountNaira: number) => boolean;
   onBuyMobileDataBundle?: (bundleId: string, useBank: boolean) => { ok: boolean; bonusMb?: number; error?: string };
   onSwitchMobileCarrier?: (carrier: MobileCarrierId, useBank: boolean) => { ok: boolean; error?: string };
   onBuyEyefon15?: () => { ok: boolean; msg: string };
@@ -62,10 +64,11 @@ const MENU_ITEMS: Array<{ id: BonkiaScreen; label: string }> = [
   { id: 'MESSAGES', label: '1. Messages (SMS)' },
   { id: 'DIALER', label: '2. Dialer & USSD' },
   { id: 'CONTACTS', label: '3. Contacts' },
-  { id: 'BANK_SMS', label: '4. Bank SMS (*901#)' },
-  { id: 'SIM_DATA', label: '5. SIM & Data (*312#)' },
-  { id: 'SNAKE', label: '6. Snake II' },
-  { id: 'UPGRADE', label: '7. Smartphone Info' },
+  { id: 'BILLS', label: '4. Bills & Loan (*123#)' },
+  { id: 'BANK_SMS', label: '5. Bank SMS (*901#)' },
+  { id: 'SIM_DATA', label: '6. SIM & Data (*312#)' },
+  { id: 'SNAKE', label: '7. Snake II' },
+  { id: 'UPGRADE', label: '8. Smartphone Info' },
 ];
 
 const CONTACTS_LIST = [
@@ -95,6 +98,7 @@ export const Bonkia3310Phone: React.FC<Bonkia3310PhoneProps> = ({
   danfoLoanState,
   onAcceptDanfoOffer,
   onPayDanfoWeekly,
+  onPayMonthlyBill,
   onBuyMobileDataBundle,
   onSwitchMobileCarrier,
   onBuyEyefon15,
@@ -204,16 +208,14 @@ export const Bonkia3310Phone: React.FC<Bonkia3310PhoneProps> = ({
         setScreen('BANK_SMS');
         return;
       }
+      if (code === '*123#') {
+        setListIdx(0);
+        setScreen('BILLS');
+        return;
+      }
       if (code === '*555#') {
-        const loanLine = danfoLoanState?.accepted
-          ? danfoLoanState.paidOff
-            ? 'Danfo Loan: PAID OFF'
-            : `Danfo Bal: ₦${danfoLoanState.balanceNaira.toLocaleString()}\nWeekly: ₦${danfoLoanState.installmentNaira.toLocaleString()} (Day ${danfoLoanState.nextPayDay})`
-          : 'Danfo Loan: None active';
-        setUssdText(
-          `LAGOS PARK / DANFO\n${loanLine}\nCred: ${gameState.streetCred ?? 0}`
-        );
-        setScreen('USSD_RESULT');
+        setListIdx(0);
+        setScreen('BILLS');
         return;
       }
       const digitsOnly = code.replace(/\D/g, '');
@@ -670,6 +672,32 @@ export const Bonkia3310Phone: React.FC<Bonkia3310PhoneProps> = ({
                       [OK] Pay ₦{(selectedMsg.costNaira || 50000).toLocaleString()}
                     </button>
                   )}
+                  {selectedMsg.actionRequired === 'PAY_NEPA' && onPayMonthlyBill && (
+                    <button
+                      type="button"
+                      onClick={() => {
+                        const amt = Math.max(0, gameState.nepaBillDue || selectedMsg.costNaira || 0);
+                        const ok = onPayMonthlyBill('NEPA', amt);
+                        showToast(ok ? 'NEPA Power Paid!' : 'Deposit cash to Bank first');
+                      }}
+                      className="w-full py-1 bg-[#0f380f] text-[#9bbc0f] text-[10px] font-black rounded cursor-pointer"
+                    >
+                      [OK] Pay NEPA ₦{Math.max(0, gameState.nepaBillDue || selectedMsg.costNaira || 0).toLocaleString()}
+                    </button>
+                  )}
+                  {selectedMsg.actionRequired === 'PAY_RENT' && onPayMonthlyBill && (
+                    <button
+                      type="button"
+                      onClick={() => {
+                        const amt = Math.max(0, gameState.rentDue || selectedMsg.costNaira || 0);
+                        const ok = onPayMonthlyBill('RENT', amt);
+                        showToast(ok ? 'Landlord Rent Paid!' : 'Deposit cash to Bank first');
+                      }}
+                      className="w-full py-1 bg-[#0f380f] text-[#9bbc0f] text-[10px] font-black rounded cursor-pointer"
+                    >
+                      [OK] Pay Rent ₦{Math.max(0, gameState.rentDue || selectedMsg.costNaira || 0).toLocaleString()}
+                    </button>
+                  )}
                 </div>
               )}
 
@@ -707,10 +735,10 @@ export const Bonkia3310Phone: React.FC<Bonkia3310PhoneProps> = ({
                     </button>
                     <button
                       type="button"
-                      onClick={() => runUssdOrCall('*555#')}
+                      onClick={() => runUssdOrCall('*123#')}
                       className="px-1.5 py-1 border border-[#0f380f]/40 rounded hover:bg-[#0f380f] hover:text-[#9bbc0f] cursor-pointer"
                     >
-                      *555# Danfo
+                      *123# Pay Bills
                     </button>
                   </div>
                 </div>
@@ -812,6 +840,87 @@ export const Bonkia3310Phone: React.FC<Bonkia3310PhoneProps> = ({
                   ))}
                 </div>
               )}
+
+              {screen === 'BILLS' && (() => {
+                const nepaDue = Math.max(0, Math.round(Number(gameState.nepaBillDue) || 0));
+                const rentDue = Math.max(0, Math.round(Number(gameState.rentDue) || 0));
+                const loanBal = Math.max(0, Math.round(Number(danfoLoanState?.balanceNaira) || 0));
+                const weeklyAmt = Math.min(loanBal, Math.max(0, Math.round(Number(danfoLoanState?.installmentNaira) || 50000)));
+                const danfoActive = Boolean(danfoLoanState?.accepted && !danfoLoanState?.paidOff && loanBal > 0);
+                return (
+                  <div className="space-y-1.5">
+                    <div className="text-[9.5px] font-black uppercase border-b border-[#0f380f]/25 pb-0.5 flex justify-between">
+                      <span>BILLS &amp; FEES (*123#)</span>
+                      <span>Bank ₦{(gameState.bankBalanceNaira ?? 0).toLocaleString()}</span>
+                    </div>
+
+                    <div className="border border-[#0f380f]/35 rounded p-1 bg-[#8bac0f]/40 space-y-0.5">
+                      <div className="flex justify-between text-[9.5px] font-black">
+                        <span>Danfo Installment</span>
+                        <span>{danfoActive ? `₦${weeklyAmt.toLocaleString()}` : 'NONE'}</span>
+                      </div>
+                      {danfoActive && (
+                        <>
+                          <div className="text-[8.5px] opacity-85">
+                            Bal: ₦{loanBal.toLocaleString()} · Due Day {danfoLoanState?.nextPayDay || 1}
+                          </div>
+                          <button
+                            type="button"
+                            onClick={() => {
+                              if (!onPayDanfoWeekly) return;
+                              const ok = onPayDanfoWeekly(weeklyAmt, 'ANY');
+                              showToast(ok ? `Paid ₦${weeklyAmt.toLocaleString()}!` : 'Insufficient Funds');
+                            }}
+                            className="w-full py-0.5 bg-[#0f380f] text-[#9bbc0f] text-[9.5px] font-black rounded cursor-pointer"
+                          >
+                            Pay ₦{weeklyAmt.toLocaleString()} (Cash/Bank)
+                          </button>
+                        </>
+                      )}
+                    </div>
+
+                    <div className="border border-[#0f380f]/35 rounded p-1 bg-[#8bac0f]/40 space-y-0.5">
+                      <div className="flex justify-between text-[9.5px] font-black">
+                        <span>Electricity (NEPA)</span>
+                        <span>{nepaDue > 0 ? `₦${nepaDue.toLocaleString()}` : 'PAID'}</span>
+                      </div>
+                      {nepaDue > 0 && (
+                        <button
+                          type="button"
+                          onClick={() => {
+                            if (!onPayMonthlyBill) return;
+                            const ok = onPayMonthlyBill('NEPA', nepaDue);
+                            showToast(ok ? 'NEPA Power Paid!' : 'Deposit cash to Bank first');
+                          }}
+                          className="w-full py-0.5 bg-[#0f380f] text-[#9bbc0f] text-[9.5px] font-black rounded cursor-pointer"
+                        >
+                          Pay NEPA ₦{nepaDue.toLocaleString()} (Bank)
+                        </button>
+                      )}
+                    </div>
+
+                    <div className="border border-[#0f380f]/35 rounded p-1 bg-[#8bac0f]/40 space-y-0.5">
+                      <div className="flex justify-between text-[9.5px] font-black">
+                        <span>Landlord (Rent)</span>
+                        <span>{rentDue > 0 ? `₦${rentDue.toLocaleString()}` : 'PAID'}</span>
+                      </div>
+                      {rentDue > 0 && (
+                        <button
+                          type="button"
+                          onClick={() => {
+                            if (!onPayMonthlyBill) return;
+                            const ok = onPayMonthlyBill('RENT', rentDue);
+                            showToast(ok ? 'Landlord Rent Paid!' : 'Deposit cash to Bank first');
+                          }}
+                          className="w-full py-0.5 bg-[#0f380f] text-[#9bbc0f] text-[9.5px] font-black rounded cursor-pointer"
+                        >
+                          Pay Rent ₦{rentDue.toLocaleString()} (Bank)
+                        </button>
+                      )}
+                    </div>
+                  </div>
+                );
+              })()}
 
               {screen === 'BANK_SMS' && (
                 <div className="space-y-1">

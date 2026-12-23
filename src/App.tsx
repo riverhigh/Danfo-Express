@@ -4993,12 +4993,36 @@ export default function App() {
     [saveData.businessGenerator, saveData.dayNumber, saveData.financeLogs, bankBalanceNaira, walletNaira, gameState.dayNumber, updateSave, addFeedMessage]
   );
 
+  const lastChargingPortWearDayRef = useRef<number>(-999);
+
   const handleDamagePhonePart = useCallback(
     (part: PhoneHardwarePartKey, damage: number) => {
+      const curDay = saveData.dayNumber || gameStateRef.current.dayNumber || 1;
       const amt = Math.max(1, Math.round(damage));
       const curHealth = saveData.phoneHealth || { battery: 100, chargingPort: 100, screen: 100 };
       const curIssues = saveData.phoneIssues || { battery: false, chargingPort: false, screen: false };
-      const nextVal = Math.max(5, (curHealth[part] ?? 100) - amt);
+      let effectiveDmg = amt;
+      if (part === 'chargingPort') {
+        const lsKey = `lagos_port_wear_day_${activeSlotId ?? 0}`;
+        let lastWearDay = lastChargingPortWearDayRef.current;
+        if (lastWearDay < 0) {
+          try {
+            const raw = window.localStorage.getItem(lsKey);
+            const parsed = raw ? Number(raw) : NaN;
+            if (Number.isFinite(parsed)) lastWearDay = parsed;
+          } catch {}
+        }
+        // Charging port lasts ~6-9 in-game months (195-270 days): max 1% wear every 3 days
+        if (lastWearDay >= 0 && curDay - lastWearDay < 3) {
+          return;
+        }
+        lastChargingPortWearDayRef.current = curDay;
+        try {
+          window.localStorage.setItem(lsKey, String(curDay));
+        } catch {}
+        effectiveDmg = 1;
+      }
+      const nextVal = Math.max(5, (curHealth[part] ?? 100) - effectiveDmg);
       const nextHealth = { ...curHealth, [part]: nextVal };
       const triggeredIssue = nextVal <= 35 && !curIssues[part];
       const nextIssues = nextVal <= 35 ? { ...curIssues, [part]: true } : curIssues;
@@ -5014,7 +5038,7 @@ export default function App() {
         );
       }
     },
-    [saveData.phoneHealth, saveData.phoneIssues, updateSave, addFeedMessage]
+    [activeSlotId, saveData.dayNumber, saveData.phoneHealth, saveData.phoneIssues, updateSave, addFeedMessage]
   );
 
   const phoneBatteryDrainRemainderRef = useRef<number>(0);
@@ -5898,23 +5922,44 @@ export default function App() {
             },
           };
 
+      const nextGarageMap = { ...(saveData.garageStoredVehicles || {}) };
+      let clearedGarage = false;
+      Object.keys(nextGarageMap).forEach((gid) => {
+        if (nextGarageMap[gid] === 'RUSTIC_VAN') {
+          nextGarageMap[gid] = null;
+          clearedGarage = true;
+        }
+      });
+
+      const baseRustic = BUS_PRESETS.RUSTIC_VAN;
+      const rusticBusObj: GameState['bus'] = JSON.parse(JSON.stringify(baseRustic));
+      rusticBusObj.id = 'RUSTIC_VAN';
+      rusticBusObj.upgrades = { ...rusticBusObj.upgrades, ...(saveData.busUpgrades || {}) };
+      rusticBusObj.durability = saveData.busDurability ?? 100;
+      rusticBusObj.passengers = [];
+
       const deliveryMsgId = 'msg-chinedu-danfo-delivered';
       const alreadyRead = (saveData.readMessageIds || []).includes(deliveryMsgId);
       setGameState((prev) => {
         const exists = prev.messages?.some((m) => m.id === deliveryMsgId);
         const withKeg = busKegGrant.addedKeg ? { jerrycans: busKegGrant.nextJerrycans } : {};
-        if (exists) return { ...prev, ...withKeg };
+        const withActiveBus = {
+          bus: rusticBusObj,
+          conductor: resolveConductorState(saveData, false, prev.conductor),
+        };
+        if (exists) return { ...prev, ...withKeg, ...withActiveBus };
         return {
           ...prev,
           ...withKeg,
+          ...withActiveBus,
           messages: [
             {
               id: deliveryMsgId,
               sender: 'Brother Chinedu (Park Chairman)',
               avatar: '🚌',
-              preview: 'Rustic Danfo Delivered — Garage & Ikeja Bay 02!',
+              preview: 'Rustic Danfo Delivered — Now Your Default Ride!',
               fullText:
-                'Your 14-seat Rustic Danfo is now in your Garage AND parked at Ikeja Departure Bay 02 (with a 25L Bus Fuel Keg in the trunk). Select it anytime in Garage / Out Drive or walk up at Ikeja Bus Stop to board it!',
+                'Your 14-seat Rustic Danfo is now your default active ride (it will not go into the Garage, and comes with a 25L Bus Fuel Keg). Once you buy an EyeFon 15 smartphone at Computer Village, you can rent out your old Keke!',
               timestamp: 'Just now',
               unread: !alreadyRead,
               isRead: alreadyRead,
@@ -5929,21 +5974,30 @@ export default function App() {
       if (source !== 'ACCEPT') {
         updateSave({
           ownedVehicles: nextOwned,
+          selectedBusId: 'RUSTIC_VAN',
           danfoPendingHomeSpawn: false,
-          danfoSpawnedAtBusStop: true,
+          danfoSpawnedAtBusStop: false,
+          ...(clearedGarage ? { garageStoredVehicles: nextGarageMap } : {}),
           ...(!existingMaint.RUSTIC_VAN ? { vehicleMaintenance: nextMaintMap } : {}),
           ...(busKegGrant.addedKeg ? { jerrycans: busKegGrant.nextJerrycans } : {}),
         });
         soundEngine.playUpgradeChime();
         addFeedMessage(
-          `🚌 RUSTIC DANFO DELIVERED! Switch to it in your Garage or walk up at Ikeja Bay 02${busKegGrant.addedKeg ? ' (+ Free 25L Bus Fuel Keg added!)' : ''}!`
+          `🚌 RUSTIC DANFO IS NOW YOUR DEFAULT RIDE! Buy a smartphone later to rent out your Keke${busKegGrant.addedKeg ? ' (+ Free 25L Bus Fuel Keg added!)' : ''}!`
         );
       }
 
-      return { nextOwned, busKegGrant, nextMaintMap, hasMaint: Boolean(existingMaint.RUSTIC_VAN) };
+      return { nextOwned, busKegGrant, nextMaintMap, hasMaint: Boolean(existingMaint.RUSTIC_VAN), nextGarageMap, clearedGarage };
     },
     [
       saveData.ownedVehicles,
+      saveData.garageStoredVehicles,
+      saveData.busUpgrades,
+      saveData.busDurability,
+      saveData.conductorActiveId,
+      saveData.islandParkTicketExpiryDay,
+      saveData.rasakiHiredOnce,
+      saveData.rasakiDeferredAtIslandPark,
       saveData.jerrycans,
       saveData.vehicleMaintenance,
       saveData.dayNumber,
@@ -5953,15 +6007,73 @@ export default function App() {
     ]
   );
 
-  // Repair existing saves where the ₦200k Danfo deposit was already paid while delivery was still pending
+  // Repair existing saves where Danfo deposit was paid or player is still on Bonkia without a smartphone
+  // (keeps Rustic Danfo as default active ride and never stuck inside a garage!)
   useEffect(() => {
-    if (activeSlotId !== null && saveData.danfoDealAccepted && saveData.danfoPendingHomeSpawn) {
+    if (activeSlotId === null || !saveData.danfoDealAccepted) return;
+    if (saveData.danfoPendingHomeSpawn) {
       deliverPaidRusticDanfo('RECOVERY');
+      return;
     }
-  }, [activeSlotId, saveData.danfoDealAccepted, saveData.danfoPendingHomeSpawn, deliverPaidRusticDanfo]);
+    const ownsDanfo = (saveData.ownedVehicles || []).includes('RUSTIC_VAN');
+    const stillOnBonkia = (saveData.phoneModel || 'BONKIA_3310') === 'BONKIA_3310';
+    const garageMap = saveData.garageStoredVehicles || {};
+    const busInGarage = Object.values(garageMap).some((vid) => vid === 'RUSTIC_VAN');
+    const activeContracts: HiredBusContract[] =
+      saveData.hiredVehicles || (saveData.hiredOutBus ? [saveData.hiredOutBus] : []);
+    const busRented = activeContracts.some((c) => c.vehicleId === 'RUSTIC_VAN');
+    if (
+      ownsDanfo &&
+      stillOnBonkia &&
+      !isDanfoOverdue &&
+      !busRented &&
+      (saveData.selectedBusId === 'KEKE_NAPEP' || busInGarage)
+    ) {
+      const nextGarageMap = { ...garageMap };
+      Object.keys(nextGarageMap).forEach((gid) => {
+        if (nextGarageMap[gid] === 'RUSTIC_VAN') nextGarageMap[gid] = null;
+      });
+      const baseRustic = BUS_PRESETS.RUSTIC_VAN;
+      const rusticBusObj: GameState['bus'] = JSON.parse(JSON.stringify(baseRustic));
+      rusticBusObj.id = 'RUSTIC_VAN';
+      rusticBusObj.upgrades = { ...rusticBusObj.upgrades, ...(saveData.busUpgrades || {}) };
+      rusticBusObj.durability = saveData.busDurability ?? 100;
+      rusticBusObj.passengers = [];
+      updateSave({
+        selectedBusId: 'RUSTIC_VAN',
+        danfoSpawnedAtBusStop: false,
+        danfoPendingHomeSpawn: false,
+        ...(busInGarage ? { garageStoredVehicles: nextGarageMap } : {}),
+      });
+      setGameState((prev) => ({
+        ...prev,
+        bus: rusticBusObj,
+        conductor: resolveConductorState(saveData, false, prev.conductor),
+      }));
+    }
+  }, [
+    activeSlotId,
+    saveData.danfoDealAccepted,
+    saveData.danfoPendingHomeSpawn,
+    saveData.ownedVehicles,
+    saveData.phoneModel,
+    saveData.selectedBusId,
+    saveData.garageStoredVehicles,
+    saveData.busUpgrades,
+    saveData.busDurability,
+    saveData.conductorActiveId,
+    saveData.islandParkTicketExpiryDay,
+    saveData.rasakiHiredOnce,
+    saveData.rasakiDeferredAtIslandPark,
+    saveData.hiredVehicles,
+    saveData.hiredOutBus,
+    isDanfoOverdue,
+    deliverPaidRusticDanfo,
+    updateSave,
+  ]);
 
   // Accept Brother Chinedu's ₦7,000,000 (₦200k Bank down + ₦6,800,000 remaining) Rustic Danfo deal
-  // Grants ownership immediately in Garage AND spawns it ready to board at Ikeja Bay 02!
+  // Grants ownership AND sets it immediately as the player's default active ride (never sent to Garage)!
   const handleAcceptFriendDanfoOffer = useCallback((): boolean => {
     if (saveData.danfoDealAccepted) return false;
     const downPayment = DANFO_DOWN_PAYMENT_NAIRA;
@@ -5991,12 +6103,14 @@ export default function App() {
     updateSave({
       bankBalanceNaira: nextBank,
       ownedVehicles: delivery.nextOwned,
+      selectedBusId: 'RUSTIC_VAN',
+      ...(delivery.clearedGarage ? { garageStoredVehicles: delivery.nextGarageMap } : {}),
       ...(!delivery.hasMaint ? { vehicleMaintenance: delivery.nextMaintMap } : {}),
       ...(delivery.busKegGrant.addedKeg ? { jerrycans: delivery.busKegGrant.nextJerrycans } : {}),
       danfoOfferUnlocked: true,
       danfoDealAccepted: true,
       danfoPendingHomeSpawn: false,
-      danfoSpawnedAtBusStop: true,
+      danfoSpawnedAtBusStop: false,
       danfoLoanBalanceNaira: DANFO_LOAN_REMAINING_NAIRA,
       danfoWeeklyInstallmentNaira: DANFO_WEEKLY_INSTALLMENT_NAIRA,
       danfoNextPaymentDay: nextPayDay,
@@ -7502,10 +7616,11 @@ export default function App() {
 
   const findFirstAvailableRide = useCallback((): BusModelId => {
     const owned = (saveData.ownedVehicles || ['KEKE_NAPEP']) as BusModelId[];
-    const usable = owned.find(
+    const usable = owned.filter(
       (vid) => !(vid === 'RUSTIC_VAN' && isDanfoOverdue) && !hiredContracts.some((c) => c.vehicleId === vid)
     );
-    return usable || 'KEKE_NAPEP';
+    const preferredBus = usable.find((vid) => vid === 'RUSTIC_VAN') || usable.find((vid) => !isThreeWheelerId(vid));
+    return preferredBus || usable[0] || 'KEKE_NAPEP';
   }, [saveData.ownedVehicles, isDanfoOverdue, hiredContracts]);
 
   const handleExitHouseDoor = useCallback(() => {
@@ -7530,14 +7645,16 @@ export default function App() {
       addFeedMessage('🚪 STEPPED OUTSIDE: Standing on your compound pavement — ride parked outside in the House Park!');
       return;
     }
-    const isCurrentBlocked =
-      (selectedBusId === 'RUSTIC_VAN' && isDanfoOverdue) ||
-      hiredContracts.some((c) => c.vehicleId === selectedBusId);
+    const isOverdueDanfo = selectedBusId === 'RUSTIC_VAN' && isDanfoOverdue;
+    const activeRental = hiredContracts.find((c) => c.vehicleId === selectedBusId);
+    const isCurrentBlocked = isOverdueDanfo || Boolean(activeRental);
     const safeRideId = isCurrentBlocked ? findFirstAvailableRide() : (selectedBusId as BusModelId);
     if (isCurrentBlocked) {
-      updateSave({ selectedBusId: safeRideId });
+      const reason = isOverdueDanfo
+        ? 'your Rustic Danfo ₦50,000 weekly payment is overdue'
+        : `${BUS_PRESETS[selectedBusId]?.name || selectedBusId} is rented out to ${activeRental?.lesseeName}`;
       addFeedMessage(
-        `🔄 Auto-switched to ${BUS_PRESETS[safeRideId]?.name || safeRideId} so you can step outside!`
+        `🔄 Temporarily using ${BUS_PRESETS[safeRideId]?.name || safeRideId} because ${reason}. Your bus is still saved in Garage!`
       );
     }
     const launched = handleStartShiftRef.current(false, undefined, undefined, undefined, true, safeRideId);
@@ -7552,7 +7669,6 @@ export default function App() {
     isDanfoOverdue,
     hiredContracts,
     findFirstAvailableRide,
-    updateSave,
     launchTutorialDrive,
     addFeedMessage,
   ]);
@@ -12715,6 +12831,10 @@ export default function App() {
 
   const handleParkVehicleInGarage = useCallback(
     (garage: LagosGarageSpec, vehicleId: BusModelId): boolean => {
+      if (vehicleId === 'RUSTIC_VAN' && (saveData.phoneModel || 'BONKIA_3310') === 'BONKIA_3310') {
+        addFeedMessage('🚌 Your Rustic Danfo stays as your default active ride until you buy a smartphone to rent out your Keke!');
+        return false;
+      }
       const ownedGarages = saveData.ownedGarageIds || [];
       if (!ownedGarages.includes(garage.id)) {
         addFeedMessage(`🔒 Buy ${garage.name} first before storing vehicles inside.`);
@@ -12731,7 +12851,7 @@ export default function App() {
       addFeedMessage(`🏠 PARKED & SAVED: ${carName} stored safely inside ${garage.name}!`);
       return true;
     },
-    [saveData.ownedGarageIds, saveData.garageStoredVehicles, updateSave, addFeedMessage]
+    [saveData.phoneModel, saveData.ownedGarageIds, saveData.garageStoredVehicles, updateSave, addFeedMessage]
   );
 
   const handleRetrieveGarageVehicle = useCallback(
@@ -19890,6 +20010,10 @@ export default function App() {
   // Free Home Parking Slot Park & Retrieve Handlers
   const handleParkVehicleInHomeSlot = useCallback(
     (slotId: string, vehicleId: BusModelId): boolean => {
+      if (vehicleId === 'RUSTIC_VAN' && (saveData.phoneModel || 'BONKIA_3310') === 'BONKIA_3310') {
+        addFeedMessage('🚌 Your Rustic Danfo stays as your default active ride until you buy a smartphone to rent out your Keke!');
+        return false;
+      }
       const currentMap = { ...(saveData.garageStoredVehicles || {}) };
       if (currentMap[slotId]) {
         addFeedMessage('⚠️ This parking bay is already occupied! Retrieve or swap the parked vehicle first.');
@@ -19901,7 +20025,7 @@ export default function App() {
       addFeedMessage(`🅿️ HOME PARKING SAVED: Parked ${carName} in your free residential bay!`);
       return true;
     },
-    [saveData.garageStoredVehicles, updateSave, addFeedMessage]
+    [saveData.phoneModel, saveData.garageStoredVehicles, updateSave, addFeedMessage]
   );
 
   const handleRetrieveHomeSlotVehicle = useCallback(

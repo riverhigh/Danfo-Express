@@ -10900,12 +10900,13 @@ export const ThreeDrivingSimulator: React.FC<ThreeDrivingSimulatorProps> = ({
                 }
               }
 
-              // Hard vehicle crashes can crack your carried phone screen or loosen its charging port
+              // Hard vehicle crashes can crack your carried phone screen (charging port is reinforced to last 6-9 months)
               if (collisionKind !== 'CURB' && impactSpeedKmH >= 24 && !phoneLeftAtHomeRef.current) {
                 const crackChance = impactSpeedKmH >= 46 ? 0.52 : impactSpeedKmH >= 34 ? 0.28 : 0.14;
                 if (Math.random() < crackChance) {
-                  const targetPart: PhoneHardwarePartKey = Math.random() < 0.65 ? 'screen' : 'chargingPort';
-                  const partDmg = impactSpeedKmH >= 46 ? 34 : 20;
+                  const targetPart: PhoneHardwarePartKey =
+                    impactSpeedKmH >= 48 && Math.random() < 0.05 ? 'chargingPort' : 'screen';
+                  const partDmg = targetPart === 'chargingPort' ? 1 : impactSpeedKmH >= 46 ? 34 : 20;
                   onDamagePhonePartRef.current?.(targetPart, partDmg);
                 }
               }
