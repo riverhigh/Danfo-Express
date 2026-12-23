@@ -2128,12 +2128,16 @@ export class RoadManager {
   public setDrawDistance(drawDistanceMeters?: number, lowQuality: boolean = false) {
     this.lowQualityMode = Boolean(lowQuality);
     const showPools = this.isNightMode && !this.lowQualityMode;
-    this.sharedLampGlowMat.emissiveIntensity = this.isNightMode ? (this.lowQualityMode ? 1.4 : 6.4) : 0.25;
-    this.tiles.forEach((tile) => {
-      for (let i = 0; i < tile.nightPools.length; i++) {
-        tile.nightPools[i].visible = showPools;
-      }
-    });
+    if (this.sharedLampGlowMat) {
+      this.sharedLampGlowMat.emissiveIntensity = this.isNightMode ? (this.lowQualityMode ? 1.4 : 6.4) : 0.25;
+    }
+    if (this.tiles) {
+      this.tiles.forEach((tile) => {
+        for (let i = 0; i < tile.nightPools.length; i++) {
+          tile.nightPools[i].visible = showPools;
+        }
+      });
+    }
     if (typeof drawDistanceMeters === 'number' && Number.isFinite(drawDistanceMeters)) {
       const minFront = lowQuality ? 65 : 125;
       const clampedFront = Math.max(minFront, Math.min(275, Math.round(drawDistanceMeters)));
