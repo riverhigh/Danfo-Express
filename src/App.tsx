@@ -272,7 +272,12 @@ import type { ShiftLedgerSummary } from './components/ThreeDrivingSimulator';
 import { StartMenu } from './components/StartMenu';
 import { SplashLoadingScreen } from './components/SplashLoadingScreen';
 import { ErrorBoundary } from './components/ErrorBoundary';
-import { HOME_FURNITURE_CATALOG } from './game/furnitureCatalog';
+import {
+  ELECTRONICS_CATALOG,
+  HOME_FURNITURE_CATALOG,
+  KUMIA_DELIVERY_FEE_NAIRA,
+  KUMIA_MARKUP_MULT,
+} from './game/furnitureCatalog';
 import {
   DutyAgencyId,
   ENFORCEMENT_AGENCIES,
@@ -19010,6 +19015,125 @@ export default function App() {
     [saveData.homeStorageBoxes, saveData.alabaCargoInventory, updateSave, addFeedMessage]
   );
 
+  const handleBuyAlabaHomeElectronic = useCallback(
+    (itemId: string, payFrom: 'WALLET' | 'BANK'): { ok: boolean; msg: string } => {
+      const el = ELECTRONICS_CATALOG.find((it) => it.id === itemId);
+      if (!el) return { ok: false, msg: 'Unknown electronic item.' };
+      if ((saveData.ownedFurniture || []).includes(itemId)) {
+        return { ok: false, msg: `${el.name} is already at your house.` };
+      }
+      const curTrunk = [...(saveData.alabaHomeElectronicsCargo || [])];
+      if (curTrunk.includes(itemId)) {
+        return { ok: false, msg: `${el.name} is already loaded in your trunk — drive home to unload!` };
+      }
+      const cost = el.priceNaira;
+      const avail = payFrom === 'BANK' ? (saveData.bankBalanceNaira ?? 0) : saveData.walletNaira;
+      if (avail < cost) {
+        return { ok: false, msg: `Need ₦${cost.toLocaleString()} in ${payFrom === 'BANK' ? 'Bank' : 'Cash'} for ${el.name}.` };
+      }
+      const nextTrunk = [...curTrunk, itemId];
+      if (payFrom === 'BANK') {
+        const nextBank = Math.max(0, (saveData.bankBalanceNaira ?? 0) - cost);
+        updateSave({ bankBalanceNaira: nextBank, alabaHomeElectronicsCargo: nextTrunk });
+        setGameState((prev) => ({ ...prev, bankBalanceNaira: nextBank }));
+      } else {
+        const nextWallet = Math.max(0, saveData.walletNaira - cost);
+        updateSave({ walletNaira: nextWallet, alabaHomeElectronicsCargo: nextTrunk });
+        setWalletNaira(nextWallet);
+        setGameState((prev) => ({ ...prev, walletNaira: nextWallet }));
+      }
+      soundEngine.playCoin();
+      const msg = `Loaded ${el.name} into your trunk (-₦${cost.toLocaleString()} Alaba price)! Drive home & open Furniture to unload and place it.`;
+      addFeedMessage(`🏪📦 ${msg}`);
+      return { ok: true, msg };
+    },
+    [
+      saveData.ownedFurniture,
+      saveData.alabaHomeElectronicsCargo,
+      saveData.bankBalanceNaira,
+      saveData.walletNaira,
+      updateSave,
+      addFeedMessage,
+    ]
+  );
+
+  const handleUnloadAlabaElectronicsAtHome = useCallback((): {
+    ok: boolean;
+    msg: string;
+    unloadedIds: string[];
+  } => {
+    const curTrunk = [...(saveData.alabaHomeElectronicsCargo || [])];
+    if (curTrunk.length === 0) {
+      return { ok: false, msg: 'No Alaba electronics in your trunk to unload.', unloadedIds: [] };
+    }
+    const nextOwned = Array.from(new Set([...(saveData.ownedFurniture || []), ...curTrunk]));
+    const nextUnplaced = Array.from(new Set([...(saveData.unplacedHomeItems || []), ...curTrunk]));
+    updateSave({
+      alabaHomeElectronicsCargo: [],
+      ownedFurniture: nextOwned,
+      unplacedHomeItems: nextUnplaced,
+    });
+    soundEngine.playUpgradeChime();
+    const names = curTrunk
+      .map((id) => ELECTRONICS_CATALOG.find((it) => it.id === id)?.name || id)
+      .join(', ');
+    const msg = `Unloaded ${curTrunk.length} Alaba electronic${curTrunk.length === 1 ? '' : 's'} (${names})! Tap any unlocked room floor to place.`;
+    addFeedMessage(`🏠📦 ${msg}`);
+    return { ok: true, msg, unloadedIds: curTrunk };
+  }, [saveData.alabaHomeElectronicsCargo, saveData.ownedFurniture, saveData.unplacedHomeItems, updateSave, addFeedMessage]);
+
+  const handleOrderKumiaElectronic = useCallback(
+    (itemId: string, payFrom: 'BANK' | 'WALLET'): { ok: boolean; msg: string } => {
+      const el = ELECTRONICS_CATALOG.find((it) => it.id === itemId);
+      if (!el) return { ok: false, msg: 'Unknown electronic item.' };
+      if ((saveData.ownedFurniture || []).includes(itemId)) {
+        return { ok: false, msg: `${el.name} is already owned at your house.` };
+      }
+      if ((saveData.alabaHomeElectronicsCargo || []).includes(itemId)) {
+        return { ok: false, msg: `${el.name} is already in your trunk from Alaba Market — drive home to unload!` };
+      }
+      const kumiaPrice = Math.round((el.priceNaira * KUMIA_MARKUP_MULT) / 500) * 500;
+      const totalDue = kumiaPrice + KUMIA_DELIVERY_FEE_NAIRA;
+      const avail = payFrom === 'BANK' ? (saveData.bankBalanceNaira ?? 0) : saveData.walletNaira;
+      if (avail < totalDue) {
+        return { ok: false, msg: `Need ₦${totalDue.toLocaleString()} (incl. ₦15k delivery) for ${el.name}.` };
+      }
+      const nextOwned = Array.from(new Set([...(saveData.ownedFurniture || []), itemId]));
+      const nextUnplaced = Array.from(new Set([...(saveData.unplacedHomeItems || []), itemId]));
+      if (payFrom === 'BANK') {
+        const nextBank = Math.max(0, (saveData.bankBalanceNaira ?? 0) - totalDue);
+        updateSave({
+          bankBalanceNaira: nextBank,
+          ownedFurniture: nextOwned,
+          unplacedHomeItems: nextUnplaced,
+        });
+        setGameState((prev) => ({ ...prev, bankBalanceNaira: nextBank }));
+      } else {
+        const nextWallet = Math.max(0, saveData.walletNaira - totalDue);
+        updateSave({
+          walletNaira: nextWallet,
+          ownedFurniture: nextOwned,
+          unplacedHomeItems: nextUnplaced,
+        });
+        setWalletNaira(nextWallet);
+        setGameState((prev) => ({ ...prev, walletNaira: nextWallet }));
+      }
+      soundEngine.playUpgradeChime();
+      const msg = `✅ Delivered ${el.name} to your house via Kumia (-₦${totalDue.toLocaleString()} incl. ₦15,000 shipping)! Open your house to place it.`;
+      addFeedMessage(`🚚📺 ${msg}`);
+      return { ok: true, msg };
+    },
+    [
+      saveData.ownedFurniture,
+      saveData.alabaHomeElectronicsCargo,
+      saveData.unplacedHomeItems,
+      saveData.bankBalanceNaira,
+      saveData.walletNaira,
+      updateSave,
+      addFeedMessage,
+    ]
+  );
+
   const handleSellRamazonCargo = useCallback(
     (
       itemId: RamazonItemId,
@@ -20726,6 +20850,9 @@ export default function App() {
     ramazonMonthlyDealsUsed,
     wireColeMonthlyDealsUsed,
     alabaCargoInventory: saveData.alabaCargoInventory || {},
+    alabaHomeElectronicsCargo: saveData.alabaHomeElectronicsCargo || [],
+    ownedFurniture: saveData.ownedFurniture || [],
+    onOrderKumiaElectronic: handleOrderKumiaElectronic,
     bagInventory: Array.isArray(saveData.bagInventory) ? saveData.bagInventory : gameState.inventory || [],
     homeStorageBoxes: saveData.homeStorageBoxes || [],
     lastRamazonOfficeSaleDay: saveData.lastRamazonOfficeSaleDay ?? 0,
@@ -20990,6 +21117,8 @@ export default function App() {
           }}
           homeTierIndex={visitedHouseTierIndex ?? saveData.homeTierIndex ?? 0}
           ownedFurniture={saveData.ownedFurniture ?? []}
+          alabaHomeElectronicsCargo={saveData.alabaHomeElectronicsCargo || []}
+          onUnloadAlabaElectronicsAtHome={handleUnloadAlabaElectronicsAtHome}
           playerGender={saveData.playerGender || 'MALE'}
           equippedOutfitId={saveData.equippedOutfitId || 'lagos_hustler'}
           ownedOutfitIds={saveData.ownedOutfitIds || ['lagos_hustler']}
@@ -23648,6 +23777,9 @@ export default function App() {
             onSellRamazonAtOwnOffice={handleSellRamazonAtOwnOffice}
             lastRamazonOfficeSaleDay={saveData.lastRamazonOfficeSaleDay ?? 0}
             alabaCargoInventory={saveData.alabaCargoInventory || {}}
+            alabaHomeElectronicsCargo={saveData.alabaHomeElectronicsCargo || []}
+            ownedFurniture={saveData.ownedFurniture || []}
+            onBuyAlabaHomeElectronic={handleBuyAlabaHomeElectronic}
             onBuyAlabaGoodsToVehicle={handleBuyAlabaGoodsToVehicle}
             onSellAlabaCargoAtHub={handleSellAlabaCargoAtHub}
             onNavigateToAlabaBuyer={handleNavigateToAlabaBuyer}

@@ -1489,6 +1489,7 @@ export class ThreeDrivingEngine {
     id: string;
     name: string;
     specialty: string;
+    goodsType?: string;
     x: number;
     z: number;
     kind?: SmallStreetSpotKind;
@@ -2272,10 +2273,10 @@ export class ThreeDrivingEngine {
     }
     // 5b2. Parallel Market Shortcut Corridors (Oshodi Market & Yaba Backstreet)
     if (
-      x <= -13.5 &&
+      x <= -24.5 &&
       ((z >= 1707 && z <= 2153) || (z >= 2947 && z <= 3473))
     ) {
-      return x >= -26.8 && x <= -18.2 ? 0.03 : 0.015;
+      return x >= -26.8 && x <= -24.5 ? 0.03 : 0.015;
     }
     if (!Number.isFinite(x) || !Number.isFinite(z)) {
       return 0.008;
@@ -14965,14 +14966,16 @@ export class ThreeDrivingEngine {
     // Left stalls: x = -37.5 (facing +X into the street)
     // Right stalls: x = -27.5 (facing -X into the street)
     const stallTemplates = [
-      { name: 'IYA OLOJA', specialty: 'Fresh Pepper, Tomatoes & Yam Tubers', color: 0xdc2626, goodsType: 'PEPPERS', isWoman: true, outfitColor: 0x16a34a },
-      { name: 'BRO EMEKA', specialty: 'Alaba Woofers, Radios & Phones', color: 0x2563eb, goodsType: 'ELECTRONICS', isWoman: false, outfitColor: 0x1e3a8a },
-      { name: 'MAMA NKECHI', specialty: 'Ankara Wax Prints & George Lace', color: 0xca8a04, goodsType: 'ANKARA', isWoman: true, outfitColor: 0xf59e0b },
-      { name: 'IYA BASIRA', specialty: 'Chilled Minerals, Pure Water & Bread', color: 0x16a34a, goodsType: 'PROVISIONS', isWoman: true, outfitColor: 0x059669 },
-      { name: 'CHINEDU', specialty: 'Original Jeans, Hoodies & Sneakers', color: 0x9333ea, goodsType: 'CLOTHES', isWoman: false, outfitColor: 0x6b21a8 },
-      { name: 'BABA AFEEZ', specialty: 'Hot Suya Grill & Smoked Fish', color: 0xea580c, goodsType: 'SUYA', isWoman: false, outfitColor: 0xc2410c },
-      { name: 'AUNTY BISI', specialty: 'Yellow Plantains & Cassava Tubers', color: 0x10b981, goodsType: 'PLANTAIN', isWoman: true, outfitColor: 0x047857 },
-      { name: 'SEGUN SOUNDS', specialty: 'Headphones, Flash Drives & Powerbanks', color: 0x0284c7, goodsType: 'ELECTRONICS', isWoman: false, outfitColor: 0x0369a1 },
+      { name: 'IYA OLOJA', specialty: 'Fresh Tomatoes, Rodo & Tatashe', color: 0xdc2626, goodsType: 'PEPPER_PRODUCE', isWoman: true, outfitColor: 0x16a34a },
+      { name: 'ALHAJI MUSA', specialty: 'Abuja Yam, Sweet & Irish Potato', color: 0x92400e, goodsType: 'GRAINS_TUBERS', isWoman: false, outfitColor: 0x1e3a8a },
+      { name: 'MAMA CHINWE', specialty: 'Raw Rice, Oloyin Beans & Garri', color: 0xca8a04, goodsType: 'RICE_BEANS', isWoman: true, outfitColor: 0xf59e0b },
+      { name: 'BABA AFEEZ', specialty: 'Raw Beef, Goat Meat & Chicken', color: 0xb91c1c, goodsType: 'MEAT_POULTRY', isWoman: false, outfitColor: 0x7f1d1d },
+      { name: 'AUNTY BISI', specialty: 'Unripe & Ripe Plantain & Fruit', color: 0x10b981, goodsType: 'PLANTAIN_FRUITS', isWoman: true, outfitColor: 0x047857 },
+      { name: 'MAMA IDOWU', specialty: 'Raw Titus, Catfish & Crayfish', color: 0x0284c7, goodsType: 'FISH_SEAFOOD', isWoman: true, outfitColor: 0x0369a1 },
+      { name: 'IYA KUDI', specialty: 'Ugu, Ewedu, Efo & Fresh Okro', color: 0x16a34a, goodsType: 'LEAVES_VEGGIES', isWoman: true, outfitColor: 0x15803d },
+      { name: 'MALLAM SANI', specialty: 'Onions, Ginger, Garlic & Spices', color: 0x9333ea, goodsType: 'ONIONS_SPICES', isWoman: false, outfitColor: 0x6b21a8 },
+      { name: 'MAMA EDO', specialty: 'Palm Oil, Egusi & Ogbono Seeds', color: 0xea580c, goodsType: 'OILS_STAPLES', isWoman: true, outfitColor: 0xc2410c },
+      { name: 'BRO SUNDAY', specialty: 'Raw Eggs, Fresh Corn & Cassava', color: 0xd97706, goodsType: 'EGGS_ROOTS', isWoman: false, outfitColor: 0xb45309 },
     ];
 
     // Preserve house-street Suya, Bukka & Shortcut shops registered earlier!
@@ -14983,7 +14986,7 @@ export class ThreeDrivingEngine {
       if (zPos > endZ - 20) break;
 
       const tLeft = stallTemplates[i % stallTemplates.length];
-      const tRight = stallTemplates[(i + 4) % stallTemplates.length];
+      const tRight = stallTemplates[(i + 5) % stallTemplates.length];
 
       // Keep market lane clear inside Oshodi Transport Interchange Terminal 3, Blue Rail plaza & Oshodi Bus Stop
       const insideInterchangeSpan = zPos >= 1786 && zPos <= 1915;
@@ -14995,6 +14998,7 @@ export class ThreeDrivingEngine {
           id: `vendor-l-${i}`,
           name: tLeft.name,
           specialty: tLeft.specialty,
+          goodsType: tLeft.goodsType,
           x: -37.5,
           z: zPos,
         });
@@ -15005,6 +15009,7 @@ export class ThreeDrivingEngine {
           id: `vendor-r-${i}`,
           name: tRight.name,
           specialty: tRight.specialty,
+          goodsType: tRight.goodsType,
           x: -27.5,
           z: zPos,
         });
@@ -36655,6 +36660,7 @@ export class ThreeDrivingEngine {
       id: string;
       name: string;
       specialty: string;
+      goodsType?: string;
       kind?: SmallStreetSpotKind;
       x: number;
       z: number;
@@ -36668,6 +36674,7 @@ export class ThreeDrivingEngine {
             id: v.id,
             name: v.name,
             specialty: v.specialty,
+            goodsType: v.goodsType,
             kind: v.kind,
             x: v.x,
             z: v.z,
@@ -37367,7 +37374,7 @@ export class ThreeDrivingEngine {
     if (pos.x <= -15 && pos.x >= -60 && Math.abs(pos.z - 2708) <= 34) {
       return 'PURPLE_MARYLAND';
     }
-    if (this.customCarShopZone && (this.customCarShopZone.box.containsPoint(pos) || (pos.x >= 13 && Math.abs(pos.z - 1460) <= 22))) {
+    if (this.customCarShopZone && (this.customCarShopZone.box.containsPoint(pos) || (pos.x >= 22.0 && Math.abs(pos.z - 1460) <= 22))) {
       return 'ALABA_HUB';
     }
     if (pos.x >= 109 && pos.x <= 145 && Math.abs(pos.z - MUILOX_CLUB_LOCATION.z) <= 26) {
@@ -40710,7 +40717,7 @@ export class ThreeDrivingEngine {
     if (!this.busRoot) return false;
     const z = this.busRoot.position.z;
     const x = this.busRoot.position.x;
-    return z >= 1715 && z <= 2145 && x <= -16.5;
+    return z >= 1715 && z <= 2145 && x <= -24.5;
   }
 
   public getIntersectingCustomCarShopZone(): { id: string; name: string } | null {

@@ -572,6 +572,12 @@ interface PhoneModalProps {
   ) => { ok: boolean; earnedNaira: number; msg: string };
   exportPayoutTickets?: ExportPayoutTicket[];
   alabaCargoInventory?: Partial<Record<AlabaGoodsId, number>>;
+  alabaHomeElectronicsCargo?: string[];
+  ownedFurniture?: string[];
+  onOrderKumiaElectronic?: (
+    itemId: string,
+    payFrom: 'BANK' | 'WALLET'
+  ) => { ok: boolean; msg: string };
   onNavigateToAlabaBuyer?: (hubId: AlabaWholesaleHubId) => void;
   cbcCompanies?: CbcCompanyRecord[];
   leasedOffices?: LeasedOfficeRecord[];
@@ -1074,6 +1080,9 @@ export const PhoneModal: React.FC<PhoneModalProps> = ({
   onSellRamazonAtOwnOffice,
   exportPayoutTickets = [],
   alabaCargoInventory = {},
+  alabaHomeElectronicsCargo = [],
+  ownedFurniture = [],
+  onOrderKumiaElectronic,
   onNavigateToAlabaBuyer,
   cbcCompanies = [],
   leasedOffices = [],
@@ -4963,6 +4972,12 @@ export const PhoneModal: React.FC<PhoneModalProps> = ({
                 {ELECTRONICS_CATALOG.map((el) => {
                   const kumiaPrice = Math.round((el.priceNaira * KUMIA_MARKUP_MULT) / 500) * 500;
                   const totalDue = kumiaPrice + KUMIA_DELIVERY_FEE_NAIRA;
+                  const alreadyOwned = ownedFurniture.includes(el.id);
+                  const inAlabaTrunk = alabaHomeElectronicsCargo.includes(el.id);
+                  const bankBal = gameState.bankBalanceNaira || 0;
+                  const walletBal = gameState.walletNaira || 0;
+                  const payMethod: 'BANK' | 'WALLET' = bankBal >= totalDue ? 'BANK' : 'WALLET';
+                  const canAfford = bankBal >= totalDue || walletBal >= totalDue;
                   return (
                     <div key={el.id} className="p-2.5 bg-white border border-amber-200 rounded-xl flex items-center justify-between gap-2 shadow-xs">
                       <div className="min-w-0">
@@ -4972,20 +4987,31 @@ export const PhoneModal: React.FC<PhoneModalProps> = ({
                           ₦{kumiaPrice.toLocaleString()} + ₦15k ship = ₦{totalDue.toLocaleString()}
                         </div>
                       </div>
-                      <button
-                        type="button"
-                        disabled={(gameState.bankBalanceNaira || 0) < totalDue}
-                        onClick={() => {
-                          setGameState((prev) => ({
-                            ...prev,
-                            bankBalanceNaira: Math.max(0, (prev.bankBalanceNaira || 0) - totalDue),
-                          }));
-                          setKumiaFeedback(`✅ Ordered ${el.name} via Kumia (-₦${totalDue.toLocaleString()} incl. ₦15,000 delivery)!`);
-                        }}
-                        className="px-2.5 py-1.5 rounded-lg bg-amber-500 hover:bg-amber-400 disabled:bg-slate-200 disabled:text-slate-400 text-slate-950 font-black text-[10px] shrink-0 cursor-pointer"
-                      >
-                        Order
-                      </button>
+                      {alreadyOwned ? (
+                        <span className="px-2.5 py-1.5 rounded-lg bg-emerald-100 text-emerald-800 font-black text-[10px] shrink-0">
+                          Owned
+                        </span>
+                      ) : inAlabaTrunk ? (
+                        <span className="px-2 py-1.5 rounded-lg bg-indigo-100 text-indigo-800 font-black text-[9.5px] shrink-0">
+                          In Trunk
+                        </span>
+                      ) : (
+                        <button
+                          type="button"
+                          disabled={!canAfford}
+                          onClick={() => {
+                            if (onOrderKumiaElectronic) {
+                              const res = onOrderKumiaElectronic(el.id, payMethod);
+                              setKumiaFeedback(res.msg);
+                              return;
+                            }
+                            setKumiaFeedback('⚠️ Kumia delivery service unavailable right now.');
+                          }}
+                          className="px-2.5 py-1.5 rounded-lg bg-amber-500 hover:bg-amber-400 disabled:bg-slate-200 disabled:text-slate-400 text-slate-950 font-black text-[10px] shrink-0 cursor-pointer"
+                        >
+                          Order
+                        </button>
+                      )}
                     </div>
                   );
                 })}

@@ -1005,7 +1005,7 @@ export const HOME_FURNITURE_CATALOG: FurnitureCatalogItem[] = [
 /** True for powered electronics/gadgets/appliances sold at Alaba Market or Kumia app. */
 export function isElectronicItem(item: FurnitureCatalogItem): boolean {
   if (item.requiresPower || (item.wattageUnits ?? 0) > 0) return true;
-  return /(tv|monitor|console|pc|laptop|sound|speaker|ac|fridge|freezer|microwave|blender|juicer|washer|washing|purifier|ups|server|projector|lock|hub|display|cctv|coffee|espresso|dispenser|dryer|heater|fan|smart|drone|tablet|work station|workstation)/i.test(item.name);
+  return /(\btv\b|monitor|console|\bpc\b|laptop|sound|speaker|\bac\b|fridge|freezer|microwave|blender|juicer|washer|washing|purifier|\bups\b|server|projector|smart lock|cctv|coffee|espresso|dispenser|dryer|heater|\bfan\b|smart|drone|tablet|work station|workstation)/i.test(item.name);
 }
 
 /** Non-electronic home furniture kept in the Arrange House drawer. */

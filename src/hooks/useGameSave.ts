@@ -328,6 +328,7 @@ export interface SaveData {
   ramazonCargoInventory?: Partial<Record<RamazonItemId, number>>;
   ramazonMonthlySales?: Record<string, number>;
   alabaCargoInventory?: Partial<Record<AlabaGoodsId, number>>;
+  alabaHomeElectronicsCargo?: string[];
   alabaWholesaleRevenueTotal?: number;
   alabaWholesaleTripsCompleted?: number;
   dailyBankInflowNaira?: number;

@@ -750,6 +750,12 @@ interface ThreeDrivingSimulatorProps {
     qty: number
   ) => { ok: boolean; earnedNaira: number; msg: string };
   alabaCargoInventory?: Partial<Record<AlabaGoodsId, number>>;
+  alabaHomeElectronicsCargo?: string[];
+  ownedFurniture?: string[];
+  onBuyAlabaHomeElectronic?: (
+    itemId: string,
+    payFrom: 'WALLET' | 'BANK'
+  ) => { ok: boolean; msg: string };
   onBuyAlabaGoodsToVehicle?: (
     itemId: AlabaGoodsId,
     qty: number,
@@ -1127,6 +1133,9 @@ export const ThreeDrivingSimulator: React.FC<ThreeDrivingSimulatorProps> = ({
   onSellRamazonCargo,
   onSellRamazonAtOwnOffice,
   alabaCargoInventory = {},
+  alabaHomeElectronicsCargo = [],
+  ownedFurniture = [],
+  onBuyAlabaHomeElectronic,
   onBuyAlabaGoodsToVehicle,
   onSellAlabaCargoAtHub,
   onNavigateToAlabaBuyer,
@@ -2970,6 +2979,7 @@ export const ThreeDrivingSimulator: React.FC<ThreeDrivingSimulatorProps> = ({
     id: string;
     name: string;
     specialty: string;
+    goodsType?: string;
     kind?: SmallStreetSpotKind;
   } | null>(null);
   const [activeBlackMarketVendor, setActiveBlackMarketVendor] = useState<{
@@ -17389,6 +17399,9 @@ export const ThreeDrivingSimulator: React.FC<ThreeDrivingSimulatorProps> = ({
         bankBalanceNaira={gameState.bankBalanceNaira ?? 0}
         ramazonCargoInventory={ramazonCargoInventory}
         alabaCargoInventory={alabaCargoInventory}
+        alabaHomeElectronicsCargo={alabaHomeElectronicsCargo}
+        ownedFurniture={ownedFurniture}
+        onBuyAlabaHomeElectronic={onBuyAlabaHomeElectronic}
         onBuyAlabaGoodsToVehicle={(itemId, qty, payFrom, pinDestination) =>
           onBuyAlabaGoodsToVehicle
             ? onBuyAlabaGoodsToVehicle(itemId, qty, payFrom, pinDestination)
@@ -18293,18 +18306,94 @@ export const ThreeDrivingSimulator: React.FC<ThreeDrivingSimulatorProps> = ({
       {/* 🔥 Roadside Suya & Shortcut Street Shop Modal */}
       {activeMarketVendor && (() => {
         const kind = activeMarketVendor.kind;
-        const catalog: Array<{
+        const goodsType = activeMarketVendor.goodsType;
+        type VendorItem = {
           id: string;
           name: string;
           icon: string;
           price: number;
           effectLabel: string;
+          bagItemId?: string;
+          bagDesc?: string;
+          isRawFood?: boolean;
           hunger?: number;
           energy?: number;
           fun?: number;
           coolHeat?: boolean;
           healthBoost?: number;
-        }> =
+        };
+        const OSHODI_RAW_FOOD_BY_GOODS_TYPE: Record<string, VendorItem[]> = {
+          PEPPER_PRODUCE: [
+            { id: 'osh-tom', bagItemId: 'item-tomato-pepper', name: 'Basket of Fresh Tomatoes', icon: '🍅', price: 900, effectLabel: 'Raw Ingredient · Goes to Bag', bagDesc: 'Fresh vine-ripened Oshodi tomatoes for stew & jollof.', isRawFood: true },
+            { id: 'osh-rodo', bagItemId: 'item-tomato-pepper', name: 'Ata Rodo (Scotch Bonnet)', icon: '🌶️', price: 500, effectLabel: 'Raw Ingredient · Goes to Bag', bagDesc: 'Fiery red Scotch bonnet peppers for stews & sauces.', isRawFood: true },
+            { id: 'osh-tatashe', bagItemId: 'item-tomato-pepper', name: 'Red Tatashe Bell Peppers', icon: '🫑', price: 700, effectLabel: 'Raw Ingredient · Goes to Bag', bagDesc: 'Sweet red tatashe peppers for smoky party jollof.', isRawFood: true },
+            { id: 'osh-shombo', bagItemId: 'osh-raw-shombo', name: 'Long Shombo Chili Pack', icon: '🌶️', price: 450, effectLabel: 'Raw Produce · Goes to Bag', bagDesc: 'Slim red shombo peppers for rich pepper sauce.', isRawFood: true },
+            { id: 'osh-habanero', bagItemId: 'osh-raw-yellow-pepper', name: 'Yellow Nsukka Pepper', icon: '💛', price: 650, effectLabel: 'Raw Produce · Goes to Bag', bagDesc: 'Aromatic yellow pepper for peppersoup & beans.', isRawFood: true },
+          ],
+          GRAINS_TUBERS: [
+            { id: 'osh-yam', bagItemId: 'item-yam', name: 'Big Tuber of Abuja Yam', icon: '🍠', price: 1800, effectLabel: 'Raw Ingredient · Goes to Bag', bagDesc: 'Starchy white yam tuber for boiling, frying or pounding.', isRawFood: true },
+            { id: 'osh-sweet-pot', bagItemId: 'osh-raw-sweet-potato', name: 'Sweet Potato Heap (2kg)', icon: '🥔', price: 1000, effectLabel: 'Raw Produce · Goes to Bag', bagDesc: 'Fresh Nigerian sweet potatoes ready to fry or boil.', isRawFood: true },
+            { id: 'osh-irish-pot', bagItemId: 'osh-raw-irish-potato', name: 'Jos Irish Potatoes (2kg)', icon: '🥔', price: 1400, effectLabel: 'Raw Produce · Goes to Bag', bagDesc: 'Firm raw Jos potatoes for chips & porridge.', isRawFood: true },
+            { id: 'osh-water-yam', bagItemId: 'osh-raw-water-yam', name: 'Raw Water Yam (Ikokore)', icon: '🍠', price: 1300, effectLabel: 'Raw Produce · Goes to Bag', bagDesc: 'Fresh water yam for grating into ikokore porridge.', isRawFood: true },
+          ],
+          RICE_BEANS: [
+            { id: 'osh-rice', bagItemId: 'item-rice', name: 'Long-Grain Raw Rice (2kg)', icon: '🍚', price: 2400, effectLabel: 'Raw Ingredient · Goes to Bag', bagDesc: 'Uncooked parboiled long-grain rice.', isRawFood: true },
+            { id: 'osh-garri', bagItemId: 'item-garri', name: 'Ijebu Yellow Garri (Mudu)', icon: '🥣', price: 1100, effectLabel: 'Raw Ingredient · Goes to Bag', bagDesc: 'Dry crunchy Ijebu yellow garri.', isRawFood: true },
+            { id: 'osh-oloyin', bagItemId: 'osh-raw-oloyin-beans', name: 'Raw Oloyin Honey Beans', icon: '🫘', price: 1600, effectLabel: 'Raw Staple · Goes to Bag', bagDesc: 'Sweet brown honey beans for porridge or akara.', isRawFood: true },
+            { id: 'osh-ofada', bagItemId: 'osh-raw-ofada-rice', name: 'Local Ofada Brown Rice', icon: '🌾', price: 2600, effectLabel: 'Raw Staple · Goes to Bag', bagDesc: 'Aromatic unpolished Ogun Ofada rice.', isRawFood: true },
+            { id: 'osh-blackeye', bagItemId: 'osh-raw-white-beans', name: 'Black-Eyed White Beans', icon: '🫘', price: 1350, effectLabel: 'Raw Staple · Goes to Bag', bagDesc: 'Clean raw white beans ideal for moi-moi.', isRawFood: true },
+          ],
+          MEAT_POULTRY: [
+            { id: 'osh-beef', bagItemId: 'item-beef-chicken', name: 'Fresh Raw Beef Cut (1kg)', icon: '🥩', price: 3200, effectLabel: 'Raw Ingredient · Goes to Bag', bagDesc: 'Butcher-fresh raw cow beef for stew & soup.', isRawFood: true },
+            { id: 'osh-chicken', bagItemId: 'item-beef-chicken', name: 'Raw Whole Dressed Chicken', icon: '🍗', price: 3800, effectLabel: 'Raw Ingredient · Goes to Bag', bagDesc: 'Cleaned raw whole chicken ready to season & cook.', isRawFood: true },
+            { id: 'osh-goat', bagItemId: 'osh-raw-goat-meat', name: 'Fresh Goat Meat Pack (1kg)', icon: '🍖', price: 3600, effectLabel: 'Raw Protein · Goes to Bag', bagDesc: 'Fresh raw goat meat cuts for peppersoup & asun.', isRawFood: true },
+            { id: 'osh-turkey', bagItemId: 'osh-raw-turkey', name: 'Raw Turkey Wings (1kg)', icon: '🦃', price: 3400, effectLabel: 'Raw Protein · Goes to Bag', bagDesc: 'Meaty raw turkey wings for grilling or stew.', isRawFood: true },
+            { id: 'osh-ponmo', bagItemId: 'osh-raw-ponmo', name: 'Raw Cow Skin (Ponmo)', icon: '🥩', price: 1200, effectLabel: 'Raw Protein · Goes to Bag', bagDesc: 'Washed raw cow skin for rich Nigerian soups.', isRawFood: true },
+          ],
+          PLANTAIN_FRUITS: [
+            { id: 'osh-ripe-pl', bagItemId: 'item-plantain', name: 'Ripe Plantain Bunch (Dodo)', icon: '🍌', price: 1200, effectLabel: 'Raw Ingredient · Goes to Bag', bagDesc: 'Fresh yellow plantains ready to slice and fry.', isRawFood: true },
+            { id: 'osh-unripe-pl', bagItemId: 'osh-raw-unripe-plantain', name: 'Unripe Green Plantain', icon: '🍌', price: 1000, effectLabel: 'Raw Produce · Goes to Bag', bagDesc: 'Green plantain bunch for boiling or chips.', isRawFood: true },
+            { id: 'osh-banana', bagItemId: 'osh-raw-banana', name: 'Fresh Sweet Banana Hand', icon: '🍌', price: 700, effectLabel: 'Fresh Fruit · Goes to Bag', bagDesc: 'Sweet local bananas straight from the farm.', isRawFood: true },
+            { id: 'osh-avocado', bagItemId: 'osh-raw-avocado', name: 'Fresh Pear / Avocado (3pcs)', icon: '🥑', price: 900, effectLabel: 'Fresh Fruit · Goes to Bag', bagDesc: 'Creamy raw avocados.', isRawFood: true },
+            { id: 'osh-pineapple', bagItemId: 'osh-raw-pineapple', name: 'Whole Sweet Pineapple', icon: '🍍', price: 1100, effectLabel: 'Fresh Fruit · Goes to Bag', bagDesc: 'Ripe whole juicy pineapple.', isRawFood: true },
+          ],
+          FISH_SEAFOOD: [
+            { id: 'osh-titus', bagItemId: 'osh-raw-titus-fish', name: 'Raw Titus Mackerel (2pcs)', icon: '🐟', price: 2200, effectLabel: 'Raw Seafood · Goes to Bag', bagDesc: 'Fresh frozen Titus mackerel ready to clean & stew.', isRawFood: true },
+            { id: 'osh-catfish', bagItemId: 'osh-raw-catfish', name: 'Live Point & Kill Catfish', icon: '🐠', price: 2800, effectLabel: 'Raw Seafood · Goes to Bag', bagDesc: 'Fresh raw catfish for peppersoup.', isRawFood: true },
+            { id: 'osh-stockfish', bagItemId: 'osh-raw-stockfish', name: 'Dry Stockfish Head (Okporoko)', icon: '🐟', price: 1900, effectLabel: 'Raw Seafood · Goes to Bag', bagDesc: 'Dried stockfish cuts for egusi & ogbono soups.', isRawFood: true },
+            { id: 'osh-crayfish', bagItemId: 'osh-raw-crayfish', name: 'Whole Dry Crayfish Cup', icon: '🦐', price: 1100, effectLabel: 'Raw Seafood · Goes to Bag', bagDesc: 'Sun-dried crayfish for deep soup flavor.', isRawFood: true },
+            { id: 'osh-periwinkle', bagItemId: 'osh-raw-periwinkle', name: 'Fresh Periwinkle (Isam)', icon: '🐚', price: 850, effectLabel: 'Raw Seafood · Goes to Bag', bagDesc: 'Washed raw periwinkles for afang & edikang ikong.', isRawFood: true },
+          ],
+          LEAVES_VEGGIES: [
+            { id: 'osh-ugu', bagItemId: 'osh-raw-ugu', name: 'Fresh Ugu Pumpkin Leaves', icon: '🥬', price: 600, effectLabel: 'Raw Greens · Goes to Bag', bagDesc: 'Crisp fluted pumpkin leaves for soups & porridge.', isRawFood: true },
+            { id: 'osh-ewedu', bagItemId: 'osh-raw-ewedu', name: 'Fresh Ewedu Jute Bunch', icon: '🌿', price: 400, effectLabel: 'Raw Greens · Goes to Bag', bagDesc: 'Tender raw ewedu leaves for amala.', isRawFood: true },
+            { id: 'osh-efo', bagItemId: 'osh-raw-efo', name: 'Fresh Efo Shoko Greens', icon: '🥬', price: 500, effectLabel: 'Raw Greens · Goes to Bag', bagDesc: 'Leafy Nigerian spinach for efo riro.', isRawFood: true },
+            { id: 'osh-okro', bagItemId: 'osh-raw-okro', name: 'Fresh Green Okro Basket', icon: '🥒', price: 650, effectLabel: 'Raw Veggie · Goes to Bag', bagDesc: 'Young tender okro pods for draw soup.', isRawFood: true },
+            { id: 'osh-carrot', bagItemId: 'osh-raw-carrot-cabbage', name: 'Carrots & Green Cabbage', icon: '🥕', price: 850, effectLabel: 'Raw Veggie · Goes to Bag', bagDesc: 'Crisp raw carrots and green cabbage head.', isRawFood: true },
+          ],
+          ONIONS_SPICES: [
+            { id: 'osh-onions', bagItemId: 'item-seasoning-oil', name: 'Red Kano Onions Mesh', icon: '🧅', price: 900, effectLabel: 'Raw Ingredient · Goes to Bag', bagDesc: 'Strong aromatic red onions.', isRawFood: true },
+            { id: 'osh-ginger', bagItemId: 'osh-raw-ginger', name: 'Fresh Raw Ginger Roots', icon: '🫚', price: 550, effectLabel: 'Raw Spice · Goes to Bag', bagDesc: 'Spicy raw ginger bulbs for stews & zobo.', isRawFood: true },
+            { id: 'osh-garlic', bagItemId: 'osh-raw-garlic', name: 'Raw Garlic Bulbs Pack', icon: '🧄', price: 600, effectLabel: 'Raw Spice · Goes to Bag', bagDesc: 'Fresh raw garlic cloves.', isRawFood: true },
+            { id: 'osh-iru', bagItemId: 'osh-raw-iru', name: 'Locust Beans (Iru Woro)', icon: '🫘', price: 450, effectLabel: 'Raw Spice · Goes to Bag', bagDesc: 'Fermented locust beans for authentic soup aroma.', isRawFood: true },
+            { id: 'osh-curry', bagItemId: 'item-seasoning-oil', name: 'Thyme, Curry & Seasoning', icon: '🧂', price: 750, effectLabel: 'Raw Ingredient · Goes to Bag', bagDesc: 'Raw dried herbs and kitchen seasoning.', isRawFood: true },
+          ],
+          OILS_STAPLES: [
+            { id: 'osh-palm-oil', bagItemId: 'item-seasoning-oil', name: 'Red Palm Oil (1L Bottle)', icon: '🫙', price: 1800, effectLabel: 'Raw Ingredient · Goes to Bag', bagDesc: 'Unrefined Edo red palm oil.', isRawFood: true },
+            { id: 'osh-gnut-oil', bagItemId: 'item-seasoning-oil', name: 'Groundnut Oil (1L Bottle)', icon: '🛢️', price: 2100, effectLabel: 'Raw Ingredient · Goes to Bag', bagDesc: 'Pure raw vegetable/groundnut cooking oil.', isRawFood: true },
+            { id: 'osh-egusi', bagItemId: 'osh-raw-egusi', name: 'Raw Egusi Melon Seeds', icon: '🥜', price: 1500, effectLabel: 'Raw Staple · Goes to Bag', bagDesc: 'Shelled raw melon seeds ready to blend.', isRawFood: true },
+            { id: 'osh-ogbono', bagItemId: 'osh-raw-ogbono', name: 'Raw Ogbono Mango Seeds', icon: '🌰', price: 1950, effectLabel: 'Raw Staple · Goes to Bag', bagDesc: 'Premium drawing ogbono seeds.', isRawFood: true },
+            { id: 'osh-groundnut', bagItemId: 'osh-raw-groundnut', name: 'Raw Shelled Groundnuts', icon: '🥜', price: 950, effectLabel: 'Raw Staple · Goes to Bag', bagDesc: 'Dry raw groundnuts for roasting or soup.', isRawFood: true },
+          ],
+          EGGS_ROOTS: [
+            { id: 'osh-eggs', bagItemId: 'item-eggs', name: 'Raw Farm Egg Crate (30)', icon: '🥚', price: 3200, effectLabel: 'Raw Ingredient · Goes to Bag', bagDesc: 'Fresh raw poultry eggs straight from the farm.', isRawFood: true },
+            { id: 'osh-half-eggs', bagItemId: 'item-eggs', name: 'Raw Farm Eggs (Half Crate)', icon: '🥚', price: 1700, effectLabel: 'Raw Ingredient · Goes to Bag', bagDesc: '15 fresh raw eggs packed carefully.', isRawFood: true },
+            { id: 'osh-corn', bagItemId: 'osh-raw-fresh-corn', name: 'Fresh Raw Corn Cobs (6pcs)', icon: '🌽', price: 800, effectLabel: 'Raw Produce · Goes to Bag', bagDesc: 'Sweet uncooked maize on the cob.', isRawFood: true },
+            { id: 'osh-cassava', bagItemId: 'osh-raw-cassava', name: 'Raw Cassava Tubers', icon: '🥔', price: 950, effectLabel: 'Raw Root · Goes to Bag', bagDesc: 'Harvest-fresh raw cassava roots.', isRawFood: true },
+            { id: 'osh-cocoyam', bagItemId: 'osh-raw-cocoyam', name: 'Fresh Cocoyam (Ede)', icon: '🥔', price: 1100, effectLabel: 'Raw Root · Goes to Bag', bagDesc: 'Raw cocoyam for thickening soups.', isRawFood: true },
+          ],
+        };
+        const catalog: VendorItem[] =
           kind === 'SUYA'
             ? [
                 { id: 'suya-beef', name: 'Hot Charcoal Beef Suya + Yaji', icon: '🥩', price: 800, effectLabel: '+45 Hunger · +15 Energy · +15 Fun', hunger: 45, energy: 15, fun: 15 },
@@ -18329,15 +18418,37 @@ export const ThreeDrivingSimulator: React.FC<ThreeDrivingSimulatorProps> = ({
                 { id: 'spares-oil', name: 'Engine Oil Top-Up & Belt', icon: '🛢️', price: 1500, effectLabel: '+20% Vehicle Health', healthBoost: 20 },
                 { id: 'spares-plugs', name: 'Spark Plugs & Brake Pad Patch', icon: '🔧', price: 2200, effectLabel: '+30% Vehicle Health', healthBoost: 30 },
               ]
-            : [
-                { id: 'mkt-water', name: 'Cold Pure Water Pack (10s)', icon: '💧', price: 350, effectLabel: '+18 Energy · +8 Hunger', hunger: 8, energy: 18, fun: 6 },
-                { id: 'mkt-gala', name: 'Gala Sausage Roll + Drink', icon: '🥖', price: 600, effectLabel: '+28 Hunger · +18 Energy', hunger: 28, energy: 18, fun: 10 },
-                { id: 'mkt-dodo', name: 'Hot Fried Plantain (Dodo)', icon: '🍌', price: 700, effectLabel: '+32 Hunger · +15 Fun', hunger: 32, energy: 10, fun: 15 },
-                { id: 'mkt-radio', name: 'Alaba Bluetooth Stereo Radio', icon: '📻', price: 2500, effectLabel: '+40 Fun · Bus Vibes Boost', fun: 40, energy: 10 },
-              ];
+            : OSHODI_RAW_FOOD_BY_GOODS_TYPE[goodsType || 'PEPPER_PRODUCE'] ||
+              OSHODI_RAW_FOOD_BY_GOODS_TYPE.PEPPER_PRODUCE;
 
         const badgeIcon =
-          kind === 'SUYA' ? '🔥' : kind === 'BUKKA' ? '🍲' : kind === 'PROVISIONS' ? '🏪' : kind === 'SPARES' ? '🔧' : '🛍️';
+          kind === 'SUYA'
+            ? '🔥'
+            : kind === 'BUKKA'
+            ? '🍲'
+            : kind === 'PROVISIONS'
+            ? '🏪'
+            : kind === 'SPARES'
+            ? '🔧'
+            : goodsType === 'FISH_SEAFOOD'
+            ? '🐟'
+            : goodsType === 'MEAT_POULTRY'
+            ? '🥩'
+            : goodsType === 'LEAVES_VEGGIES'
+            ? '🥬'
+            : goodsType === 'RICE_BEANS'
+            ? '🍚'
+            : goodsType === 'GRAINS_TUBERS'
+            ? '🍠'
+            : goodsType === 'PLANTAIN_FRUITS'
+            ? '🍌'
+            : goodsType === 'ONIONS_SPICES'
+            ? '🧅'
+            : goodsType === 'OILS_STAPLES'
+            ? '🫙'
+            : goodsType === 'EGGS_ROOTS'
+            ? '🥚'
+            : '🍅';
         const kindLabel =
           kind === 'SUYA'
             ? 'Roadside Charcoal Suya Stand'
@@ -18347,7 +18458,7 @@ export const ThreeDrivingSimulator: React.FC<ThreeDrivingSimulatorProps> = ({
             ? 'Shortcut Provisions Kiosk'
             : kind === 'SPARES'
             ? 'Ladipo Shortcut Auto Spares'
-            : 'Oshodi Market Alley Stall';
+            : 'Oshodi Raw Food Stall';
 
         return (
           <ErrorBoundary fallbackTitle="Street stall hiccup" onRecover={closeAllVenueModals}>
@@ -18371,7 +18482,7 @@ export const ThreeDrivingSimulator: React.FC<ThreeDrivingSimulatorProps> = ({
                       <h3 className="text-base font-black font-['Bungee'] text-white leading-tight truncate">
                         {activeMarketVendor.name || 'Street Vendor'}
                       </h3>
-                      <div className="text-[11px] text-stone-400 truncate">{activeMarketVendor.specialty || 'Lagos Street Goods'}</div>
+                      <div className="text-[11px] text-stone-400 truncate">{activeMarketVendor.specialty || 'Lagos Raw Food Stall'}</div>
                     </div>
                   </div>
                   <button
@@ -18415,6 +18526,46 @@ export const ThreeDrivingSimulator: React.FC<ThreeDrivingSimulatorProps> = ({
                             }
                             soundEngine.playCoin();
                             const nextWallet = gameStateRef.current.walletNaira - item.price;
+                            if (item.isRawFood) {
+                              const targetId = item.bagItemId || item.id;
+                              const currInv = [...(gameStateRef.current.inventory || [])];
+                              const existingIdx = currInv.findIndex((it) => it.id === targetId);
+                              if (existingIdx >= 0) {
+                                currInv[existingIdx] = {
+                                  ...currInv[existingIdx],
+                                  quantity: currInv[existingIdx].quantity + 1,
+                                };
+                              } else {
+                                currInv.push({
+                                  id: targetId,
+                                  name: item.name,
+                                  category: 'GROCERY',
+                                  quantity: 1,
+                                  icon: item.icon,
+                                  description: item.bagDesc || `Raw food from ${activeMarketVendor.name} at Oshodi Market.`,
+                                  effect: 'Raw food ingredient · Cook at home',
+                                });
+                              }
+                              gameStateRef.current = {
+                                ...gameStateRef.current,
+                                walletNaira: nextWallet,
+                                inventory: currInv,
+                              };
+                              onUpdateSave?.({
+                                walletNaira: nextWallet,
+                                bagInventory: currInv,
+                              });
+                              setGameState((prev) => ({
+                                ...prev,
+                                walletNaira: nextWallet,
+                                inventory: currInv,
+                              }));
+                              triggerCashToast(-item.price, `${item.icon} ${item.name}`);
+                              addFeedMessage(
+                                `${badgeIcon} ${activeMarketVendor.name}: Bought raw ${item.name} (-₦${item.price.toLocaleString()}) · Added to Bag!`
+                              );
+                              return;
+                            }
                             const currNeeds = gameStateRef.current.needs;
                             const nextNeeds = {
                               ...currNeeds,

@@ -17,6 +17,7 @@ import {
   getRamazonTrunkCapacity,
 } from '../game/naijaVestAndUnderground';
 import { BUS_PRESETS } from '../game/config';
+import { ELECTRONICS_CATALOG } from '../game/furnitureCatalog';
 import { soundEngine } from '../audio/soundEngine';
 
 interface AlabaMarketModalProps {
@@ -43,6 +44,12 @@ interface AlabaMarketModalProps {
   ) => { ok: boolean; earnedNaira: number; msg: string };
   onNavigateToAlabaBuyer: (hubId: AlabaWholesaleHubId) => void;
   onSendAlabaToHomeStorage?: (itemId: AlabaGoodsId, qty: number) => { ok: boolean; msg: string };
+  alabaHomeElectronicsCargo?: string[];
+  ownedFurniture?: string[];
+  onBuyAlabaHomeElectronic?: (
+    itemId: string,
+    payFrom: 'WALLET' | 'BANK'
+  ) => { ok: boolean; msg: string };
 }
 
 export const AlabaMarketModal: React.FC<AlabaMarketModalProps> = ({
@@ -60,8 +67,11 @@ export const AlabaMarketModal: React.FC<AlabaMarketModalProps> = ({
   onSellAlabaCargoAtHub,
   onNavigateToAlabaBuyer,
   onSendAlabaToHomeStorage,
+  alabaHomeElectronicsCargo = [],
+  ownedFurniture = [],
+  onBuyAlabaHomeElectronic,
 }) => {
-  const [categoryFilter, setCategoryFilter] = useState<'ALL' | 'SOLAR' | 'FURNITURE' | 'ELECTRONICS'>('ALL');
+  const [categoryFilter, setCategoryFilter] = useState<'ALL' | 'HOME_ELECTRONICS' | 'SOLAR' | 'FURNITURE' | 'ELECTRONICS'>('ALL');
   const [payFrom, setPayFrom] = useState<'WALLET' | 'BANK'>('WALLET');
   const [targetAccount, setTargetAccount] = useState<'BANK' | 'WALLET'>('BANK');
   const [qtys, setQtys] = useState<Partial<Record<AlabaGoodsId, number>>>({});
@@ -97,6 +107,8 @@ export const AlabaMarketModal: React.FC<AlabaMarketModalProps> = ({
   const filteredCatalog =
     categoryFilter === 'ALL'
       ? ALABA_WHOLESALE_CATALOG
+      : categoryFilter === 'HOME_ELECTRONICS'
+      ? []
       : ALABA_WHOLESALE_CATALOG.filter((item) => item.category === categoryFilter);
 
   const loadedEntries = (Object.entries(alabaCargoInventory || {}) as Array<[AlabaGoodsId, number | undefined]>)
@@ -389,9 +401,17 @@ export const AlabaMarketModal: React.FC<AlabaMarketModalProps> = ({
           {/* Alaba Wholesale Storefront (shown when parked at Alaba Market) */}
           {!isBuyerMode && (
             <>
+              {alabaHomeElectronicsCargo.length > 0 && (
+                <div className="rounded-2xl bg-indigo-950/45 border border-indigo-400/50 p-3 text-xs text-indigo-100 flex items-center justify-between gap-2">
+                  <span>
+                    🏠 <strong>{alabaHomeElectronicsCargo.length}</strong> home electronic{alabaHomeElectronicsCargo.length === 1 ? '' : 's'} loaded in your trunk — drive home &amp; open Furniture to unload and place!
+                  </span>
+                </div>
+              )}
+
               <div className="flex flex-wrap items-center justify-between gap-2">
                 <div className="flex flex-wrap items-center gap-1.5">
-                  {(['ALL', 'SOLAR', 'FURNITURE', 'ELECTRONICS'] as const).map((cat) => (
+                  {(['ALL', 'HOME_ELECTRONICS', 'SOLAR', 'FURNITURE', 'ELECTRONICS'] as const).map((cat) => (
                     <button
                       key={cat}
                       type="button"
@@ -404,6 +424,8 @@ export const AlabaMarketModal: React.FC<AlabaMarketModalProps> = ({
                     >
                       {cat === 'ALL'
                         ? 'All Stock'
+                        : cat === 'HOME_ELECTRONICS'
+                        ? `🏠 Home Electronics (${ELECTRONICS_CATALOG.length})`
                         : cat === 'SOLAR'
                         ? '☀️ Solar'
                         : cat === 'FURNITURE'
@@ -413,9 +435,68 @@ export const AlabaMarketModal: React.FC<AlabaMarketModalProps> = ({
                   ))}
                 </div>
                 <div className="text-[10.5px] font-mono text-stone-400">
-                  Tip: Bigger vehicles (Danfo 45, Pickup 32, Truck 70) haul larger wholesale loads!
+                  {categoryFilter === 'HOME_ELECTRONICS'
+                    ? 'Wholesale Alaba price — load in trunk & drive home to unload!'
+                    : 'Tip: Bigger vehicles (Danfo 45, Pickup 32, Truck 70) haul larger wholesale loads!'}
                 </div>
               </div>
+
+              {categoryFilter === 'HOME_ELECTRONICS' && (
+                <div className="grid grid-cols-1 sm:grid-cols-2 gap-3">
+                  {ELECTRONICS_CATALOG.map((el) => {
+                    const alreadyOwned = ownedFurniture.includes(el.id);
+                    const inTrunk = alabaHomeElectronicsCargo.includes(el.id);
+                    const canAffordEl = availPay >= el.priceNaira;
+                    return (
+                      <div
+                        key={el.id}
+                        className="rounded-2xl bg-stone-950 border border-stone-800 p-3.5 flex flex-col justify-between gap-2.5"
+                      >
+                        <div className="space-y-1">
+                          <div className="flex items-start justify-between gap-2">
+                            <div className="text-sm font-black text-white">{el.name}</div>
+                            {el.wattageUnits ? (
+                              <span className="px-1.5 py-0.5 rounded bg-amber-400/15 border border-amber-400/30 text-[10px] font-mono text-amber-300 shrink-0">
+                                ⚡ {el.wattageUnits}u/d
+                              </span>
+                            ) : null}
+                          </div>
+                          <p className="text-[11px] text-stone-400 leading-snug">{el.perk}</p>
+                          <div className="text-xs font-mono font-black text-emerald-300 tabular-nums">
+                            Alaba Pickup: ₦{el.priceNaira.toLocaleString()}
+                          </div>
+                        </div>
+                        {alreadyOwned ? (
+                          <span className="min-h-[40px] px-3 py-2 rounded-xl bg-emerald-500/20 border border-emerald-400/40 text-emerald-300 text-xs font-black flex items-center justify-center">
+                            ✅ Already at Home
+                          </span>
+                        ) : inTrunk ? (
+                          <span className="min-h-[40px] px-3 py-2 rounded-xl bg-indigo-500/25 border border-indigo-400/50 text-indigo-200 text-xs font-black flex items-center justify-center">
+                            🚗 In Trunk — Bring Home
+                          </span>
+                        ) : (
+                          <button
+                            type="button"
+                            disabled={!canAffordEl || !onBuyAlabaHomeElectronic}
+                            onClick={() => {
+                              const r = onBuyAlabaHomeElectronic?.(el.id, payFrom);
+                              if (r) {
+                                if (r.ok) soundEngine.playCoin();
+                                setNotice({ text: r.msg, ok: r.ok });
+                              }
+                            }}
+                            className="w-full min-h-[40px] py-2 px-3 rounded-xl bg-amber-400 hover:bg-amber-300 disabled:bg-stone-800 disabled:text-stone-500 text-stone-950 font-black text-xs cursor-pointer tabular-nums"
+                          >
+                            {canAffordEl
+                              ? `Pick Up & Load Trunk (₦${el.priceNaira.toLocaleString()})`
+                              : `Need ₦${el.priceNaira.toLocaleString()} (${payFrom})`}
+                          </button>
+                        )}
+                      </div>
+                    );
+                  })}
+                </div>
+              )}
 
               <div className="grid grid-cols-1 sm:grid-cols-2 gap-3">
                 {filteredCatalog.map((item) => {

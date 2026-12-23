@@ -107,7 +107,7 @@ import { buildStylizedHuman, isSharedHumanResource } from '../game/three/Procedu
 import { applyAvatarPose, AvatarPoseMode } from '../game/three/avatarPose';
 import { soundEngine } from '../audio/soundEngine';
 import { formatGameDate } from '../hooks/useGameSave';
-import { HOME_FURNITURE_CATALOG, type FurnitureCatalogItem } from '../game/furnitureCatalog';
+import { HOME_FURNITURE_CATALOG, HOME_FURNITURE_ONLY, isElectronicItem, type FurnitureCatalogItem } from '../game/furnitureCatalog';
 import {
   DATA_BURN_RATES_MB,
   HomeBroadbandState,
@@ -143,6 +143,8 @@ interface PlayerHome2DProps {
   gameState: GameState;
   homeTierIndex?: number;
   ownedFurniture?: string[];
+  alabaHomeElectronicsCargo?: string[];
+  onUnloadAlabaElectronicsAtHome?: () => { ok: boolean; msg: string; unloadedIds: string[] };
   playerGender?: 'MALE' | 'FEMALE';
   equippedOutfitId?: string;
   ownedOutfitIds?: string[];
@@ -684,6 +686,8 @@ export const PlayerHome2D: React.FC<PlayerHome2DProps> = ({
   gameState,
   homeTierIndex = 0,
   ownedFurniture = [],
+  alabaHomeElectronicsCargo = [],
+  onUnloadAlabaElectronicsAtHome,
   playerGender = 'MALE',
   equippedOutfitId = 'lagos_hustler',
   ownedOutfitIds = ['lagos_hustler'],
@@ -6156,7 +6160,10 @@ export const PlayerHome2D: React.FC<PlayerHome2DProps> = ({
                 >
                   <ShoppingBag className="w-3.5 h-3.5 shrink-0" />
                   <span className="truncate">
-                    Furniture ({furnitureIds.length}/{HOME_FURNITURE_CATALOG.length})
+                    Furniture ({furnitureIds.filter((id) => {
+                      const f = HOME_FURNITURE_CATALOG.find((it) => it.id === id);
+                      return f ? !isElectronicItem(f) : false;
+                    }).length}/{HOME_FURNITURE_ONLY.length})
                   </span>
                 </button>
 
@@ -6649,8 +6656,32 @@ export const PlayerHome2D: React.FC<PlayerHome2DProps> = ({
               </button>
             )}
           </div>
+          <div className="p-2.5 rounded-xl bg-amber-500/12 border border-amber-400/35 text-[11px] text-amber-100 leading-snug space-y-2">
+            <div>
+              📺 <strong>Home electronics &amp; appliances</strong> moved out of this menu. Pick them up cheaper at <strong>Alaba International Market</strong> and bring them home, or order on the <strong>Kumia</strong> phone app for delivery (+45% &amp; ₦15k shipping).
+            </div>
+            {alabaHomeElectronicsCargo.length > 0 && onUnloadAlabaElectronicsAtHome && (
+              <button
+                type="button"
+                onClick={() => {
+                  const res = onUnloadAlabaElectronicsAtHome();
+                  setStatusToast(res.msg);
+                  if (res.ok && res.unloadedIds.length > 0) {
+                    setFurnitureIds((prev) => Array.from(new Set([...prev, ...res.unloadedIds])));
+                    setSelectedFurnitureKey(res.unloadedIds[0]);
+                    setDrawerTab('NONE');
+                    setIsArrangeMode(true);
+                    soundEngine.playUpgradeChime();
+                  }
+                }}
+                className="w-full min-h-[38px] px-3 py-1.5 rounded-lg bg-emerald-500 hover:bg-emerald-400 text-stone-950 font-black text-xs cursor-pointer"
+              >
+                📦 Unload {alabaHomeElectronicsCargo.length} Alaba Electronic{alabaHomeElectronicsCargo.length === 1 ? '' : 's'} from Trunk
+              </button>
+            )}
+          </div>
           <div className="space-y-2 max-h-80 overflow-y-auto pr-1">
-            {HOME_FURNITURE_CATALOG.map((item) => {
+            {HOME_FURNITURE_ONLY.map((item) => {
               const isOwned = furnitureIds.includes(item.id);
               const missingDeskPrereq =
                 item.id === 'desktop_pc_setup' && !furnitureIds.includes('desk_chair_set');
