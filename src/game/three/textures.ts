@@ -255,7 +255,11 @@ export function createBuildingFacadeTexture(name: string, accentColor: string): 
   ctx.fillText(name, 128, 35, 244);
 
   const texture = registerSharedTexture(
-    finalizeCanvasToTexture(canvas, ctx, { srgb: true, wrapRepeat: true })
+    finalizeCanvasToTexture(canvas, ctx, {
+      srgb: true,
+      wrapRepeat: true,
+      generateMipmaps: !IS_MOBILE_VIEWPORT,
+    })
   );
   facadeTextureCache.set(cacheKey, texture);
   return texture;
@@ -302,7 +306,11 @@ export function createBuildingNightEmissiveTexture(name: string, accentColor: st
   ctx.globalAlpha = 1.0;
 
   const texture = registerSharedTexture(
-    finalizeCanvasToTexture(canvas, ctx, { srgb: true, wrapRepeat: true })
+    finalizeCanvasToTexture(canvas, ctx, {
+      srgb: true,
+      wrapRepeat: true,
+      generateMipmaps: !IS_MOBILE_VIEWPORT,
+    })
   );
   nightEmissiveCache.set(cacheKey, texture);
   return texture;

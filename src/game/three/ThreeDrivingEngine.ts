@@ -15198,7 +15198,7 @@ export class ThreeDrivingEngine {
 
     const bridgeDeck = new THREE.Mesh(new THREE.BoxGeometry(164, 1.2, 16.4), concreteMat);
     bridgeDeck.position.set(0, 7.85, 0);
-    bridgeDeck.receiveShadow = true;
+    bridgeDeck.receiveShadow = Boolean(this.renderer?.shadowMap?.enabled);
     const upperRoad = new THREE.Mesh(new THREE.BoxGeometry(164, 0.14, 14.2), asphaltMat);
     upperRoad.position.set(0, 8.5, 0);
     flyoverDeckGroup.add(bridgeDeck, upperRoad);
@@ -21041,10 +21041,13 @@ export class ThreeDrivingEngine {
     // Build shared vertical banner texture canvases (1 per banner ad slot) for crisp live updates & low GPU memory
     const bannerTexPool: THREE.CanvasTexture[] = [];
     const poolCount = Math.max(1, Math.min(bannerAds.length || 3, 6));
+    const lowMemCanvas = this.isAndroid || this.isSoftwareGl;
+    const bannerCanvasW = lowMemCanvas ? 128 : 256;
+    const bannerCanvasH = lowMemCanvas ? 256 : 512;
     for (let bi = 0; bi < poolCount; bi++) {
       const canvas = document.createElement('canvas');
-      canvas.width = 256;
-      canvas.height = 512;
+      canvas.width = bannerCanvasW;
+      canvas.height = bannerCanvasH;
       const ctx = canvas.getContext('2d');
       const tex = new THREE.CanvasTexture(canvas);
       tex.colorSpace = THREE.SRGBColorSpace;
@@ -21054,7 +21057,7 @@ export class ThreeDrivingEngine {
       tex.anisotropy = 1;
       if (ctx && bannerAds.length > 0) {
         const ad = bannerAds[bi % bannerAds.length];
-        drawAdSlideOntoCanvas(ctx, ad, 256, 512, 'LAGOS STREET BANNER', () => {
+        drawAdSlideOntoCanvas(ctx, ad, bannerCanvasW, bannerCanvasH, 'LAGOS STREET BANNER', () => {
           tex.needsUpdate = true;
         });
         tex.needsUpdate = true;
@@ -21299,8 +21302,8 @@ export class ThreeDrivingEngine {
   private getSharedBrtCarouselMaterial(): THREE.MeshStandardMaterial {
     if (this.brtCarouselMat) return this.brtCarouselMat;
     const canvas = document.createElement('canvas');
-    canvas.width = 768;
-    canvas.height = 128;
+    canvas.width = this.isAndroid || this.isSoftwareGl ? 384 : 768;
+    canvas.height = this.isAndroid || this.isSoftwareGl ? 64 : 128;
     const ctx = canvas.getContext('2d');
     const tex = new THREE.CanvasTexture(canvas);
     tex.colorSpace = THREE.SRGBColorSpace;
@@ -21328,8 +21331,8 @@ export class ThreeDrivingEngine {
   private getSharedBrtRearAdMaterial(): THREE.MeshStandardMaterial {
     if (this.brtRearAdMat) return this.brtRearAdMat;
     const canvas = document.createElement('canvas');
-    canvas.width = 512;
-    canvas.height = 340;
+    canvas.width = this.isAndroid || this.isSoftwareGl ? 256 : 512;
+    canvas.height = this.isAndroid || this.isSoftwareGl ? 170 : 340;
     const ctx = canvas.getContext('2d');
     const tex = new THREE.CanvasTexture(canvas);
     tex.colorSpace = THREE.SRGBColorSpace;
@@ -21381,8 +21384,8 @@ export class ThreeDrivingEngine {
   private getSharedRoadsideAdMaterial(): THREE.MeshStandardMaterial {
     if (this.roadsideAdMat) return this.roadsideAdMat;
     const canvas = document.createElement('canvas');
-    canvas.width = 512;
-    canvas.height = 360;
+    canvas.width = this.isAndroid || this.isSoftwareGl ? 256 : 512;
+    canvas.height = this.isAndroid || this.isSoftwareGl ? 180 : 360;
     const ctx = canvas.getContext('2d')!;
     const tex = new THREE.CanvasTexture(canvas);
     tex.colorSpace = THREE.SRGBColorSpace;
@@ -21432,8 +21435,8 @@ export class ThreeDrivingEngine {
   private getSharedBusStopAdMaterial(): THREE.MeshStandardMaterial {
     if (this.busStopAdMat) return this.busStopAdMat;
     const canvas = document.createElement('canvas');
-    canvas.width = 512;
-    canvas.height = 440;
+    canvas.width = this.isAndroid || this.isSoftwareGl ? 256 : 512;
+    canvas.height = this.isAndroid || this.isSoftwareGl ? 220 : 440;
     const ctx = canvas.getContext('2d')!;
     const tex = new THREE.CanvasTexture(canvas);
     tex.colorSpace = THREE.SRGBColorSpace;
@@ -21857,7 +21860,7 @@ export class ThreeDrivingEngine {
     const tunnelGroup = new THREE.Group();
     const zStart = 2755;
     const zEnd = 3075;
-    const steps = 96;
+    const steps = this.isAndroid ? 36 : 72;
     const dzStep = (zEnd - zStart) / steps;
 
     // 2a. Smooth Sunken Dual-Carriageway 14-Lane Roadbed Mesh (x = -24..+24)
@@ -21914,7 +21917,11 @@ export class ThreeDrivingEngine {
     const outerCurbInst = new THREE.InstancedMesh(new THREE.BoxGeometry(0.7, 0.34, 1.0), bwCurbMat, steps * 2);
     const medSegInst = new THREE.InstancedMesh(new THREE.BoxGeometry(0.75, 0.42, 1.0), bwCurbMat, steps);
     const yLineInst = new THREE.InstancedMesh(new THREE.PlaneGeometry(0.14, 1.0), medianLineMat, steps * 2);
-    const wDashInst = new THREE.InstancedMesh(new THREE.PlaneGeometry(0.16, 0.72), laneWhiteMat, steps * laneDividerXs.length);
+    const wDashInst = new THREE.InstancedMesh(
+      new THREE.PlaneGeometry(0.16, 0.72),
+      laneWhiteMat,
+      Math.ceil(steps / 2) * laneDividerXs.length
+    );
     let ocIdx = 0;
     let msIdx = 0;
     let ylIdx = 0;
@@ -22095,7 +22102,7 @@ export class ThreeDrivingEngine {
     const retainingWallMat = new THREE.MeshStandardMaterial({
       map: wallTex,
       roughness: 0.55,
-      side: THREE.DoubleSide,
+      side: THREE.FrontSide,
     });
 
     [-24.05, 24.05].forEach((wx) => {
@@ -22112,9 +22119,9 @@ export class ThreeDrivingEngine {
         if (s < steps) {
           const b = s * 2;
           if (wx < 0) {
-            inds.push(b, b + 1, b + 2, b + 1, b + 3, b + 2);
-          } else {
             inds.push(b, b + 2, b + 1, b + 1, b + 2, b + 3);
+          } else {
+            inds.push(b, b + 1, b + 2, b + 1, b + 3, b + 2);
           }
         }
       }
@@ -22251,7 +22258,11 @@ export class ThreeDrivingEngine {
     });
 
     corridor.add(tunnelGroup);
-    this.addStaticSceneObject(corridor, 2540, 3260);
+    this.addStaticSceneObject(
+      corridor,
+      this.isAndroid ? 2600 : 2540,
+      this.isAndroid ? 3200 : 3260
+    );
   }
 
   public setActiveCrimeDropBeacon(
@@ -31622,10 +31633,11 @@ export class ThreeDrivingEngine {
 
         const lookAheadDist = isReversing ? -1.4 : ((isPortrait ? 7.2 : 5.5) + speedRatio * 4.0);
         const lookAheadY = isKekeVehicle ? 0.65 : isReversing ? 1.05 : (isPortrait ? 0.95 : 1.45);
+        const safeLookYaw = Number.isFinite(this.smoothedLookYaw) ? this.smoothedLookYaw : 0;
         this.camera.lookAt(
-          this.smoothedCamX + Math.sin(this.smoothedLookYaw) * lookAheadDist,
-          this.busRoot.position.y + lookAheadY - (isBraking ? 0.1 : 0),
-          this.smoothedCamZ + Math.cos(this.smoothedLookYaw) * lookAheadDist
+          safeCamX + Math.sin(safeLookYaw) * lookAheadDist,
+          safeBusY + lookAheadY - (isBraking ? 0.1 : 0),
+          safeCamZ + Math.cos(safeLookYaw) * lookAheadDist
         );
         this.updateCameraProjectionIfNeeded();
       } else if (params.cameraMode === 'CONDUCTOR_HYBRID') {
@@ -31684,16 +31696,19 @@ export class ThreeDrivingEngine {
         const orbitHeight = (isKekeVehicle ? 2.0 : isCompactVehicle ? 2.6 : 3.2) + (isPortrait ? 0.5 : 0);
         const yaw = -(params.cameraLookYaw || 0) + Math.PI + this.busHeadingYaw;
         const pitch = Math.max(-0.55, Math.min(0.55, params.cameraLookPitch || 0));
-        const cx = this.busRoot.position.x + Math.sin(yaw) * orbitDist;
-        const cy = this.busRoot.position.y + orbitHeight + Math.sin(pitch) * 3.8;
-        const cz = this.busRoot.position.z - Math.cos(yaw) * orbitDist;
+        const safeOrbitBusX = Number.isFinite(this.busRoot.position.x) ? this.busRoot.position.x : 0;
+        const safeOrbitBusY = Number.isFinite(this.busRoot.position.y) ? this.busRoot.position.y : 0.85;
+        const safeOrbitBusZ = Number.isFinite(this.busRoot.position.z) ? this.busRoot.position.z : 0;
+        const cx = safeOrbitBusX + Math.sin(yaw) * orbitDist;
+        const cy = safeOrbitBusY + orbitHeight + Math.sin(pitch) * 3.8;
+        const cz = safeOrbitBusZ - Math.cos(yaw) * orbitDist;
         const inMarylandTunnelOrbit = Math.abs(cx) <= 24.8 && cz >= 2755 && cz <= 3075;
         const clampedOrbitY =
-          Math.abs(cx) <= 24.8 && cz >= 2842 && cz <= 2988 && this.busRoot.position.y < 3.0
+          Math.abs(cx) <= 24.8 && cz >= 2842 && cz <= 2988 && safeOrbitBusY < 3.0
             ? Math.min(Math.max(-4.5, cy), 6.85)
-            : Math.max(inMarylandTunnelOrbit ? this.busRoot.position.y + 0.7 : 1.1, cy);
+            : Math.max(inMarylandTunnelOrbit ? safeOrbitBusY + 0.7 : 1.1, cy);
         this.camera.position.set(cx, clampedOrbitY, cz);
-        this._tmpVecB.set(this.busRoot.position.x, this.busRoot.position.y + (isKekeVehicle ? 0.55 : 1.35), this.busRoot.position.z);
+        this._tmpVecB.set(safeOrbitBusX, safeOrbitBusY + (isKekeVehicle ? 0.55 : 1.35), safeOrbitBusZ);
         this.camera.lookAt(this._tmpVecB);
         this.camera.fov = 62 + portraitFovBoost * 0.7;
         this.updateCameraProjectionIfNeeded();
@@ -39360,19 +39375,31 @@ export class ThreeDrivingEngine {
     customsOfficer.rotation.y = Math.PI / 2;
     group.add(customsOfficer);
 
-    // Stacked 40ft Shipping Containers along North & South Yard Edges
+    // Stacked 40ft Shipping Containers along North & South Yard Edges (Instanced per color to cut draw calls)
     const teuGeo = new THREE.BoxGeometry(12.2, 2.8, 2.6);
+    const cDummy = new THREE.Object3D();
+    const yardBuckets: THREE.Matrix4[][] = containerMats.map(() => []);
     [-31, -25, 29, 35].forEach((cz, rowIdx) => {
       [-48, -68, -88].forEach((cx, colIdx) => {
-        const box = new THREE.Mesh(teuGeo, containerMats[(rowIdx + colIdx) % containerMats.length]);
-        box.position.set(cx, 1.43, cz);
-        group.add(box);
+        cDummy.position.set(cx, 1.43, cz);
+        cDummy.rotation.set(0, 0, 0);
+        cDummy.scale.set(1, 1, 1);
+        cDummy.updateMatrix();
+        yardBuckets[(rowIdx + colIdx) % containerMats.length].push(cDummy.matrix.clone());
         if ((rowIdx + colIdx) % 2 === 0) {
-          const topBox = new THREE.Mesh(teuGeo, containerMats[(rowIdx + colIdx + 2) % containerMats.length]);
-          topBox.position.set(cx, 4.23, cz);
-          group.add(topBox);
+          cDummy.position.set(cx, 4.23, cz);
+          cDummy.updateMatrix();
+          yardBuckets[(rowIdx + colIdx + 2) % containerMats.length].push(cDummy.matrix.clone());
         }
       });
+    });
+    yardBuckets.forEach((mats, mIdx) => {
+      if (mats.length === 0) return;
+      const inst = new THREE.InstancedMesh(teuGeo, containerMats[mIdx], mats.length);
+      for (let i = 0; i < mats.length; i++) inst.setMatrixAt(i, mats[i]);
+      inst.instanceMatrix.needsUpdate = true;
+      inst.computeBoundingSphere();
+      group.add(inst);
     });
 
     // Yard RTG Rubber-Tyred Gantry Crane straddling North Container Yard (x = -68, z = -28)
@@ -39417,9 +39444,22 @@ export class ThreeDrivingEngine {
       group.add(sts);
     });
 
-    // Composite 3D Container Ship Builder (hull, boot-top, raised bow, TEU deck bays, white bridge, radar mast & funnel)
-    const createContainerShip = (hullHex: number, lengthScale: number, containerRows: number) => {
+    // Composite 3D Container Ship Builder (hull, boot-top, raised bow, instanced TEU deck bays, white bridge, radar mast & funnel)
+    const shipTeuGeo = new THREE.BoxGeometry(2.55, 2.55, 8.8);
+    const shipBuckets: THREE.Matrix4[][] = containerMats.map(() => []);
+    const createContainerShip = (
+      hullHex: number,
+      lengthScale: number,
+      containerRows: number,
+      posX: number,
+      posY: number,
+      posZ: number,
+      rotY: number = 0
+    ) => {
       const ship = new THREE.Group();
+      ship.position.set(posX, posY, posZ);
+      ship.rotation.y = rotY;
+      ship.updateMatrix();
       const hullMat = new THREE.MeshStandardMaterial({ color: hullHex, roughness: 0.55 });
       const hullLen = 78 * lengthScale;
       const hullW = 16.5;
@@ -39451,19 +39491,18 @@ export class ThreeDrivingEngine {
       mast.position.set(0, 19.2, -hullLen * 0.32 + 1.2);
       ship.add(lowerHull, mainHull, deckFloor, bowProw, forecastle, bridgeBase, bridgeTop, bridgeGlass, funnel, mast);
 
-      // Multi-Bay Stacked TEU Cargo Containers on Deck
-      const shipTeuGeo = new THREE.BoxGeometry(2.55, 2.55, 8.8);
+      // Collect TEU cargo matrices into shared group-level buckets (renders all ships in <=6 draw calls)
       for (let bay = 0; bay < containerRows; bay++) {
         const bz = -hullLen * 0.14 + bay * 9.8;
         for (let col = -2; col <= 2; col++) {
           const tiers = ((bay + col + 4) % 3) + 1;
           for (let tier = 0; tier < tiers; tier++) {
-            const cMesh = new THREE.Mesh(
-              shipTeuGeo,
-              containerMats[(bay * 3 + Math.abs(col) + tier) % containerMats.length]
-            );
-            cMesh.position.set(col * 2.85, 8.75 + tier * 2.6, bz);
-            ship.add(cMesh);
+            cDummy.position.set(col * 2.85, 8.75 + tier * 2.6, bz);
+            cDummy.rotation.set(0, 0, 0);
+            cDummy.scale.set(1, 1, 1);
+            cDummy.updateMatrix();
+            const matIdx = (bay * 3 + Math.abs(col) + tier) % containerMats.length;
+            shipBuckets[matIdx].push(new THREE.Matrix4().multiplyMatrices(ship.matrix, cDummy.matrix));
           }
         }
       }
@@ -39471,18 +39510,19 @@ export class ThreeDrivingEngine {
     };
 
     // 4 Detailed Container Ships in Apapa Harbour: 2 Berthed at Quay + 2 Anchored/Cruising Offshore
-    const berthedShip1 = createContainerShip(0x7f1d1d, 0.94, 4);
-    berthedShip1.position.set(-139, -0.45, -36);
-    const berthedShip2 = createContainerShip(0x1e3a8a, 0.9, 4);
-    berthedShip2.position.set(-140, -0.45, 39);
-    berthedShip2.rotation.y = Math.PI;
-    const offshoreShip1 = createContainerShip(0x0f766e, 1.05, 5);
-    offshoreShip1.position.set(-178, -0.45, -16);
-    offshoreShip1.rotation.y = 0.08;
-    const offshoreShip2 = createContainerShip(0x334155, 0.98, 4);
-    offshoreShip2.position.set(-188, -0.45, 62);
-    offshoreShip2.rotation.y = -0.14;
+    const berthedShip1 = createContainerShip(0x7f1d1d, 0.94, 4, -139, -0.45, -36, 0);
+    const berthedShip2 = createContainerShip(0x1e3a8a, 0.9, 4, -140, -0.45, 39, Math.PI);
+    const offshoreShip1 = createContainerShip(0x0f766e, 1.05, 5, -178, -0.45, -16, 0.08);
+    const offshoreShip2 = createContainerShip(0x334155, 0.98, 4, -188, -0.45, 62, -0.14);
     group.add(berthedShip1, berthedShip2, offshoreShip1, offshoreShip2);
+    shipBuckets.forEach((mats, mIdx) => {
+      if (mats.length === 0) return;
+      const inst = new THREE.InstancedMesh(shipTeuGeo, containerMats[mIdx], mats.length);
+      for (let i = 0; i < mats.length; i++) inst.setMatrixAt(i, mats[i]);
+      inst.instanceMatrix.needsUpdate = true;
+      inst.computeBoundingSphere();
+      group.add(inst);
+    });
 
     // Glowing Clear-Goods Pad on Apron (portX, 0, 0)
     const clearPad = new THREE.Mesh(
@@ -39500,7 +39540,8 @@ export class ThreeDrivingEngine {
     miniPad.layers.set(1);
     group.add(miniPad);
 
-    this.addStaticSceneObject(group, portZ - 260, portZ + 260);
+    const portCullPad = this.isAndroid ? 180 : 260;
+    this.addStaticSceneObject(group, portZ - portCullPad, portZ + portCullPad);
     this.apapaPortZone = {
       id: APAPA_PORT_TERMINAL.id,
       name: APAPA_PORT_TERMINAL.name,
