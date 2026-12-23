@@ -7221,7 +7221,7 @@ export const ThreeDrivingSimulator: React.FC<ThreeDrivingSimulatorProps> = ({
         : sim.laneOffset >= 45 && sim.distanceTraveled >= 5620 && sim.distanceTraveled <= 7600 ? 70
         : sim.distanceTraveled >= 7600 ? 120
         : 100;
-      const isSickSlowCap = Boolean((currentGameState as any).sickness || (currentGameState as any).isSick || (currentGameState.needs?.health ?? 100) < 40);
+      const isSickSlowCap = Boolean((currentGameState as any).sickness || (currentGameState as any).isSick || (currentGameState.needs?.energy ?? 100) < 30);
       const busTopSpeed = (lowEnergyRestricted || isSickSlowCap)
         ? Math.min(30, curEnergyLvl <= 5 ? 15 : 30)
         : Math.max(70, currentGameState.bus.maxSpeed || 85) * fatigueMult;

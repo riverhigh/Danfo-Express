@@ -197,7 +197,7 @@ export const MechanicServiceModal: React.FC<MechanicServiceModalProps> = ({
   const safeEngineHeat = Number.isFinite(engineHeat) ? Math.max(0, engineHeat) : 25;
   const safeBusComfort = Number.isFinite(busComfort) ? Math.max(0, Math.min(100, busComfort)) : 80;
   const safeWalletNaira = Number.isFinite(walletNaira) ? Math.max(0, walletNaira) : 0;
-  const activeVehiclePriceNaira = DEALERSHIP_VEHICLE_MAP[busId]?.priceNaira || 0;
+  const activeVehiclePriceNaira = DEALERSHIP_VEHICLE_MAP[busId]?.price || 0;
   const dynamicRepairKitPrice = getDynamicRepairKitPrice(activeVehiclePriceNaira, dayNumber || 1);
   const tieredFullRepairCost = getTieredRepairCost(activeVehiclePriceNaira, Math.max(5, 100 - (busCondition ?? 100)));
   void REPAIR_KIT_PRICE_NAIRA;

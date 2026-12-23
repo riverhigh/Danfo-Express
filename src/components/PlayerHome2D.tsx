@@ -5061,7 +5061,7 @@ export const PlayerHome2D: React.FC<PlayerHome2DProps> = ({
     if (!hasMosquitoProtection && Math.random() < 0.45) {
       const illness = Math.random() < 0.65 ? 'MALARIA' : 'TYPHOID';
       try { localStorage.setItem('danfo_sickness', illness); } catch {}
-      onUpdateNeeds?.({ health: Math.max(20, (gameState.needs?.health ?? 100) - 22) });
+      onUpdateNeeds?.({ energy: Math.max(15, (gameState.needs?.energy ?? 100) - 22) });
       setStatusToast(`🦟 Mosquito bites! You caught ${illness} (no Fan/AC). Order meds on ChowRun Pharmacy — driving capped at 30 km/h!`);
     } else {
       setStatusToast(`😴 Slept well — Energy restored to ${Math.round(finalEnergy)}%`);
@@ -5561,7 +5561,7 @@ export const PlayerHome2D: React.FC<PlayerHome2DProps> = ({
       playerTargetRef.current = { x: 9.7, z: 6.8 };
       playerPoseRef.current = { arrivePose: 'SIT_RELAX', yaw: 0, seatY: 0.34 };
       setIsBathing(true);
-      const ownedIds = (gameState.ownedFurnitureIds || []) as string[];
+      const ownedIds = furnitureIds;
       const hasWaterDrumOrTank = ownedIds.some((id) => id.startsWith('water_drum_') || id.startsWith('water_tank_'));
       const hasPump = ownedIds.includes('borehole_water_pump');
       const hasJacuzzi = ownedIds.includes('luxury_jacuzzi_spa');

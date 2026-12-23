@@ -4994,7 +4994,7 @@ export const PhoneModal: React.FC<PhoneModalProps> = ({
                             <button
                               type="button"
                               onClick={() => {
-                                onWithdrawCash?.(2500);
+                                setGameState((prev) => ({ ...prev, bankBalanceNaira: Math.max(0, (prev.bankBalanceNaira || 0) - (2500)) }));
                                 const next = takeawayPacks + 10;
                                 setTakeawayPacks(next);
                                 try { localStorage.setItem('danfo_takeaway_packs', String(next)); } catch {}
@@ -5007,7 +5007,7 @@ export const PhoneModal: React.FC<PhoneModalProps> = ({
                             <button
                               type="button"
                               onClick={() => {
-                                onWithdrawCash?.(1800);
+                                setGameState((prev) => ({ ...prev, bankBalanceNaira: Math.max(0, (prev.bankBalanceNaira || 0) - (1800)) }));
                                 const next = drinkBottles + 10;
                                 setDrinkBottles(next);
                                 try { localStorage.setItem('danfo_drink_bottles', String(next)); } catch {}
@@ -5057,7 +5057,7 @@ export const PhoneModal: React.FC<PhoneModalProps> = ({
                               if (vendorPrepKind === 'POT_FOOD') { const nextP = takeawayPacks - 10; setTakeawayPacks(nextP); try { localStorage.setItem('danfo_takeaway_packs', String(nextP)); } catch {} }
                               else { const nextB = drinkBottles - 6; setDrinkBottles(nextB); try { localStorage.setItem('danfo_drink_bottles', String(nextB)); } catch {} }
                               const ingCost = vendorPrepKind === 'POT_FOOD' ? 12000 : 4500;
-                              onWithdrawCash?.(ingCost);
+                              setGameState((prev) => ({ ...prev, bankBalanceNaira: Math.max(0, (prev.bankBalanceNaira || 0) - (ingCost)) }));
                               const next = [
                                 ...vendorListings,
                                 {
@@ -5094,7 +5094,7 @@ export const PhoneModal: React.FC<PhoneModalProps> = ({
                                 onClick={() => {
                                   const netPay = Math.round(item.price * 0.8);
                                   const fee = item.price - netPay;
-                                  onDepositCash?.(netPay);
+                                  setGameState((prev) => ({ ...prev, bankBalanceNaira: (prev.bankBalanceNaira || 0) + (netPay) }));
                                   setVendorWeeklyOrders((w) => w + 1);
                                   const stars = Math.random() < 0.72 ? 5 : Math.random() < 0.7 ? 4 : 3;
                                   const quotes = [
@@ -5185,7 +5185,7 @@ export const PhoneModal: React.FC<PhoneModalProps> = ({
                             setChowRiderFeedback('Order packed in insulated bag! Deliver to customer.');
                           } else {
                             const earned = chowRiderJob.fareNaira;
-                            onDepositCash?.(earned);
+                            setGameState((prev) => ({ ...prev, bankBalanceNaira: (prev.bankBalanceNaira || 0) + (earned) }));
                             const stopsAway = Math.floor(Math.random() * 7) + 1;
                             const nextFare = 900 + Math.round(((stopsAway - 1) / 6) * 900);
                             const rests = ['The Place Bukka', 'Mega Chicken', 'Glover Court Suya', 'Kilimanjaro Grill'];
@@ -10860,7 +10860,7 @@ export const PhoneModal: React.FC<PhoneModalProps> = ({
                         onClick={() => {
                           setEmergencyEtaSec(0);
                           setEmergencyService(null);
-                          onWithdrawCash?.(50000);
+                          setGameState((prev) => ({ ...prev, bankBalanceNaira: Math.max(0, (prev.bankBalanceNaira || 0) - (50000)) }));
                           setEmergencyStatus('⚠️ Prank / False Alarm detected! ₦50,000 fined from your Bank.');
                         }}
                         className="w-full py-1 rounded-lg bg-slate-900/90 border border-rose-400/35 text-rose-200 text-[9.5px] font-bold cursor-pointer"
