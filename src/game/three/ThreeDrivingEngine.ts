@@ -1621,7 +1621,7 @@ export class ThreeDrivingEngine {
               ? Math.min(0.8, qCfgInit.maxPixelRatio)
               : this.isAndroid
                 ? Math.min(1.0, qCfgInit.maxPixelRatio)
-                : Math.min(1.25, qCfgInit.maxPixelRatio)
+                : Math.min(1.0, qCfgInit.maxPixelRatio)
           )
     );
     this.renderer.setSize(width, height);
@@ -32736,14 +32736,14 @@ export class ThreeDrivingEngine {
       if (this.billboardMeshes.length > 0 && streamZ <= 5750) {
         if (this.lastHighwayAdCycleMs === 0) {
           this.lastHighwayAdCycleMs = nowAdMs;
-        } else if (nowAdMs - this.lastHighwayAdCycleMs >= 9500) {
+        } else if (nowAdMs - this.lastHighwayAdCycleMs >= 30000) {
           this.lastHighwayAdCycleMs = nowAdMs;
           const highwayAds = getCustomBillboards();
           if (highwayAds.length > this.billboardMeshes.length) {
             this.highwayAdCycleOffset = (this.highwayAdCycleOffset + 1) % highwayAds.length;
             this.billboardMeshes.forEach((bMesh, idx) => {
               const nextAd = highwayAds[(idx + this.highwayAdCycleOffset) % highwayAds.length];
-              if (!nextAd || !bMesh.boardMat || !bMesh.texCtx || !bMesh.texCanvas || !bMesh.tex) return;
+              if (!bMesh.group.visible || !nextAd || !bMesh.boardMat || !bMesh.texCtx || !bMesh.texCanvas || !bMesh.tex) return;
               bMesh.ad = nextAd;
               drawAdSlideOntoCanvas(
                 bMesh.texCtx,
@@ -32752,7 +32752,7 @@ export class ThreeDrivingEngine {
                 bMesh.texCanvas.height,
                 'LAGOS EXPRESSWAY SKYBOARD',
                 () => {
-                  bMesh.tex!.needsUpdate = true;
+                  if (!this.isDisposed && bMesh.tex) bMesh.tex.needsUpdate = true;
                 }
               );
               bMesh.tex.needsUpdate = true;
@@ -32766,7 +32766,7 @@ export class ThreeDrivingEngine {
       ) {
         if (this.lastTollGateAdCycleMs === 0) {
           this.lastTollGateAdCycleMs = nowAdMs;
-        } else if (nowAdMs - this.lastTollGateAdCycleMs >= 9500) {
+        } else if (nowAdMs - this.lastTollGateAdCycleMs >= 25000) {
           this.lastTollGateAdCycleMs = nowAdMs;
           const tollAds = getTollGateBillboards();
           if (tollAds.length > 1) {
@@ -32780,7 +32780,7 @@ export class ThreeDrivingEngine {
       if (this.brtCarouselTex || this.brtRearAdTex) {
         if (this.lastBrtCarouselMs === 0) {
           this.lastBrtCarouselMs = nowAdMs;
-        } else if (nowAdMs - this.lastBrtCarouselMs >= 4500) {
+        } else if (nowAdMs - this.lastBrtCarouselMs >= 25000) {
           this.lastBrtCarouselMs = nowAdMs;
           const slides = getBrtBillboards();
           if (slides.length > 1) {
@@ -32794,7 +32794,7 @@ export class ThreeDrivingEngine {
       if (this.busStopAdTex) {
         if (this.lastBusStopAdMs === 0) {
           this.lastBusStopAdMs = nowAdMs;
-        } else if (nowAdMs - this.lastBusStopAdMs >= 5000) {
+        } else if (nowAdMs - this.lastBusStopAdMs >= 25000) {
           this.lastBusStopAdMs = nowAdMs;
           const slides = getBusStopBillboards();
           if (slides.length > 1) {
@@ -32808,7 +32808,7 @@ export class ThreeDrivingEngine {
       if (this.roadsideAdTex) {
         if (this.lastRoadsideAdMs === 0) {
           this.lastRoadsideAdMs = nowAdMs;
-        } else if (nowAdMs - this.lastRoadsideAdMs >= 5000) {
+        } else if (nowAdMs - this.lastRoadsideAdMs >= 25000) {
           this.lastRoadsideAdMs = nowAdMs;
           const slides = getAllAdCarouselSlides();
           if (slides.length > 1) {
@@ -32822,7 +32822,7 @@ export class ThreeDrivingEngine {
       if (this.mallNetworkTex) {
         if (this.lastMallNetworkMs === 0) {
           this.lastMallNetworkMs = nowAdMs;
-        } else if (nowAdMs - this.lastMallNetworkMs >= 6000) {
+        } else if (nowAdMs - this.lastMallNetworkMs >= 30000) {
           this.lastMallNetworkMs = nowAdMs;
           const slides = getMallNetworkBillboards();
           if (slides.length > 1) {
@@ -32831,7 +32831,7 @@ export class ThreeDrivingEngine {
           }
         }
       }
-      this.updateMarylandDigitalClock(params.worldMinutes, params.dayNumber);
+      if (streamZ >= 2450 && streamZ <= 3250) { this.updateMarylandDigitalClock(params.worldMinutes, params.dayNumber); }
     }
 
     // ========================================================
