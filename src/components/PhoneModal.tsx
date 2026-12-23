@@ -1168,6 +1168,12 @@ export const PhoneModal: React.FC<PhoneModalProps> = ({
   const [vendorPrepName, setVendorPrepName] = useState<string>('Big Pot Party Jollof');
   const [vendorPrepPrice, setVendorPrepPrice] = useState<number>(4500);
   const [vendorPrepKind, setVendorPrepKind] = useState<'POT_FOOD' | 'SMOOTHIE' | 'JUICE' | 'DRINK_SNACK'>('POT_FOOD');
+  const [takeawayPacks, setTakeawayPacks] = useState<number>(() => {
+    try { return Number(localStorage.getItem('danfo_takeaway_packs') || '0'); } catch { return 0; }
+  });
+  const [drinkBottles, setDrinkBottles] = useState<number>(() => {
+    try { return Number(localStorage.getItem('danfo_drink_bottles') || '0'); } catch { return 0; }
+  });
   const [chowRiderActive, setChowRiderActive] = useState<boolean>(false);
   const [chowRiderJob, setChowRiderJob] = useState<{ restaurant: string; dropStop: string; stopsAway: number; fareNaira: number; pickedUp: boolean } | null>(null);
   const [chowRiderFeedback, setChowRiderFeedback] = useState<string>('');
@@ -4954,7 +4960,7 @@ export const PhoneModal: React.FC<PhoneModalProps> = ({
                 <div className="flex-1 p-3.5 overflow-y-auto space-y-3">
                   {(() => {
                     const ownedFurn = ((gameState as any).ownedFurnitureIds || []) as string[];
-                    const hasFreezer = ownedFurn.includes('chest_freezer') || ownedFurn.includes('subzero_smart_fridge');
+                    const hasFreezer = ownedFurn.includes('chest_freezer') || ownedFurn.includes('subzero_smart_fridge') || ownedFurn.includes('super_double_door_fridge_freezer');
                     const hasBlender = ownedFurn.includes('elec_commercial_blender');
                     const hasJuicer = ownedFurn.includes('elec_coldpress_juicer');
                     const meetsThreshold = (gameState.bankBalanceNaira || 0) >= 150000 || vendorWeeklyOrders > 0;
@@ -4969,7 +4975,12 @@ export const PhoneModal: React.FC<PhoneModalProps> = ({
                           <div className="text-[10.5px] text-purple-800">
                             Threshold: ₦150k Bank + Deep Freezer. Cook big pots, blend smoothies, press fresh juices &amp; store in freezer to sell. Baseline: <strong>≥15 random orders/week</strong> (you keep <strong>80%</strong>).
                           </div>
+                          <div className="text-[10px] text-purple-900/90 pt-0.5">
+                            Storage: <strong>Fridge 50</strong> · <strong>Freezer 100</strong> (Cooked 14d / Raw 90d) · <strong>Double-Door 200</strong> (50+150, ₦3.7M). Warm frozen meals in Microwave!
+                          </div>
                           <div className="flex flex-wrap gap-1.5 pt-1 text-[10px] font-mono">
+                            <span className="px-1.5 py-0.5 rounded bg-indigo-100 text-indigo-800">🥡 Packs: {takeawayPacks}</span>
+                            <span className="px-1.5 py-0.5 rounded bg-sky-100 text-sky-800">🍼 Bottles: {drinkBottles}</span>
                             <span className={`px-1.5 py-0.5 rounded ${hasFreezer ? 'bg-emerald-100 text-emerald-800' : 'bg-rose-100 text-rose-700'}`}>{hasFreezer ? '✅ Freezer' : '🔒 Need Freezer'}</span>
                             <span className={`px-1.5 py-0.5 rounded ${hasBlender ? 'bg-emerald-100 text-emerald-800' : 'bg-amber-100 text-amber-800'}`}>{hasBlender ? '✅ Blender' : 'Optional: Blender'}</span>
                             <span className={`px-1.5 py-0.5 rounded ${hasJuicer ? 'bg-emerald-100 text-emerald-800' : 'bg-amber-100 text-amber-800'}`}>{hasJuicer ? '✅ Juicer' : 'Optional: Juicer'}</span>
@@ -4979,6 +4990,34 @@ export const PhoneModal: React.FC<PhoneModalProps> = ({
 
                         <div className="p-3 rounded-2xl bg-white border border-slate-200 space-y-2">
                           <div className="text-xs font-black text-slate-800">Cook / Prep &amp; List Item (From Ingredients)</div>
+                          <div className="grid grid-cols-2 gap-1.5">
+                            <button
+                              type="button"
+                              onClick={() => {
+                                onWithdrawCash?.(2500);
+                                const next = takeawayPacks + 10;
+                                setTakeawayPacks(next);
+                                try { localStorage.setItem('danfo_takeaway_packs', String(next)); } catch {}
+                                setVendorFeedback('Bought 10 Takeaway Food Packs (-₦2,500).');
+                              }}
+                              className="py-1.5 px-2 rounded-lg bg-indigo-600 hover:bg-indigo-500 text-white font-bold text-[10px] cursor-pointer"
+                            >
+                              + Buy 10 Packs (₦2,500)
+                            </button>
+                            <button
+                              type="button"
+                              onClick={() => {
+                                onWithdrawCash?.(1800);
+                                const next = drinkBottles + 10;
+                                setDrinkBottles(next);
+                                try { localStorage.setItem('danfo_drink_bottles', String(next)); } catch {}
+                                setVendorFeedback('Bought 10 Empty Drink Bottles (-₦1,800).');
+                              }}
+                              className="py-1.5 px-2 rounded-lg bg-sky-600 hover:bg-sky-500 text-white font-bold text-[10px] cursor-pointer"
+                            >
+                              + Buy 10 Bottles (₦1,800)
+                            </button>
+                          </div>
                           <div className="grid grid-cols-2 gap-2">
                             <select
                               value={vendorPrepKind}
@@ -5013,6 +5052,10 @@ export const PhoneModal: React.FC<PhoneModalProps> = ({
                             onClick={() => {
                               if (vendorPrepKind === 'SMOOTHIE' && !hasBlender) { setVendorFeedback('Buy the Commercial Blender in Home Furniture to make smoothies!'); return; }
                               if (vendorPrepKind === 'JUICE' && !hasJuicer) { setVendorFeedback('Buy the Cold-Press Juicer in Home Furniture to press fresh juice!'); return; }
+                              if (vendorPrepKind === 'POT_FOOD' && takeawayPacks < 10) { setVendorFeedback('Need 10 Takeaway Packs! Tap "+ Buy 10 Packs" above.'); return; }
+                              if ((vendorPrepKind === 'SMOOTHIE' || vendorPrepKind === 'JUICE' || vendorPrepKind === 'DRINK_SNACK') && drinkBottles < 6) { setVendorFeedback('Need 6 Empty Drink Bottles! Tap "+ Buy 10 Bottles" above.'); return; }
+                              if (vendorPrepKind === 'POT_FOOD') { const nextP = takeawayPacks - 10; setTakeawayPacks(nextP); try { localStorage.setItem('danfo_takeaway_packs', String(nextP)); } catch {} }
+                              else { const nextB = drinkBottles - 6; setDrinkBottles(nextB); try { localStorage.setItem('danfo_drink_bottles', String(nextB)); } catch {} }
                               const ingCost = vendorPrepKind === 'POT_FOOD' ? 12000 : 4500;
                               onWithdrawCash?.(ingCost);
                               const next = [
