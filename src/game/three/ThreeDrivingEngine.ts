@@ -36859,8 +36859,9 @@ export class ThreeDrivingEngine {
     // 🚐 Spawned Rustic Danfo at Ikeja Departure Bay 02
     let nearbySpawnedDanfo: { dist: number } | null = null;
     if (this.spawnedRusticDanfoGroup && this.spawnedRusticDanfoGroup.visible) {
-      const dfDist = Math.hypot(p.x - (-19.5), p.z - 5.2);
-      if (dfDist < 4.5) {
+      const sp = this.spawnedRusticDanfoGroup.position;
+      const dfDist = Math.hypot(p.x - sp.x, p.z - sp.z);
+      if (dfDist < 6.0) {
         nearbySpawnedDanfo = { dist: dfDist };
       }
     }

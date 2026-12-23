@@ -5729,7 +5729,7 @@ export default function App() {
               avatar: '🚌',
               preview: '₦200k Bank Goal Hit — Rustic Danfo Deal Ready!',
               fullText:
-                `Guy, your Bank Balance just hit ₦200,000! Drop ₦${DANFO_DOWN_PAYMENT_NAIRA.toLocaleString()} down payment from your Bank Account now and finish your current Keke trip & go Home — I go park the Rustic Danfo (worth ₦${DANFO_TOTAL_PRICE_NAIRA.toLocaleString()}) straight at the Bus Stop for you! Balance is ₦${DANFO_LOAN_REMAINING_NAIRA.toLocaleString()} at ₦${DANFO_WEEKLY_INSTALLMENT_NAIRA.toLocaleString()}/week. You fit even rent out your old Keke for ₦10,000/week!`,
+                `Guy, your Bank Balance just hit ₦200,000! Drop ₦${DANFO_DOWN_PAYMENT_NAIRA.toLocaleString()} down payment from your Bank Account now and I go hand you the keys to the Rustic Danfo (worth ₦${DANFO_TOTAL_PRICE_NAIRA.toLocaleString()}) right away — ready in your Garage & parked at Ikeja Bus Stop! Balance is ₦${DANFO_LOAN_REMAINING_NAIRA.toLocaleString()} at ₦${DANFO_WEEKLY_INSTALLMENT_NAIRA.toLocaleString()}/week. You fit even rent out your old Keke for ₦10,000/week!`,
               timestamp: 'Just now',
               unread: !alreadyRead,
               isRead: alreadyRead,
@@ -5744,7 +5744,7 @@ export default function App() {
       });
       if (openModalNow) {
         soundEngine.playUpgradeChime();
-        addFeedMessage('📞 BROTHER CHINEDU: Bank balance hit ₦200k! Accept his Rustic Danfo deal — after your Keke trip & going Home, it spawns at the Bus Stop!');
+        addFeedMessage('📞 BROTHER CHINEDU: Bank balance hit ₦200k! Accept his Rustic Danfo deal — keys unlock immediately in your Garage & at Ikeja Bus Stop!');
         setShowDanfoOfferModal(true);
       }
       useDanfoStore.getState().pushTundaPost(
@@ -5819,8 +5819,95 @@ export default function App() {
     saveData.readMessageIds,
   ]);
 
+  const deliverPaidRusticDanfo = useCallback(
+    (source: 'ACCEPT' | 'RECOVERY' | 'HOME') => {
+      const nextOwned = Array.from(
+        new Set([...(saveData.ownedVehicles || ['KEKE_NAPEP']), 'RUSTIC_VAN'])
+      ) as BusModelId[];
+      const busKegGrant = appendBusKegIfBus(
+        'RUSTIC_VAN',
+        saveData.jerrycans || gameStateRef.current.jerrycans || []
+      );
+      const existingMaint = saveData.vehicleMaintenance || {};
+      const nextMaintMap = existingMaint.RUSTIC_VAN
+        ? existingMaint
+        : {
+            ...existingMaint,
+            RUSTIC_VAN: {
+              lastServicedDay: saveData.dayNumber || 1,
+              engineHealth: 100,
+              engineKnocked: false,
+              acWorking: false,
+              acCompressorHealth: 0,
+              isAccidented: false,
+              damagedParts: [],
+            },
+          };
+
+      const deliveryMsgId = 'msg-chinedu-danfo-delivered';
+      const alreadyRead = (saveData.readMessageIds || []).includes(deliveryMsgId);
+      setGameState((prev) => {
+        const exists = prev.messages?.some((m) => m.id === deliveryMsgId);
+        const withKeg = busKegGrant.addedKeg ? { jerrycans: busKegGrant.nextJerrycans } : {};
+        if (exists) return { ...prev, ...withKeg };
+        return {
+          ...prev,
+          ...withKeg,
+          messages: [
+            {
+              id: deliveryMsgId,
+              sender: 'Brother Chinedu (Park Chairman)',
+              avatar: '🚌',
+              preview: 'Rustic Danfo Delivered — Garage & Ikeja Bay 02!',
+              fullText:
+                'Your 14-seat Rustic Danfo is now in your Garage AND parked at Ikeja Departure Bay 02 (with a 25L Bus Fuel Keg in the trunk). Select it anytime in Garage / Out Drive or walk up at Ikeja Bus Stop to board it!',
+              timestamp: 'Just now',
+              unread: !alreadyRead,
+              isRead: alreadyRead,
+              createdDay: saveData.dayNumber || 1,
+              expiresDay: (saveData.dayNumber || 1) + PHONE_MESSAGE_EXPIRY_DAYS,
+            },
+            ...(prev.messages || []),
+          ],
+        };
+      });
+
+      if (source !== 'ACCEPT') {
+        updateSave({
+          ownedVehicles: nextOwned,
+          danfoPendingHomeSpawn: false,
+          danfoSpawnedAtBusStop: true,
+          ...(!existingMaint.RUSTIC_VAN ? { vehicleMaintenance: nextMaintMap } : {}),
+          ...(busKegGrant.addedKeg ? { jerrycans: busKegGrant.nextJerrycans } : {}),
+        });
+        soundEngine.playUpgradeChime();
+        addFeedMessage(
+          `🚌 RUSTIC DANFO DELIVERED! Switch to it in your Garage or walk up at Ikeja Bay 02${busKegGrant.addedKeg ? ' (+ Free 25L Bus Fuel Keg added!)' : ''}!`
+        );
+      }
+
+      return { nextOwned, busKegGrant, nextMaintMap, hasMaint: Boolean(existingMaint.RUSTIC_VAN) };
+    },
+    [
+      saveData.ownedVehicles,
+      saveData.jerrycans,
+      saveData.vehicleMaintenance,
+      saveData.dayNumber,
+      saveData.readMessageIds,
+      updateSave,
+      addFeedMessage,
+    ]
+  );
+
+  // Repair existing saves where the ₦200k Danfo deposit was already paid while delivery was still pending
+  useEffect(() => {
+    if (activeSlotId !== null && saveData.danfoDealAccepted && saveData.danfoPendingHomeSpawn) {
+      deliverPaidRusticDanfo('RECOVERY');
+    }
+  }, [activeSlotId, saveData.danfoDealAccepted, saveData.danfoPendingHomeSpawn, deliverPaidRusticDanfo]);
+
   // Accept Brother Chinedu's ₦7,000,000 (₦200k Bank down + ₦6,800,000 remaining) Rustic Danfo deal
-  // Spawns at the Bus Stop strictly AFTER player finishes their current Keke trip and goes Home!
+  // Grants ownership immediately in Garage AND spawns it ready to board at Ikeja Bay 02!
   const handleAcceptFriendDanfoOffer = useCallback((): boolean => {
     if (saveData.danfoDealAccepted) return false;
     const downPayment = DANFO_DOWN_PAYMENT_NAIRA;
@@ -5845,13 +5932,17 @@ export default function App() {
       dayNumber: saveData.dayNumber || 1,
     };
     const nextLogs = [downLog, ...(saveData.financeLogs || gameStateRef.current.financeLogs || [])].slice(0, 40);
+    const delivery = deliverPaidRusticDanfo('ACCEPT');
 
     updateSave({
       bankBalanceNaira: nextBank,
+      ownedVehicles: delivery.nextOwned,
+      ...(!delivery.hasMaint ? { vehicleMaintenance: delivery.nextMaintMap } : {}),
+      ...(delivery.busKegGrant.addedKeg ? { jerrycans: delivery.busKegGrant.nextJerrycans } : {}),
       danfoOfferUnlocked: true,
       danfoDealAccepted: true,
-      danfoPendingHomeSpawn: true,
-      danfoSpawnedAtBusStop: false,
+      danfoPendingHomeSpawn: false,
+      danfoSpawnedAtBusStop: true,
       danfoLoanBalanceNaira: DANFO_LOAN_REMAINING_NAIRA,
       danfoWeeklyInstallmentNaira: DANFO_WEEKLY_INSTALLMENT_NAIRA,
       danfoNextPaymentDay: nextPayDay,
@@ -5875,7 +5966,7 @@ export default function App() {
     soundEngine.playUpgradeChime();
     setShowDanfoOfferModal(false);
     addFeedMessage(
-      `✅ DANFO DEAL LOCKED (₦${downPayment.toLocaleString()} paid from Bank)! Finish your Keke trip and head Home — Brother Chinedu will park your Rustic Danfo at the Bus Stop!`
+      `✅ RUSTIC DANFO UNLOCKED (₦${downPayment.toLocaleString()} paid from Bank)! Ready now in your Garage & parked at Ikeja Bay 02${delivery.busKegGrant.addedKeg ? ' (+ Free 25L Bus Fuel Keg!)' : ''}!`
     );
     return true;
   }, [
@@ -5884,6 +5975,7 @@ export default function App() {
     saveData.readMessageIds,
     saveData.financeLogs,
     bankBalanceNaira,
+    deliverPaidRusticDanfo,
     updateSave,
     addFeedMessage,
   ]);
@@ -22027,7 +22119,7 @@ export default function App() {
                     {bankBalanceNaira >= 200000 ? (
                       <div className="flex flex-col sm:flex-row items-start sm:items-center justify-between gap-3 pt-1">
                         <p className="text-xs text-emerald-300 font-mono">
-                          Brother Chinedu&apos;s 14-seat Rustic Danfo (₦7,000,000 total) is ready! Drop ₦200,000 from Bank, finish your Keke trip &amp; go Home to spawn it at the Bus Stop!
+                          Brother Chinedu&apos;s 14-seat Rustic Danfo (₦7,000,000 total) is ready! Drop ₦200,000 from Bank to unlock it immediately in your Garage &amp; at Ikeja Bus Stop!
                         </p>
                         <button
                           onClick={handleAcceptFriendDanfoOffer}
@@ -24525,7 +24617,7 @@ export default function App() {
             <p className="text-sm text-stone-200 leading-relaxed">
               &ldquo;Welcome back to Lagos streets! Since your Bank Account just hit{' '}
               <strong className="text-emerald-400">₦{bankBalanceNaira.toLocaleString()}</strong>, I saved a 14-seat{' '}
-              <strong className="text-amber-300">Rustic Danfo</strong> for you. Finish your Keke trip and go Home to spawn it at the Bus Stop!&rdquo;
+              <strong className="text-amber-300">Rustic Danfo</strong> for you. Pay the deposit now and it unlocks immediately in your Garage &amp; parked at Ikeja Bus Stop!&rdquo;
             </p>
 
             <div className="bg-stone-950 border border-stone-800 rounded-2xl p-3.5 space-y-1.5 font-mono text-xs">
