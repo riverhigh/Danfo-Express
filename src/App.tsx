@@ -6171,6 +6171,14 @@ export default function App() {
   // Switch between owned vehicles in Garage
   const hiredContracts: HiredBusContract[] =
     saveData.hiredVehicles || (saveData.hiredOutBus ? [saveData.hiredOutBus] : []);
+  const isDanfoReadyAtBusStop = Boolean(
+    saveData.danfoSpawnedAtBusStop ||
+      (saveData.danfoDealAccepted &&
+        (saveData.ownedVehicles || []).includes('RUSTIC_VAN') &&
+        activeSelectedVehicleId === 'KEKE_NAPEP' &&
+        !isDanfoOverdue &&
+        !hiredContracts.some((c) => c.vehicleId === 'RUSTIC_VAN'))
+  );
 
   const handleSelectVehicle = useCallback(
     (vId: BusModelId) => {
@@ -7157,6 +7165,36 @@ export default function App() {
     );
   }, [saveData.ownedVehicles, saveData.busUpgrades, saveData.busDurability, updateSave, addFeedMessage]);
 
+  const handleBoardDanfoFromHome = useCallback(() => {
+    if (isDanfoOverdue) {
+      const msg =
+        '🔒 WEEKLY PAYMENT OVERDUE: Pay ₦50,000 for your Rustic Danfo first, or drive your free Keke Maruwa!';
+      addFeedMessage(msg);
+      setHomeActionAlert({ id: Date.now(), msg, kind: 'WARN' });
+      return;
+    }
+    const activeRental = hiredContracts.find((c) => c.vehicleId === 'RUSTIC_VAN');
+    if (activeRental) {
+      const msg = `🔒 ${activeRental.vehicleName} is currently rented out for ₦${activeRental.weeklyRateNaira.toLocaleString()}/wk! Recall it in Out Drive app first.`;
+      addFeedMessage(msg);
+      setHomeActionAlert({ id: Date.now(), msg, kind: 'WARN' });
+      return;
+    }
+    handleBoardSpawnedDanfo();
+    setSelectedSpawnStopUid(WORK_SPAWN_BUS_STOPS[0].uid);
+    const launched = handleStartShiftRef.current(
+      false,
+      undefined,
+      undefined,
+      WORK_SPAWN_BUS_STOPS[0].uid,
+      false,
+      'RUSTIC_VAN'
+    );
+    if (launched) {
+      setIsHome2DOpen(false);
+    }
+  }, [isDanfoOverdue, hiredContracts, handleBoardSpawnedDanfo, addFeedMessage]);
+
   // Start 3D Mission (Locked until Story Mode completes)
   const handleStartMission = (mission: MissionGoal) => {
     if (!saveData.tutorialDriveCompleted) {
@@ -7881,72 +7919,10 @@ export default function App() {
       setIsHome2DOpen(true);
 
       if (saveData.danfoPendingHomeSpawn) {
-        const nextOwned = Array.from(
-          new Set([...(saveData.ownedVehicles || ['KEKE_NAPEP']), 'RUSTIC_VAN'])
-        ) as BusModelId[];
-        const busKegGrant = appendBusKegIfBus(
-          'RUSTIC_VAN',
-          saveData.jerrycans || gameStateRef.current.jerrycans || []
-        );
-        updateSave({
-          ownedVehicles: nextOwned,
-          danfoPendingHomeSpawn: false,
-          danfoSpawnedAtBusStop: true,
-          ...(busKegGrant.addedKeg ? { jerrycans: busKegGrant.nextJerrycans } : {}),
-        });
-
-        const deliveryMsgId = 'msg-chinedu-danfo-delivered';
-        const alreadyRead = (saveData.readMessageIds || []).includes(deliveryMsgId);
-        setGameState((prev) => {
-          const exists = prev.messages?.some((m) => m.id === deliveryMsgId);
-          const withKeg = busKegGrant.addedKeg ? { jerrycans: busKegGrant.nextJerrycans } : {};
-          if (exists) return { ...prev, ...withKeg };
-          return {
-            ...prev,
-            ...withKeg,
-            messages: [
-              {
-                id: deliveryMsgId,
-                sender: 'Brother Chinedu (Park Chairman)',
-                avatar: '🚌',
-                preview: 'Rustic Danfo Delivered at Ikeja Bus Stop!',
-                fullText:
-                  'Your Keke trip is done and you made it Home! Check Ikeja Departure Bay / Motor Park Bus Stop — your 14-seat Rustic Danfo is parked and waiting (with a 25L Bus Fuel Keg in the trunk). Walk up to board it anytime, and rent your old Keke out for ₦10,000/week in Out Drive!',
-                timestamp: 'Just now',
-                unread: !alreadyRead,
-                isRead: alreadyRead,
-                createdDay: saveData.dayNumber || 1,
-                expiresDay: (saveData.dayNumber || 1) + PHONE_MESSAGE_EXPIRY_DAYS,
-              },
-              ...(prev.messages || []),
-            ],
-          };
-        });
-
-        soundEngine.playUpgradeChime();
-        addFeedMessage(
-          `🚌 RUSTIC DANFO DELIVERED AT BUS STOP! Your Keke trip is over & you reached Home — head to the Bus Stop to board your Danfo${busKegGrant.addedKeg ? ' (+ Free 25L Bus Fuel Keg added!)' : ''} or rent out your old Keke for ₦10k/week!`
-        );
-        useDanfoStore.getState().pushTundaPost(
-          {
-            eventKey: 'upgrade-rustic-danfo',
-            category: 'PLAYER SPOTLIGHT',
-            statusBadge: 'BREAKING • LIVE',
-            location: 'Ikeja Central Motor Park',
-            title: 'Keke-to-Danfo upgrade! Brother Chinedu parks yellow Rustic Danfo at the Bus Stop!',
-            content:
-              'Fresh off finishing a Keke trip and resting at home, a rising street hustler now has a 14-seater Rustic Danfo parked at the Bus Stop — while renting the old Keke for ₦10,000/week.',
-            comments: [
-              { user: '@park_chairman', text: 'Na big boy league now! Watch out for Zone 2 LASTWA on express!' },
-              { user: '@danfo_pilot_01', text: '14-seater capacity go print Naira every trip!' },
-            ],
-            baseLikes: 5180,
-          },
-          300000
-        );
+        deliverPaidRusticDanfo('HOME');
       }
     },
-    [handleFinishShift, saveData.danfoPendingHomeSpawn, saveData.ownedVehicles, saveData.jerrycans, saveData.readMessageIds, updateSave, addFeedMessage]
+    [handleFinishShift, saveData.danfoPendingHomeSpawn, deliverPaidRusticDanfo, updateSave, addFeedMessage]
   );
 
   const unreadCount =
@@ -21037,7 +21013,8 @@ export default function App() {
           onSprayCash={handleSprayCash}
           onHostHousePartyBroadcast={handleHostHousePartyBroadcast}
           ctaLabel="🚌 Go To Work"
-          danfoSpawnedAtBusStop={Boolean(saveData.danfoSpawnedAtBusStop)}
+          danfoSpawnedAtBusStop={isDanfoReadyAtBusStop}
+          onBoardDanfo={handleBoardDanfoFromHome}
           powerBand={saveData.powerBand ?? 'C'}
           solarPackageId={saveData.solarPackageId ?? null}
           solarBatteryType={saveData.solarBatteryType ?? 'CHEAP_LEAD_ACID'}
@@ -23246,7 +23223,7 @@ export default function App() {
             }}
             pendingOutDriveStop={pendingOutDriveStop}
             onConsumeOutDriveStop={() => setPendingOutDriveStop(null)}
-            danfoSpawnedAtBusStop={Boolean(saveData.danfoSpawnedAtBusStop)}
+            danfoSpawnedAtBusStop={isDanfoReadyAtBusStop}
             onBoardSpawnedDanfo={handleBoardSpawnedDanfo}
             onOpenDealership={(dealerId) => {
               setDealershipModalId((dealerId as DealershipId) || 'LADIPO');
@@ -23881,7 +23858,8 @@ export default function App() {
             onSprayCash={handleSprayCash}
             onHostHousePartyBroadcast={handleHostHousePartyBroadcast}
             ctaLabel="🚌 Back to Bus"
-            danfoSpawnedAtBusStop={Boolean(saveData.danfoSpawnedAtBusStop)}
+            danfoSpawnedAtBusStop={isDanfoReadyAtBusStop}
+            onBoardDanfo={handleBoardDanfoFromHome}
             powerBand={saveData.powerBand ?? 'C'}
             solarPackageId={saveData.solarPackageId ?? null}
             solarBatteryType={saveData.solarBatteryType ?? 'CHEAP_LEAD_ACID'}

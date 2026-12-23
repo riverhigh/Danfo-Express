@@ -1423,6 +1423,7 @@ export const ThreeDrivingSimulator: React.FC<ThreeDrivingSimulatorProps> = ({
   const pendingGarageSpawnRef = useRef<{ x: number; z: number; yaw: number } | null>(null);
   const ownedGarageIdsRef = useRef<string[]>(ownedGarageIds);
   const garageStoredVehiclesRef = useRef<Record<string, BusModelId | null>>(garageStoredVehicles);
+  const danfoSpawnedAtBusStopRef = useRef<boolean>(Boolean(danfoSpawnedAtBusStop));
   useEffect(() => {
     ownedGarageIdsRef.current = ownedGarageIds;
     garageStoredVehiclesRef.current = garageStoredVehicles;
@@ -3701,6 +3702,7 @@ export const ThreeDrivingSimulator: React.FC<ThreeDrivingSimulatorProps> = ({
           apartmentUnitType,
         });
         engine.setActiveCrimeDropBeacon(activeCrimeTargetRef.current);
+        engine.setDanfoSpawnedAtBusStop(Boolean(danfoSpawnedAtBusStopRef.current));
         const storyActiveMount = Boolean(gameStateRef.current.tutorialSafehouse?.active);
         const mountStop = !storyActiveMount && gameStateRef.current.selectedSpawnStopUid
           ? getBusStopByUid(gameStateRef.current.selectedSpawnStopUid)
@@ -3956,8 +3958,9 @@ export const ThreeDrivingSimulator: React.FC<ThreeDrivingSimulatorProps> = ({
   }, [previewOutfitId, equippedOutfitId]);
 
   useEffect(() => {
+    danfoSpawnedAtBusStopRef.current = Boolean(danfoSpawnedAtBusStop);
     engineRef.current?.setDanfoSpawnedAtBusStop(Boolean(danfoSpawnedAtBusStop));
-  }, [danfoSpawnedAtBusStop, gameState.bus.id]);
+  }, [danfoSpawnedAtBusStop, gameState.bus.id, isEngineReady]);
 
   // Keep mini-map & rear-view mirror canvases synced if camera mode, step-down, or HUD overlay state changes
   useEffect(() => {

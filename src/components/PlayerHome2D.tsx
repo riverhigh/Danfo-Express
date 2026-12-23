@@ -166,6 +166,7 @@ interface PlayerHome2DProps {
   onHostHousePartyBroadcast?: (houseTitle: string) => void;
   ctaLabel?: string;
   danfoSpawnedAtBusStop?: boolean;
+  onBoardDanfo?: () => void;
   powerBand?: PowerBandId;
   solarPackageId?: string | null;
   solarBatteryType?: SolarBatteryChemistry;
@@ -702,6 +703,7 @@ export const PlayerHome2D: React.FC<PlayerHome2DProps> = ({
   onHostHousePartyBroadcast,
   ctaLabel,
   danfoSpawnedAtBusStop = false,
+  onBoardDanfo,
   powerBand,
   solarPackageId,
   solarBatteryType,
@@ -6271,11 +6273,15 @@ export const PlayerHome2D: React.FC<PlayerHome2DProps> = ({
                   onClick={() => {
                     setDrawerTab('NONE');
                     setShowActionsDrawer(false);
-                    onGoToDrive();
+                    if (onBoardDanfo) {
+                      onBoardDanfo();
+                    } else {
+                      onGoToDrive();
+                    }
                   }}
                   className="px-2.5 py-1 rounded-xl bg-amber-400 hover:bg-amber-300 text-stone-950 font-black text-[11px] cursor-pointer whitespace-nowrap"
                 >
-                  Go Board ➔
+                  {onBoardDanfo ? 'Drive Danfo ➔' : 'Go Board ➔'}
                 </button>
                 <button
                   type="button"
