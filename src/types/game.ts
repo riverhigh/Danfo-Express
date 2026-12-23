@@ -417,6 +417,9 @@ export interface HomePowerSummary {
   batteryRuntimeHours?: number;
   solarGenerationKw?: number;
   solarBatteryPercent?: number;
+  nepaDisconnected?: boolean;
+  nepaUnpaidMonths?: number;
+  nepaReconnectFeeDue?: number;
 }
 
 export interface DeliveryJob {
@@ -1255,6 +1258,9 @@ export interface GameState {
   selectedJerrycanId?: string | null;
   messages: PhoneMessage[];
   nepaBillDue: number;
+  nepaUnpaidMonths?: number;
+  nepaDisconnected?: boolean;
+  nepaReconnectFeeDue?: number;
   powerBand?: PowerBandId;
   solarPackageId?: string | null;
   solarBatteryType?: SolarBatteryChemistry;

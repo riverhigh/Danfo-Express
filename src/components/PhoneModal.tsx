@@ -1365,6 +1365,9 @@ export const PhoneModal: React.FC<PhoneModalProps> = ({
         dayNumber: gameState.dayNumber || 1,
         worldMinutes: gameState.worldMinutes ?? 480,
         nepaBillDue: gameState.nepaBillDue ?? 0,
+        nepaUnpaidMonths: gameState.nepaUnpaidMonths,
+        nepaDisconnected: gameState.nepaDisconnected,
+        nepaReconnectFeeDue: gameState.nepaReconnectFeeDue,
       }),
     [
       homePowerSummary,
@@ -1386,6 +1389,9 @@ export const PhoneModal: React.FC<PhoneModalProps> = ({
       gameState.dayNumber,
       gameState.worldMinutes,
       gameState.nepaBillDue,
+      gameState.nepaUnpaidMonths,
+      gameState.nepaDisconnected,
+      gameState.nepaReconnectFeeDue,
     ]
   );
   const [agsTab, setAgsTab] = useState<'OVERVIEW' | 'PORTAL' | 'FEES'>('OVERVIEW');
@@ -1639,6 +1645,7 @@ export const PhoneModal: React.FC<PhoneModalProps> = ({
         house: updatedHouse,
         rentDue: updatedRent,
         nepaBillDue: updatedNepa,
+        ...(type === 'NEPA' ? { nepaUnpaidMonths: 0, nepaDisconnected: false, nepaReconnectFeeDue: 0 } : {}),
         messages: updatedMsgs,
       };
     });
@@ -4797,33 +4804,43 @@ export const PhoneModal: React.FC<PhoneModalProps> = ({
 
                     {(() => {
                       const nepaDue = Math.max(0, gameState.nepaBillDue ?? 0);
+                      const nepaCut = Boolean(gameState.nepaDisconnected);
+                      const nepaMonths = Math.max(0, gameState.nepaUnpaidMonths ?? (nepaDue > 0 ? 1 : 0));
+                      const reconnectFee = nepaCut ? Math.max(5000, gameState.nepaReconnectFeeDue ?? 5000) : 0;
+                      const nepaTotal = nepaDue + reconnectFee;
                       const nextNepaDay = gameState.nextNepaDueDay || ((gameState.dayNumber || 1) + 30);
-                      const canPayNepa = nepaDue > 0 && (gameState.bankBalanceNaira || 0) >= nepaDue;
+                      const canPayNepa = nepaTotal > 0 && (gameState.bankBalanceNaira || 0) >= nepaTotal;
                       return (
-                        <div className="p-3 bg-white border border-slate-200 rounded-2xl flex items-center justify-between gap-2 shadow-xs">
+                        <div className={`p-3 bg-white border rounded-2xl flex items-center justify-between gap-2 shadow-xs ${nepaCut ? 'border-rose-300 bg-rose-50/40' : 'border-slate-200'}`}>
                           <div className="min-w-0">
                             <div className="font-bold text-xs text-slate-900 flex items-center gap-1.5">
-                              <Zap className="w-3.5 h-3.5 text-orange-500 shrink-0" />
-                              <span className="truncate">EKEDC / NEPA (Band {activePowerBand})</span>
+                              <Zap className={`w-3.5 h-3.5 shrink-0 ${nepaCut ? 'text-rose-500' : 'text-orange-500'}`} />
+                              <span className="truncate">
+                                {nepaCut ? 'EKEDC / NEPA (Light Cut!)' : `EKEDC / NEPA (Band ${activePowerBand})`}
+                              </span>
                             </div>
-                            <div className="text-[11px] text-slate-500 truncate">
-                              {nepaDue > 0
-                                ? `Due ${formatGameDate(nextNepaDay, 'short')}`
-                                : `Paid · Next ${formatGameDate(nextNepaDay, 'short')}`}
+                            <div className={`text-[11px] truncate ${nepaCut ? 'text-rose-600 font-semibold' : 'text-slate-500'}`}>
+                              {nepaCut
+                                ? `${nepaMonths} mos owed (₦${nepaDue.toLocaleString()}) + ₦${reconnectFee.toLocaleString()} reconnect`
+                                : nepaDue > 0
+                                  ? `Due ${formatGameDate(nextNepaDay, 'short')}`
+                                  : `Paid · Next ${formatGameDate(nextNepaDay, 'short')}`}
                             </div>
                           </div>
                           <button
-                            disabled={nepaDue <= 0 || !canPayNepa}
-                            onClick={() => handlePayBill('NEPA', nepaDue)}
+                            disabled={nepaTotal <= 0 || !canPayNepa}
+                            onClick={() => handlePayBill('NEPA', nepaTotal)}
                             className={`px-3 py-1.5 font-bold text-xs rounded-xl shrink-0 tabular-nums cursor-pointer ${
-                              nepaDue <= 0
+                              nepaTotal <= 0
                                 ? 'bg-emerald-50 border border-emerald-200 text-emerald-700 cursor-default'
                                 : canPayNepa
-                                ? 'bg-orange-500 hover:bg-orange-600 text-white'
+                                ? nepaCut
+                                  ? 'bg-rose-600 hover:bg-rose-700 text-white'
+                                  : 'bg-orange-500 hover:bg-orange-600 text-white'
                                 : 'bg-slate-200 text-slate-400 cursor-not-allowed'
                             }`}
                           >
-                            {nepaDue <= 0 ? 'Paid ✓' : `Pay ₦${nepaDue.toLocaleString()}`}
+                            {nepaTotal <= 0 ? 'Paid ✓' : `${nepaCut ? 'Reconnect' : 'Pay'} ₦${nepaTotal.toLocaleString()}`}
                           </button>
                         </div>
                       );
@@ -5838,9 +5855,11 @@ export const PhoneModal: React.FC<PhoneModalProps> = ({
                     </div>
                   )}
                   <div className="flex items-center justify-between text-xs py-1">
-                    <span className="text-slate-500">NEPA / EKEDC Bill</span>
-                    <span className={`tabular-nums font-bold ${gameState.nepaBillDue > 0 ? 'text-orange-600' : 'text-emerald-600'}`}>
-                      ₦{gameState.nepaBillDue.toLocaleString()}
+                    <span className={gameState.nepaDisconnected ? 'text-rose-600 font-semibold' : 'text-slate-500'}>
+                      {gameState.nepaDisconnected ? 'NEPA Cut (+₦5k Reconnect)' : 'NEPA / EKEDC Bill'}
+                    </span>
+                    <span className={`tabular-nums font-bold ${gameState.nepaDisconnected ? 'text-rose-600' : gameState.nepaBillDue > 0 ? 'text-orange-600' : 'text-emerald-600'}`}>
+                      ₦{(gameState.nepaBillDue + (gameState.nepaDisconnected ? (gameState.nepaReconnectFeeDue ?? 5000) : 0)).toLocaleString()}
                     </span>
                   </div>
                   <p className="text-[11px] text-slate-500 leading-relaxed pt-1">

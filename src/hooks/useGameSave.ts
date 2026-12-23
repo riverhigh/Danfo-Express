@@ -180,6 +180,9 @@ export interface SaveData {
   ownedOutfitIds?: string[];
   equippedOutfitId?: string;
   nepaBillDue?: number;
+  nepaUnpaidMonths?: number;
+  nepaDisconnected?: boolean;
+  nepaReconnectFeeDue?: number;
   rentDue?: number;
   nextNepaDueDay?: number;
   nextRentDueDay?: number;
@@ -592,6 +595,9 @@ export const DEFAULT_SAVE: SaveData = {
   ownedOutfitIds: ['lagos_hustler'],
   equippedOutfitId: 'lagos_hustler',
   nepaBillDue: 4500,
+  nepaUnpaidMonths: 1,
+  nepaDisconnected: false,
+  nepaReconnectFeeDue: 0,
   powerBand: 'C',
   solarPackageId: null,
   solarBatteryType: 'CHEAP_LEAD_ACID',
@@ -1122,6 +1128,19 @@ function normalizeSave(raw: any): SaveData {
       typeof parsed.nepaBillDue === 'number' && Number.isFinite(parsed.nepaBillDue)
         ? Math.max(0, Math.round(parsed.nepaBillDue))
         : DEFAULT_SAVE.nepaBillDue,
+    nepaUnpaidMonths:
+      typeof parsed.nepaUnpaidMonths === 'number' && Number.isFinite(parsed.nepaUnpaidMonths)
+        ? Math.max(0, Math.round(parsed.nepaUnpaidMonths))
+        : (typeof parsed.nepaBillDue === 'number' ? parsed.nepaBillDue : DEFAULT_SAVE.nepaBillDue) > 0
+          ? 1
+          : 0,
+    nepaDisconnected: Boolean(parsed.nepaDisconnected),
+    nepaReconnectFeeDue:
+      typeof parsed.nepaReconnectFeeDue === 'number' && Number.isFinite(parsed.nepaReconnectFeeDue)
+        ? Math.max(0, Math.round(parsed.nepaReconnectFeeDue))
+        : parsed.nepaDisconnected
+          ? 5000
+          : 0,
     powerBand:
       parsed.powerBand === 'A' || parsed.powerBand === 'B' || parsed.powerBand === 'C' || parsed.powerBand === 'D'
         ? parsed.powerBand
@@ -2706,6 +2725,9 @@ export function useGameSave() {
         ownedOutfitIds: ['lagos_hustler'],
         equippedOutfitId: 'lagos_hustler',
         nepaBillDue: 4500,
+        nepaUnpaidMonths: 1,
+        nepaDisconnected: false,
+        nepaReconnectFeeDue: 0,
         rentDue: 10000,
         nextNepaDueDay: 1,
         nextRentDueDay: 1,

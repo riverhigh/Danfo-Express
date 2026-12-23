@@ -6676,6 +6676,9 @@ export function computeHomePowerSummary(params: {
   dayNumber?: number;
   worldMinutes?: number;
   nepaBillDue?: number;
+  nepaUnpaidMonths?: number;
+  nepaDisconnected?: boolean;
+  nepaReconnectFeeDue?: number;
   hasGenerator?: boolean;
   generatorModel?: HomeGeneratorModelId | null;
   generatorFuelLiters?: number;
@@ -6784,7 +6787,21 @@ export function computeHomePowerSummary(params: {
   const solarInverterOn = Boolean(solarPkg) && params.solarInverterOn !== false;
   const hasSolarChargeOrSun = batteryStoredKwh > 0.02 || solarGenerationKw >= activeLoadKw;
   const solarPoweredNow = Boolean(solarPkg) && solarInverterOn && hasSolarChargeOrSun;
-  const nepaDisconnected = !solarPoweredNow && (params.nepaBillDue || 0) >= 25000;
+  const nepaUnpaidMonths = Math.max(
+    0,
+    Math.round(
+      typeof params.nepaUnpaidMonths === 'number' && Number.isFinite(params.nepaUnpaidMonths)
+        ? params.nepaUnpaidMonths
+        : (params.nepaBillDue || 0) > 0
+          ? 1
+          : 0
+    )
+  );
+  const nepaLineCut = Boolean(params.nepaDisconnected) || nepaUnpaidMonths >= NEPA_DISCONNECT_MONTHS;
+  const nepaReconnectFeeDue = nepaLineCut
+    ? Math.max(NEPA_RECONNECT_FEE_NGN, Math.round(params.nepaReconnectFeeDue || NEPA_RECONNECT_FEE_NGN))
+    : 0;
+  const nepaDisconnected = !solarPoweredNow && nepaLineCut;
 
   const hasGenerator = Boolean(params.hasGenerator);
   const resolvedGenModel: HomeGeneratorModelId =
@@ -6823,7 +6840,7 @@ export function computeHomePowerSummary(params: {
         ? `🛢️ Rikano 250kVA (${generatorFuelLiters.toFixed(0)}/${generatorFuelCapacityLiters}L · ${generatorHealth}%${rikanoServiceInfo.isDue ? ' · SVC DUE' : ''})`
         : `🔌 Gen ON (${generatorFuelLiters.toFixed(1)}L · ${generatorHealth}%)`
       : nepaDisconnected
-        ? `🔌 Disconnected (Pay NEPA Bill)`
+        ? `🔌 NEPA Cut (Pay Bill + ₦${nepaReconnectFeeDue.toLocaleString()} Reconnect)`
         : gridOnlineNow
           ? `⚡ Band ${band} Grid ON`
           : solarBatteryDepleted
@@ -6877,6 +6894,108 @@ export function computeHomePowerSummary(params: {
     batteryRuntimeHours,
     solarGenerationKw,
     solarBatteryPercent,
+    nepaDisconnected: nepaLineCut,
+    nepaUnpaidMonths,
+    nepaReconnectFeeDue,
+  };
+}
+
+export const NEPA_DISCONNECT_MONTHS = 2;
+export const NEPA_RECONNECT_FEE_NGN = 5000;
+const NEPA_CYCLE_DAYS = 30;
+
+/**
+ * Evaluates monthly NEPA billing cycles:
+ * - While paid (nepaBillDue === 0), issues a new month's bill once dayNumber >= nextNepaDueDay.
+ * - While unpaid (nepaBillDue > 0), stacks another month's bill every 30 days after nextNepaDueDay.
+ * - Once unpaid months reach NEPA_DISCONNECT_MONTHS (2), cuts grid power and applies the ₦5,000 reconnect fee.
+ */
+export function evaluateNepaBillingCycle(params: {
+  nepaBillDue: number;
+  nextNepaDueDay: number;
+  nepaUnpaidMonths?: number;
+  nepaDisconnected?: boolean;
+  nepaReconnectFeeDue?: number;
+  monthlyBillNaira: number;
+  dayNumber: number;
+}): {
+  nepaBillDue: number;
+  nextNepaDueDay: number;
+  nepaUnpaidMonths: number;
+  nepaDisconnected: boolean;
+  nepaReconnectFeeDue: number;
+  monthsAdded: number;
+  justDisconnected: boolean;
+} {
+  const safeMonthly = Math.max(0, Math.round(params.monthlyBillNaira || 0));
+  const safeDay = Math.max(1, Math.floor(params.dayNumber || 1));
+  let nepaBillDue = Math.max(0, Math.round(params.nepaBillDue || 0));
+  let nextNepaDueDay = Math.max(1, Math.floor(params.nextNepaDueDay || 1));
+  let nepaUnpaidMonths = Math.max(
+    0,
+    Math.round(
+      typeof params.nepaUnpaidMonths === 'number' && Number.isFinite(params.nepaUnpaidMonths)
+        ? params.nepaUnpaidMonths
+        : nepaBillDue > 0
+          ? 1
+          : 0
+    )
+  );
+  const wasDisconnected = Boolean(params.nepaDisconnected);
+  let nepaDisconnected = wasDisconnected;
+  let nepaReconnectFeeDue = wasDisconnected
+    ? Math.max(NEPA_RECONNECT_FEE_NGN, Math.round(params.nepaReconnectFeeDue || NEPA_RECONNECT_FEE_NGN))
+    : 0;
+
+  let monthsAdded = 0;
+
+  // Guard against zero-bill solar homes accruing unpaid disconnect months
+  if (safeMonthly <= 0 && nepaBillDue <= 0) {
+    return {
+      nepaBillDue: 0,
+      nextNepaDueDay,
+      nepaUnpaidMonths: 0,
+      nepaDisconnected,
+      nepaReconnectFeeDue,
+      monthsAdded: 0,
+      justDisconnected: false,
+    };
+  }
+
+  let guard = 0;
+  if (nepaBillDue <= 0) {
+    if (safeDay >= nextNepaDueDay && safeMonthly > 0) {
+      nepaBillDue = safeMonthly;
+      nepaUnpaidMonths = 1;
+      monthsAdded = 1;
+      // Anchor nextNepaDueDay to the day Month 1 was issued so Month 2 hits 30 days later
+      nextNepaDueDay = Math.min(safeDay, nextNepaDueDay);
+    }
+  }
+
+  while (nepaBillDue > 0 && safeDay >= nextNepaDueDay + NEPA_CYCLE_DAYS && guard < 24) {
+    nextNepaDueDay += NEPA_CYCLE_DAYS;
+    if (safeMonthly > 0) {
+      nepaBillDue += safeMonthly;
+    }
+    nepaUnpaidMonths += 1;
+    monthsAdded += 1;
+    guard += 1;
+  }
+
+  if (nepaUnpaidMonths >= NEPA_DISCONNECT_MONTHS && nepaBillDue > 0) {
+    nepaDisconnected = true;
+    nepaReconnectFeeDue = NEPA_RECONNECT_FEE_NGN;
+  }
+
+  return {
+    nepaBillDue,
+    nextNepaDueDay,
+    nepaUnpaidMonths,
+    nepaDisconnected,
+    nepaReconnectFeeDue,
+    monthsAdded,
+    justDisconnected: !wasDisconnected && nepaDisconnected,
   };
 }
 
@@ -6895,6 +7014,9 @@ export function simulateSolarBatteryStep(params: {
   solarInverterOn?: boolean;
   homeAppliances?: { fansOn?: boolean; tvOn?: boolean; acOn?: boolean; lightsOn?: boolean; electronicsOn?: boolean } | null;
   nepaBillDue?: number;
+  nepaUnpaidMonths?: number;
+  nepaDisconnected?: boolean;
+  nepaReconnectFeeDue?: number;
   hasHackedPcRig?: boolean;
 }): { nextSolarBatteryPercent: number; ranOutDuringStep: boolean } {
   const pkg = SOLAR_PACKAGE_SPECS.find((p) => p.id === params.solarPackageId) || null;
@@ -6917,10 +7039,12 @@ export function simulateSolarBatteryStep(params: {
   let curMin = params.startWorldMinutes;
   let curDay = Math.max(1, params.dayNumber || 1);
 
+  const gridLineCut = Boolean(params.nepaDisconnected) || (params.nepaUnpaidMonths ?? 0) >= NEPA_DISCONNECT_MONTHS;
+
   while (remaining > 0) {
     const stepMin = Math.min(30, remaining);
     const dtHours = stepMin / 60;
-    const gridOn = isNepaGridOnlineAtTime(curDay, curMin, band) && (params.nepaBillDue || 0) < 25000;
+    const gridOn = isNepaGridOnlineAtTime(curDay, curMin, band) && !gridLineCut;
     const solarGenKw = getSolarGenerationKwAtTime(pkg.id, curMin);
 
     if (gridOn) {

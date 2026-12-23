@@ -244,6 +244,8 @@ import {
   HOME_GENERATOR_MODELS,
   HomeGeneratorModelId,
   computeHomePowerSummary,
+  evaluateNepaBillingCycle,
+  NEPA_RECONNECT_FEE_NGN,
   simulateSolarBatteryStep,
   computeDistrictBusinessUptime,
   getSolarTierFromPackageId,
@@ -643,13 +645,27 @@ function reconcileBillMessages(
   opts: {
     rentDue: number;
     nepaBillDue: number;
+    nepaUnpaidMonths?: number;
+    nepaDisconnected?: boolean;
+    nepaReconnectFeeDue?: number;
     nextRentDueDay: number;
     nextNepaDueDay: number;
     danfoDealAccepted?: boolean;
     readMessageIds?: string[];
   }
 ): PhoneMessage[] {
-  const { rentDue, nepaBillDue, nextRentDueDay, nextNepaDueDay, danfoDealAccepted, readMessageIds = [] } = opts;
+  const {
+    rentDue,
+    nepaBillDue,
+    nepaUnpaidMonths = nepaBillDue > 0 ? 1 : 0,
+    nepaDisconnected = false,
+    nepaReconnectFeeDue = nepaDisconnected ? NEPA_RECONNECT_FEE_NGN : 0,
+    nextRentDueDay,
+    nextNepaDueDay,
+    danfoDealAccepted,
+    readMessageIds = [],
+  } = opts;
+  const totalNepaPayable = nepaBillDue + (nepaDisconnected ? nepaReconnectFeeDue : 0);
   return (messages || []).map((m) => {
     let nextMsg = m;
     if (m.actionRequired === 'PAY_RENT' || m.id === 'msg-landlord' || m.id.startsWith('msg-landlord-interest-')) {
@@ -668,8 +684,8 @@ function reconcileBillMessages(
           costNaira: rentDue,
         };
       }
-    } else if (m.actionRequired === 'PAY_NEPA' || m.id === 'msg-nepa') {
-      if (nepaBillDue <= 0) {
+    } else if (m.actionRequired === 'PAY_NEPA' || m.id === 'msg-nepa' || m.id.startsWith('msg-nepa-disconnect-')) {
+      if (nepaBillDue <= 0 && !nepaDisconnected) {
         nextMsg = {
           ...m,
           unread: false,
@@ -677,6 +693,13 @@ function reconcileBillMessages(
           actionRequired: undefined,
           preview: `NEPA Power Paid ✓ · Next bill: ${formatGameDate(nextNepaDueDay, 'short')}`,
           fullText: `Your monthly EKEDC / NEPA power bill is settled. Next bill due: ${formatGameDate(nextNepaDueDay, 'full')}.`,
+        };
+      } else if (nepaDisconnected) {
+        nextMsg = {
+          ...m,
+          costNaira: totalNepaPayable,
+          preview: `LIGHT CUT (${nepaUnpaidMonths} mos owed) · Pay ₦${totalNepaPayable.toLocaleString()}`,
+          fullText: `EKEDC disconnected your compound power after ${nepaUnpaidMonths} unpaid months. Pay ₦${nepaBillDue.toLocaleString()} arrears + ₦${nepaReconnectFeeDue.toLocaleString()} reconnection fee (Total: ₦${totalNepaPayable.toLocaleString()}) to reconnect your light.`,
         };
       } else {
         nextMsg = {
@@ -1834,6 +1857,9 @@ export default function App() {
         dayNumber: saveData.dayNumber || 1,
         worldMinutes: saveData.worldMinutes ?? 480,
         nepaBillDue: saveData.nepaBillDue ?? 0,
+        nepaUnpaidMonths: saveData.nepaUnpaidMonths,
+        nepaDisconnected: saveData.nepaDisconnected,
+        nepaReconnectFeeDue: saveData.nepaReconnectFeeDue,
         hasHackedPcRig: saveData.laptopTier === 'HACKED_RIG' && Boolean(saveData.laptopOwned) && !saveData.laptopBroken,
       }),
     [
@@ -1858,6 +1884,9 @@ export default function App() {
       saveData.dayNumber,
       saveData.worldMinutes,
       saveData.nepaBillDue,
+      saveData.nepaUnpaidMonths,
+      saveData.nepaDisconnected,
+      saveData.nepaReconnectFeeDue,
       saveData.laptopTier,
       saveData.laptopOwned,
       saveData.laptopBroken,
@@ -2060,6 +2089,9 @@ export default function App() {
         reconcileBillMessages(DEFAULT_MESSAGES, {
           rentDue: saveData.rentDue ?? (HOUSE_TIERS[saveData.homeTierIndex ?? 0]?.rentCost || DEFAULT_HOUSE.rentCost || 10000),
           nepaBillDue: saveData.nepaBillDue ?? 4500,
+          nepaUnpaidMonths: saveData.nepaUnpaidMonths,
+          nepaDisconnected: saveData.nepaDisconnected,
+          nepaReconnectFeeDue: saveData.nepaReconnectFeeDue,
           nextRentDueDay: saveData.nextRentDueDay ?? 1,
           nextNepaDueDay: saveData.nextNepaDueDay ?? 1,
           danfoDealAccepted: Boolean(saveData.danfoDealAccepted),
@@ -2068,6 +2100,9 @@ export default function App() {
         saveData.dayNumber || 1
       ),
       nepaBillDue: saveData.nepaBillDue ?? 4500,
+      nepaUnpaidMonths: saveData.nepaUnpaidMonths ?? ((saveData.nepaBillDue ?? 4500) > 0 ? 1 : 0),
+      nepaDisconnected: Boolean(saveData.nepaDisconnected),
+      nepaReconnectFeeDue: saveData.nepaReconnectFeeDue ?? (saveData.nepaDisconnected ? NEPA_RECONNECT_FEE_NGN : 0),
       rentDue: saveData.rentDue ?? (HOUSE_TIERS[saveData.homeTierIndex ?? 0]?.rentCost || DEFAULT_HOUSE.rentCost || 10000),
       nextNepaDueDay: saveData.nextNepaDueDay ?? 1,
       nextRentDueDay: saveData.nextRentDueDay ?? 1,
@@ -2257,6 +2292,15 @@ export default function App() {
         rentInterestTotalNaira: loaded.rentInterestTotalNaira ?? 0,
         dayNumber: loadedDay,
       });
+      const nepaLoadEval = evaluateNepaBillingCycle({
+        nepaBillDue: loaded.nepaBillDue ?? 4500,
+        nextNepaDueDay: loaded.nextNepaDueDay ?? 1,
+        nepaUnpaidMonths: loaded.nepaUnpaidMonths,
+        nepaDisconnected: loaded.nepaDisconnected,
+        nepaReconnectFeeDue: loaded.nepaReconnectFeeDue,
+        monthlyBillNaira: loaded.solarPackageId ? 0 : 4500,
+        dayNumber: loadedDay,
+      });
       const fuelEval = evaluateFuelPricesForDay(
         loadedDay,
         DEFAULT_GAS_STATIONS,
@@ -2268,7 +2312,10 @@ export default function App() {
         ...prev,
         screen: 'MENU',
         bus,
-        house: loadedHouse,
+        house:
+          nepaLoadEval.nepaDisconnected && !loaded.solarPackageId
+            ? { ...loadedHouse, nepaActive: false }
+            : loadedHouse,
         conductor: resolveConductorState(loaded, isKekeStarter, prev.conductor),
         dayNumber: loadedDay,
         worldMinutes: loadedMinutes,
@@ -2307,9 +2354,12 @@ export default function App() {
           };
         })(),
         totalShiftsCompleted: loaded.totalShiftsCompleted || 0,
-        nepaBillDue: loaded.nepaBillDue ?? 4500,
+        nepaBillDue: nepaLoadEval.nepaBillDue,
+        nepaUnpaidMonths: nepaLoadEval.nepaUnpaidMonths,
+        nepaDisconnected: nepaLoadEval.nepaDisconnected,
+        nepaReconnectFeeDue: nepaLoadEval.nepaReconnectFeeDue,
         rentDue: rentInterestEval.rentDue,
-        nextNepaDueDay: loaded.nextNepaDueDay ?? 1,
+        nextNepaDueDay: nepaLoadEval.nextNepaDueDay,
         nextRentDueDay: loaded.nextRentDueDay ?? 1,
         lastRentInterestDay: rentInterestEval.lastRentInterestDay,
         rentInterestTotalNaira: rentInterestEval.rentInterestTotalNaira,
@@ -2333,9 +2383,12 @@ export default function App() {
           loaded.dynamicPhoneMessages || [],
           reconcileBillMessages(DEFAULT_MESSAGES, {
             rentDue: rentInterestEval.rentDue,
-            nepaBillDue: loaded.nepaBillDue ?? 4500,
+            nepaBillDue: nepaLoadEval.nepaBillDue,
+            nepaUnpaidMonths: nepaLoadEval.nepaUnpaidMonths,
+            nepaDisconnected: nepaLoadEval.nepaDisconnected,
+            nepaReconnectFeeDue: nepaLoadEval.nepaReconnectFeeDue,
             nextRentDueDay: loaded.nextRentDueDay ?? 1,
-            nextNepaDueDay: loaded.nextNepaDueDay ?? 1,
+            nextNepaDueDay: nepaLoadEval.nextNepaDueDay,
             danfoDealAccepted: Boolean(loaded.danfoDealAccepted),
             readMessageIds: loaded.readMessageIds || [],
           }),
@@ -2404,10 +2457,16 @@ export default function App() {
       const nextIsNight = isNightWorldMinutes(nextMins);
       const nextClock = formatWorldClock(nextMins);
 
-      const dueNepa =
-        nextDayNumber >= (saveData.nextNepaDueDay ?? 1) && (saveData.nepaBillDue ?? 0) === 0
-          ? homePowerSummary.effectiveMonthlyBillNaira
-          : saveData.nepaBillDue ?? gameState.nepaBillDue;
+      const nepaCycle = evaluateNepaBillingCycle({
+        nepaBillDue: saveData.nepaBillDue ?? gameState.nepaBillDue,
+        nextNepaDueDay: saveData.nextNepaDueDay ?? 1,
+        nepaUnpaidMonths: saveData.nepaUnpaidMonths,
+        nepaDisconnected: saveData.nepaDisconnected,
+        nepaReconnectFeeDue: saveData.nepaReconnectFeeDue,
+        monthlyBillNaira: homePowerSummary.effectiveMonthlyBillNaira,
+        dayNumber: nextDayNumber,
+      });
+      const dueNepa = nepaCycle.nepaBillDue;
       const baseDueRent =
         gameState.house.isOwned
           ? 0
@@ -2753,6 +2812,9 @@ export default function App() {
         solarInverterOn: saveData.solarInverterOn !== false,
         homeAppliances: saveData.homeAppliances,
         nepaBillDue: dueNepa,
+        nepaUnpaidMonths: nepaCycle.nepaUnpaidMonths,
+        nepaDisconnected: nepaCycle.nepaDisconnected,
+        nepaReconnectFeeDue: nepaCycle.nepaReconnectFeeDue,
       });
 
       const futurePowerSummary = computeHomePowerSummary({
@@ -2776,6 +2838,9 @@ export default function App() {
         dayNumber: nextDayNumber,
         worldMinutes: nextMins,
         nepaBillDue: dueNepa,
+        nepaUnpaidMonths: nepaCycle.nepaUnpaidMonths,
+        nepaDisconnected: nepaCycle.nepaDisconnected,
+        nepaReconnectFeeDue: nepaCycle.nepaReconnectFeeDue,
         hasHackedPcRig: saveData.laptopTier === 'HACKED_RIG' && Boolean(saveData.laptopOwned) && !saveData.laptopBroken,
       });
       const phoneIssuesNow = saveData.phoneIssues || { battery: false, chargingPort: false, screen: false };
@@ -2840,11 +2905,30 @@ export default function App() {
           ? Math.max(0, curTraceNow - coverSummaryNow.dailyTraceCooling)
           : curTraceNow;
 
+      if (nepaCycle.justDisconnected) {
+        const totalReconnect = nepaCycle.nepaBillDue + nepaCycle.nepaReconnectFeeDue;
+        rolloverSmsNotices.push({
+          id: `msg-nepa-disconnect-${nextDayNumber}`,
+          sender: 'EKEDC / NEPA Disconnection',
+          avatar: '⚡',
+          preview: `LIGHT CUT (${nepaCycle.nepaUnpaidMonths} mos owed) · Pay ₦${totalReconnect.toLocaleString()}`,
+          fullText: `EKEDC field officers disconnected your compound light after ${nepaCycle.nepaUnpaidMonths} unpaid months. Pay ₦${nepaCycle.nepaBillDue.toLocaleString()} arrears + ₦${nepaCycle.nepaReconnectFeeDue.toLocaleString()} reconnection fee (Total: ₦${totalReconnect.toLocaleString()}) in your phone Bills app or dial *123# on Bonkia to reconnect.`,
+          timestamp: formatGameDate(nextDayNumber, 'short'),
+          unread: true,
+          actionRequired: 'PAY_NEPA',
+          costNaira: totalReconnect,
+        });
+      }
+
       setSelectedTripMode(nextIsNight ? 'NIGHT' : 'DAY');
       updateSave({
         worldMinutes: nextMins,
         dayNumber: nextDayNumber,
         nepaBillDue: dueNepa,
+        nepaUnpaidMonths: nepaCycle.nepaUnpaidMonths,
+        nepaDisconnected: nepaCycle.nepaDisconnected,
+        nepaReconnectFeeDue: nepaCycle.nepaReconnectFeeDue,
+        nextNepaDueDay: nepaCycle.nextNepaDueDay,
         rentDue: interestResult.rentDue,
         lastRentInterestDay: interestResult.lastRentInterestDay,
         rentInterestTotalNaira: interestResult.rentInterestTotalNaira,
@@ -2891,6 +2975,10 @@ export default function App() {
         isNightTrip: nextIsNight,
         dayNumber: nextDayNumber,
         nepaBillDue: dueNepa,
+        nepaUnpaidMonths: nepaCycle.nepaUnpaidMonths,
+        nepaDisconnected: nepaCycle.nepaDisconnected,
+        nepaReconnectFeeDue: nepaCycle.nepaReconnectFeeDue,
+        nextNepaDueDay: nepaCycle.nextNepaDueDay,
         rentDue: interestResult.rentDue,
         lastRentInterestDay: interestResult.lastRentInterestDay,
         rentInterestTotalNaira: interestResult.rentInterestTotalNaira,
@@ -2978,6 +3066,13 @@ export default function App() {
             : `⛽ FUEL RATE UPDATE (Day ${nextDayNumber}): Station pumps settled at ~₦${fuelEval.avgPrice.toLocaleString()}/L.`
         );
       }
+      if (nepaCycle.justDisconnected) {
+        soundEngine.playNepaBlackoutClick();
+        const totalReconnect = nepaCycle.nepaBillDue + nepaCycle.nepaReconnectFeeDue;
+        addFeedMessage(
+          `🔌⚡ NEPA CUT YOUR LIGHT! You owe ${nepaCycle.nepaUnpaidMonths} months (₦${nepaCycle.nepaBillDue.toLocaleString()}). Pay + ₦${nepaCycle.nepaReconnectFeeDue.toLocaleString()} reconnect fee (Total: ₦${totalReconnect.toLocaleString()}) to restore power.`
+        );
+      }
       if (interestResult.addedInterest > 0) {
         addFeedMessage(
           `🏠⚠️ LANDLORD LATE INTEREST: Rent overdue past ${formatGameDate(saveData.nextRentDueDay ?? 1, 'short')}! Landlord added +₦${interestResult.addedInterest.toLocaleString()} interest (Total due: ₦${interestResult.rentDue.toLocaleString()}).`
@@ -3011,6 +3106,9 @@ export default function App() {
       saveData.ownedVehicles,
       saveData.powerBand,
       saveData.nepaBillDue,
+      saveData.nepaUnpaidMonths,
+      saveData.nepaDisconnected,
+      saveData.nepaReconnectFeeDue,
       saveData.rentDue,
       updateSave,
       addFeedMessage,
@@ -3532,6 +3630,11 @@ export default function App() {
       const nextNeedsDeposit = Boolean(saveData.needsEndOfDayDeposit);
       const nextRentDue = saveData.rentDue ?? prev.rentDue;
       const nextNepaDue = saveData.nepaBillDue ?? prev.nepaBillDue;
+      const nextNepaUnpaidMonths = saveData.nepaUnpaidMonths ?? prev.nepaUnpaidMonths ?? (nextNepaDue > 0 ? 1 : 0);
+      const nextNepaDisconnected = Boolean(saveData.nepaDisconnected ?? prev.nepaDisconnected);
+      const nextNepaReconnectFeeDue = nextNepaDisconnected
+        ? Math.max(NEPA_RECONNECT_FEE_NGN, saveData.nepaReconnectFeeDue ?? prev.nepaReconnectFeeDue ?? NEPA_RECONNECT_FEE_NGN)
+        : 0;
       const nextRentDay = saveData.nextRentDueDay ?? prev.nextRentDueDay ?? 1;
       const nextNepaDay = saveData.nextNepaDueDay ?? prev.nextNepaDueDay ?? 1;
       const nextLastRentInterest = saveData.lastRentInterestDay ?? prev.lastRentInterestDay;
@@ -3540,7 +3643,7 @@ export default function App() {
       const nextSolarPkg = saveData.solarPackageId ?? prev.solarPackageId ?? null;
       const nextSolarBatt = saveData.solarBatteryPercent ?? prev.solarBatteryPercent ?? 100;
       const nextPortableGen = Boolean(saveData.hasPortableSolarGen ?? prev.hasPortableSolarGen);
-      const nextNepaActive = Boolean(saveData.solarPackageId) || (saveData.homeTierIndex ?? 0) >= 2 || nextNepaDue === 0;
+      const nextNepaActive = Boolean(saveData.solarPackageId) || (!nextNepaDisconnected && ((saveData.homeTierIndex ?? 0) >= 2 || nextNepaDue === 0));
       const nextTicketPaid = Boolean(
         saveData.dailyTicketPaid &&
           (saveData.dailyTicketPaidDay ?? nextDay) === nextDay
@@ -3556,6 +3659,9 @@ export default function App() {
         prev.dayNumber === nextDay &&
         prev.needsEndOfDayDeposit === nextNeedsDeposit &&
         prev.nepaBillDue === nextNepaDue &&
+        prev.nepaUnpaidMonths === nextNepaUnpaidMonths &&
+        prev.nepaDisconnected === nextNepaDisconnected &&
+        prev.nepaReconnectFeeDue === nextNepaReconnectFeeDue &&
         prev.rentDue === nextRentDue &&
         prev.nextNepaDueDay === nextNepaDay &&
         prev.nextRentDueDay === nextRentDay &&
@@ -3581,6 +3687,9 @@ export default function App() {
         dayNumber: nextDay,
         needsEndOfDayDeposit: nextNeedsDeposit,
         nepaBillDue: nextNepaDue,
+        nepaUnpaidMonths: nextNepaUnpaidMonths,
+        nepaDisconnected: nextNepaDisconnected,
+        nepaReconnectFeeDue: nextNepaReconnectFeeDue,
         rentDue: nextRentDue,
         nextNepaDueDay: nextNepaDay,
         nextRentDueDay: nextRentDay,
@@ -3597,6 +3706,9 @@ export default function App() {
         messages: reconcileBillMessages(prev.messages, {
           rentDue: nextRentDue,
           nepaBillDue: nextNepaDue,
+          nepaUnpaidMonths: nextNepaUnpaidMonths,
+          nepaDisconnected: nextNepaDisconnected,
+          nepaReconnectFeeDue: nextNepaReconnectFeeDue,
           nextRentDueDay: nextRentDay,
           nextNepaDueDay: nextNepaDay,
           danfoDealAccepted: Boolean(saveData.danfoDealAccepted),
@@ -3614,6 +3726,9 @@ export default function App() {
     saveData.dayNumber,
     saveData.needsEndOfDayDeposit,
     saveData.nepaBillDue,
+    saveData.nepaUnpaidMonths,
+    saveData.nepaDisconnected,
+    saveData.nepaReconnectFeeDue,
     saveData.rentDue,
     saveData.nextNepaDueDay,
     saveData.nextRentDueDay,
@@ -3799,10 +3914,16 @@ export default function App() {
     const nextBank = bankBalanceNaira + depositAmount;
     const nextDay = (saveData.dayNumber || gameState.dayNumber || 1) + 1;
 
-    const dueNepa =
-      nextDay >= (saveData.nextNepaDueDay ?? 1) && (saveData.nepaBillDue ?? 0) === 0
-        ? homePowerSummary.effectiveMonthlyBillNaira
-        : saveData.nepaBillDue ?? gameState.nepaBillDue;
+    const nepaCycleEod = evaluateNepaBillingCycle({
+      nepaBillDue: saveData.nepaBillDue ?? gameState.nepaBillDue,
+      nextNepaDueDay: saveData.nextNepaDueDay ?? 1,
+      nepaUnpaidMonths: saveData.nepaUnpaidMonths,
+      nepaDisconnected: saveData.nepaDisconnected,
+      nepaReconnectFeeDue: saveData.nepaReconnectFeeDue,
+      monthlyBillNaira: homePowerSummary.effectiveMonthlyBillNaira,
+      dayNumber: nextDay,
+    });
+    const dueNepa = nepaCycleEod.nepaBillDue;
     const baseDueRent =
       gameState.house.isOwned
         ? 0
@@ -4108,7 +4229,22 @@ export default function App() {
       0,
       baseTraceEod - coverSummaryEod.dailyTraceCooling
     );
-    const eodAllSms = [...(globalRollEod.smsNotices || []), ...(wireDripEod.smsNotices || [])];
+    const nepaEodSms: PhoneMessage[] = nepaCycleEod.justDisconnected
+      ? [
+          {
+            id: `msg-nepa-disconnect-${nextDay}`,
+            sender: 'EKEDC / NEPA Disconnection',
+            avatar: '⚡',
+            preview: `LIGHT CUT (${nepaCycleEod.nepaUnpaidMonths} mos owed) · Pay ₦${(nepaCycleEod.nepaBillDue + nepaCycleEod.nepaReconnectFeeDue).toLocaleString()}`,
+            fullText: `EKEDC field officers disconnected your compound light after ${nepaCycleEod.nepaUnpaidMonths} unpaid months. Pay ₦${nepaCycleEod.nepaBillDue.toLocaleString()} arrears + ₦${nepaCycleEod.nepaReconnectFeeDue.toLocaleString()} reconnection fee (Total: ₦${(nepaCycleEod.nepaBillDue + nepaCycleEod.nepaReconnectFeeDue).toLocaleString()}) in your phone Bills app or dial *123# on Bonkia to reconnect.`,
+            timestamp: formatGameDate(nextDay, 'short'),
+            unread: true,
+            actionRequired: 'PAY_NEPA',
+            costNaira: nepaCycleEod.nepaBillDue + nepaCycleEod.nepaReconnectFeeDue,
+          },
+        ]
+      : [];
+    const eodAllSms = [...nepaEodSms, ...(globalRollEod.smsNotices || []), ...(wireDripEod.smsNotices || [])];
 
     updateSave({
       walletNaira: finalWalletEod,
@@ -4123,6 +4259,10 @@ export default function App() {
       lastBankInflowDay: nextDay,
       financeLogs: nextLogs,
       nepaBillDue: dueNepa,
+      nepaUnpaidMonths: nepaCycleEod.nepaUnpaidMonths,
+      nepaDisconnected: nepaCycleEod.nepaDisconnected,
+      nepaReconnectFeeDue: nepaCycleEod.nepaReconnectFeeDue,
+      nextNepaDueDay: nepaCycleEod.nextNepaDueDay,
       rentDue: interestEval.rentDue,
       lastRentInterestDay: interestEval.lastRentInterestDay,
       rentInterestTotalNaira: interestEval.rentInterestTotalNaira,
@@ -4153,6 +4293,10 @@ export default function App() {
       dailyTicketPaidDay: 0,
       financeLogs: nextLogs,
       nepaBillDue: dueNepa,
+      nepaUnpaidMonths: nepaCycleEod.nepaUnpaidMonths,
+      nepaDisconnected: nepaCycleEod.nepaDisconnected,
+      nepaReconnectFeeDue: nepaCycleEod.nepaReconnectFeeDue,
+      nextNepaDueDay: nepaCycleEod.nextNepaDueDay,
       rentDue: interestEval.rentDue,
       lastRentInterestDay: interestEval.lastRentInterestDay,
       rentInterestTotalNaira: interestEval.rentInterestTotalNaira,
@@ -4205,6 +4349,13 @@ export default function App() {
       .forEach((exp) => {
         addFeedMessage(`🛫 NAHCO EXPORT SETTLEMENT: "${exp.title}" reached ${exp.targetMarket}! Collect ₦${exp.payoutNaira.toLocaleString()} at Nacho Bus Stop.`);
       });
+    if (nepaCycleEod.justDisconnected) {
+      soundEngine.playNepaBlackoutClick();
+      const totalReconnect = nepaCycleEod.nepaBillDue + nepaCycleEod.nepaReconnectFeeDue;
+      addFeedMessage(
+        `🔌⚡ NEPA CUT YOUR LIGHT! You owe ${nepaCycleEod.nepaUnpaidMonths} months (₦${nepaCycleEod.nepaBillDue.toLocaleString()}). Pay + ₦${nepaCycleEod.nepaReconnectFeeDue.toLocaleString()} reconnect fee (Total: ₦${totalReconnect.toLocaleString()}) to restore power.`
+      );
+    }
     if (fuelEval.changed) {
       addFeedMessage(
         fuelEval.isScarcity
@@ -4222,6 +4373,9 @@ export default function App() {
     saveData.lastRentInterestDay,
     saveData.rentInterestTotalNaira,
     saveData.nepaBillDue,
+    saveData.nepaUnpaidMonths,
+    saveData.nepaDisconnected,
+    saveData.nepaReconnectFeeDue,
     saveData.rentDue,
     saveData.nextFuelPriceChangeDay,
     saveData.fuelStationPrices,
@@ -4244,24 +4398,35 @@ export default function App() {
 
   const handlePayMonthlyBill = useCallback(
     (billType: 'NEPA' | 'RENT', amountNaira: number): boolean => {
-      const due =
+      const wasDisconnected = Boolean(saveData.nepaDisconnected ?? gameState.nepaDisconnected);
+      const reconnectFee =
+        billType === 'NEPA' && wasDisconnected
+          ? Math.max(NEPA_RECONNECT_FEE_NGN, saveData.nepaReconnectFeeDue ?? gameState.nepaReconnectFeeDue ?? NEPA_RECONNECT_FEE_NGN)
+          : 0;
+      const baseDue =
         billType === 'NEPA'
           ? (saveData.nepaBillDue ?? gameState.nepaBillDue)
           : (saveData.rentDue ?? gameState.rentDue);
-      const charge = Math.max(0, due || 0);
+      const charge = Math.max(0, (baseDue || 0) + reconnectFee);
       if (charge <= 0) {
         addFeedMessage(`✅ Monthly ${billType === 'NEPA' ? 'NEPA Power' : 'Rent'} bill is already paid for this 30-day cycle!`);
         return false;
       }
       if (bankBalanceNaira < charge) {
-        addFeedMessage(`❌ Insufficient bank balance! Need ₦${charge.toLocaleString()} in Bank Account (deposit pocket cash at POS or Bank Hall first).`);
+        const feeNote = reconnectFee > 0 ? ` (includes ₦${reconnectFee.toLocaleString()} reconnection fee)` : '';
+        addFeedMessage(`❌ Insufficient bank balance! Need ₦${charge.toLocaleString()}${feeNote} in Bank Account (deposit pocket cash at POS or Bank Hall first).`);
         return false;
       }
       const nextBank = bankBalanceNaira - charge;
       const nextDueDay = (saveData.dayNumber || gameState.dayNumber || 1) + MONTHLY_BILL_CYCLE_DAYS;
       const billLog: FinanceLogEntry = {
         id: `fin-bill-${Date.now()}`,
-        title: billType === 'NEPA' ? 'Monthly EKEDC / NEPA Power' : 'Monthly Landlord Rent',
+        title:
+          billType === 'NEPA'
+            ? wasDisconnected
+              ? 'NEPA Power + ₦5k Reconnect Fee'
+              : 'Monthly EKEDC / NEPA Power'
+            : 'Monthly Landlord Rent',
         amount: charge,
         kind: 'DEBIT',
         category: 'BILL',
@@ -4273,6 +4438,9 @@ export default function App() {
         updateSave({
           bankBalanceNaira: nextBank,
           nepaBillDue: 0,
+          nepaUnpaidMonths: 0,
+          nepaDisconnected: false,
+          nepaReconnectFeeDue: 0,
           nextNepaDueDay: nextDueDay,
           financeLogs: nextLogs,
         });
@@ -4288,7 +4456,8 @@ export default function App() {
       }
       setGameState((prev) => {
         const cleanedMsgs = prev.messages.map((m) =>
-          (billType === 'NEPA' && (m.actionRequired === 'PAY_NEPA' || m.id === 'msg-nepa')) ||
+          (billType === 'NEPA' &&
+            (m.actionRequired === 'PAY_NEPA' || m.id === 'msg-nepa' || m.id.startsWith('msg-nepa-disconnect-'))) ||
           (billType === 'RENT' &&
             (m.actionRequired === 'PAY_RENT' || m.id === 'msg-landlord' || m.id.startsWith('msg-landlord-interest-')))
             ? { ...m, unread: false, isRead: true, actionRequired: undefined }
@@ -4309,11 +4478,28 @@ export default function App() {
                 },
                 ...cleanedMsgs.slice(0, 12),
               ]
-            : cleanedMsgs;
+            : wasDisconnected
+              ? [
+                  {
+                    id: `msg-nepa-reconnected-${Date.now()}`,
+                    sender: 'EKEDC / NEPA (Reconnected)',
+                    avatar: '⚡',
+                    preview: `Light Reconnected ✓ · Next bill: ${formatGameDate(nextDueDay, 'short')}`,
+                    fullText: `Your arrears (₦${Math.max(0, baseDue || 0).toLocaleString()}) and ₦${reconnectFee.toLocaleString()} reconnection fee have been received. Power has been restored to your compound! Next bill due ${formatGameDate(nextDueDay, 'full')}.`,
+                    timestamp: formatGameDate(saveData.dayNumber || prev.dayNumber || 1, 'short'),
+                    unread: false,
+                    isRead: true,
+                  },
+                  ...cleanedMsgs.slice(0, 12),
+                ]
+              : cleanedMsgs;
         return {
           ...prev,
           bankBalanceNaira: nextBank,
           nepaBillDue: billType === 'NEPA' ? 0 : prev.nepaBillDue,
+          nepaUnpaidMonths: billType === 'NEPA' ? 0 : prev.nepaUnpaidMonths,
+          nepaDisconnected: billType === 'NEPA' ? false : prev.nepaDisconnected,
+          nepaReconnectFeeDue: billType === 'NEPA' ? 0 : prev.nepaReconnectFeeDue,
           rentDue: billType === 'RENT' ? 0 : prev.rentDue,
           rentInterestTotalNaira: billType === 'RENT' ? 0 : prev.rentInterestTotalNaira,
           lastRentInterestDay: billType === 'RENT' ? nextDueDay : prev.lastRentInterestDay,
@@ -4325,20 +4511,30 @@ export default function App() {
         };
       });
       soundEngine.playBankTellerStamp();
-      soundEngine.playCoin();
+      if (billType === 'NEPA' && wasDisconnected) {
+        soundEngine.playUpNepaCheer();
+      } else {
+        soundEngine.playCoin();
+      }
       addFeedMessage(
         billType === 'RENT'
           ? `✅ RENT PAID: Debited ₦${charge.toLocaleString()} from Bank. Next Payment Date: ${formatGameDate(nextDueDay, 'full')}.`
-          : `✅ MONTHLY NEPA POWER PAID: Debited ₦${charge.toLocaleString()} from Bank. Next bill due ${formatGameDate(nextDueDay, 'short')}.`
+          : wasDisconnected
+            ? `⚡✅ UP NEPA! Paid ₦${Math.max(0, baseDue || 0).toLocaleString()} arrears + ₦${reconnectFee.toLocaleString()} reconnect fee (Total: ₦${charge.toLocaleString()}). Light reconnected! Next bill due ${formatGameDate(nextDueDay, 'short')}.`
+            : `✅ MONTHLY NEPA POWER PAID: Debited ₦${charge.toLocaleString()} from Bank. Next bill due ${formatGameDate(nextDueDay, 'short')}.`
       );
       return true;
     },
     [
       bankBalanceNaira,
       saveData.nepaBillDue,
+      saveData.nepaDisconnected,
+      saveData.nepaReconnectFeeDue,
       saveData.rentDue,
       saveData.financeLogs,
       gameState.nepaBillDue,
+      gameState.nepaDisconnected,
+      gameState.nepaReconnectFeeDue,
       gameState.rentDue,
       gameState.dayNumber,
       saveData.dayNumber,
@@ -4351,6 +4547,9 @@ export default function App() {
     const nextDueDay = (saveData.dayNumber || gameState.dayNumber || 1) + MONTHLY_BILL_CYCLE_DAYS;
     updateSave({
       nepaBillDue: 0,
+      nepaUnpaidMonths: 0,
+      nepaDisconnected: false,
+      nepaReconnectFeeDue: 0,
       nextNepaDueDay: nextDueDay,
     });
   }, [saveData.dayNumber, gameState.dayNumber, updateSave]);
@@ -4416,6 +4615,9 @@ export default function App() {
         heatFatigue: false,
         sleepBuffUntilDay: curDayNow + 1,
         nepaBillDue: 0,
+        nepaUnpaidMonths: 0,
+        nepaDisconnected: false,
+        nepaReconnectFeeDue: 0,
         nextNepaDueDay: nextDueDay,
         financeLogs: nextLogs,
       });
@@ -4430,6 +4632,9 @@ export default function App() {
         heatFatigue: false,
         sleepBuffUntilDay: curDayNow + 1,
         nepaBillDue: 0,
+        nepaUnpaidMonths: 0,
+        nepaDisconnected: false,
+        nepaReconnectFeeDue: 0,
         nextNepaDueDay: nextDueDay,
         financeLogs: nextLogs,
         house: {

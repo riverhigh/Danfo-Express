@@ -938,6 +938,9 @@ export const PlayerHome2D: React.FC<PlayerHome2DProps> = ({
         dayNumber: gameState.dayNumber || 1,
         worldMinutes: gameState.worldMinutes ?? 480,
         nepaBillDue: gameState.nepaBillDue ?? 0,
+        nepaUnpaidMonths: gameState.nepaUnpaidMonths,
+        nepaDisconnected: gameState.nepaDisconnected,
+        nepaReconnectFeeDue: gameState.nepaReconnectFeeDue,
       }),
     [
       homePowerSummary,
@@ -961,6 +964,9 @@ export const PlayerHome2D: React.FC<PlayerHome2DProps> = ({
       gameState.dayNumber,
       gameState.worldMinutes,
       gameState.nepaBillDue,
+      gameState.nepaUnpaidMonths,
+      gameState.nepaDisconnected,
+      gameState.nepaReconnectFeeDue,
     ]
   );
   const isPowerOnline = powerSummary.effectivePowerOn;

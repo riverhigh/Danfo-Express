@@ -672,19 +672,24 @@ export const Bonkia3310Phone: React.FC<Bonkia3310PhoneProps> = ({
                       [OK] Pay ₦{(selectedMsg.costNaira || 50000).toLocaleString()}
                     </button>
                   )}
-                  {selectedMsg.actionRequired === 'PAY_NEPA' && onPayMonthlyBill && (
-                    <button
-                      type="button"
-                      onClick={() => {
-                        const amt = Math.max(0, gameState.nepaBillDue || selectedMsg.costNaira || 0);
-                        const ok = onPayMonthlyBill('NEPA', amt);
-                        showToast(ok ? 'NEPA Power Paid!' : 'Deposit cash to Bank first');
-                      }}
-                      className="w-full py-1 bg-[#0f380f] text-[#9bbc0f] text-[10px] font-black rounded cursor-pointer"
-                    >
-                      [OK] Pay NEPA ₦{Math.max(0, gameState.nepaBillDue || selectedMsg.costNaira || 0).toLocaleString()}
-                    </button>
-                  )}
+                  {selectedMsg.actionRequired === 'PAY_NEPA' && onPayMonthlyBill && (() => {
+                    const nepaCut = Boolean(gameState.nepaDisconnected);
+                    const reconnectFee = nepaCut ? Math.max(5000, gameState.nepaReconnectFeeDue ?? 5000) : 0;
+                    const baseBill = Math.max(0, gameState.nepaBillDue || 0);
+                    const amt = baseBill + reconnectFee || Math.max(0, selectedMsg.costNaira || 0);
+                    return (
+                      <button
+                        type="button"
+                        onClick={() => {
+                          const ok = onPayMonthlyBill('NEPA', amt);
+                          showToast(ok ? (nepaCut ? 'Light Reconnected!' : 'NEPA Power Paid!') : 'Deposit cash to Bank first');
+                        }}
+                        className="w-full py-1 bg-[#0f380f] text-[#9bbc0f] text-[10px] font-black rounded cursor-pointer"
+                      >
+                        [OK] {nepaCut ? 'Reconnect' : 'Pay NEPA'} ₦{amt.toLocaleString()}
+                      </button>
+                    );
+                  })()}
                   {selectedMsg.actionRequired === 'PAY_RENT' && onPayMonthlyBill && (
                     <button
                       type="button"
@@ -843,6 +848,10 @@ export const Bonkia3310Phone: React.FC<Bonkia3310PhoneProps> = ({
 
               {screen === 'BILLS' && (() => {
                 const nepaDue = Math.max(0, Math.round(Number(gameState.nepaBillDue) || 0));
+                const nepaCut = Boolean(gameState.nepaDisconnected);
+                const nepaMonths = Math.max(0, Math.round(Number(gameState.nepaUnpaidMonths) || (nepaDue > 0 ? 1 : 0)));
+                const reconnectFee = nepaCut ? Math.max(5000, Math.round(Number(gameState.nepaReconnectFeeDue) || 5000)) : 0;
+                const nepaTotal = nepaDue + reconnectFee;
                 const rentDue = Math.max(0, Math.round(Number(gameState.rentDue) || 0));
                 const loanBal = Math.max(0, Math.round(Number(danfoLoanState?.balanceNaira) || 0));
                 const weeklyAmt = Math.min(loanBal, Math.max(0, Math.round(Number(danfoLoanState?.installmentNaira) || 50000)));
@@ -881,20 +890,25 @@ export const Bonkia3310Phone: React.FC<Bonkia3310PhoneProps> = ({
 
                     <div className="border border-[#0f380f]/35 rounded p-1 bg-[#8bac0f]/40 space-y-0.5">
                       <div className="flex justify-between text-[9.5px] font-black">
-                        <span>Electricity (NEPA)</span>
-                        <span>{nepaDue > 0 ? `₦${nepaDue.toLocaleString()}` : 'PAID'}</span>
+                        <span>{nepaCut ? 'NEPA (LIGHT CUT!)' : 'Electricity (NEPA)'}</span>
+                        <span>{nepaTotal > 0 ? `₦${nepaTotal.toLocaleString()}` : 'PAID'}</span>
                       </div>
-                      {nepaDue > 0 && (
+                      {nepaCut && (
+                        <div className="text-[8.5px] font-bold">
+                          {nepaMonths} mos owed (₦{nepaDue.toLocaleString()}) + ₦{reconnectFee.toLocaleString()} reconnect
+                        </div>
+                      )}
+                      {nepaTotal > 0 && (
                         <button
                           type="button"
                           onClick={() => {
                             if (!onPayMonthlyBill) return;
-                            const ok = onPayMonthlyBill('NEPA', nepaDue);
-                            showToast(ok ? 'NEPA Power Paid!' : 'Deposit cash to Bank first');
+                            const ok = onPayMonthlyBill('NEPA', nepaTotal);
+                            showToast(ok ? (nepaCut ? 'Light Reconnected!' : 'NEPA Power Paid!') : 'Deposit cash to Bank first');
                           }}
                           className="w-full py-0.5 bg-[#0f380f] text-[#9bbc0f] text-[9.5px] font-black rounded cursor-pointer"
                         >
-                          Pay NEPA ₦{nepaDue.toLocaleString()} (Bank)
+                          {nepaCut ? 'Reconnect' : 'Pay NEPA'} ₦{nepaTotal.toLocaleString()} (Bank)
                         </button>
                       )}
                     </div>
