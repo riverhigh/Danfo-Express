@@ -5078,7 +5078,7 @@ export const PlayerHome2D: React.FC<PlayerHome2DProps> = ({
     setShowKitchenModal(true);
     setStatusToast(
       tab === 'FRIDGE'
-        ? '❄️ Opened Home Fridge — store or eat chilled meals (3d fresh)'
+        ? '❄️ Opened Home Fridge — store meals: 7d Fridge · 14d Deep Freezer (high power)'
         : tab === 'CUPBOARD'
         ? '🗄️ Opened Kitchen Cupboard — store groceries & snacks'
         : '🍳 Opened Home Stove & Kitchen — cook Lagos dishes with ingredients'

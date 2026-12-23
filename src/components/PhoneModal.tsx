@@ -1158,6 +1158,26 @@ export const PhoneModal: React.FC<PhoneModalProps> = ({
   const storeOnFoot = useDanfoStore((s) => s.isPlayerOnFoot);
   const activeGpsTarget = useDanfoStore((s) => s.activeGpsTarget);
   const [activeApp, setActiveApp] = useState<PhoneApp>('HOME');
+  const [chowTab, setChowTab] = useState<'ORDER' | 'RIDER'>('ORDER');
+  const [chowRiderActive, setChowRiderActive] = useState<boolean>(false);
+  const [chowRiderJob, setChowRiderJob] = useState<{ restaurant: string; dropStop: string; stopsAway: number; fareNaira: number; pickedUp: boolean } | null>(null);
+  const [chowRiderFeedback, setChowRiderFeedback] = useState<string>('');
+  const [emergencyService, setEmergencyService] = useState<'POLICE' | 'FIRE' | 'AMBULANCE' | null>(null);
+  const [emergencyEtaSec, setEmergencyEtaSec] = useState<number>(0);
+  const [emergencyStatus, setEmergencyStatus] = useState<string>('');
+  useEffect(() => {
+    if (emergencyEtaSec <= 0) return;
+    const t = window.setTimeout(() => {
+      setEmergencyEtaSec((prev) => {
+        const next = prev - 1;
+        if (next <= 0 && emergencyService) {
+          setEmergencyStatus(`🚨 ${emergencyService} unit has arrived at your location!`);
+        }
+        return Math.max(0, next);
+      });
+    }, 1000);
+    return () => window.clearTimeout(t);
+  }, [emergencyEtaSec, emergencyService]);
   const [selectedSponsoredApp, setSelectedSponsoredApp] = useState<SponsoredPhoneApp | null>(null);
   const [missingAppPrompt, setMissingAppPrompt] = useState<DownloadableAppId | null>(null);
   const [homeAppOrder, setHomeAppOrder] = useState<HomeAppId[]>(() => loadSavedHomeAppOrder());
@@ -4898,6 +4918,105 @@ export const PhoneModal: React.FC<PhoneModalProps> = ({
                 </div>
               </div>
 
+              <div className="px-3.5 pt-2.5 pb-1 bg-white border-b border-slate-100 flex gap-2 shrink-0">
+                <button
+                  type="button"
+                  onClick={() => setChowTab('ORDER')}
+                  className={`flex-1 py-1.5 rounded-xl text-[11px] font-black cursor-pointer ${chowTab === 'ORDER' ? 'bg-orange-500 text-white' : 'bg-slate-100 text-slate-600'}`}
+                >
+                  🍔 Order Food &amp; Meds
+                </button>
+                <button
+                  type="button"
+                  onClick={() => setChowTab('RIDER')}
+                  className={`flex-1 py-1.5 rounded-xl text-[11px] font-black cursor-pointer ${chowTab === 'RIDER' ? 'bg-emerald-600 text-white' : 'bg-slate-100 text-slate-600'}`}
+                >
+                  🚲 Rider Job (E-Bike)
+                </button>
+              </div>
+              {chowTab === 'RIDER' ? (
+                <div className="flex-1 p-3.5 overflow-y-auto space-y-3">
+                  <div className="p-3 rounded-2xl bg-emerald-50 border border-emerald-200 space-y-1.5">
+                    <div className="text-xs font-black text-emerald-800">ChowRun Rider Mode · Pedal-Assist E-Bike</div>
+                    <div className="text-[11px] text-emerald-700">
+                      Issued: <strong>Electric Bicycle (Pedal Assist)</strong>, <strong>Insulated Bag</strong> &amp; <strong>ChowRun Uniform</strong>. Pick up from local restaurants and drop off within <strong>≤7 bus stops</strong> (₦900–₦1,800/run).
+                    </div>
+                  </div>
+                  {!chowRiderActive ? (
+                    <button
+                      type="button"
+                      onClick={() => {
+                        setChowRiderActive(true);
+                        const rests = ['The Place Bukka', 'Mega Chicken', 'Glover Court Suya', 'Kilimanjaro Grill', 'Iya Moria Spot'];
+                        const stops = ['Local Junction', 'Allen Roundabout', 'Maryland Plaza', 'Oshodi Underbridge', 'Yaba Right', 'Lekki Phase 1', 'Admiralty Gate'];
+                        const stopsAway = Math.floor(Math.random() * 7) + 1;
+                        const fareNaira = 900 + Math.round(((stopsAway - 1) / 6) * 900);
+                        setChowRiderJob({
+                          restaurant: rests[Math.floor(Math.random() * rests.length)],
+                          dropStop: stops[Math.floor(Math.random() * stops.length)],
+                          stopsAway,
+                          fareNaira,
+                          pickedUp: false,
+                        });
+                        setChowRiderFeedback('Uniform, Bag & E-Bike issued! Head to pickup restaurant.');
+                      }}
+                      className="w-full py-2.5 rounded-xl bg-emerald-600 hover:bg-emerald-500 text-white font-black text-xs cursor-pointer"
+                    >
+                      Start ChowRun Shift (Get E-Bike + Bag + Uniform)
+                    </button>
+                  ) : chowRiderJob ? (
+                    <div className="p-3.5 rounded-2xl bg-white border border-emerald-300 space-y-2.5 shadow-sm">
+                      <div className="flex items-center justify-between text-xs font-black">
+                        <span className="text-slate-900">Active Run ({chowRiderJob.stopsAway} stops away)</span>
+                        <span className="text-emerald-600">₦{chowRiderJob.fareNaira.toLocaleString()}</span>
+                      </div>
+                      <div className="text-[11px] text-slate-600">
+                        <div><strong>Pickup:</strong> {chowRiderJob.restaurant}</div>
+                        <div><strong>Drop-off NPC:</strong> {chowRiderJob.dropStop} (≤7 bus stops)</div>
+                      </div>
+                      <button
+                        type="button"
+                        onClick={() => {
+                          if (!chowRiderJob.pickedUp) {
+                            setChowRiderJob({ ...chowRiderJob, pickedUp: true });
+                            setChowRiderFeedback('Order packed in insulated bag! Deliver to customer.');
+                          } else {
+                            const earned = chowRiderJob.fareNaira;
+                            onDepositCash?.(earned);
+                            const stopsAway = Math.floor(Math.random() * 7) + 1;
+                            const nextFare = 900 + Math.round(((stopsAway - 1) / 6) * 900);
+                            const rests = ['The Place Bukka', 'Mega Chicken', 'Glover Court Suya', 'Kilimanjaro Grill'];
+                            const stops = ['Local Junction', 'Allen Roundabout', 'Maryland Plaza', 'Yaba Right', 'Lekki Phase 1'];
+                            setChowRiderJob({
+                              restaurant: rests[Math.floor(Math.random() * rests.length)],
+                              dropStop: stops[Math.floor(Math.random() * stops.length)],
+                              stopsAway,
+                              fareNaira: nextFare,
+                              pickedUp: false,
+                            });
+                            setChowRiderFeedback(`✅ Delivered! Earned ₦${earned.toLocaleString()}. Next run ready.`);
+                          }
+                        }}
+                        className="w-full py-2.5 rounded-xl bg-emerald-600 hover:bg-emerald-500 text-white font-black text-xs cursor-pointer"
+                      >
+                        {chowRiderJob.pickedUp ? `Deliver Order (+₦${chowRiderJob.fareNaira.toLocaleString()})` : 'Confirm Pickup from Restaurant'}
+                      </button>
+                      <button
+                        type="button"
+                        onClick={() => {
+                          setChowRiderActive(false);
+                          setChowRiderJob(null);
+                          setChowRiderFeedback('Shift ended — E-Bike & Uniform returned.');
+                        }}
+                        className="w-full py-1.5 rounded-xl bg-slate-200 text-slate-700 font-bold text-[11px] cursor-pointer"
+                      >
+                        End Rider Shift
+                      </button>
+                    </div>
+                  ) : null}
+                  {chowRiderFeedback && <div className="text-[11px] font-bold text-emerald-700 text-center">{chowRiderFeedback}</div>}
+                </div>
+              ) : (
               <div className="flex-1 p-3.5 overflow-y-auto space-y-2.5">
                 {CHOWDECK_MENU.map((food) => (
                   <div
@@ -4960,6 +5079,7 @@ export const PhoneModal: React.FC<PhoneModalProps> = ({
                   ))}
                 </div>
               </div>
+              )}
             </div>
           )}
 
@@ -10508,6 +10628,46 @@ export const PhoneModal: React.FC<PhoneModalProps> = ({
                     />
                   )}
                   {activeApp === 'DIALER' && (
+                    <>
+                    <div className="mb-2.5 p-2.5 rounded-xl bg-rose-950/60 border border-rose-500/45 space-y-2">
+                      <div className="flex items-center justify-between text-[11px] font-black text-rose-200">
+                        <span>🚨 Emergency 911 / 112</span>
+                        {emergencyEtaSec > 0 && (
+                          <span className="font-mono text-amber-300">ETA: {emergencyEtaSec}s</span>
+                        )}
+                      </div>
+                      <div className="grid grid-cols-3 gap-1.5">
+                        {(['POLICE', 'FIRE', 'AMBULANCE'] as const).map((svc) => (
+                          <button
+                            key={svc}
+                            type="button"
+                            onClick={() => {
+                              setEmergencyService(svc);
+                              setEmergencyEtaSec(15);
+                              setEmergencyStatus(`📞 Dialed 911/112 · ${svc} dispatched! Arriving in 15s...`);
+                            }}
+                            className="py-1.5 rounded-lg bg-rose-600 hover:bg-rose-500 text-white font-black text-[9.5px] cursor-pointer"
+                          >
+                            {svc === 'POLICE' ? '👮 Police' : svc === 'FIRE' ? '🚒 Fire' : '🚑 Medic'}
+                          </button>
+                        ))}
+                      </div>
+                      <button
+                        type="button"
+                        onClick={() => {
+                          setEmergencyEtaSec(0);
+                          setEmergencyService(null);
+                          onWithdrawCash?.(50000);
+                          setEmergencyStatus('⚠️ Prank / False Alarm detected! ₦50,000 fined from your Bank.');
+                        }}
+                        className="w-full py-1 rounded-lg bg-slate-900/90 border border-rose-400/35 text-rose-200 text-[9.5px] font-bold cursor-pointer"
+                      >
+                        Cancel / False Alarm (₦50,000 Prank Fine)
+                      </button>
+                      {emergencyStatus && (
+                        <div className="text-[10px] font-bold text-amber-200 text-center">{emergencyStatus}</div>
+                      )}
+                    </div>
                     <DialerKeypadView
                       myPhoneNumber={phoneNumber7Digit}
                       playerName={playerName}
@@ -10546,6 +10706,7 @@ export const PhoneModal: React.FC<PhoneModalProps> = ({
                       wireColeMonthlyDealsUsed={wireColeMonthlyDealsUsed}
                       dayNumber={gameState.dayNumber || 1}
                     />
+                    </>
                   )}
                   {activeApp === 'DATA_SETTINGS' && (
                     <>
