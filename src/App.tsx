@@ -24259,17 +24259,9 @@ export default function App() {
               onRemoveDebitCard={handleRemoveDebitCard}
               bankStanding={saveData.bankStanding || 'CLEAN'}
               dutyRole={saveData.activeDutyRole || 'NONE'}
-              onOpenCivilRegistry={() => {
-                setIsWalletModalOpen(false);
-                setCivilRegistryLaunchNonce((n) => n + 1);
-              }}
-              onOpenCreatorPlus={() => setIsCreatorPlusOpen(true)}
-              onOpenEnforcement={() => setIsEnforcementOpen(true)}
-              onOpenAtmOs={() => setIsAtmOsOpen(true)}
+              hasUsdAccount={Boolean(saveData.tabletOwned || saveData.nt5TabletOwned || (saveData.usdBalance ?? 0) > 0)}
+              usdBalance={saveData.usdBalance ?? 0}
               karmaScore={saveData.karmaScore ?? 10}
-              onOpenSupremeCourt={() => setIsSupremeCourtOpen(true)}
-              onOpenIkoyiPenthouse={() => setIsIkoyiModalOpen(true)}
-              onOpenChurch={() => setIsChurchOpen(true)}
             />
           </Suspense>
         </ErrorBoundary>

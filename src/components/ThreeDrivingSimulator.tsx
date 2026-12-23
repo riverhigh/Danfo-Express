@@ -308,6 +308,65 @@ const resolveStopPickupSideDirection = (
   return Math.cos(headingYaw) < -0.15;
 };
 
+// Passengers may only board when pulled into the last lane close to a bus stop and stopped completely.
+const BOARDING_FULL_STOP_KMH = 1.0;
+
+const getBusStopCurbLaneCheck = (
+  stop: JunctionStop,
+  playerX: number
+): { inCurbLane: boolean; hint: string } => {
+  if (stop.isOffCorridor) {
+    const centerX = stop.xOffsetMeters || 0;
+    if (Math.abs(centerX - 88) < 1) {
+      // Island Expressway (76m deck: outer express lanes + service lanes near curbs)
+      const inRightOuter = playerX >= 44 && playerX <= 62;
+      const inLeftOuter = playerX >= 114 && playerX <= 132;
+      const effectiveSide = stop.side || 'BOTH';
+      const ok =
+        effectiveSide === 'LEFT'
+          ? inLeftOuter
+          : effectiveSide === 'RIGHT'
+          ? inRightOuter
+          : inRightOuter || inLeftOuter;
+      return {
+        inCurbLane: ok,
+        hint:
+          effectiveSide === 'LEFT'
+            ? 'Pull into the last left lane close to the bus stop first.'
+            : effectiveSide === 'RIGHT'
+            ? 'Pull into the last right lane close to the bus stop first.'
+            : 'Pull into the last lane close to the bus stop first.',
+      };
+    }
+    return {
+      inCurbLane: Math.abs(playerX - centerX) <= 22,
+      hint: 'Pull close to the bus stop curb lane first.',
+    };
+  }
+
+  // Main 48m Lagos Expressway (centerX = 0, lane dashes up to ±20.3, curbs at ±24.2, bay center ±21.4)
+  const isLagoonEast = stop.distanceMarkerMeters >= 1980;
+  const effectiveSide = isLagoonEast ? 'RIGHT' : stop.side || 'BOTH';
+  const absX = Math.abs(playerX);
+  const inOuterBand = absX >= 19.2 && absX <= 28.0;
+  if (effectiveSide === 'RIGHT') {
+    return {
+      inCurbLane: inOuterBand && playerX < 0,
+      hint: 'Pull into the last right lane close to the bus stop first.',
+    };
+  }
+  if (effectiveSide === 'LEFT') {
+    return {
+      inCurbLane: inOuterBand && playerX > 0,
+      hint: 'Pull into the last left lane close to the bus stop first.',
+    };
+  }
+  return {
+    inCurbLane: inOuterBand,
+    hint: 'Pull into the last lane close to the bus stop first.',
+  };
+};
+
 // Keep Island pickups Island-bound in the stop's travel direction (Mainland returns only on Left/Northbound gateway stops)
 const getDirectionalTargetStops = (
   allStops: JunctionStop[],
@@ -1192,6 +1251,7 @@ export const ThreeDrivingSimulator: React.FC<ThreeDrivingSimulatorProps> = ({
     () => !isThreeWheelerId(gameState.bus.id) && (gameState.bus.doorLocked ?? true)
   );
   const lastDoorLockWarnAtRef = useRef<number>(0);
+  const lastBoardingRuleWarnAtRef = useRef<number>(0);
   const outDriveDoorWarnAtRef = useRef<number>(0);
   const [bootState, setBootState] = useState<'OPEN' | 'CLOSED'>('CLOSED');
   const [isSteppedDown, setIsSteppedDown] = useState<boolean>(startOnFootInPark);
@@ -4483,47 +4543,29 @@ export const ThreeDrivingSimulator: React.FC<ThreeDrivingSimulatorProps> = ({
           effectSummary = `🍀 Roadside Hail on foot! +1 commuter walking to wait at ${summonStop.name} (get your ride over!)`;
           triggerCashToast(0, `📢 +1 Hailed at ${summonStop.name}!`);
           addFeedMessage(`🗣️ ${chosen} → ${effectSummary}`);
-        } else if (
-          ((sim.distanceTraveled >= 5400 && sim.laneOffset > 22) || (targetStop && isIslandLocationStop(targetStop))) &&
-          !hasValidIslandWorkPassRef.current
-        ) {
-          setIslandPassPromptStop(targetStop?.name || 'Lagos Island');
-          effectSummary = '🪪 Island Work Pass (₦15,000) required to pick up commuters on Lagos Island!';
-          triggerCashToast(0, '🪪 Buy Island Work Pass (₦15k)');
-          addFeedMessage('🪪 ISLAND WORK PASS REQUIRED: Buy your Lagos Island Work Pass (₦15,000) before picking up Island passengers!');
-        } else if ((isKekeVehicle || (!sim.doorLocked && sim.doorState === 'OPEN')) && !pendingPassengerOfferRef.current) {
-          const hailFare = Math.max(
-            300,
-            Math.round(((activeShortcutMetaRef.current ? 400 : 300) * onlineFareMult) / 50) * 50
-          );
-          const hailName = PASSENGER_NAMES[Math.floor(Math.random() * PASSENGER_NAMES.length)];
-          const hailOffer = {
-            id: `p-shout-${now}-${Math.random().toString(36).slice(2, 5)}`,
-            stopUid: (targetStop || destStop).uid,
-            stopName: targetStop?.name || 'Roadside Hail',
-            passengerName: hailName,
-            archetype: 'CORPORATE' as const,
-            archLabel: '🗣️ Roadside Hail',
-            destinationTag: destStop.destinationTag,
-            destinationUid: destStop.uid,
-            destinationStopName: destStop.name,
-            fareToCharge: hailFare,
-            seatFare: hailFare,
-            cargoFee: 0,
-            hasBootCargo: false,
-            luggageItem: '',
-            isReturnTripPax: destStop.distanceMarkerMeters < refZ,
-          };
-          pendingPassengerOfferRef.current = hailOffer;
-          setPendingPassengerOffer(hailOffer);
-          soundEngine.playCoin();
-          effectSummary = `🙋 ${hailName} hailed your ride → ${destStop.name} (₦${hailFare}) — Accept or Reject!`;
-          triggerCashToast(0, `🙋 Roadside Hail: ${hailName} (₦${hailFare})`);
-          addFeedMessage(`🗣️ ${chosen} → ${effectSummary}`);
         } else {
-          effectSummary = sim.doorLocked
-            ? `🙋 Commuter waved by the roadside — unlock [L] & open your door [O] first!`
-            : `🙋 Commuter waved by the roadside — open your door [O] if you want to pick them up!`;
+          // Do not allow boarding between stops: direct commuters to the nearest downstream bus stop instead.
+          const summonStop = targetStop && hasDownstreamStops ? targetStop : downstreamStops[0];
+          const updatedJunctions = juncs.map((j) =>
+            j.uid === summonStop.uid
+              ? { ...j, cleared: false, waitingPassengersCount: Math.min(14, (j.waitingPassengersCount || 0) + 1) }
+              : j
+          );
+          engineRef.current?.triggerShoutAttract(summonStop.uid);
+          gameStateRef.current = {
+            ...snap,
+            junctions: updatedJunctions,
+            hustleMeter: Math.min(100, (snap.hustleMeter || 0) + 4),
+            needs: { ...snap.needs, social: Math.min(100, (snap.needs?.social ?? 80) + 2) },
+          };
+          setGameState((prev) => ({
+            ...prev,
+            junctions: updatedJunctions,
+            hustleMeter: Math.min(100, (prev.hustleMeter || 0) + 4),
+            needs: { ...prev.needs, social: Math.min(100, (prev.needs?.social ?? 80) + 2) },
+          }));
+          effectSummary = `Commuter waiting at ${summonStop.name} — pull into the last lane at the bus stop and stop completely to board.`;
+          triggerCashToast(0, `Pull over & stop at ${summonStop.name}`);
           addFeedMessage(`🗣️ ${chosen} → ${effectSummary}`);
         }
       } else {
@@ -4977,6 +5019,35 @@ export const ThreeDrivingSimulator: React.FC<ThreeDrivingSimulatorProps> = ({
 
     const curGs = gameStateRef.current;
     const isKekeNow = isThreeWheelerId(curGs.bus.id);
+    const offerStop = (curGs.junctions || []).find((j) => j.uid === offer.stopUid);
+    if (!offerStop) {
+      pendingPassengerOfferRef.current = null;
+      setPendingPassengerOffer(null);
+      return;
+    }
+    const stopDistNow = offerStop.isOffCorridor
+      ? Math.hypot(
+          simRef.current.laneOffset - (offerStop.xOffsetMeters || 0),
+          offerStop.distanceMarkerMeters - simRef.current.distanceTraveled
+        )
+      : Math.abs(offerStop.distanceMarkerMeters - simRef.current.distanceTraveled);
+    const stopRadiusNow = !offerStop.isOffCorridor && offerStop.distanceMarkerMeters <= 5400 ? 36 : 45;
+    if (stopDistNow > stopRadiusNow) {
+      triggerCashToast(0, 'Pull up beside the bus stop first!');
+      addFeedMessage(`🚏 Stop closer to ${offerStop.name} in the last lane before passengers can board.`);
+      return;
+    }
+    const curbCheckNow = getBusStopCurbLaneCheck(offerStop, simRef.current.laneOffset);
+    if (!curbCheckNow.inCurbLane) {
+      triggerCashToast(0, 'Pull into the last lane beside the bus stop!');
+      addFeedMessage(`🚏 ${curbCheckNow.hint}`);
+      return;
+    }
+    if (Math.abs(simRef.current.speed) > BOARDING_FULL_STOP_KMH) {
+      triggerCashToast(0, 'Stop completely before boarding!');
+      addFeedMessage('🛑 Come to a complete stop in the last lane before passengers can board.');
+      return;
+    }
     if (!isKekeNow && (simRef.current.doorLocked || simRef.current.doorState === 'CLOSED')) {
       soundEngine.playDoorSlap();
       triggerCashToast(0, simRef.current.doorLocked ? '🔒 Unlock & open door first!' : '🚪 Open door first!');
@@ -5348,6 +5419,28 @@ export const ThreeDrivingSimulator: React.FC<ThreeDrivingSimulatorProps> = ({
     (parkStop: JunctionStop) => {
       const snap = gameStateRef.current;
       const isKeke = isThreeWheelerId(snap.bus.id);
+      const bayDist = parkStop.isOffCorridor
+        ? Math.hypot(
+            simRef.current.laneOffset - (parkStop.xOffsetMeters || 0),
+            parkStop.distanceMarkerMeters - simRef.current.distanceTraveled
+          )
+        : Math.abs(parkStop.distanceMarkerMeters - simRef.current.distanceTraveled);
+      if (bayDist > 55) {
+        triggerCashToast(0, 'Pull up beside the bus stop first!');
+        addFeedMessage(`🚏 Move closer to ${parkStop.name} before loading passengers.`);
+        return;
+      }
+      const bayCurbCheck = getBusStopCurbLaneCheck(parkStop, simRef.current.laneOffset);
+      if (!bayCurbCheck.inCurbLane) {
+        triggerCashToast(0, 'Pull into the last lane beside the bus stop!');
+        addFeedMessage(`🚏 ${bayCurbCheck.hint}`);
+        return;
+      }
+      if (Math.abs(simRef.current.speed) > BOARDING_FULL_STOP_KMH) {
+        triggerCashToast(0, 'Stop completely before boarding!');
+        addFeedMessage('🛑 Come to a complete stop before passengers can enter.');
+        return;
+      }
       if (!isKeke && (simRef.current.doorLocked || simRef.current.doorState === 'CLOSED')) {
         soundEngine.playDoorSlap();
         triggerCashToast(
@@ -7552,83 +7645,7 @@ export const ThreeDrivingSimulator: React.FC<ThreeDrivingSimulatorProps> = ({
         } else if (currentlyOnShortcut && shortcutInfo && !currentGameState.tutorialSafehouse?.active) {
           // Side-Street Commuter Street-Hail Pickups when cruising on side streets with open seats (unlocked after Story Mode)
           streetHailCooldownRef.current = Math.max(0, streetHailCooldownRef.current - dt);
-          if (
-            !activeOutDriveJobRef.current &&
-            streetHailCooldownRef.current <= 0 &&
-            (isKekeVehicle || (!sim.doorLocked && sim.doorState === 'OPEN')) &&
-            sim.speed > 2 &&
-            sim.speed <= 45 &&
-            (currentGameState.bus.passengers?.length || 0) < (currentGameState.bus.capacity || 14)
-          ) {
-            streetHailCooldownRef.current = 11;
-            const goingLeftStreet = Math.cos(sim.headingYaw) < -0.15;
-            const onIslandStreet = sim.distanceTraveled >= 5400 && sim.laneOffset > 22;
-            const downstreamStops = (currentGameState.junctions || []).filter((j) => {
-              if (j.isOffCorridor) return false;
-              if (onIslandStreet && !isIslandLocationStop(j)) return false;
-              if (!onIslandStreet && isIslandLocationStop(j) && goingLeftStreet) return false;
-              return goingLeftStreet
-                ? j.distanceMarkerMeters < sim.distanceTraveled - 120
-                : j.distanceMarkerMeters > sim.distanceTraveled + 120;
-            });
-            const targetStop =
-              downstreamStops.length > 0
-                ? downstreamStops[Math.floor(Math.random() * Math.min(6, downstreamStops.length))]
-                : null;
-            if (targetStop && onIslandStreet && !hasValidIslandWorkPassRef.current) {
-              setIslandPassPromptStop(shortcutInfo.streetName || shortcutInfo.name);
-            } else if (targetStop) {
-              const mpNowHail = useMultiplayerStore.getState();
-              const onlineHailMult = mpNowHail.connected && mpNowHail.activeServerId ? 1.15 : 1.0;
-              const baseHail = shortcutInfo.corridorType === 'MARKET_ALLEY' ? 450 : 400;
-              const hailFare = Math.max(300, Math.round((baseHail * onlineHailMult) / 50) * 50);
-              const hailName = PASSENGER_NAMES[Math.floor(Math.random() * PASSENGER_NAMES.length)];
-              const newHailPax: Passenger = {
-                id: `p-hail-${Date.now()}-${Math.random().toString(36).slice(2, 5)}`,
-                name: hailName,
-                archetype: shortcutInfo.corridorType === 'MARKET_ALLEY' ? 'MARKET_WOMAN' : 'CORPORATE',
-                archetypeLabel: shortcutInfo.corridorType === 'MARKET_ALLEY' ? '🧺 Street Hail' : '💼 Side-St Hail',
-                destination: targetStop.destinationTag,
-                destinationUid: targetStop.uid,
-                fare: hailFare,
-                amountTendered: hailFare,
-                changeNeeded: 0,
-                changeGiven: 0,
-                seatsTaken: 1,
-                paid: false,
-                patience: 95,
-                maxPatience: 100,
-                hasBigBill: false,
-                hasBootCargo: false,
-                cargoFee: 0,
-                seatedAt: currentGameState.bus.passengers?.length || 0,
-                satisfaction: 'HAPPY',
-              };
-              soundEngine.playPassengerBoarding();
-              triggerCashToast(0, `🙋 +1 Hailed (${hailName} · ₦${hailFare} at drop-off)`);
-              addFeedMessage(
-                `🙋 STREET HAIL (${shortcutInfo.name}): ${hailName} jumped aboard → ${targetStop.name} (₦${hailFare} paid at drop-off)!`
-              );
-              const cap = currentGameState.bus.capacity || 14;
-              const curPax = currentGameState.bus.passengers || [];
-              if (curPax.length < cap) {
-                currentGameState.bus = { ...currentGameState.bus, passengers: [...curPax, newHailPax] };
-                passengersCountRef.current = curPax.length + 1;
-                setGameState((prev) => {
-                  const pCap = prev.bus.capacity || 14;
-                  const pPax = prev.bus.passengers || [];
-                  if (pPax.length >= pCap) return prev;
-                  return {
-                    ...prev,
-                    bus: {
-                      ...prev.bus,
-                      passengers: [...pPax, newHailPax],
-                    },
-                  };
-                });
-              }
-            }
-          }
+          // Random mid-street rolling pickups disabled: passengers only board in the last lane at a bus stop when fully stopped.
         }
       }
 
@@ -8415,7 +8432,27 @@ export const ThreeDrivingSimulator: React.FC<ThreeDrivingSimulatorProps> = ({
               : Infinity;
 
           if (distPickup <= 42) {
-            if (!isKekeVehicle && (sim.doorLocked || sim.doorState !== 'OPEN')) {
+            const pickupCurbCheck = pickupStop
+              ? getBusStopCurbLaneCheck(pickupStop, sim.laneOffset)
+              : {
+                  inCurbLane:
+                    activeJobNow.pickupIsOffCorridor ||
+                    (Math.abs(sim.laneOffset) >= 19.2 && Math.abs(sim.laneOffset) <= 28.0),
+                  hint: 'Pull into the last lane close to the bus stop first.',
+                };
+            if (!pickupCurbCheck.inCurbLane) {
+              if (nowOdMs - outDriveDoorWarnAtRef.current > 3500) {
+                outDriveDoorWarnAtRef.current = nowOdMs;
+                triggerCashToast(0, 'Pull into the last lane beside the stop!');
+                addFeedMessage(`🚏 OUTDRIVE PICKUP: ${pickupCurbCheck.hint}`);
+              }
+            } else if (Math.abs(sim.speed) > BOARDING_FULL_STOP_KMH) {
+              if (nowOdMs - outDriveDoorWarnAtRef.current > 3500) {
+                outDriveDoorWarnAtRef.current = nowOdMs;
+                triggerCashToast(0, 'Stop completely for OutDrive pickup!');
+                addFeedMessage('🛑 OUTDRIVE PICKUP: Come to a complete stop before your rider can board!');
+              }
+            } else if (!isKekeVehicle && (sim.doorLocked || sim.doorState !== 'OPEN')) {
               if (nowOdMs - outDriveDoorWarnAtRef.current > 3500) {
                 outDriveDoorWarnAtRef.current = nowOdMs;
                 triggerCashToast(
@@ -8923,6 +8960,9 @@ export const ThreeDrivingSimulator: React.FC<ThreeDrivingSimulatorProps> = ({
         const isCommercialPaxVehicle = isCommercialPassengerVehicleId(currentGameState.bus.id);
         const stopThreshold = !nearJunc.isOffCorridor && nearJunc.distanceMarkerMeters <= 5400 ? 36 : 45;
         const isAtStop = Math.abs(distToJunc) <= stopThreshold && sim.speed <= 24;
+        const curbLaneCheck = getBusStopCurbLaneCheck(nearJunc, sim.laneOffset);
+        const isStoppedForBoarding = Math.abs(sim.speed) <= BOARDING_FULL_STOP_KMH;
+        const isReadyToBoardAtStop = isAtStop && curbLaneCheck.inCurbLane && isStoppedForBoarding;
         const goingLeftNorthStop = resolveStopPickupSideDirection(nearJunc, sim.laneOffset, sim.headingYaw);
         const hasDownstreamStops =
           getDirectionalTargetStops(juncs, nearJunc, goingLeftNorthStop, isKekeVehicle).length > 0;
@@ -9121,7 +9161,7 @@ export const ThreeDrivingSimulator: React.FC<ThreeDrivingSimulatorProps> = ({
         }
         if (
           pendingPassengerOfferRef.current &&
-          (!isAtStop ||
+          (!isReadyToBoardAtStop ||
             !doorReady ||
             pendingPassengerOfferRef.current.stopUid !== nearJunc.uid ||
             nearJunc.cleared ||
@@ -9140,7 +9180,7 @@ export const ThreeDrivingSimulator: React.FC<ThreeDrivingSimulatorProps> = ({
           mainlandPassengersUnlockedRef.current &&
           isCommercialPaxVehicle &&
           !parkedHouseRef.current &&
-          isAtStop &&
+          isReadyToBoardAtStop &&
           doorReady &&
           !nearJunc.cleared &&
           nearJunc.waitingPassengersCount > 0 &&
@@ -9150,9 +9190,31 @@ export const ThreeDrivingSimulator: React.FC<ThreeDrivingSimulatorProps> = ({
           !pendingPassengerOfferRef.current;
 
         if (
+          mainlandPassengersUnlockedRef.current &&
+          isCommercialPaxVehicle &&
+          !parkedHouseRef.current &&
+          isAtStop &&
+          !isReadyToBoardAtStop &&
+          !nearJunc.cleared &&
+          nearJunc.waitingPassengersCount > 0 &&
+          seatsFree &&
+          hasDownstreamStops
+        ) {
+          const nowRuleMs = Date.now();
+          if (nowRuleMs - lastBoardingRuleWarnAtRef.current > 4500) {
+            lastBoardingRuleWarnAtRef.current = nowRuleMs;
+            addFeedMessage(
+              !curbLaneCheck.inCurbLane
+                ? `🚏 ${nearJunc.name}: ${curbLaneCheck.hint}`
+                : `🛑 ${nearJunc.name}: Come to a complete stop before passengers can board.`
+            );
+          }
+        }
+
+        if (
           !mainlandPassengersUnlockedRef.current &&
           isCommercialPaxVehicle &&
-          isAtStop &&
+          isReadyToBoardAtStop &&
           doorReady &&
           !nearJunc.cleared &&
           nearJunc.waitingPassengersCount > 0 &&
@@ -13696,6 +13758,11 @@ export const ThreeDrivingSimulator: React.FC<ThreeDrivingSimulatorProps> = ({
                     }
                     if (used >= 2) {
                       addFeedMessage('🚨 BRT Queue cleared by LASTWA patrol — move to another stop!');
+                      return;
+                    }
+                    if (Math.abs(simRef.current.speed) > BOARDING_FULL_STOP_KMH) {
+                      triggerCashToast(0, 'Stop completely before boarding!');
+                      addFeedMessage('🛑 Come to a complete stop in the bus-stop lane before boarding BRT commuters.');
                       return;
                     }
                     if (!isKekeRide && (simRef.current.doorLocked || simRef.current.doorState === 'CLOSED')) {
