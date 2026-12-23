@@ -8,6 +8,7 @@ import {
   getCarrierSignalAtPlace,
 } from '../game/digitalEcosystem';
 import { formatMbCompact } from './PhoneEcosystemApps';
+import { WORLD_MECHANIC_COMPOUNDS } from '../game/worldMapData';
 
 type BonkiaScreen =
   | 'HOME'
@@ -21,7 +22,9 @@ type BonkiaScreen =
   | 'BANK_SMS'
   | 'SIM_DATA'
   | 'SNAKE'
-  | 'UPGRADE';
+  | 'UPGRADE'
+  | 'EMERGENCY_112'
+  | 'EMERGENCY_911';
 
 interface DanfoLoanSummary {
   unlocked?: boolean;
@@ -50,6 +53,8 @@ export interface Bonkia3310PhoneProps {
   onBuyMobileDataBundle?: (bundleId: string, useBank: boolean) => { ok: boolean; bonusMb?: number; error?: string };
   onSwitchMobileCarrier?: (carrier: MobileCarrierId, useBank: boolean) => { ok: boolean; error?: string };
   onBuyEyefon15?: () => { ok: boolean; msg: string };
+  onRequestTow?: (destType: 'GAS' | 'MECHANIC', destName: string, feeNaira: number) => void;
+  currentDistanceMeters?: number;
   addFeedMessage: (msg: string) => void;
 }
 
@@ -69,7 +74,8 @@ const CONTACTS_LIST = [
   { name: 'Park Chairman', number: '080-555-3002' },
   { name: 'Ladipo Mechanic', number: '080-772-4410' },
   { name: 'Landlord (Mainland)', number: '080-334-8890' },
-  { name: 'Emergency / 112', number: '112' },
+  { name: 'Emergency (112)', number: '112' },
+  { name: 'Police (911)', number: '911' },
 ];
 
 const SNAKE_COLS = 18;
@@ -92,6 +98,8 @@ export const Bonkia3310Phone: React.FC<Bonkia3310PhoneProps> = ({
   onBuyMobileDataBundle,
   onSwitchMobileCarrier,
   onBuyEyefon15,
+  onRequestTow,
+  currentDistanceMeters,
   addFeedMessage,
 }) => {
   const [screen, setScreen] = useState<BonkiaScreen>('HOME');
@@ -208,7 +216,18 @@ export const Bonkia3310Phone: React.FC<Bonkia3310PhoneProps> = ({
         setScreen('USSD_RESULT');
         return;
       }
-      const matchedContact = CONTACTS_LIST.find((c) => c.number.replace(/\D/g, '') === code.replace(/\D/g, ''));
+      const digitsOnly = code.replace(/\D/g, '');
+      if (digitsOnly === '112') {
+        setListIdx(0);
+        setScreen('EMERGENCY_112');
+        return;
+      }
+      if (digitsOnly === '911') {
+        setListIdx(0);
+        setScreen('EMERGENCY_911');
+        return;
+      }
+      const matchedContact = CONTACTS_LIST.find((c) => c.number.replace(/\D/g, '') === digitsOnly);
       setCallTarget({
         name: matchedContact ? matchedContact.name : 'Calling...',
         number: code,
@@ -218,10 +237,62 @@ export const Bonkia3310Phone: React.FC<Bonkia3310PhoneProps> = ({
     [carrierName, phoneNumber7Digit, mobileDataMb, signal.bars, signal.speedBadge, phoneBattery, danfoLoanState, gameState.streetCred]
   );
 
+  const handleEmergency112Choice = useCallback(
+    (idx: number) => {
+      if (idx === 0) {
+        addFeedMessage('🔧 Dialed 112: Roadside Service unit dispatched (ETA ~15s).');
+        setCallTarget({ name: '112 Service Unit', number: '112' });
+        setScreen('CALLING');
+        showToast('Service dispatched!');
+      } else if (idx === 1) {
+        const curZ = currentDistanceMeters ?? gameState.distanceTraveledMeters ?? 0;
+        const nearestMech = WORLD_MECHANIC_COMPOUNDS.reduce((best, item) =>
+          Math.abs(item.z - curZ) < Math.abs(best.z - curZ) ? item : best
+        );
+        const mechDist = Math.round(Math.abs(nearestMech.z - curZ));
+        const towFee = Math.min(5500, 1500 + Math.round(mechDist * 3));
+        const totalFunds = (gameState.walletNaira || 0) + (gameState.bankBalanceNaira || 0);
+        if (!onRequestTow) {
+          showToast('Start driving to tow!');
+          return;
+        }
+        if (totalFunds < towFee) {
+          showToast(`Need ₦${towFee.toLocaleString()}!`);
+          return;
+        }
+        addFeedMessage(`🚛 Dialed 112: Tow Truck dispatched to ${nearestMech.name} (₦${towFee.toLocaleString()}).`);
+        onClose();
+        onRequestTow('MECHANIC', nearestMech.name, towFee);
+      } else if (idx === 2) {
+        addFeedMessage('🚒 Dialed 112: Lagos Fire Truck dispatched (ETA ~15s).');
+        setCallTarget({ name: '112 Fire Truck', number: '112' });
+        setScreen('CALLING');
+        showToast('Fire Truck dispatched!');
+      }
+    },
+    [addFeedMessage, currentDistanceMeters, gameState.distanceTraveledMeters, gameState.walletNaira, gameState.bankBalanceNaira, onRequestTow, onClose, showToast]
+  );
+
+  const handleEmergency911Choice = useCallback(
+    (idx: number) => {
+      if (idx === 0) {
+        addFeedMessage('👮 Dialed 911: Nigeria Police unit dispatched (ETA ~15s).');
+        setCallTarget({ name: '911 Police', number: '911' });
+        setScreen('CALLING');
+        showToast('Police dispatched!');
+      } else {
+        setListIdx(0);
+        setScreen('DIALER');
+      }
+    },
+    [addFeedMessage, showToast]
+  );
+
   const handleBack = useCallback(() => {
     if (screen === 'MESSAGE_DETAIL') {
       setScreen('MESSAGES');
-    } else if (screen === 'USSD_RESULT' || screen === 'CALLING') {
+    } else if (screen === 'USSD_RESULT' || screen === 'CALLING' || screen === 'EMERGENCY_112' || screen === 'EMERGENCY_911') {
+      setListIdx(0);
       setScreen('DIALER');
     } else if (screen === 'DIALER' && dialInput.length > 0) {
       setDialInput((d) => d.slice(0, -1));
@@ -263,9 +334,21 @@ export const Bonkia3310Phone: React.FC<Bonkia3310PhoneProps> = ({
     if (screen === 'CONTACTS') {
       const c = CONTACTS_LIST[listIdx];
       if (c) {
-        setCallTarget(c);
-        setScreen('CALLING');
+        if (c.number === '112' || c.number === '911') {
+          runUssdOrCall(c.number);
+        } else {
+          setCallTarget(c);
+          setScreen('CALLING');
+        }
       }
+      return;
+    }
+    if (screen === 'EMERGENCY_112') {
+      handleEmergency112Choice(listIdx);
+      return;
+    }
+    if (screen === 'EMERGENCY_911') {
+      handleEmergency911Choice(listIdx);
       return;
     }
     if (screen === 'SIM_DATA') {
@@ -304,6 +387,8 @@ export const Bonkia3310Phone: React.FC<Bonkia3310PhoneProps> = ({
     addFeedMessage,
     resetSnake,
     runUssdOrCall,
+    handleEmergency112Choice,
+    handleEmergency911Choice,
     showToast,
   ]);
 
@@ -328,6 +413,10 @@ export const Bonkia3310Phone: React.FC<Bonkia3310PhoneProps> = ({
           ? CONTACTS_LIST.length
           : screen === 'SIM_DATA'
           ? DATA_BUNDLES.length
+          : screen === 'EMERGENCY_112'
+          ? 3
+          : screen === 'EMERGENCY_911'
+          ? 2
           : 1;
       if (dir === 'UP') setListIdx((i) => (i - 1 + maxLen) % maxLen);
       if (dir === 'DOWN') setListIdx((i) => (i + 1) % maxLen);
@@ -357,6 +446,22 @@ export const Bonkia3310Phone: React.FC<Bonkia3310PhoneProps> = ({
         }
         return;
       }
+      if (screen === 'EMERGENCY_112') {
+        const idx = Number(key) - 1;
+        if (idx >= 0 && idx < 3) {
+          setListIdx(idx);
+          handleEmergency112Choice(idx);
+        }
+        return;
+      }
+      if (screen === 'EMERGENCY_911') {
+        const idx = Number(key) - 1;
+        if (idx >= 0 && idx < 2) {
+          setListIdx(idx);
+          handleEmergency911Choice(idx);
+        }
+        return;
+      }
       if (screen === 'SNAKE') {
         if (key === '2') handleDpad('UP');
         if (key === '8') handleDpad('DOWN');
@@ -364,7 +469,7 @@ export const Bonkia3310Phone: React.FC<Bonkia3310PhoneProps> = ({
         if (key === '6') handleDpad('RIGHT');
       }
     },
-    [screen, handleDpad, resetSnake]
+    [screen, handleDpad, resetSnake, handleEmergency112Choice, handleEmergency911Choice]
   );
 
   // Keyboard arrow support when Bonkia 3310 is open
@@ -629,6 +734,56 @@ export const Bonkia3310Phone: React.FC<Bonkia3310PhoneProps> = ({
                 </div>
               )}
 
+              {screen === 'EMERGENCY_112' && (
+                <div className="space-y-1">
+                  <div className="text-[9.5px] font-black uppercase border-b border-[#0f380f]/25 pb-0.5 mb-1">
+                    112 · CHOOSE SERVICE
+                  </div>
+                  {[
+                    '1. Service / Roadside',
+                    '2. Tow Truck',
+                    '3. Fire Truck',
+                  ].map((label, idx) => (
+                    <button
+                      key={label}
+                      type="button"
+                      onClick={() => {
+                        setListIdx(idx);
+                        handleEmergency112Choice(idx);
+                      }}
+                      className={`w-full text-left px-1.5 py-1 rounded text-[10px] font-bold cursor-pointer ${
+                        idx === listIdx ? 'bg-[#0f380f] text-[#9bbc0f]' : ''
+                      }`}
+                    >
+                      {label}
+                    </button>
+                  ))}
+                </div>
+              )}
+
+              {screen === 'EMERGENCY_911' && (
+                <div className="space-y-1">
+                  <div className="text-[9.5px] font-black uppercase border-b border-[#0f380f]/25 pb-0.5 mb-1">
+                    911 · POLICE EMERGENCY
+                  </div>
+                  {['1. Call Police', '2. Cancel'].map((label, idx) => (
+                    <button
+                      key={label}
+                      type="button"
+                      onClick={() => {
+                        setListIdx(idx);
+                        handleEmergency911Choice(idx);
+                      }}
+                      className={`w-full text-left px-1.5 py-1 rounded text-[10px] font-bold cursor-pointer ${
+                        idx === listIdx ? 'bg-[#0f380f] text-[#9bbc0f]' : ''
+                      }`}
+                    >
+                      {label}
+                    </button>
+                  ))}
+                </div>
+              )}
+
               {screen === 'CONTACTS' && (
                 <div className="space-y-0.5">
                   <div className="text-[9.5px] font-black uppercase border-b border-[#0f380f]/25 pb-0.5 mb-1">
@@ -640,8 +795,12 @@ export const Bonkia3310Phone: React.FC<Bonkia3310PhoneProps> = ({
                       type="button"
                       onClick={() => {
                         setListIdx(idx);
-                        setCallTarget(c);
-                        setScreen('CALLING');
+                        if (c.number === '112' || c.number === '911') {
+                          runUssdOrCall(c.number);
+                        } else {
+                          setCallTarget(c);
+                          setScreen('CALLING');
+                        }
                       }}
                       className={`w-full text-left px-1.5 py-0.5 rounded text-[10px] flex justify-between cursor-pointer ${
                         idx === listIdx ? 'bg-[#0f380f] text-[#9bbc0f]' : ''

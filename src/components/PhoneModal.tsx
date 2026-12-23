@@ -1183,7 +1183,8 @@ export const PhoneModal: React.FC<PhoneModalProps> = ({
   const [chowRiderActive, setChowRiderActive] = useState<boolean>(false);
   const [chowRiderJob, setChowRiderJob] = useState<{ restaurant: string; dropStop: string; stopsAway: number; fareNaira: number; pickedUp: boolean } | null>(null);
   const [chowRiderFeedback, setChowRiderFeedback] = useState<string>('');
-  const [emergencyService, setEmergencyService] = useState<'POLICE' | 'FIRE' | 'AMBULANCE' | null>(null);
+  const [emergencyService, setEmergencyService] = useState<'POLICE' | 'FIRE' | 'SERVICE' | 'TOW' | null>(null);
+  const [emergencyPromptLine, setEmergencyPromptLine] = useState<'112' | '911' | null>(null);
   const [emergencyEtaSec, setEmergencyEtaSec] = useState<number>(0);
   const [emergencyStatus, setEmergencyStatus] = useState<string>('');
   useEffect(() => {
@@ -1192,7 +1193,15 @@ export const PhoneModal: React.FC<PhoneModalProps> = ({
       setEmergencyEtaSec((prev) => {
         const next = prev - 1;
         if (next <= 0 && emergencyService) {
-          setEmergencyStatus(`🚨 ${emergencyService} unit has arrived at your location!`);
+          const arrivalLabel =
+            emergencyService === 'FIRE'
+              ? 'Fire Truck'
+              : emergencyService === 'SERVICE'
+              ? 'Roadside Service'
+              : emergencyService === 'TOW'
+              ? 'Tow Truck'
+              : 'Police';
+          setEmergencyStatus(`🚨 ${arrivalLabel} unit has arrived at your location!`);
         }
         return Math.max(0, next);
       });
@@ -1870,6 +1879,8 @@ export const PhoneModal: React.FC<PhoneModalProps> = ({
         onPayDanfoWeekly={onPayDanfoWeekly}
         onBuyMobileDataBundle={onBuyMobileDataBundle}
         onSwitchMobileCarrier={onSwitchMobileCarrier}
+        onRequestTow={onRequestTow}
+        currentDistanceMeters={currentDistanceMeters}
         addFeedMessage={addFeedMessage}
       />
     );
@@ -10898,43 +10909,139 @@ export const PhoneModal: React.FC<PhoneModalProps> = ({
                       onGoToDataSettings={() => setActiveApp('DATA_SETTINGS')}
                     />
                   )}
-                  {activeApp === 'DIALER' && (
+                  {activeApp === 'DIALER' && (() => {
+                    const curZ = currentDistanceMeters ?? gameState.distanceTraveledMeters ?? 0;
+                    const nearestMech = WORLD_MECHANIC_COMPOUNDS.reduce((best, item) =>
+                      Math.abs(item.z - curZ) < Math.abs(best.z - curZ) ? item : best
+                    );
+                    const mechDist = Math.round(Math.abs(nearestMech.z - curZ));
+                    const towFee = Math.min(5500, 1500 + Math.round(mechDist * 3));
+                    const totalFunds = gameState.walletNaira + (gameState.bankBalanceNaira || 0);
+                    const dispatch112Service = (svc: 'SERVICE' | 'TOW' | 'FIRE') => {
+                      setEmergencyPromptLine(null);
+                      if (svc === 'TOW') {
+                        if (onRequestTow && totalFunds >= towFee) {
+                          soundEngine.playPosBeep(true);
+                          onClose();
+                          onRequestTow('MECHANIC', nearestMech.name, towFee);
+                          addFeedMessage(`📞 Dialed 112: Tow Truck dispatched to ${nearestMech.name} (₦${towFee.toLocaleString()}).`);
+                          return;
+                        }
+                        if (!onRequestTow) {
+                          setEmergencyStatus('🚛 Start driving on the road first to dispatch a Tow Truck.');
+                        } else {
+                          setEmergencyStatus(`🚛 Need ₦${towFee.toLocaleString()} for Tow Truck to ${nearestMech.name}.`);
+                        }
+                        setActiveApp('TOW');
+                        return;
+                      }
+                      setEmergencyService(svc);
+                      setEmergencyEtaSec(15);
+                      const label = svc === 'FIRE' ? 'Fire Truck' : 'Roadside Service';
+                      setEmergencyStatus(`📞 Dialed 112 · ${label} dispatched! Arriving in 15s...`);
+                      addFeedMessage(`🚨 Dialed 112: ${label} unit dispatched to your location.`);
+                    };
+                    const dispatch911Police = () => {
+                      setEmergencyPromptLine(null);
+                      setEmergencyService('POLICE');
+                      setEmergencyEtaSec(15);
+                      setEmergencyStatus('📞 Dialed 911 · Police dispatched! Arriving in 15s...');
+                      addFeedMessage('👮 Dialed 911: Nigeria Police unit dispatched to your location.');
+                    };
+                    return (
                     <>
                     <div className="mb-2.5 p-2.5 rounded-xl bg-rose-950/60 border border-rose-500/45 space-y-2">
-                      <div className="flex items-center justify-between text-[11px] font-black text-rose-200">
-                        <span>🚨 Emergency 911 / 112</span>
+                      <div className="flex items-center justify-between gap-2 text-[10.5px] font-black text-rose-200">
+                        <span>🚨 Dial 112: Service / Tow / Fire · 911: Police</span>
                         {emergencyEtaSec > 0 && (
-                          <span className="font-mono text-amber-300">ETA: {emergencyEtaSec}s</span>
+                          <span className="font-mono text-amber-300 shrink-0">ETA: {emergencyEtaSec}s</span>
                         )}
                       </div>
-                      <div className="grid grid-cols-3 gap-1.5">
-                        {(['POLICE', 'FIRE', 'AMBULANCE'] as const).map((svc) => (
-                          <button
-                            key={svc}
-                            type="button"
-                            onClick={() => {
-                              setEmergencyService(svc);
-                              setEmergencyEtaSec(15);
-                              setEmergencyStatus(`📞 Dialed 911/112 · ${svc} dispatched! Arriving in 15s...`);
-                            }}
-                            className="py-1.5 rounded-lg bg-rose-600 hover:bg-rose-500 text-white font-black text-[9.5px] cursor-pointer"
-                          >
-                            {svc === 'POLICE' ? '👮 Police' : svc === 'FIRE' ? '🚒 Fire' : '🚑 Medic'}
-                          </button>
-                        ))}
-                      </div>
-                      <button
-                        type="button"
-                        onClick={() => {
-                          setEmergencyEtaSec(0);
-                          setEmergencyService(null);
-                          setGameState((prev) => ({ ...prev, bankBalanceNaira: Math.max(0, (prev.bankBalanceNaira || 0) - (50000)) }));
-                          setEmergencyStatus('⚠️ Prank / False Alarm detected! ₦50,000 fined from your Bank.');
-                        }}
-                        className="w-full py-1 rounded-lg bg-slate-900/90 border border-rose-400/35 text-rose-200 text-[9.5px] font-bold cursor-pointer"
-                      >
-                        Cancel / False Alarm (₦50,000 Prank Fine)
-                      </button>
+
+                      {emergencyPromptLine === '112' && (
+                        <div className="rounded-lg bg-slate-950/85 border border-amber-400/50 p-2 space-y-1.5">
+                          <div className="flex items-center justify-between text-[10px] font-black text-amber-200">
+                            <span>📞 112 Dispatch — Choose a service</span>
+                            <button
+                              type="button"
+                              onClick={() => setEmergencyPromptLine(null)}
+                              className="text-slate-300 hover:text-white cursor-pointer px-1"
+                            >
+                              ✕
+                            </button>
+                          </div>
+                          <div className="grid grid-cols-3 gap-1.5">
+                            <button
+                              type="button"
+                              onClick={() => dispatch112Service('SERVICE')}
+                              className="py-1.5 rounded-lg bg-emerald-600 hover:bg-emerald-500 text-white font-black text-[9.5px] cursor-pointer"
+                            >
+                              🔧 Service
+                            </button>
+                            <button
+                              type="button"
+                              onClick={() => dispatch112Service('TOW')}
+                              className="py-1.5 rounded-lg bg-orange-600 hover:bg-orange-500 text-white font-black text-[9.5px] cursor-pointer"
+                              title={`Tow to ${nearestMech.name} (₦${towFee.toLocaleString()})`}
+                            >
+                              🚛 Tow
+                            </button>
+                            <button
+                              type="button"
+                              onClick={() => dispatch112Service('FIRE')}
+                              className="py-1.5 rounded-lg bg-rose-600 hover:bg-rose-500 text-white font-black text-[9.5px] cursor-pointer"
+                            >
+                              🚒 Fire Truck
+                            </button>
+                          </div>
+                        </div>
+                      )}
+
+                      {emergencyPromptLine === '911' && (
+                        <div className="rounded-lg bg-slate-950/85 border border-blue-400/50 p-2 space-y-1.5">
+                          <div className="flex items-center justify-between text-[10px] font-black text-blue-200">
+                            <span>📞 911 — Call Police Emergency?</span>
+                            <button
+                              type="button"
+                              onClick={() => setEmergencyPromptLine(null)}
+                              className="text-slate-300 hover:text-white cursor-pointer px-1"
+                            >
+                              ✕
+                            </button>
+                          </div>
+                          <div className="grid grid-cols-2 gap-1.5">
+                            <button
+                              type="button"
+                              onClick={dispatch911Police}
+                              className="py-1.5 rounded-lg bg-blue-600 hover:bg-blue-500 text-white font-black text-[10px] cursor-pointer"
+                            >
+                              👮 Call Police
+                            </button>
+                            <button
+                              type="button"
+                              onClick={() => setEmergencyPromptLine(null)}
+                              className="py-1.5 rounded-lg bg-slate-800 hover:bg-slate-700 text-slate-200 font-bold text-[10px] cursor-pointer"
+                            >
+                              Cancel
+                            </button>
+                          </div>
+                        </div>
+                      )}
+
+                      {emergencyEtaSec > 0 && (
+                        <button
+                          type="button"
+                          onClick={() => {
+                            setEmergencyEtaSec(0);
+                            setEmergencyService(null);
+                            setGameState((prev) => ({ ...prev, bankBalanceNaira: Math.max(0, (prev.bankBalanceNaira || 0) - 50000) }));
+                            setEmergencyStatus('⚠️ Prank / False Alarm detected! ₦50,000 fined from your Bank.');
+                          }}
+                          className="w-full py-1 rounded-lg bg-slate-900/90 border border-rose-400/35 text-rose-200 text-[9.5px] font-bold cursor-pointer"
+                        >
+                          Cancel / False Alarm (₦50,000 Prank Fine)
+                        </button>
+                      )}
                       {emergencyStatus && (
                         <div className="text-[10px] font-bold text-amber-200 text-center">{emergencyStatus}</div>
                       )}
@@ -10955,6 +11062,14 @@ export const PhoneModal: React.FC<PhoneModalProps> = ({
                           : { ok: false, error: 'Data service unavailable.' }
                       }
                       onGoToDataSettings={() => setActiveApp('DATA_SETTINGS')}
+                      onDial112={() => {
+                        setEmergencyPromptLine('112');
+                        setEmergencyStatus('');
+                      }}
+                      onDial911={() => {
+                        setEmergencyPromptLine('911');
+                        setEmergencyStatus('');
+                      }}
                       onSendNairaToOnlinePlayer={async (targetPhone, targetName, amountNaira) =>
                         onSendNairaToOnlinePlayer
                           ? onSendNairaToOnlinePlayer(targetPhone, targetName, amountNaira)
@@ -10978,7 +11093,8 @@ export const PhoneModal: React.FC<PhoneModalProps> = ({
                       dayNumber={gameState.dayNumber || 1}
                     />
                     </>
-                  )}
+                    );
+                  })()}
                   {activeApp === 'DATA_SETTINGS' && (
                     <>
                     <DataSettingsView

@@ -350,6 +350,8 @@ export interface DialerKeypadViewProps {
   dayNumber?: number;
   onBurnDataMb?: (mb: number, opts?: { silentZero?: boolean }) => { ok: boolean; error?: string };
   onGoToDataSettings?: () => void;
+  onDial112?: () => void;
+  onDial911?: () => void;
 }
 
 export const DialerKeypadView: React.FC<DialerKeypadViewProps> = ({
@@ -375,6 +377,8 @@ export const DialerKeypadView: React.FC<DialerKeypadViewProps> = ({
   dayNumber = 1,
   onBurnDataMb,
   onGoToDataSettings,
+  onDial112,
+  onDial911,
 }) => {
   const [dialInput, setDialInput] = useState('');
   const [activeTab, setActiveTab] = useState<'KEYPAD' | 'DIRECTORY' | 'CHAT'>('KEYPAD');
@@ -446,8 +450,26 @@ export const DialerKeypadView: React.FC<DialerKeypadViewProps> = ({
   }, [activeTab, hasDataNow, onBurnDataMb]);
 
   const handleCallOrLookup = async () => {
+    if (normalizedDigits === '112') {
+      if (onDial112) {
+        onDial112();
+        setCallStatus('112 connected — select Service, Tow Truck, or Fire Truck above.');
+      } else {
+        setCallStatus('112 Emergency: Service, Tow Truck, and Fire Truck line.');
+      }
+      return;
+    }
+    if (normalizedDigits === '911') {
+      if (onDial911) {
+        onDial911();
+        setCallStatus('911 connected — confirm call to Police above.');
+      } else {
+        setCallStatus('911 Emergency: Police dispatch line.');
+      }
+      return;
+    }
     if (normalizedDigits.length !== 7) {
-      setCallStatus('Enter a full 7-digit Lagos number (e.g. 771-4092).');
+      setCallStatus('Enter a full 7-digit Lagos number (or 112 / 911 for emergencies).');
       return;
     }
     if (normalizePhoneDigits(myPhoneNumber) === normalizedDigits) {
@@ -563,15 +585,27 @@ export const DialerKeypadView: React.FC<DialerKeypadViewProps> = ({
       {activeTab === 'KEYPAD' && (
         <div className="space-y-3">
           <div className="rounded-2xl bg-white border border-slate-200 px-4 py-3 flex items-center justify-between shadow-sm">
-            <span className="text-2xl font-extrabold tracking-[0.18em] text-slate-900 tabular-nums">
-              {formattedDial || '___-____'}
-            </span>
+            <div className="min-w-0">
+              <span className="text-2xl font-extrabold tracking-[0.18em] text-slate-900 tabular-nums block">
+                {formattedDial || '___-____'}
+              </span>
+              {normalizedDigits === '112' && (
+                <span className="text-[10px] font-bold text-rose-600 block mt-0.5">
+                  Press Call for Service, Tow &amp; Fire Truck
+                </span>
+              )}
+              {normalizedDigits === '911' && (
+                <span className="text-[10px] font-bold text-blue-600 block mt-0.5">
+                  Press Call for Police Emergency
+                </span>
+              )}
+            </div>
             <button
               onClick={() => {
                 setDialInput((prev) => normalizePhoneDigits(prev).slice(0, -1));
                 setCallStatus(null);
               }}
-              className="p-2 rounded-xl bg-slate-100 hover:bg-slate-200 text-slate-600 cursor-pointer"
+              className="p-2 rounded-xl bg-slate-100 hover:bg-slate-200 text-slate-600 cursor-pointer shrink-0"
               title="Backspace"
             >
               <Trash2 className="w-4 h-4" />

@@ -920,6 +920,11 @@ export function resolveDistrict2DContainment(
   nextZ: number,
   margin: number = 1.25
 ): { x: number; z: number; collided: boolean; hitAxis: 'NONE' | 'X' | 'Z' | 'CORNER'; msg: string | null } {
+  if (!Number.isFinite(nextX) || !Number.isFinite(nextZ)) {
+    const safeX = Number.isFinite(prevX) ? prevX : 0;
+    const safeZ = Number.isFinite(prevZ) ? prevZ : district.entryZ;
+    return { x: safeX, z: safeZ, collided: false, hitAxis: 'NONE', msg: null };
+  }
   const centerX = district.roadCenterX ?? 0;
   const isMainland = centerX === 0;
   const halfW = isMainland ? 25.4 : Math.max(district.expressHalfW ?? 36.8, 36.8);

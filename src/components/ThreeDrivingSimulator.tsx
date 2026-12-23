@@ -11197,7 +11197,11 @@ export const ThreeDrivingSimulator: React.FC<ThreeDrivingSimulatorProps> = ({
           }
           const liveSc = engineRef.current.getActiveShortcutInfo();
           if (liveSc && activeShortcutMetaRef.current?.name !== liveSc.name) {
+            activeShortcutMetaRef.current = { bonusNaira: liveSc.bonusNaira, name: liveSc.name };
             setActiveShortcutMeta(liveSc);
+          } else if (!liveSc && activeShortcutMetaRef.current !== null) {
+            activeShortcutMetaRef.current = null;
+            setActiveShortcutMeta(null);
           }
           const cornerStatus = getSmallStreetStatus(livePlayerX, livePlayerZ);
           const roadTierInfo = getRoadTierAt(livePlayerX, livePlayerZ);

@@ -7260,13 +7260,44 @@ export class ThreeDrivingEngine {
       return m;
     });
 
+    const distGroundMat = new THREE.MeshStandardMaterial({ color: 0x3a3732, roughness: 0.96 });
+    const sharedUnitBoxGeo = new THREE.BoxGeometry(1, 1, 1);
+    const sharedUnitPlaneGeo = new THREE.PlaneGeometry(1, 1);
+    const districtMatCache = new Map<string, THREE.MeshStandardMaterial>();
+    const getDistMat = (key: string, factory: () => THREE.MeshStandardMaterial) => {
+      const existing = districtMatCache.get(key);
+      if (existing) return existing;
+      const mat = factory();
+      districtMatCache.set(key, mat);
+      return mat;
+    };
+    const instDummy = new THREE.Object3D();
+    const pushInstancedBoxes = (
+      targetGroup: THREE.Group,
+      items: Array<{ x: number; y: number; z: number; sx: number; sy: number; sz: number }>,
+      mat: THREE.Material
+    ) => {
+      if (items.length === 0) return;
+      const inst = new THREE.InstancedMesh(sharedUnitBoxGeo, mat, items.length);
+      for (let i = 0; i < items.length; i++) {
+        const it = items[i];
+        instDummy.position.set(it.x, it.y, it.z);
+        instDummy.rotation.set(0, 0, 0);
+        instDummy.scale.set(it.sx, it.sy, it.sz);
+        instDummy.updateMatrix();
+        inst.setMatrixAt(i, instDummy.matrix);
+      }
+      inst.instanceMatrix.needsUpdate = true;
+      inst.computeBoundingSphere();
+      targetGroup.add(inst);
+    };
+
     SMALL_STREET_DISTRICTS.forEach((d) => {
       const group = new THREE.Group();
       const sideSign = d.side === 'RIGHT' ? -1 : 1;
       const roadCenterX = d.roadCenterX ?? 0;
       const expressHalfW = d.expressHalfW ?? 14;
       const isResidentialClose = d.corridorType === 'RESIDENTIAL_CLOSE' || d.id === 'dist-allen';
-      const distGroundMat = new THREE.MeshStandardMaterial({ color: 0x3a3732, roughness: 0.96 });
 
       // 0. Neighborhood Ground Apron (starts cleanly OUTSIDE Mainland service lanes at ±24.4 so zero dark patch overlaps tarmac!)
       const distInnerEdge = roadCenterX === 0 ? 24.4 : expressHalfW;
@@ -7282,6 +7313,10 @@ export class ThreeDrivingEngine {
 
       const isBlockedByAnyStreet = (px: number, pz: number, margin: number = -1.7) =>
         d.rects.some((anyR) => isPointInsideRect(px, pz, anyR, margin));
+
+      const dashItems: Array<{ x: number; y: number; z: number; sx: number; sy: number }> = [];
+      const curbItems: Array<{ x: number; y: number; z: number; sx: number; sy: number; sz: number }> = [];
+      const walkItems: Array<{ x: number; y: number; z: number; sx: number; sy: number; sz: number }> = [];
 
       // 1. Ground Asphalt / Interlocking-Stone Rectangles, Painted Curbs, Sidewalks, Streetlamps & Center Lane Dashes
       d.rects.forEach((r) => {
@@ -7303,10 +7338,7 @@ export class ThreeDrivingEngine {
         if (r.kind !== 'DEAD_END' && r.kind !== 'DRIVEWAY') {
           if (w > len) {
             for (let x = r.minX + 5; x < r.maxX - 4; x += 9) {
-              const dash = new THREE.Mesh(new THREE.PlaneGeometry(4.5, 0.22), yellowLineMat);
-              dash.rotation.x = -Math.PI / 2;
-              dash.position.set(x, 0.036, cz);
-              group.add(dash);
+              dashItems.push({ x, y: 0.036, z: cz, sx: 4.5, sy: 0.22 });
             }
             for (let sx = r.minX + 3; sx <= r.maxX - 3; sx += 6) {
               [
@@ -7315,11 +7347,8 @@ export class ThreeDrivingEngine {
               ].forEach(({ edgeZ, walkZ }) => {
                 if (Math.abs(sx - roadCenterX) < expressHalfW + 1.0) return;
                 if (isBlockedByAnyStreet(sx, walkZ, -2.5)) return;
-                const curb = new THREE.Mesh(new THREE.BoxGeometry(5.8, 0.16, 0.55), curbMat);
-                curb.position.set(sx, 0.08, edgeZ);
-                const walkway = new THREE.Mesh(new THREE.BoxGeometry(5.8, 0.11, 1.9), sidewalkMat);
-                walkway.position.set(sx, 0.055, walkZ);
-                group.add(curb, walkway);
+                curbItems.push({ x: sx, y: 0.08, z: edgeZ, sx: 5.8, sy: 0.16, sz: 0.55 });
+                walkItems.push({ x: sx, y: 0.055, z: walkZ, sx: 5.8, sy: 0.11, sz: 1.9 });
               });
             }
             if (w >= 16) {
@@ -7336,10 +7365,7 @@ export class ThreeDrivingEngine {
             }
           } else {
             for (let z = r.minZ + 5; z < r.maxZ - 4; z += 9) {
-              const dash = new THREE.Mesh(new THREE.PlaneGeometry(0.22, 4.5), yellowLineMat);
-              dash.rotation.x = -Math.PI / 2;
-              dash.position.set(cx, 0.036, z);
-              group.add(dash);
+              dashItems.push({ x: cx, y: 0.036, z, sx: 0.22, sy: 4.5 });
             }
             for (let sz = r.minZ + 3; sz <= r.maxZ - 3; sz += 6) {
               [
@@ -7348,11 +7374,8 @@ export class ThreeDrivingEngine {
               ].forEach(({ edgeX, walkX }) => {
                 if (Math.abs(walkX - roadCenterX) < expressHalfW + 0.5) return;
                 if (isBlockedByAnyStreet(walkX, sz, -2.5)) return;
-                const curb = new THREE.Mesh(new THREE.BoxGeometry(0.65, 0.16, 5.8), curbMat);
-                curb.position.set(edgeX, 0.08, sz);
-                const walkway = new THREE.Mesh(new THREE.BoxGeometry(2.0, 0.11, 5.8), sidewalkMat);
-                walkway.position.set(walkX, 0.055, sz);
-                group.add(curb, walkway);
+                curbItems.push({ x: edgeX, y: 0.08, z: sz, sx: 0.65, sy: 0.16, sz: 5.8 });
+                walkItems.push({ x: walkX, y: 0.055, z: sz, sx: 2.0, sy: 0.11, sz: 5.8 });
               });
             }
             if (len > 30) {
@@ -7369,6 +7392,23 @@ export class ThreeDrivingEngine {
           }
         }
       });
+
+      if (dashItems.length > 0) {
+        const dashInst = new THREE.InstancedMesh(sharedUnitPlaneGeo, yellowLineMat, dashItems.length);
+        for (let i = 0; i < dashItems.length; i++) {
+          const di = dashItems[i];
+          instDummy.position.set(di.x, di.y, di.z);
+          instDummy.rotation.set(-Math.PI / 2, 0, 0);
+          instDummy.scale.set(di.sx, di.sy, 1);
+          instDummy.updateMatrix();
+          dashInst.setMatrixAt(i, instDummy.matrix);
+        }
+        dashInst.instanceMatrix.needsUpdate = true;
+        dashInst.computeBoundingSphere();
+        group.add(dashInst);
+      }
+      pushInstancedBoxes(group, curbItems, curbMat);
+      pushInstancedBoxes(group, walkItems, sidewalkMat);
 
       // 1b. Tier 2 Neighborhood Speed Bumps (Yellow & Black Striped Raised Cushions)
       if (d.speedBumps && d.speedBumps.length > 0) {
@@ -7709,7 +7749,7 @@ export class ThreeDrivingEngine {
               : sp.kind === 'SPARES'
                 ? 0x1d4ed8
                 : 0x0f766e;
-        const kioskMat = new THREE.MeshStandardMaterial({ color: kioskColor, roughness: 0.72 });
+        const kioskMat = getDistMat(`kiosk:${kioskColor}`, () => new THREE.MeshStandardMaterial({ color: kioskColor, roughness: 0.72 }));
         const canopyColor =
           sp.kind === 'SUYA'
             ? 0xdc2626
@@ -7718,7 +7758,7 @@ export class ThreeDrivingEngine {
               : sp.kind === 'SPARES'
                 ? 0x0284c7
                 : 0x10b981;
-        const canopyMat = new THREE.MeshStandardMaterial({ color: canopyColor, roughness: 0.55 });
+        const canopyMat = getDistMat(`canopy:${canopyColor}`, () => new THREE.MeshStandardMaterial({ color: canopyColor, roughness: 0.55 }));
 
         const shed = new THREE.Mesh(new THREE.BoxGeometry(3.8, 2.35, 1.65), kioskMat);
         shed.position.set(0, 1.25, -1.35);
@@ -7798,7 +7838,7 @@ export class ThreeDrivingEngine {
 
           const wareColor =
             sp.kind === 'SPARES' ? 0x111827 : sp.kind === 'BUKKA' ? 0xea580c : 0x2563eb;
-          const wareMat = new THREE.MeshStandardMaterial({ color: wareColor, roughness: 0.65 });
+          const wareMat = getDistMat(`ware:${wareColor}`, () => new THREE.MeshStandardMaterial({ color: wareColor, roughness: 0.65 }));
           [-0.9, 0.0, 0.9].forEach((wx, wIdx) => {
             const crate = new THREE.Mesh(
               sp.kind === 'SPARES'
@@ -7822,6 +7862,7 @@ export class ThreeDrivingEngine {
           hasSuyaTray: sp.kind === 'SUYA',
           waving: sp.kind !== 'SUYA',
           scale: 0.96,
+          lightweight: true,
         });
         vendorNpc.position.set(0.35, 0.14, -0.45);
         spotGroup.add(vendorNpc);
@@ -7845,6 +7886,10 @@ export class ThreeDrivingEngine {
       const minBlockX = d.side === 'RIGHT' ? rc - (d.outerAbsX + 24) : rc + innerSetback;
       const maxBlockX = d.side === 'RIGHT' ? rc - innerSetback : rc + d.outerAbsX + 24;
       const activeMatPool = isResidentialClose ? neighborhoodFacadeMaterials : facadeMaterials;
+      const bldgBuckets: Array<Array<{ x: number; y: number; z: number; sx: number; sy: number; sz: number }>> =
+        activeMatPool.map(() => []);
+      const fenceItems: Array<{ x: number; y: number; z: number; sx: number; sy: number; sz: number }> = [];
+      const roofItems: Array<{ x: number; y: number; z: number; sx: number; sy: number; sz: number }> = [];
       for (let bx = minBlockX; bx <= maxBlockX; bx += 14) {
         if (Math.abs(bx - rc) < (rc === 0 ? eh + 23 : eh + 6.0)) continue;
         for (let bz = d.minZ - 8; bz <= d.maxZ + 8; bz += 14) {
@@ -7889,26 +7934,22 @@ export class ThreeDrivingEngine {
           if (overlapsHouse) continue;
 
           const seed = Math.abs(Math.round(bx * 17 + bz * 31));
-          const mat = activeMatPool[seed % activeMatPool.length];
+          const matIdx = seed % activeMatPool.length;
           const isOuterRing = Math.abs(bx - rc) > d.outerAbsX - 2 || bz < d.minZ || bz > d.maxZ;
           const bh = isOuterRing ? 14 + (seed % 14) : 8 + (seed % 11);
-          const bldg = new THREE.Mesh(new THREE.BoxGeometry(8.8, bh, 9.6), mat);
-          bldg.position.set(bx, bh / 2, bz);
-          group.add(bldg);
-
-          const fence = new THREE.Mesh(new THREE.BoxGeometry(9.8, 1.5, 10.6), wallMat);
-          fence.position.set(bx, 0.75, bz);
-          group.add(fence);
-
+          bldgBuckets[matIdx].push({ x: bx, y: bh / 2, z: bz, sx: 8.8, sy: bh, sz: 9.6 });
+          fenceItems.push({ x: bx, y: 0.75, z: bz, sx: 9.8, sy: 1.5, sz: 10.6 });
           if (seed % 2 === 0) {
-            const roof = new THREE.Mesh(new THREE.BoxGeometry(9.4, 0.25, 10.2), kioskRoofMat);
-            roof.position.set(bx, bh + 0.12, bz);
-            group.add(roof);
+            roofItems.push({ x: bx, y: bh + 0.12, z: bz, sx: 9.4, sy: 0.25, sz: 10.2 });
           }
         }
       }
+      bldgBuckets.forEach((items, idx) => pushInstancedBoxes(group, items, activeMatPool[idx]));
+      pushInstancedBoxes(group, fenceItems, wallMat);
+      pushInstancedBoxes(group, roofItems, kioskRoofMat);
 
-      this.addStaticSceneObject(group, d.minZ - 160, d.maxZ + 160);
+      const districtCullPad = this.isAndroid ? 95 : 160;
+      this.addStaticSceneObject(group, d.minZ - districtCullPad, d.maxZ + districtCullPad);
     });
   }
 
@@ -32157,12 +32198,15 @@ export class ThreeDrivingEngine {
 
     // 12d. Animate MMIA Ikeja Airport Radar, Aviation Beacon & Background Takeoff/Landing Planes
     if (this.airportSpurGroup) {
-      const airportMainMaxZ = this.isAndroid ? 2110 : 2350;
+      const airportMainMinZ = this.isAndroid ? 1340 : 950;
+      const airportMainMaxZ = this.isAndroid ? 1940 : 2350;
+      const airportSideMinZ = this.isAndroid ? 1320 : 800;
+      const airportSideMaxZ = this.isAndroid ? 1960 : 2450;
       const nearIkejaOshodiAirport =
-        (streamZ >= 950 && streamZ <= airportMainMaxZ) ||
-        (busZ >= 950 && busZ <= airportMainMaxZ) ||
-        (this.busRoot.position.x < -28 && busZ >= 800 && busZ <= 2450) ||
-        (isSteppedDown && this.driverWalkPos.x < -28 && streamZ >= 800 && streamZ <= 2450);
+        (streamZ >= airportMainMinZ && streamZ <= airportMainMaxZ) ||
+        (busZ >= airportMainMinZ && busZ <= airportMainMaxZ) ||
+        (this.busRoot.position.x < -28 && busZ >= airportSideMinZ && busZ <= airportSideMaxZ) ||
+        (isSteppedDown && this.driverWalkPos.x < -28 && streamZ >= airportSideMinZ && streamZ <= airportSideMaxZ);
       this.airportSpurGroup.visible = nearIkejaOshodiAirport;
       if (nearIkejaOshodiAirport) {
         if (this.airportTowerRadar) {
