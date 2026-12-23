@@ -6354,10 +6354,10 @@ export const GRAPHICS_QUALITY_PRESETS: Record<GraphicsQualityPreset, GraphicsQua
     label: '24 FPS · Ultra Light',
     phoneTier: 'Budget / Older Device',
     targetFps: 24,
-    maxPixelRatio: 0.62,
+    maxPixelRatio: 0.42,
     shadowsEnabled: false,
-    drawDistanceMeters: 115,
-    description: 'Ultra-light mode with minimal draw distance, zero shadows & zero lag.',
+    drawDistanceMeters: 75,
+    description: 'Ultra-light mode: low resolution, short fogged draw distance, no rain/headlight FX, zero lag.',
   },
   MEDIUM_30FPS: {
     id: 'MEDIUM_30FPS',

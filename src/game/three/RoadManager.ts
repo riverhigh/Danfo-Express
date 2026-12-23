@@ -425,11 +425,12 @@ export class RoadManager {
   public setNightMode(isNight: boolean) {
     if (this.isNightMode === isNight) return;
     this.isNightMode = isNight;
-    this.sharedLampGlowMat.emissiveIntensity = isNight ? 6.4 : 0.25;
+    const showPools = isNight && !this.lowQualityMode;
+    this.sharedLampGlowMat.emissiveIntensity = isNight ? (this.lowQualityMode ? 1.4 : 6.4) : 0.25;
     this.sharedEmberMat.emissiveIntensity = isNight ? 2.4 : 1.1;
     this.tiles.forEach((tile) => {
       for (let i = 0; i < tile.nightPools.length; i++) {
-        tile.nightPools[i].visible = isNight;
+        tile.nightPools[i].visible = showPools;
       }
     });
   }
@@ -1216,14 +1217,14 @@ export class RoadManager {
         this.sharedLampPoolMat
       );
       pool.position.set(poolX, baseY + 0.055, poolZ);
-      pool.visible = this.isNightMode;
+      pool.visible = this.isNightMode && !this.lowQualityMode;
       group.add(pool);
       nightPools.push(pool);
 
       // Subtle high-altitude luminaire halo right beneath the 9m bulb (above eye/windshield line)
       const halo = new THREE.Mesh(this.sharedLampHaloGeo, this.sharedLampPoolMat);
       halo.position.set(localX + armDirX * 1.55, baseY + 8.95, localZ);
-      halo.visible = this.isNightMode;
+      halo.visible = this.isNightMode && !this.lowQualityMode;
       group.add(halo);
       nightPools.push(halo);
 
@@ -2126,11 +2127,18 @@ export class RoadManager {
 
   public setDrawDistance(drawDistanceMeters?: number, lowQuality: boolean = false) {
     this.lowQualityMode = Boolean(lowQuality);
+    const showPools = this.isNightMode && !this.lowQualityMode;
+    this.sharedLampGlowMat.emissiveIntensity = this.isNightMode ? (this.lowQualityMode ? 1.4 : 6.4) : 0.25;
+    this.tiles.forEach((tile) => {
+      for (let i = 0; i < tile.nightPools.length; i++) {
+        tile.nightPools[i].visible = showPools;
+      }
+    });
     if (typeof drawDistanceMeters === 'number' && Number.isFinite(drawDistanceMeters)) {
-      const minFront = lowQuality ? 90 : 125;
+      const minFront = lowQuality ? 65 : 125;
       const clampedFront = Math.max(minFront, Math.min(275, Math.round(drawDistanceMeters)));
-      const mirrorFactor = lowQuality ? 0.42 : 0.56;
-      const minMirror = lowQuality ? 42 : 70;
+      const mirrorFactor = lowQuality ? 0.40 : 0.56;
+      const minMirror = lowQuality ? 30 : 70;
       const clampedMirror = Math.max(minMirror, Math.min(160, Math.round(clampedFront * mirrorFactor)));
       this.frontSpawnDist = this.isAndroid ? Math.min(clampedFront, 185) : clampedFront;
       this.mirrorBufferDist = this.isAndroid ? Math.min(clampedMirror, 100) : clampedMirror;

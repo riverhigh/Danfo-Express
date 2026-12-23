@@ -1570,7 +1570,7 @@ export class ThreeDrivingEngine {
       width / height,
       0.45,
       this.graphicsQuality === 'LOW_24FPS'
-        ? Math.max(195, qCfgInit.drawDistanceMeters * 1.65)
+        ? Math.max(95, qCfgInit.drawDistanceMeters * 1.35)
         : Math.max(240, qCfgInit.drawDistanceMeters * 1.45)
     );
     this.camera.layers.disable(1); // Layer 1 is exclusively for Mini-Map satellite markers
@@ -1595,6 +1595,9 @@ export class ThreeDrivingEngine {
         this.graphicsQuality !== 'LOW_24FPS' &&
         this.graphicsQuality !== 'MEDIUM_30FPS',
       alpha: false,
+      depth: true,
+      stencil: false,
+      preserveDrawingBuffer: false,
       powerPreference: 'default',
     };
     try {
@@ -1639,7 +1642,10 @@ export class ThreeDrivingEngine {
     );
     this.renderer.setSize(width, height);
     this.renderer.clear();
-    this.renderer.toneMapping = this.isAndroid ? THREE.NoToneMapping : THREE.ACESFilmicToneMapping;
+    this.renderer.toneMapping =
+      this.isAndroid || this.graphicsQuality === 'LOW_24FPS'
+        ? THREE.NoToneMapping
+        : THREE.ACESFilmicToneMapping;
     this.renderer.toneMappingExposure = 1.16;
     this.renderer.shadowMap.enabled = Boolean(this.graphicsQuality === 'ULTRA_60FPS' && qCfgInit.shadowsEnabled && !this.isSoftwareGl && !this.isAndroid);
     this.renderer.shadowMap.autoUpdate = false;
@@ -5802,6 +5808,7 @@ export class ThreeDrivingEngine {
         uSunStrength: { value: 1.0 },
         uGoldenFactor: { value: 0.0 },
         uStarStrength: { value: 0.0 },
+        uLowQuality: { value: this.graphicsQuality === 'LOW_24FPS' ? 1.0 : 0.0 },
       },
       vertexShader: `
         varying vec3 vLocalDir;
@@ -5819,6 +5826,7 @@ export class ThreeDrivingEngine {
         uniform float uSunStrength;
         uniform float uGoldenFactor;
         uniform float uStarStrength;
+        uniform float uLowQuality;
         varying vec3 vLocalDir;
         void main() {
           vec3 dir = normalize(vLocalDir);
@@ -5826,25 +5834,27 @@ export class ThreeDrivingEngine {
           vec3 col = mix(uHorizonColor, uMidColor, smoothstep(0.0, 0.24, h));
           col = mix(col, uCrestColor, smoothstep(0.18, 0.85, h));
 
-          // Tropical Lagos cloud wisps lit warmly during golden sunrise/sunset
-          float cloudWave = sin(dir.x * 7.2 + dir.z * 4.8) * cos(dir.z * 7.6 - dir.x * 4.1);
-          float clouds = smoothstep(0.32, 0.85, cloudWave) * smoothstep(0.07, 0.36, h) * (1.0 - smoothstep(0.56, 0.95, h));
-          vec3 cloudTint = mix(vec3(0.95, 0.98, 1.0), vec3(1.0, 0.78, 0.45), uGoldenFactor * 0.85);
-          col = mix(col, cloudTint, clouds * 0.28 * uSunStrength * (1.0 - uStarStrength * 0.65));
+          if (uLowQuality < 0.5) {
+            // Tropical Lagos cloud wisps lit warmly during golden sunrise/sunset
+            float cloudWave = sin(dir.x * 7.2 + dir.z * 4.8) * cos(dir.z * 7.6 - dir.x * 4.1);
+            float clouds = smoothstep(0.32, 0.85, cloudWave) * smoothstep(0.07, 0.36, h) * (1.0 - smoothstep(0.56, 0.95, h));
+            vec3 cloudTint = mix(vec3(0.95, 0.98, 1.0), vec3(1.0, 0.78, 0.45), uGoldenFactor * 0.85);
+            col = mix(col, cloudTint, clouds * 0.28 * uSunStrength * (1.0 - uStarStrength * 0.65));
 
-          // Rayleigh + Mie atmospheric forward scattering around centered Sun / Moon (soft glow only; no duplicate shader disc)
-          float sunAmt = max(dot(dir, uSunDir), 0.0);
-          float wideScatter = pow(sunAmt, 4.5) * (0.14 + uGoldenFactor * 0.32) * uSunStrength;
-          float horizonBand = exp(-h * 7.5) * pow(sunAmt, 2.2) * (0.14 + uGoldenFactor * 0.42) * uSunStrength;
-          float aureole = pow(sunAmt, 20.0) * 0.26 * uSunStrength;
-          col += uSunColor * (wideScatter + horizonBand + aureole);
+            // Rayleigh + Mie atmospheric forward scattering around centered Sun / Moon (soft glow only; no duplicate shader disc)
+            float sunAmt = max(dot(dir, uSunDir), 0.0);
+            float wideScatter = pow(sunAmt, 4.5) * (0.14 + uGoldenFactor * 0.32) * uSunStrength;
+            float horizonBand = exp(-h * 7.5) * pow(sunAmt, 2.2) * (0.14 + uGoldenFactor * 0.42) * uSunStrength;
+            float aureole = pow(sunAmt, 20.0) * 0.26 * uSunStrength;
+            col += uSunColor * (wideScatter + horizonBand + aureole);
 
-          // Crisp multi-magnitude starry night sky (controlled cleanly by uStarStrength)
-          vec3 starCell = floor(dir * 210.0);
-          float starHash = fract(sin(dot(starCell, vec3(12.9898, 78.233, 37.719))) * 43758.5453);
-          float starMask = step(0.9935, starHash) * smoothstep(0.10, 0.42, h) * uStarStrength;
-          float starBright = 0.5 + 0.5 * fract(starHash * 31.7);
-          col += vec3(0.88, 0.94, 1.0) * starMask * starBright * 0.82;
+            // Crisp multi-magnitude starry night sky (controlled cleanly by uStarStrength)
+            vec3 starCell = floor(dir * 210.0);
+            float starHash = fract(sin(dot(starCell, vec3(12.9898, 78.233, 37.719))) * 43758.5453);
+            float starMask = step(0.9935, starHash) * smoothstep(0.10, 0.42, h) * uStarStrength;
+            float starBright = 0.5 + 0.5 * fract(starHash * 31.7);
+            col += vec3(0.88, 0.94, 1.0) * starMask * starBright * 0.82;
+          }
 
           gl_FragColor = vec4(col, 1.0);
           #include <colorspace_fragment>
@@ -6162,52 +6172,57 @@ export class ThreeDrivingEngine {
         spot.intensity = isLowQuality ? 0 : 240;
       });
       if (this.headLightRoadFill) {
-        this.headLightRoadFill.intensity = isLowQuality || this.isAndroid || this.isSoftwareGl ? 28 : 54;
+        this.headLightRoadFill.intensity = isLowQuality ? 0 : this.isAndroid || this.isSoftwareGl ? 28 : 54;
       }
       this.headLightBeams.forEach((beam) => {
         const mat = beam.material as THREE.MeshBasicMaterial;
-        mat.opacity = typeof beam.userData.nightOpacity === 'number' ? beam.userData.nightOpacity : 0.42;
-        beam.visible = true;
+        mat.opacity = isLowQuality ? 0 : (typeof beam.userData.nightOpacity === 'number' ? beam.userData.nightOpacity : 0.42);
+        beam.visible = !isLowQuality;
       });
       if (this.headLightPoolMesh) {
         const pMat = this.headLightPoolMesh.material as THREE.MeshBasicMaterial;
-        pMat.opacity = 0.58;
-        this.headLightPoolMesh.visible = true;
+        pMat.opacity = isLowQuality ? 0 : 0.58;
+        this.headLightPoolMesh.visible = !isLowQuality;
       }
       this.trafficNightGroups.forEach((g) => {
-        g.visible = true;
+        g.visible = !isLowQuality;
       });
       this.applyPoliceVisibility();
       if (this.bridgeMedianLightBulbMat) {
-        this.bridgeMedianLightBulbMat.emissiveIntensity = 4.8;
+        this.bridgeMedianLightBulbMat.emissiveIntensity = isLowQuality ? 1.2 : 4.8;
       }
       if (this.makokoLanternMat) {
-        this.makokoLanternMat.emissiveIntensity = 3.2;
+        this.makokoLanternMat.emissiveIntensity = isLowQuality ? 0.6 : 3.2;
       }
       for (let i = 0; i < this.nightRoadLampBulbMats.length; i++) {
-        this.nightRoadLampBulbMats[i].emissiveIntensity = 6.4;
+        this.nightRoadLampBulbMats[i].emissiveIntensity = isLowQuality ? 1.4 : 6.4;
       }
       for (let i = 0; i < this.nightRoadPoolMeshes.length; i++) {
-        this.nightRoadPoolMeshes[i].visible = true;
+        this.nightRoadPoolMeshes[i].visible = !isLowQuality;
       }
       for (let i = 0; i < this.oshodiBrtAmberGlassMats.length; i++) {
-        this.oshodiBrtAmberGlassMats[i].emissiveIntensity = 2.6;
+        this.oshodiBrtAmberGlassMats[i].emissiveIntensity = isLowQuality ? 0.5 : 2.6;
       }
       for (let i = 0; i < this.oshodiBrtNeonPurpleMats.length; i++) {
-        this.oshodiBrtNeonPurpleMats[i].emissiveIntensity = 4.8;
+        this.oshodiBrtNeonPurpleMats[i].emissiveIntensity = isLowQuality ? 0.9 : 4.8;
       }
       for (let i = 0; i < this.oshodiBrtNightGlowMats.length; i++) {
-        this.oshodiBrtNightGlowMats[i].emissiveIntensity = 2.5;
+        this.oshodiBrtNightGlowMats[i].emissiveIntensity = isLowQuality ? 0.5 : 2.5;
       }
       if (this.bridgeWaterWhiteLedMat) {
-        this.bridgeWaterWhiteLedMat.emissiveIntensity = 3.8;
+        this.bridgeWaterWhiteLedMat.emissiveIntensity = isLowQuality ? 0.9 : 3.8;
       }
       if (this.bridgeBillboardWhitePoolMat) {
-        this.bridgeBillboardWhitePoolMat.opacity = 0.56;
+        this.bridgeBillboardWhitePoolMat.opacity = isLowQuality ? 0 : 0.56;
+      }
+      if (this.bridgeBillboardWhitePoolMesh) {
+        this.bridgeBillboardWhitePoolMesh.visible = !isLowQuality;
       }
       for (let i = 0; i < this.nightBuildingGlowMats.length; i++) {
         const m = this.nightBuildingGlowMats[i];
-        m.emissiveIntensity = typeof m.userData.nightEmissive === 'number' ? m.userData.nightEmissive : 1.25;
+        m.emissiveIntensity = isLowQuality
+          ? 0.22
+          : (typeof m.userData.nightEmissive === 'number' ? m.userData.nightEmissive : 1.25);
       }
     } else {
       this.applyAtmosphereColors(false, this.currentRainIntensity);
@@ -6393,8 +6408,8 @@ export class ThreeDrivingEngine {
       }
       const isLowQuality = this.graphicsQuality === 'LOW_24FPS';
       this._tmpColorA.setHex(0x16284c).lerp(this._tmpColorB.setHex(0x091122), r * 0.75);
-      const nightFogScale = isLowQuality ? 1.25 : 1.0;
-      const nightFogDensity = ((this.isAndroid ? 0.0021 : 0.0017) * nightFogScale) + r * 0.0018;
+      const nightFogScale = isLowQuality ? 2.8 : 1.0;
+      const nightFogDensity = ((this.isAndroid ? 0.0021 : 0.0017) * nightFogScale) + r * (isLowQuality ? 0.0005 : 0.0018);
       if (this.scene.fog instanceof THREE.FogExp2) {
         this.scene.fog.color.copy(this._tmpColorA);
         this.scene.fog.density = nightFogDensity;
@@ -6412,23 +6427,27 @@ export class ThreeDrivingEngine {
         this.skyDomeMat.uniforms.uMidColor.value.setHex(0x13254f).lerp(this._tmpColorB.setHex(0x081124), r);
         this.skyDomeMat.uniforms.uHorizonColor.value.setHex(0x223c6b).lerp(this._tmpColorB.setHex(0x101c34), r);
         this.skyDomeMat.uniforms.uSunColor.value.setHex(0xe0f2fe);
-        this.skyDomeMat.uniforms.uSunStrength.value = 0.72 * (1 - r * 0.72);
-        this.skyDomeMat.uniforms.uStarStrength.value = 1.0 - r * 0.85;
+        this.skyDomeMat.uniforms.uSunStrength.value = isLowQuality ? 0.0 : 0.72 * (1 - r * 0.72);
+        this.skyDomeMat.uniforms.uStarStrength.value = isLowQuality ? 0.0 : 1.0 - r * 0.85;
+        if (this.skyDomeMat.uniforms.uLowQuality) {
+          this.skyDomeMat.uniforms.uLowQuality.value = isLowQuality ? 1.0 : 0.0;
+        }
       }
       if (this.ambientLight) {
         this.ambientLight.color.setHex(0x94a3b8);
-        this.ambientLight.intensity = (isLowQuality ? 0.98 : 0.86) - r * 0.12;
+        this.ambientLight.intensity = (isLowQuality ? 1.48 : 0.86) - r * 0.1;
       }
       if (this.sunLight) {
         this.sunLight.color.setHex(0xe0f2fe);
-        this.sunLight.intensity = 1.42 - r * 0.22;
+        this.sunLight.intensity = isLowQuality ? 1.25 : 1.42 - r * 0.22;
       }
       if (this.skyLight) {
         this.skyLight.color.setHex(0x6b8bb8);
         this.skyLight.groundColor.setHex(0x3f4e63);
-        this.skyLight.intensity = 0.96 - r * 0.14;
+        this.skyLight.intensity = (isLowQuality ? 1.35 : 0.96) - r * 0.12;
       }
     } else {
+      const isLowQualityDay = this.graphicsQuality === 'LOW_24FPS';
       this._tmpColorA.setHex(0x0ea5e9).lerp(this._tmpColorB.setHex(0x475569), r * 0.85);
       if (this.scene.background instanceof THREE.Color) {
         this.scene.background.copy(this._tmpColorA);
@@ -6437,14 +6456,14 @@ export class ThreeDrivingEngine {
       }
       this._tmpColorA.setHex(0x7dd3fc).lerp(this._tmpColorB.setHex(0x64748b), r * 0.88);
       const qFogScale =
-        this.graphicsQuality === 'LOW_24FPS'
-          ? 1.75
+        isLowQualityDay
+          ? 2.6
           : this.graphicsQuality === 'ULTRA_60FPS'
             ? 0.82
             : this.graphicsQuality === 'HIGH_45FPS'
               ? 0.92
               : 1.0;
-      const dayFogDensity = ((this.isAndroid ? 0.0024 : 0.0018) * qFogScale) + r * 0.0034;
+      const dayFogDensity = ((this.isAndroid ? 0.0024 : 0.0018) * qFogScale) + r * (isLowQualityDay ? 0.001 : 0.0034);
       if (this.scene.fog instanceof THREE.FogExp2) {
         this.scene.fog.color.copy(this._tmpColorA);
         this.scene.fog.density = dayFogDensity;
@@ -6462,12 +6481,15 @@ export class ThreeDrivingEngine {
         this.skyDomeMat.uniforms.uMidColor.value.setHex(0x0ea5e9).lerp(this._tmpColorB.setHex(0x334155), r * 0.88);
         this.skyDomeMat.uniforms.uHorizonColor.value.setHex(0x7dd3fc).lerp(this._tmpColorB.setHex(0x64748b), r * 0.88);
         this.skyDomeMat.uniforms.uSunColor.value.setHex(0xfffbeb).lerp(this._tmpColorB.setHex(0xcbd5e1), r);
-        this.skyDomeMat.uniforms.uSunStrength.value = 1.0 * (1 - r * 0.82);
+        this.skyDomeMat.uniforms.uSunStrength.value = isLowQualityDay ? 0.0 : 1.0 * (1 - r * 0.82);
         this.skyDomeMat.uniforms.uStarStrength.value = 0.0;
+        if (this.skyDomeMat.uniforms.uLowQuality) {
+          this.skyDomeMat.uniforms.uLowQuality.value = isLowQualityDay ? 1.0 : 0.0;
+        }
       }
       if (this.ambientLight) {
         this.ambientLight.color.setHex(0xfff7ed).lerp(this._tmpColorB.setHex(0x94a3b8), r * 0.75);
-        this.ambientLight.intensity = 0.80 - r * 0.08;
+        this.ambientLight.intensity = (isLowQualityDay ? 1.08 : 0.80) - r * 0.08;
       }
       if (this.sunLight) {
         this.sunLight.color.setHex(0xfffbeb).lerp(this._tmpColorB.setHex(0xcbd5e1), r);
@@ -8367,63 +8389,74 @@ export class ThreeDrivingEngine {
     });
     const steelMat = new THREE.MeshStandardMaterial({ color: 0x334155, metalness: 0.72, roughness: 0.35 });
 
-    // 1. DEEP LAGOS LAGOON & FIVE COWRIE CREEK WATER PLANES (Abyssal seabed + deep-water volume under 3rd Mainland Bridge, Banana Island, & Falomo!)
-    const deepBedMat = new THREE.MeshStandardMaterial({ color: 0x051122, roughness: 0.95, metalness: 0.05 });
-    const deepLagoonBed = new THREE.Mesh(new THREE.PlaneGeometry(1200, 4200), deepBedMat);
-    deepLagoonBed.rotation.x = -Math.PI / 2;
-    deepLagoonBed.position.set(581, -9.5, 4050);
-    const marinaDeepBed = new THREE.Mesh(new THREE.PlaneGeometry(620, 2650), deepBedMat);
-    marinaDeepBed.rotation.x = -Math.PI / 2;
-    marinaDeepBed.position.set(340, -9.5, 6550);
-    const southHarborDeepBed = new THREE.Mesh(new THREE.PlaneGeometry(520, 1100), deepBedMat);
-    southHarborDeepBed.rotation.x = -Math.PI / 2;
-    southHarborDeepBed.position.set(-140, -9.5, 5950);
-    const creekDeepBed = new THREE.Mesh(new THREE.PlaneGeometry(220, 130), deepBedMat);
-    creekDeepBed.rotation.x = -Math.PI / 2;
-    creekDeepBed.position.set(20, -7.8, 5760);
+    // 1. DEEP LAGOS LAGOON & FIVE COWRIE CREEK WATER PLANES
+    // Mobile / software WebGL uses a single opaque unlit sheet to prevent iOS Safari GPU memory/overdraw crashes near 3rd Mainland Bridge!
+    const useLiteWater = this.isAndroid || this.isSoftwareGl;
+    const deepBedMat = useLiteWater
+      ? null
+      : new THREE.MeshStandardMaterial({ color: 0x051122, roughness: 0.95, metalness: 0.05 });
+    if (deepBedMat) {
+      const deepLagoonBed = new THREE.Mesh(new THREE.PlaneGeometry(1200, 4200), deepBedMat);
+      deepLagoonBed.rotation.x = -Math.PI / 2;
+      deepLagoonBed.position.set(581, -9.5, 4050);
+      const marinaDeepBed = new THREE.Mesh(new THREE.PlaneGeometry(620, 2650), deepBedMat);
+      marinaDeepBed.rotation.x = -Math.PI / 2;
+      marinaDeepBed.position.set(340, -9.5, 6550);
+      const southHarborDeepBed = new THREE.Mesh(new THREE.PlaneGeometry(520, 1100), deepBedMat);
+      southHarborDeepBed.rotation.x = -Math.PI / 2;
+      southHarborDeepBed.position.set(-140, -9.5, 5950);
+      const creekDeepBed = new THREE.Mesh(new THREE.PlaneGeometry(220, 130), deepBedMat);
+      creekDeepBed.rotation.x = -Math.PI / 2;
+      creekDeepBed.position.set(20, -7.8, 5760);
 
-    const deepVolumeMat = new THREE.MeshStandardMaterial({
-      color: 0x0b1e36,
-      emissive: 0x061529,
-      emissiveIntensity: 0.25,
-      roughness: 0.35,
-      metalness: 0.3,
-    });
-    const deepWaterUnderlay = new THREE.Mesh(new THREE.PlaneGeometry(1200, 4200), deepVolumeMat);
-    deepWaterUnderlay.rotation.x = -Math.PI / 2;
-    deepWaterUnderlay.position.set(581, -5.2, 4050);
-    const marinaWaterUnderlay = new THREE.Mesh(new THREE.PlaneGeometry(620, 2650), deepVolumeMat);
-    marinaWaterUnderlay.rotation.x = -Math.PI / 2;
-    marinaWaterUnderlay.position.set(340, -5.2, 6550);
-    const southHarborUnderlay = new THREE.Mesh(new THREE.PlaneGeometry(520, 1100), deepVolumeMat);
-    southHarborUnderlay.rotation.x = -Math.PI / 2;
-    southHarborUnderlay.position.set(-140, -5.2, 5950);
-    const creekWaterUnderlay = new THREE.Mesh(new THREE.PlaneGeometry(220, 130), deepVolumeMat);
-    creekWaterUnderlay.rotation.x = -Math.PI / 2;
-    creekWaterUnderlay.position.set(20, -4.6, 5760);
-    tmb.add(
-      deepLagoonBed,
-      marinaDeepBed,
-      southHarborDeepBed,
-      creekDeepBed,
-      deepWaterUnderlay,
-      marinaWaterUnderlay,
-      southHarborUnderlay,
-      creekWaterUnderlay
-    );
+      const deepVolumeMat = new THREE.MeshStandardMaterial({
+        color: 0x0b1e36,
+        emissive: 0x061529,
+        emissiveIntensity: 0.25,
+        roughness: 0.35,
+        metalness: 0.3,
+      });
+      const deepWaterUnderlay = new THREE.Mesh(new THREE.PlaneGeometry(1200, 4200), deepVolumeMat);
+      deepWaterUnderlay.rotation.x = -Math.PI / 2;
+      deepWaterUnderlay.position.set(581, -5.2, 4050);
+      const marinaWaterUnderlay = new THREE.Mesh(new THREE.PlaneGeometry(620, 2650), deepVolumeMat);
+      marinaWaterUnderlay.rotation.x = -Math.PI / 2;
+      marinaWaterUnderlay.position.set(340, -5.2, 6550);
+      const southHarborUnderlay = new THREE.Mesh(new THREE.PlaneGeometry(520, 1100), deepVolumeMat);
+      southHarborUnderlay.rotation.x = -Math.PI / 2;
+      southHarborUnderlay.position.set(-140, -5.2, 5950);
+      const creekWaterUnderlay = new THREE.Mesh(new THREE.PlaneGeometry(220, 130), deepVolumeMat);
+      creekWaterUnderlay.rotation.x = -Math.PI / 2;
+      creekWaterUnderlay.position.set(20, -4.6, 5760);
+      tmb.add(
+        deepLagoonBed,
+        marinaDeepBed,
+        southHarborDeepBed,
+        creekDeepBed,
+        deepWaterUnderlay,
+        marinaWaterUnderlay,
+        southHarborUnderlay,
+        creekWaterUnderlay
+      );
+    }
 
     const waterTex = createLagoonWaterTexture();
     this.thirdMainlandWaterTex = waterTex;
-    const lagoonMat = new THREE.MeshStandardMaterial({
-      map: waterTex,
-      color: 0x0b3a60,
-      emissive: 0x071d38,
-      emissiveIntensity: 0.35,
-      roughness: 0.16,
-      metalness: 0.54,
-      transparent: true,
-      opacity: 0.86,
-    });
+    const lagoonMat = useLiteWater
+      ? new THREE.MeshBasicMaterial({
+          map: waterTex,
+          color: 0x0c4a6e,
+        })
+      : new THREE.MeshStandardMaterial({
+          map: waterTex,
+          color: 0x0b3a60,
+          emissive: 0x071d38,
+          emissiveIntensity: 0.35,
+          roughness: 0.16,
+          metalness: 0.54,
+          transparent: true,
+          opacity: 0.86,
+        });
     const lagoonWater = new THREE.Mesh(new THREE.PlaneGeometry(1200, 4200), lagoonMat);
     lagoonWater.rotation.x = -Math.PI / 2;
     lagoonWater.position.set(581, -2.25, 4050);
@@ -8707,7 +8740,7 @@ export class ThreeDrivingEngine {
     const spanCenterZ = 2160 + spanLen * 0.5;
     const bridgeDeck = new THREE.Mesh(new THREE.BoxGeometry(86.0, 1.2, spanLen), roadMat);
     bridgeDeck.position.set(88.0, 5.9, spanCenterZ);
-    bridgeDeck.receiveShadow = true;
+    bridgeDeck.receiveShadow = Boolean(this.renderer?.shadowMap?.enabled);
     tmb.add(bridgeDeck);
 
     // North Abutment under-slab header beam (tucked cleanly beneath y=6.50 deck at z=2160.2)
@@ -10717,9 +10750,12 @@ export class ThreeDrivingEngine {
     const ajahChannelWater = new THREE.Mesh(new THREE.PlaneGeometry(240, 260), lagoonMat);
     ajahChannelWater.rotation.x = -Math.PI / 2;
     ajahChannelWater.position.set(255, -2.25, 9395);
-    const ajahChannelBed = new THREE.Mesh(new THREE.PlaneGeometry(240, 260), deepBedMat);
-    ajahChannelBed.rotation.x = -Math.PI / 2;
-    ajahChannelBed.position.set(255, -9.0, 9395);
+    if (deepBedMat) {
+      const ajahChannelBed = new THREE.Mesh(new THREE.PlaneGeometry(240, 260), deepBedMat);
+      ajahChannelBed.rotation.x = -Math.PI / 2;
+      ajahChannelBed.position.set(255, -9.0, 9395);
+      tmb.add(ajahChannelBed);
+    }
     const ajahJettyApron = new THREE.Mesh(new THREE.BoxGeometry(15.0, 0.55, 46.0), roadMat);
     ajahJettyApron.position.set(131.0, -0.245, 9395);
     const ajahPier = new THREE.Mesh(new THREE.BoxGeometry(26.0, 0.36, 15.0), woodPierMat);
@@ -10754,7 +10790,7 @@ export class ThreeDrivingEngine {
       new THREE.MeshStandardMaterial({ map: ajahJettySignTex, roughness: 0.3 })
     );
     ajahJettySign.position.set(131.0, 5.05, 9395);
-    tmb.add(ajahChannelBed, ajahChannelWater, ajahJettyApron, ajahPier, ajahJettyRoof, ajahBoat, ajahBoatCabin, ajahJettySign);
+    tmb.add(ajahChannelWater, ajahJettyApron, ajahPier, ajahJettyRoof, ajahBoat, ajahBoatCabin, ajahJettySign);
     this.boatJettyZones.push({
       id: 'jetty-ajah',
       name: 'Ajah Waterside Ferry Jetty',
@@ -18370,25 +18406,76 @@ export class ThreeDrivingEngine {
                 : Math.min(1.25, cfg.maxPixelRatio)
           );
       this.renderer.setPixelRatio(targetPr);
+      this.renderer.toneMapping =
+        this.isAndroid || isLowQuality ? THREE.NoToneMapping : THREE.ACESFilmicToneMapping;
       this.renderer.shadowMap.enabled = shadowsActive && !this.isAndroid;
       this.renderer.shadowMap.autoUpdate = false;
       this.renderer.shadowMap.needsUpdate = shadowsActive && !this.isAndroid;
       this.lastShadowUpdateX = NaN;
       this.lastShadowUpdateZ = NaN;
+      this.lastZBandCullZ = NaN;
       this.onResize();
+      if (isLowQuality) {
+        try {
+          this.renderer.renderLists.dispose();
+        } catch {}
+      }
     }
     if (this.camera) {
       this.camera.far = isLowQuality
-        ? Math.max(195, cfg.drawDistanceMeters * 1.65)
+        ? Math.max(95, cfg.drawDistanceMeters * 1.35)
         : Math.max(240, cfg.drawDistanceMeters * 1.45);
       this.camera.updateProjectionMatrix();
+    }
+    if (this.rainParticles && isLowQuality) {
+      this.rainParticles.visible = false;
     }
     if (this.isNightMode) {
       this.headLights.forEach((spot) => {
         spot.intensity = isLowQuality ? 0 : 240;
       });
       if (this.headLightRoadFill) {
-        this.headLightRoadFill.intensity = isLowQuality || this.isAndroid || this.isSoftwareGl ? 28 : 54;
+        this.headLightRoadFill.intensity = isLowQuality ? 0 : this.isAndroid || this.isSoftwareGl ? 28 : 54;
+      }
+      this.headLightBeams.forEach((beam) => {
+        const mat = beam.material as THREE.MeshBasicMaterial;
+        mat.opacity = isLowQuality ? 0 : (typeof beam.userData.nightOpacity === 'number' ? beam.userData.nightOpacity : 0.42);
+        beam.visible = !isLowQuality;
+      });
+      if (this.headLightPoolMesh) {
+        const pMat = this.headLightPoolMesh.material as THREE.MeshBasicMaterial;
+        pMat.opacity = isLowQuality ? 0 : 0.58;
+        this.headLightPoolMesh.visible = !isLowQuality;
+      }
+      this.trafficNightGroups.forEach((g) => {
+        g.visible = !isLowQuality;
+      });
+      if (this.bridgeMedianLightBulbMat) {
+        this.bridgeMedianLightBulbMat.emissiveIntensity = isLowQuality ? 1.2 : 4.8;
+      }
+      if (this.makokoLanternMat) {
+        this.makokoLanternMat.emissiveIntensity = isLowQuality ? 0.6 : 3.2;
+      }
+      for (let i = 0; i < this.nightRoadLampBulbMats.length; i++) {
+        this.nightRoadLampBulbMats[i].emissiveIntensity = isLowQuality ? 1.4 : 6.4;
+      }
+      for (let i = 0; i < this.nightRoadPoolMeshes.length; i++) {
+        this.nightRoadPoolMeshes[i].visible = !isLowQuality;
+      }
+      if (this.bridgeWaterWhiteLedMat) {
+        this.bridgeWaterWhiteLedMat.emissiveIntensity = isLowQuality ? 0.9 : 3.8;
+      }
+      if (this.bridgeBillboardWhitePoolMat) {
+        this.bridgeBillboardWhitePoolMat.opacity = isLowQuality ? 0 : 0.56;
+      }
+      if (this.bridgeBillboardWhitePoolMesh) {
+        this.bridgeBillboardWhitePoolMesh.visible = !isLowQuality;
+      }
+      for (let i = 0; i < this.nightBuildingGlowMats.length; i++) {
+        const m = this.nightBuildingGlowMats[i];
+        m.emissiveIntensity = isLowQuality
+          ? 0.22
+          : (typeof m.userData.nightEmissive === 'number' ? m.userData.nightEmissive : 1.25);
       }
       if (isLowQuality) {
         for (let i = 0; i < this.streetLampPointLights.length; i++) {
@@ -30102,10 +30189,10 @@ export class ThreeDrivingEngine {
       }
     }
     if (this.rainParticles && this.rainPositions && this.rainSpeeds) {
-      const showRain = this.currentRainIntensity > 0.03;
+      const isLowQuality = this.graphicsQuality === 'LOW_24FPS';
+      const showRain = !isLowQuality && this.currentRainIntensity > 0.03;
       this.rainParticles.visible = showRain;
       if (showRain) {
-        const isLowQuality = this.graphicsQuality === 'LOW_24FPS';
         const focusX = isSteppedDown ? this.driverWalkPos.x : this.busRoot.position.x;
         const focusZ = isSteppedDown ? this.driverWalkPos.z : this.busRoot.position.z;
         const focusGroundY = this.getSurfaceHeightAt(focusX, focusZ);
@@ -31972,7 +32059,7 @@ export class ThreeDrivingEngine {
     const activeDrawDist = GRAPHICS_QUALITY_PRESETS[this.graphicsQuality]?.drawDistanceMeters || 210;
     if (Number.isFinite(streamZ)) {
       const worldCullMargin = isLowQualityMode
-        ? Math.max(115, activeDrawDist + 10)
+        ? Math.max(75, activeDrawDist + 10)
         : this.isAndroid
           ? Math.min(145, Math.max(115, activeDrawDist + 10))
           : Math.max(300, activeDrawDist + 120);
@@ -31982,7 +32069,7 @@ export class ThreeDrivingEngine {
     // Retain road & building segments up to 220m behind center (tighter distance culling on LOW_24FPS)
     if (Number.isFinite(streamZ)) {
       const onElevatedBridgeOverLagoon =
-        streamX >= 42.0 && streamZ >= 2240 && streamZ <= 5480;
+        streamX >= 40.0 && streamZ >= 2165 && streamZ <= 5480;
       if (streamZ > 5650 || onElevatedBridgeOverLagoon) {
         for (let si = 0; si < this.roadSegments.length; si++) {
           this.roadSegments[si].visible = false;
@@ -32001,7 +32088,7 @@ export class ThreeDrivingEngine {
             seg.position.z -= steps * 960;
           }
           const sz = seg.position.z;
-          seg.visible = sz <= 5410 && (!isLowQualityMode || Math.abs(sz - streamZ) <= activeDrawDist + 85);
+          seg.visible = sz <= 5410 && (!isLowQualityMode || Math.abs(sz - streamZ) <= activeDrawDist + 20);
           if (!seg.visible) continue;
           if (seg.userData?.gantryGroup && seg.userData.lastGantryCheckZ !== sz) {
             seg.userData.lastGantryCheckZ = sz;
@@ -32327,7 +32414,7 @@ export class ThreeDrivingEngine {
 
     // 12c. Animate Moving Traffic Inside Oshodi Central Market Shortcut (Danfos & Keke Napeps creeping slowly through market)
     if (this.oshodiMarketTraffic && this.oshodiMarketTraffic.length > 0) {
-      const oshodiMaxZ = this.isAndroid ? 2210 : 2450;
+      const oshodiMaxZ = this.isAndroid || isLowQualityMode ? 2185 : 2450;
       const nearOshodiMarket = streamZ >= 1450 && streamZ <= oshodiMaxZ;
       const isPlayerInMarket = nearOshodiMarket && this.busRoot.position.x < -24.5 && busZ >= 1710 && busZ <= 2150;
       const mktTime = frameNowMs * 0.002;
@@ -33140,7 +33227,7 @@ export class ThreeDrivingEngine {
 
     // ========================================================
     // 15. SOLID 6-LANE BIDIRECTIONAL TRAFFIC AI, THIRD MAINLAND BRIDGE TRAFFIC & RUSH HOUR FLOW
-    if (this.thirdMainlandWaterTex && streamZ >= 1750 && streamZ <= 9750) {
+    if (this.thirdMainlandWaterTex && !isLowQualityMode && streamZ >= 1880 && streamZ <= 9750) {
       this.thirdMainlandWaterTex.offset.y = (this.thirdMainlandWaterTex.offset.y + dt * 0.035) % 1;
       this.thirdMainlandWaterTex.offset.x = Math.sin(Date.now() * 0.0005) * 0.02;
     }
@@ -33309,12 +33396,14 @@ export class ThreeDrivingEngine {
     const isLowTrafficQuality = this.graphicsQuality === 'LOW_24FPS';
     const trafficDrawDist = GRAPHICS_QUALITY_PRESETS[this.graphicsQuality]?.drawDistanceMeters || 210;
     const trafficCullDist = isLowTrafficQuality
-      ? Math.max(92, trafficDrawDist - 5)
+      ? Math.max(68, trafficDrawDist)
       : this.isAndroid
         ? Math.min(165, Math.max(100, trafficDrawDist))
         : Math.min(340, Math.max(130, trafficDrawDist + 15));
     const inMainlandTrafficZone = streamZ <= 5650;
-    const inBridgeTrafficZone = streamZ >= 1750 && streamZ <= 5850;
+    const inBridgeTrafficZone =
+      (isLowTrafficQuality || this.isAndroid ? streamZ >= 1920 : streamZ >= 1750) &&
+      streamZ <= 5850;
     const inMarinaTrafficZone = streamZ >= 5300 && streamZ <= 6700;
     const inIslandTrafficZone = streamZ >= 5450;
     const inIkoyiLinkTrafficZone = streamZ >= 5550 && streamZ <= 7850;
@@ -33330,7 +33419,7 @@ export class ThreeDrivingEngine {
 
       const lowQualityThinned =
         isLowTrafficQuality &&
-        i % 3 === 2 &&
+        i % 2 === 1 &&
         !u.isRivalBus &&
         !u.isPoliceTraffic &&
         !u.streetRoute &&
@@ -33738,10 +33827,15 @@ export class ThreeDrivingEngine {
         u.currentSpeed = THREE.MathUtils.lerp(u.currentSpeed || rampSpeed, rampSpeed * alignFactor, Math.min(1, dt * 4.5));
 
         const moveStep = Math.min(distToWp, u.currentSpeed * dt);
-        t.position.x += fwdX * moveStep;
-        t.position.z += fwdZ * moveStep;
-        const surfY = this.getSurfaceHeightAt(t.position.x, t.position.z, t.position.y);
-        t.position.y = surfY;
+        const nextNpcX = t.position.x + fwdX * moveStep;
+        const nextNpcZ = t.position.z + fwdZ * moveStep;
+        if (Number.isFinite(nextNpcX) && Number.isFinite(nextNpcZ)) {
+          t.position.x = nextNpcX;
+          t.position.z = nextNpcZ;
+        }
+        const rawSurfY = this.getSurfaceHeightAt(t.position.x, t.position.z, t.position.y);
+        const surfY = Number.isFinite(rawSurfY) ? rawSurfY : t.position.y;
+        t.position.y = Number.isFinite(surfY) ? surfY : 0;
         t.rotation.x = surfY > 0.08 && surfY < 6.45
           ? (u.oworoRampDir === 'TO_BRIDGE' ? -0.042 : 0.042)
           : 0;
@@ -35092,7 +35186,7 @@ export class ThreeDrivingEngine {
 
     // 17b. Ultra-fast 2D Vector Mini-Map Pass (ZERO WebGL GPU-to-CPU readback stalls!)
     const miniMapCadence =
-      this.graphicsQuality === 'LOW_24FPS' ? 12 : this.isAndroid ? 8 : 5;
+      this.graphicsQuality === 'LOW_24FPS' ? 20 : this.isAndroid ? 8 : 5;
     if (this.miniMapCanvas && this.mirrorRenderTick % miniMapCadence === 0) {
       try {
         this.drawVectorMiniMap(
@@ -35145,6 +35239,17 @@ export class ThreeDrivingEngine {
         this.sunLight.target.updateMatrixWorld();
         this.renderer.shadowMap.needsUpdate = true;
       }
+    }
+    if (
+      this.busRoot &&
+      (this.isAndroid || this.graphicsQuality === 'LOW_24FPS') &&
+      Number.isFinite(this.busRoot.position.z) &&
+      Math.abs(this.busRoot.position.z - this.lastRenderListFlushZ) >= 900
+    ) {
+      this.lastRenderListFlushZ = this.busRoot.position.z;
+      try {
+        this.renderer.renderLists.dispose();
+      } catch {}
     }
     this.busBody.visible = true;
     try {
