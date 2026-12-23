@@ -19,7 +19,7 @@ import {
   DIY_REPAIR_SUPPLIES,
   LAPTOP_REPAIR_TRAINING_COST,
   PHONE_REPAIR_TRAINING_COST,
-  PHONE_TECH_REPAIR_FEES,
+  PHONE_TECH_REPAIR_FEES, BONKIA_TECH_REPAIR_FEES,
   TABLET_PURCHASE_PRICE,
 } from '../game/economyData';
 import type {
@@ -303,7 +303,7 @@ export const ComputerVillageRepairModal: React.FC<ComputerVillageRepairModalProp
                     const partHealth = Math.max(0, Math.min(100, Math.round(phoneHealth[part.key] ?? 100)));
                     const hasIssue = Boolean(phoneIssues[part.key]);
                     const needsFix = hasIssue || partHealth < 95;
-                    const techFee = PHONE_TECH_REPAIR_FEES[part.key];
+                    const techFee = phoneModel === 'EYEFON_15' ? PHONE_TECH_REPAIR_FEES[part.key] : BONKIA_TECH_REPAIR_FEES[part.key];
                     const hasSparePart = getBagQty(part.partId) > 0;
                     const canDiy = phoneRepairTrained && hasPhoneKit && hasSparePart;
 

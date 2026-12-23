@@ -411,7 +411,7 @@ import {
   PHONE_REPAIR_TRAINING_COST,
   LAPTOP_REPAIR_TRAINING_COST,
   TABLET_PURCHASE_PRICE,
-  PHONE_TECH_REPAIR_FEES,
+  PHONE_TECH_REPAIR_FEES, BONKIA_TECH_REPAIR_FEES,
   DIY_REPAIR_SUPPLIES,
   APAPA_PORT_TERMINAL,
   AUTO_PART_IMPORT_CATALOG,
@@ -14607,7 +14607,7 @@ export default function App() {
       if (!curIssues[part] && (curHealth[part] ?? 100) >= 95) {
         return { ok: false, msg: `Phone ${part} does not need repair right now.` };
       }
-      const fee = PHONE_TECH_REPAIR_FEES[part];
+      const fee = (saveData.phoneModel || 'BONKIA_3310') === 'EYEFON_15' ? PHONE_TECH_REPAIR_FEES[part] : BONKIA_TECH_REPAIR_FEES[part];
       const safeWallet = Number.isFinite(walletNaira) ? walletNaira : 0;
       const safeBank = Number.isFinite(bankBalanceNaira) ? bankBalanceNaira : 0;
       const avail = payFrom === 'BANK' ? safeBank : safeWallet;
@@ -14631,7 +14631,7 @@ export default function App() {
       addFeedMessage(`🛠️📱 ${msg}`);
       return { ok: true, msg };
     },
-    [saveData.phoneHealth, saveData.phoneIssues, walletNaira, bankBalanceNaira, updateSave, addFeedMessage]
+    [saveData.phoneHealth, saveData.phoneIssues, saveData.phoneModel, walletNaira, bankBalanceNaira, updateSave, addFeedMessage]
   );
 
   const handleDiyRepairLaptop = useCallback((): { ok: boolean; msg: string } => {

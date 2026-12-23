@@ -810,6 +810,13 @@ export const PHONE_TECH_REPAIR_FEES = {
   screen: 75_000,
 } as const;
 
+/** Affordable replacement fees for the starter Bonkia 3310 button phone. */
+export const BONKIA_TECH_REPAIR_FEES = {
+  battery: 3_500,
+  chargingPort: 2_500,
+  screen: 5_000,
+} as const;
+
 export interface DiyRepairSupplySpec {
   id: import('../types/game').DiyRepairSupplyId;
   name: string;
