@@ -158,6 +158,17 @@ export const DeveloperModeModal: React.FC<DeveloperModeModalProps> = ({
                     </button>
                   )}
                 </div>
+                <button
+                  type="button"
+                  onClick={() => {
+                    try {
+                      window.dispatchEvent(new CustomEvent('lagos-toggle-dev-diagnostics'));
+                    } catch {}
+                  }}
+                  className="w-full py-1.5 rounded-lg bg-cyan-500/20 hover:bg-cyan-500/35 border border-cyan-400/40 text-[10px] font-bold text-cyan-200 cursor-pointer"
+                >
+                  Toggle 3D Stream Diagnostics Overlay (Ctrl+Shift+D)
+                </button>
               </div>
 
               <div className="space-y-1.5">

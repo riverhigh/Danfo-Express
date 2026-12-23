@@ -149,6 +149,39 @@ import {
   LAGOS_PARK_ZONES,
   LAGOS_ROAD_POLYLINES,
 } from '../worldMapData';
+import { getLagosSectorId, LagosSectorRoomId } from '../multiplayer/spatialSectors';
+
+export interface EngineDiagnosticsSnapshot {
+  sectorId: LagosSectorRoomId;
+  lastDisposedSector: string;
+  lastDisposedTileKey: string;
+  streetName: string;
+  position: { x: number; y: number; z: number };
+  heapUsedMb: number | null;
+  heapLimitMb: number | null;
+  geometries: number;
+  textures: number;
+  drawCalls: number;
+  triangles: number;
+  activeSceneMeshes: number;
+  activeTilesCount: number;
+  mirrorBufferedTilesCount: number;
+  pendingBuildsCount: number;
+  pendingDisposalsCount: number;
+  despawnedTilesTotal: number;
+  cachedTileTextures: number;
+  visibleVehicles: number;
+  totalVehicles: number;
+  pedestriansCount: number;
+  pixelRatio: number;
+  shadowsEnabled: boolean;
+  isContextLost: boolean;
+  contextLostCount: number;
+  lastContextLostReason: string;
+  errorCount: number;
+  lastCaughtError: string;
+  graphicsQuality: string;
+}
 
 function buildExtrudedCoastlineMesh(
   points: ReadonlyArray<{ x: number; z: number }>,
@@ -912,12 +945,53 @@ export class ThreeDrivingEngine {
   private isContextLost: boolean = false;
   private isDisposed: boolean = false;
   private lastRenderListFlushZ: number = 0;
+  private currentSectorId: LagosSectorRoomId = 'sector:mainland_north';
+  private lastDisposedSector: string = 'NONE';
+  private contextLostCount: number = 0;
+  private lastContextLostSummary: string = '';
+  private engineErrorCount: number = 0;
+  private lastCaughtEngineError: string = '';
+  private lastErrorLogAtMs: number = 0;
+  private lastActiveMeshCount: number = 0;
+  private lastMeshCountSampleMs: number = 0;
+  private recordEngineError(scope: string, err: unknown): void {
+    this.engineErrorCount++;
+    const raw = err instanceof Error ? err.message : String(err || 'Unknown error');
+    const clean = `${scope}: ${raw.replace(/\s+/g, ' ').trim().slice(0, 120)}`;
+    this.lastCaughtEngineError = clean;
+    if (typeof window !== 'undefined') {
+      (window as unknown as { __lagosLastSimError?: string }).__lagosLastSimError = clean;
+    }
+    const now = Date.now();
+    if (now - this.lastErrorLogAtMs > 2500) {
+      this.lastErrorLogAtMs = now;
+      console.warn('[LagosExpress Engine Guard]', clean);
+    }
+  }
+  private runSafeSubsystem(scope: string, fn: () => void): void {
+    try {
+      fn();
+    } catch (err) {
+      this.recordEngineError(scope, err);
+    }
+  }
   private readonly onWebglContextLost = (ev: Event) => {
     ev.preventDefault();
     this.isContextLost = true;
+    this.contextLostCount++;
+    try {
+      const snap = this.getDiagnosticsSnapshot();
+      const summary = `sector=${snap.sectorId} street=${snap.streetName} pos=(${snap.position.x.toFixed(1)},${snap.position.y.toFixed(1)},${snap.position.z.toFixed(1)}) queue=${snap.pendingBuildsCount + snap.pendingDisposalsCount} tiles=${snap.activeTilesCount} meshes=${snap.activeSceneMeshes} geos=${snap.geometries} tex=${snap.textures} calls=${snap.drawCalls} tris=${snap.triangles} veh=${snap.visibleVehicles}/${snap.totalVehicles} peds=${snap.pedestriansCount}`;
+      this.lastContextLostSummary = summary;
+      console.error('[LagosExpress WebGL Context Lost #' + this.contextLostCount + ']', summary);
+      this.recordEngineError('webglcontextlost', summary);
+    } catch {
+      this.lastContextLostSummary = `sector=${this.currentSectorId}`;
+    }
     this.rearMirrorPbo = null;
     this.rearMirrorPboSync = null;
     this.rearMirrorPboPending = false;
+    this.rearMirrorPboStallFrames = 0;
     this.rearMirrorPboW = 0;
     this.rearMirrorPboH = 0;
     try {
@@ -929,13 +1003,51 @@ export class ThreeDrivingEngine {
     this.rearMirrorReadbackDisabled = false;
     this.rearMirrorSlowStrikeCount = 0;
     this.rearMirrorPboFailed = false;
+    this.rearMirrorPboStallFrames = 0;
     this.disposeRearMirrorResources();
     try {
+      // Automatically drop shadows after a GPU context loss to reduce repeat VRAM pressure
+      if (this.contextLostCount >= 1 && this.renderer?.shadowMap) {
+        this.renderer.shadowMap.enabled = false;
+        this.renderer.shadowMap.autoUpdate = false;
+        this.renderer.shadowMap.needsUpdate = false;
+        if (this.sunLight) this.sunLight.castShadow = false;
+      }
+      this.lastShadowUpdateX = NaN;
+      this.lastShadowUpdateZ = NaN;
+      this.lastZBandCullZ = NaN;
+      this.lastRenderListFlushZ = this.busRoot?.position?.z || 0;
+      (this.renderer as any)?.renderLists?.dispose?.();
+      this.roadManager?.markCachedTexturesDirty();
+      const seenTex = new Set<THREE.Texture>();
+      this.scene?.traverse((obj: any) => {
+        if (!obj?.material) return;
+        const mats = Array.isArray(obj.material) ? obj.material : [obj.material];
+        for (let i = 0; i < mats.length; i++) {
+          const m = mats[i];
+          if (!m) continue;
+          const slots = ['map', 'emissiveMap', 'normalMap', 'roughnessMap', 'metalnessMap', 'bumpMap', 'alphaMap'];
+          for (let s = 0; s < slots.length; s++) {
+            const tex = m[slots[s]] as THREE.Texture | undefined;
+            if (tex && !seenTex.has(tex)) {
+              seenTex.add(tex);
+              tex.needsUpdate = true;
+            }
+          }
+          m.needsUpdate = true;
+        }
+      });
+      if (this.thirdMainlandWaterTex) this.thirdMainlandWaterTex.needsUpdate = true;
+      if (this.headLightBeamTex) this.headLightBeamTex.needsUpdate = true;
+      if (this.headLightPoolTex) this.headLightPoolTex.needsUpdate = true;
+      if (this.roadLampPoolTex) this.roadLampPoolTex.needsUpdate = true;
       this.onResize();
       this.refreshAllBillboardTextures();
       this.refreshBrtAdCarousel(true);
       this.onContextStatusChange?.(false);
-    } catch {}
+    } catch (err) {
+      this.recordEngineError('webglcontextrestored', err);
+    }
   };
   private isSoftwareGl: boolean = false;
   private isRealAndroid: boolean =
@@ -4394,7 +4506,82 @@ export class ThreeDrivingEngine {
   }
 
   public getStreetNavigationTelemetry(): StreetNavigationTelemetry | null {
-    return this.roadManager ? this.roadManager.getTelemetry() : null;
+    try {
+      return this.roadManager ? this.roadManager.getTelemetry() : null;
+    } catch (err) {
+      this.recordEngineError('streetTelemetry', err);
+      return null;
+    }
+  }
+
+  public flushRenderCaches(): void {
+    try {
+      (this.renderer as any)?.renderLists?.dispose?.();
+      this.lastShadowUpdateX = NaN;
+      this.lastShadowUpdateZ = NaN;
+      this.lastZBandCullZ = NaN;
+      if (this.busRoot && Number.isFinite(this.busRoot.position.z)) {
+        this.lastRenderListFlushZ = this.busRoot.position.z;
+      }
+    } catch (err) {
+      this.recordEngineError('flushRenderCaches', err);
+    }
+  }
+
+  public getDiagnosticsSnapshot(): EngineDiagnosticsSnapshot {
+    const now = Date.now();
+    // Sample total scene meshes at most once per 900ms to avoid per-frame traversal overhead
+    if (this.scene && (this.lastActiveMeshCount === 0 || now - this.lastMeshCountSampleMs > 900)) {
+      this.lastMeshCountSampleMs = now;
+      let meshCount = 0;
+      try {
+        this.scene.traverse((obj: any) => {
+          if (obj && (obj.isMesh || obj.isInstancedMesh || obj.isSprite)) meshCount++;
+        });
+      } catch {}
+      this.lastActiveMeshCount = meshCount;
+    }
+    const posX = this.busRoot && Number.isFinite(this.busRoot.position.x) ? this.busRoot.position.x : 0;
+    const posY = this.busRoot && Number.isFinite(this.busRoot.position.y) ? this.busRoot.position.y : 0;
+    const posZ = this.busRoot && Number.isFinite(this.busRoot.position.z) ? this.busRoot.position.z : 0;
+    const roadDiag = this.roadManager?.getDiagnostics();
+    const streetTel = this.roadManager?.getTelemetry();
+    const infoMem = this.renderer?.info?.memory;
+    const infoRender = this.renderer?.info?.render;
+    const perfMem = (typeof performance !== 'undefined' ? (performance as any).memory : null) as
+      | { usedJSHeapSize?: number; jsHeapSizeLimit?: number }
+      | null;
+    return {
+      sectorId: this.currentSectorId,
+      lastDisposedSector: this.lastDisposedSector,
+      lastDisposedTileKey: roadDiag?.lastDisposedTileKey ?? 'NONE',
+      streetName: streetTel?.currentStreetName ?? 'Lagos Corridor',
+      position: { x: posX, y: posY, z: posZ },
+      heapUsedMb: perfMem && Number.isFinite(perfMem.usedJSHeapSize) ? Math.round((perfMem.usedJSHeapSize! / (1024 * 1024)) * 10) / 10 : null,
+      heapLimitMb: perfMem && Number.isFinite(perfMem.jsHeapSizeLimit) ? Math.round(perfMem.jsHeapSizeLimit! / (1024 * 1024)) : null,
+      geometries: infoMem?.geometries ?? 0,
+      textures: infoMem?.textures ?? 0,
+      drawCalls: infoRender?.calls ?? 0,
+      triangles: infoRender?.triangles ?? 0,
+      activeSceneMeshes: this.lastActiveMeshCount,
+      activeTilesCount: roadDiag?.activeTilesCount ?? 0,
+      mirrorBufferedTilesCount: roadDiag?.mirrorBufferedTilesCount ?? 0,
+      pendingBuildsCount: roadDiag?.pendingBuildsCount ?? 0,
+      pendingDisposalsCount: roadDiag?.pendingDisposalsCount ?? 0,
+      despawnedTilesTotal: roadDiag?.despawnedTilesTotal ?? 0,
+      cachedTileTextures: roadDiag?.cachedTexturesCount ?? 0,
+      visibleVehicles: this._visibleTrafficScratch.length,
+      totalVehicles: this.trafficMeshes.length,
+      pedestriansCount: this.ambientPedestrians.length,
+      pixelRatio: this.renderer?.getPixelRatio?.() ?? 1,
+      shadowsEnabled: Boolean(this.renderer?.shadowMap?.enabled),
+      isContextLost: this.isContextLost,
+      contextLostCount: this.contextLostCount,
+      lastContextLostReason: this.lastContextLostSummary,
+      errorCount: this.engineErrorCount,
+      lastCaughtError: this.lastCaughtEngineError,
+      graphicsQuality: this.graphicsQuality,
+    };
   }
 
   /**
@@ -18326,15 +18513,18 @@ export class ThreeDrivingEngine {
     const viewMax = focusZ + margin;
     for (let i = 0; i < this.zBandCullables.length; i++) {
       const entry = this.zBandCullables[i];
-      if (entry.skipIf && entry.skipIf()) {
-        entry.obj.visible = true;
-        continue;
-      }
-      if (entry.minX !== undefined && focusX < entry.minX) {
-        entry.obj.visible = false;
-        continue;
-      }
-      entry.obj.visible = entry.maxZ >= viewMin && entry.minZ <= viewMax;
+      if (!entry || !entry.obj) continue;
+      try {
+        if (entry.skipIf && entry.skipIf()) {
+          entry.obj.visible = true;
+          continue;
+        }
+        if (entry.minX !== undefined && focusX < entry.minX) {
+          entry.obj.visible = false;
+          continue;
+        }
+        entry.obj.visible = entry.maxZ >= viewMin && entry.minZ <= viewMax;
+      } catch {}
     }
   }
 
@@ -18414,9 +18604,9 @@ export class ThreeDrivingEngine {
       this.renderer.setPixelRatio(targetPr);
       this.renderer.toneMapping =
         this.isAndroid || isLowQuality ? THREE.NoToneMapping : THREE.ACESFilmicToneMapping;
-      this.renderer.shadowMap.enabled = shadowsActive && !this.isAndroid;
+      this.renderer.shadowMap.enabled = shadowsActive && !this.isAndroid && this.contextLostCount === 0;
       this.renderer.shadowMap.autoUpdate = false;
-      this.renderer.shadowMap.needsUpdate = shadowsActive && !this.isAndroid;
+      this.renderer.shadowMap.needsUpdate = shadowsActive && !this.isAndroid && this.contextLostCount === 0;
       this.lastShadowUpdateX = NaN;
       this.lastShadowUpdateZ = NaN;
       this.lastZBandCullZ = NaN;
@@ -32075,8 +32265,17 @@ export class ThreeDrivingEngine {
     const streamX = isSteppedDown ? this.driverWalkPos.x : this.busRoot.position.x;
     const streamZ = isSteppedDown ? this.driverWalkPos.z : busZ;
     const playerHeadingFwd = Math.cos(this.busHeadingYaw) >= 0;
+    if (Number.isFinite(streamX) && Number.isFinite(streamZ)) {
+      const nextSector = getLagosSectorId(streamX, streamZ);
+      if (nextSector !== this.currentSectorId) {
+        this.lastDisposedSector = this.currentSectorId;
+        this.currentSectorId = nextSector;
+      }
+    }
     if (this.roadManager) {
-      this.roadManager.update(streamX, streamZ, dt, playerHeadingFwd);
+      this.runSafeSubsystem('roadManager.update', () => {
+        this.roadManager!.update(streamX, streamZ, dt, playerHeadingFwd);
+      });
     }
     const isLowQualityMode = this.graphicsQuality === 'LOW_24FPS';
     const activeDrawDist = GRAPHICS_QUALITY_PRESETS[this.graphicsQuality]?.drawDistanceMeters || 210;
@@ -32086,7 +32285,9 @@ export class ThreeDrivingEngine {
         : this.isAndroid
           ? Math.min(145, Math.max(115, activeDrawDist + 10))
           : Math.max(300, activeDrawDist + 120);
-      this.updateWorldZBandCulling(streamZ, worldCullMargin, streamX);
+      this.runSafeSubsystem('worldZBandCulling', () => {
+        this.updateWorldZBandCulling(streamZ, worldCullMargin, streamX);
+      });
     }
 
     // Retain road & building segments up to 220m behind center (tighter distance culling on LOW_24FPS)
@@ -33435,6 +33636,7 @@ export class ThreeDrivingEngine {
     this._visibleTrafficScratch.length = 0;
     for (let i = 0; i < this.trafficMeshes.length; i++) {
       const t = this.trafficMeshes[i];
+      if (!t) continue;
       const u = t.userData;
       if (!u) continue;
 
@@ -35265,7 +35467,6 @@ export class ThreeDrivingEngine {
     }
     if (
       this.busRoot &&
-      (this.isAndroid || this.graphicsQuality === 'LOW_24FPS') &&
       Number.isFinite(this.busRoot.position.z) &&
       Math.abs(this.busRoot.position.z - this.lastRenderListFlushZ) >= 900
     ) {
@@ -35282,9 +35483,10 @@ export class ThreeDrivingEngine {
       const glLost = Boolean(this.renderer.getContext?.()?.isContextLost?.());
       if (glLost && !this.isContextLost) {
         this.isContextLost = true;
+        this.recordEngineError('renderContextLost', err);
         this.onContextStatusChange?.(true);
-      } else if (this.mirrorRenderTick % 60 === 0) {
-        console.warn('WebGL render skipped due to transient context state:', err);
+      } else {
+        this.recordEngineError('renderer.render', err);
       }
     }
   }
@@ -42066,7 +42268,12 @@ export class ThreeDrivingEngine {
     this.dealershipShowroomZones = [];
     this.spawnedRusticDanfoGroup = null;
     this.thirdMainlandGroup = null;
-    this.thirdMainlandWaterTex = null;
+    if (this.thirdMainlandWaterTex) {
+      try {
+        this.thirdMainlandWaterTex.dispose();
+      } catch {}
+      this.thirdMainlandWaterTex = null;
+    }
     if (this.cmsCathedral) {
       for (const tex of this.cmsCathedral.disposableTextures) {
         try {

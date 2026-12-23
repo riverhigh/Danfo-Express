@@ -1,6 +1,6 @@
 import React, { useEffect, useRef, useState, useCallback } from 'react';
 import * as THREE from 'three';
-import { ThreeDrivingEngine, SceneUpdateParams } from '../game/three/ThreeDrivingEngine';
+import { ThreeDrivingEngine, SceneUpdateParams, EngineDiagnosticsSnapshot } from '../game/three/ThreeDrivingEngine';
 import { StreetNavigationTelemetry } from '../game/three/RoadManager';
 import { SmallStreetSpotKind, RoadTier, getRoadTierAt, getSmallStreetStatus } from '../game/three/smallStreets';
 import { evaluateBillboardCampaignsForDay } from '../game/billboards';
@@ -1255,6 +1255,63 @@ export const ThreeDrivingSimulator: React.FC<ThreeDrivingSimulatorProps> = ({
   const [webglInitError, setWebglInitError] = useState<string | null>(null);
   const [engineRetryNonce, setEngineRetryNonce] = useState<number>(0);
   const [isEngineReady, setIsEngineReady] = useState<boolean>(false);
+  const [showDevDiagnostics, setShowDevDiagnostics] = useState<boolean>(() => {
+    try {
+      return typeof window !== 'undefined' && window.localStorage.getItem('lagos_dev_diagnostics') === '1';
+    } catch {
+      return false;
+    }
+  });
+  const [devDiagSnapshot, setDevDiagSnapshot] = useState<EngineDiagnosticsSnapshot | null>(null);
+
+  useEffect(() => {
+    const toggleDiag = (forced?: boolean) => {
+      setShowDevDiagnostics((prev) => {
+        const next = typeof forced === 'boolean' ? forced : !prev;
+        try {
+          if (next) {
+            window.localStorage.setItem('lagos_dev_diagnostics', '1');
+          } else {
+            window.localStorage.removeItem('lagos_dev_diagnostics');
+          }
+        } catch {}
+        return next;
+      });
+    };
+    const onKeyDown = (e: KeyboardEvent) => {
+      if ((e.ctrlKey || e.metaKey) && e.shiftKey && e.key.toLowerCase() === 'd') {
+        e.preventDefault();
+        toggleDiag();
+      }
+    };
+    const onCustomToggle = (e: Event) => {
+      const detail = (e as CustomEvent<{ enabled?: boolean }>).detail;
+      toggleDiag(typeof detail?.enabled === 'boolean' ? detail.enabled : undefined);
+    };
+    window.addEventListener('keydown', onKeyDown);
+    window.addEventListener('lagos-toggle-dev-diagnostics', onCustomToggle as EventListener);
+    return () => {
+      window.removeEventListener('keydown', onKeyDown);
+      window.removeEventListener('lagos-toggle-dev-diagnostics', onCustomToggle as EventListener);
+    };
+  }, []);
+
+  useEffect(() => {
+    if (!showDevDiagnostics) {
+      setDevDiagSnapshot(null);
+      return;
+    }
+    const sample = () => {
+      if (engineRef.current) {
+        try {
+          setDevDiagSnapshot(engineRef.current.getDiagnosticsSnapshot());
+        } catch {}
+      }
+    };
+    sample();
+    const id = window.setInterval(sample, 500);
+    return () => window.clearInterval(id);
+  }, [showDevDiagnostics, isEngineReady]);
   const lookRef = useRef({ yaw: 0, pitch: 0, isDragging: false, startX: 0, startY: 0, startYaw: 0, startPitch: 0 });
 
   // Start on foot inside Departure Bay 02 of the chosen Motor Park or Bus Stop (Career Mode) or inside vehicle in Story Mode
@@ -19506,6 +19563,107 @@ export const ThreeDrivingSimulator: React.FC<ThreeDrivingSimulatorProps> = ({
                 BACK TO LAGOS
               </button>
             </div>
+          </div>
+        </div>
+      )}
+
+      {showDevDiagnostics && devDiagSnapshot && (
+        <div
+          className="fixed top-2 left-2 z-[150] w-[268px] max-w-[88vw] rounded-lg border border-amber-400/45 text-[10px] leading-tight font-mono text-stone-100 pointer-events-auto shadow-xl"
+          style={{ backgroundColor: 'rgba(9, 9, 11, 0.92)' }}
+          onPointerDown={(e) => e.stopPropagation()}
+        >
+          <div className="flex items-center justify-between px-2 py-1 border-b border-stone-700/80">
+            <span className="font-bold text-amber-300 tracking-wide">DEV STREAM DIAGNOSTICS</span>
+            <div className="flex items-center gap-1">
+              <button
+                type="button"
+                onClick={() => {
+                  engineRef.current?.flushRenderCaches();
+                  try {
+                    setDevDiagSnapshot(engineRef.current?.getDiagnosticsSnapshot() || null);
+                  } catch {}
+                }}
+                className="px-1.5 py-0.5 rounded bg-stone-800 hover:bg-stone-700 text-amber-200 border border-stone-600 cursor-pointer"
+              >
+                Flush
+              </button>
+              <button
+                type="button"
+                onClick={() => {
+                  setShowDevDiagnostics(false);
+                  try {
+                    window.localStorage.removeItem('lagos_dev_diagnostics');
+                  } catch {}
+                }}
+                className="px-1.5 py-0.5 rounded bg-stone-800 hover:bg-rose-900/70 text-stone-200 border border-stone-600 cursor-pointer"
+              >
+                Hide
+              </button>
+            </div>
+          </div>
+          <div className="p-2 space-y-1">
+            <div className="flex justify-between gap-2">
+              <span className="text-stone-400">Sector:</span>
+              <span className="text-emerald-300 truncate">{devDiagSnapshot.sectorId.replace('sector:', '')}</span>
+            </div>
+            <div className="flex justify-between gap-2">
+              <span className="text-stone-400">Street:</span>
+              <span className="text-stone-100 truncate">{devDiagSnapshot.streetName}</span>
+            </div>
+            <div className="flex justify-between gap-2">
+              <span className="text-stone-400">Pos (x,y,z):</span>
+              <span className="text-sky-300">
+                {devDiagSnapshot.position.x.toFixed(0)}, {devDiagSnapshot.position.y.toFixed(1)}, {devDiagSnapshot.position.z.toFixed(0)}
+              </span>
+            </div>
+            <div className="flex justify-between gap-2">
+              <span className="text-stone-400">Heap / DPR:</span>
+              <span className="text-amber-200">
+                {devDiagSnapshot.heapUsedMb !== null ? `${devDiagSnapshot.heapUsedMb}/${devDiagSnapshot.heapLimitMb ?? '?'} MB` : 'n/a'} · {devDiagSnapshot.pixelRatio.toFixed(2)}x{devDiagSnapshot.shadowsEnabled ? ' SHD' : ''}
+              </span>
+            </div>
+            <div className="flex justify-between gap-2">
+              <span className="text-stone-400">GPU Geo/Tex:</span>
+              <span className="text-white">
+                {devDiagSnapshot.geometries} / {devDiagSnapshot.textures} (cache {devDiagSnapshot.cachedTileTextures})
+              </span>
+            </div>
+            <div className="flex justify-between gap-2">
+              <span className="text-stone-400">Calls / Tris:</span>
+              <span className="text-white">
+                {devDiagSnapshot.drawCalls} / {devDiagSnapshot.triangles.toLocaleString()}
+              </span>
+            </div>
+            <div className="flex justify-between gap-2">
+              <span className="text-stone-400">Meshes / Veh / Ped:</span>
+              <span className="text-white">
+                {devDiagSnapshot.activeSceneMeshes} / {devDiagSnapshot.visibleVehicles}:{devDiagSnapshot.totalVehicles} / {devDiagSnapshot.pedestriansCount}
+              </span>
+            </div>
+            <div className="flex justify-between gap-2">
+              <span className="text-stone-400">Tiles (Buf/Q/Del):</span>
+              <span className="text-cyan-300">
+                {devDiagSnapshot.activeTilesCount} ({devDiagSnapshot.mirrorBufferedTilesCount}/{devDiagSnapshot.pendingBuildsCount + devDiagSnapshot.pendingDisposalsCount}/{devDiagSnapshot.despawnedTilesTotal})
+              </span>
+            </div>
+            <div className="flex justify-between gap-2">
+              <span className="text-stone-400">Last Disposed:</span>
+              <span className="text-stone-300 truncate">
+                {devDiagSnapshot.lastDisposedSector.replace('sector:', '')} · {devDiagSnapshot.lastDisposedTileKey}
+              </span>
+            </div>
+            <div className="flex justify-between gap-2">
+              <span className="text-stone-400">Ctx Lost / Errs:</span>
+              <span className={devDiagSnapshot.contextLostCount > 0 || devDiagSnapshot.errorCount > 0 ? 'text-rose-400 font-bold' : 'text-emerald-400'}>
+                {devDiagSnapshot.contextLostCount} / {devDiagSnapshot.errorCount}
+              </span>
+            </div>
+            {devDiagSnapshot.lastCaughtError && (
+              <div className="mt-1 p-1 rounded bg-rose-950/80 border border-rose-500/40 text-rose-200 break-words">
+                {devDiagSnapshot.lastCaughtError}
+              </div>
+            )}
           </div>
         </div>
       )}

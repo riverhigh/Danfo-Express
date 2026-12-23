@@ -162,6 +162,20 @@ export class RoadManager {
 
   private currentCorridor: StreetCorridor = 'MAIN_EXPRESSWAY';
   private despawnedTilesTotal: number = 0;
+  private isUpdatingTiles: boolean = false;
+  private lastDisposedTileKey: string = 'NONE';
+  private pendingBuildsCount: number = 0;
+  private pendingDisposalsCount: number = 0;
+  private activeTexValueSetScratch: Set<THREE.Texture> = new Set();
+  private static readonly DISPOSABLE_TEX_SLOTS = [
+    'map',
+    'emissiveMap',
+    'normalMap',
+    'roughnessMap',
+    'metalnessMap',
+    'bumpMap',
+    'alphaMap',
+  ] as const;
   private trafficLights: TrafficLightSystem;
   private waypointGraph: WaypointGraph;
   private lastTelemetry: StreetNavigationTelemetry = {
@@ -463,6 +477,27 @@ export class RoadManager {
     });
   }
 
+  private collectReferencedTextures(target: Set<THREE.Texture>): void {
+    target.clear();
+    const recordMat = (mat: any) => {
+      if (!mat) return;
+      const slots = RoadManager.DISPOSABLE_TEX_SLOTS;
+      for (let i = 0; i < slots.length; i++) {
+        const tex = mat[slots[i]];
+        if (tex) target.add(tex);
+      }
+    };
+    this.sharedTileMats.forEach(recordMat);
+    this.tiles.forEach((tile) => {
+      tile.group?.traverse((obj: any) => {
+        if ((obj.isMesh || obj.isSprite || obj.isLine || obj.isPoints) && obj.material) {
+          const mats = Array.isArray(obj.material) ? obj.material : [obj.material];
+          for (let i = 0; i < mats.length; i++) recordMat(mats[i]);
+        }
+      });
+    });
+  }
+
   private getCachedTexture(key: string, factory: () => THREE.Texture): THREE.Texture {
     const existing = this.textureCache.get(key);
     if (existing) {
@@ -472,26 +507,19 @@ export class RoadManager {
     }
     const tex = factory();
     if (this.textureCache.size >= 320) {
-      const activeTextures = new Set<THREE.Texture>();
-      this.tiles.forEach((tile) => {
-        tile.group.traverse((obj: any) => {
-          if (obj.isMesh && obj.material) {
-            const mats = Array.isArray(obj.material) ? obj.material : [obj.material];
-            for (const m of mats) {
-              if (m?.map) activeTextures.add(m.map);
-              if (m?.emissiveMap) activeTextures.add(m.emissiveMap);
-            }
-          }
-        });
-      });
+      const activeTextures = this.activeTexValueSetScratch;
+      this.collectReferencedTextures(activeTextures);
       for (const k of this.textureCache.keys()) {
         if (this.textureCache.size <= 240) break;
         const candidate = this.textureCache.get(k);
         if (candidate && !activeTextures.has(candidate) && !isSharedCachedTexture(candidate)) {
           this.textureCache.delete(k);
-          candidate.dispose();
+          try {
+            candidate.dispose();
+          } catch {}
         }
       }
+      activeTextures.clear();
     }
     this.textureCache.set(key, tex);
     return tex;
@@ -803,6 +831,12 @@ export class RoadManager {
     if (!Number.isFinite(playerX) || !Number.isFinite(playerZ)) {
       return this.lastTelemetry;
     }
+    // Single sector-transition lock: prevent re-entrant double-load / double-dispose across boundaries
+    if (this.isUpdatingTiles) {
+      return this.lastTelemetry;
+    }
+    this.isUpdatingTiles = true;
+    try {
     const safeDt = Number.isFinite(dt) ? Math.min(Math.max(dt, 0), 0.1) : 0.016;
     // 0. Update 3D Traffic Light system & retrieve light telemetry ahead of player (scoped by corridor X)
     const signalRange = this.lowQualityMode
@@ -817,10 +851,12 @@ export class RoadManager {
     // Calculate grid Z range: keep mirror buffer behind .. front spawner ahead (tighter on Low / Android)
     const minGridZ = Math.floor((playerZ - this.mirrorBufferDist) / RoadManager.TILE_SIZE);
     const maxGridZ = Math.ceil((playerZ + this.frontSpawnDist) / RoadManager.TILE_SIZE);
+    const onIslandOrBridge = playerX >= 55 && playerZ >= 2080;
 
     // 1. Spawn tiles ahead & within the mirror buffer only when player moved or builds are pending
     const maxBuildsThisFrame = this.updateTick <= 2 ? 999 : 1;
     let builtThisFrame = 0;
+    let pendingBuilds = 0;
     const needsTilePass =
       this.lastTileBuildPending ||
       this.tiles.size === 0 ||
@@ -833,6 +869,7 @@ export class RoadManager {
       let anyPending = false;
       const nearMainland = Math.abs(playerX) <= 44;
 
+      if (!onIslandOrBridge) {
       for (let gz = minGridZ; gz <= maxGridZ; gz++) {
         const centerZ = gz * RoadManager.TILE_SIZE;
         if (centerZ > 5380) continue;
@@ -841,6 +878,7 @@ export class RoadManager {
         if (!this.tiles.has(`0:${gz}`)) {
           if (builtThisFrame >= maxBuildsThisFrame) {
             anyPending = true;
+            pendingBuilds++;
             continue;
           }
           this.ensureTile(0, gz);
@@ -895,10 +933,13 @@ export class RoadManager {
             builtThisFrame++;
           } else {
             anyPending = true;
+            pendingBuilds++;
           }
         }
       }
+      }
       this.lastTileBuildPending = anyPending;
+      this.pendingBuildsCount = pendingBuilds;
     }
 
     // 2. Active Driving Zone: Raycasting + Bounding-Box Turnoff Detection
@@ -922,23 +963,32 @@ export class RoadManager {
     const activeKey = `${activeGridX}:${currentGridZ}`;
     const activeTile = this.tiles.get(activeKey) || this.tiles.get(`0:${currentGridZ}`);
 
-    // Downward Raycast check from vehicle chassis to active tile road surface (throttled to reduce CPU overhead)
+    // Downward Raycast check from vehicle chassis to active tile road surface (throttled & null-safe)
     let raycastHit = this.lastRaycastHit;
     if (activeTile) {
       const rayStride = this.lowQualityMode ? 12 : this.isAndroid ? 8 : 6;
-      if (this.updateTick % rayStride === 0) {
+      if (
+        this.updateTick % rayStride === 0 &&
+        activeTile.roadSurfaceMesh &&
+        activeTile.roadSurfaceMesh.geometry &&
+        activeTile.roadSurfaceMesh.parent
+      ) {
         this.rayOrigin.set(playerX, 4.0, playerZ);
         this.raycaster.set(this.rayOrigin, this.downVector);
-        const hits = this.raycaster.intersectObject(activeTile.roadSurfaceMesh, false);
-        raycastHit = hits.length > 0;
-        this.lastRaycastHit = raycastHit;
+        try {
+          const hits = this.raycaster.intersectObject(activeTile.roadSurfaceMesh, false);
+          raycastHit = hits.length > 0;
+          this.lastRaycastHit = raycastHit;
+        } catch {
+          raycastHit = this.lastRaycastHit;
+        }
       }
 
       // Check bounding-box turnoff triggers on current tile
-      if (activeTile.turnoffBoxes.length > 0) {
+      if (activeTile.turnoffBoxes && activeTile.turnoffBoxes.length > 0) {
         this.tmpPlayerPoint.set(playerX, 0.5, playerZ);
         for (const trigger of activeTile.turnoffBoxes) {
-          if (trigger.box.containsPoint(this.tmpPlayerPoint)) {
+          if (trigger?.box && trigger.box.containsPoint(this.tmpPlayerPoint)) {
             this.currentCorridor = trigger.targetCorridor;
             break;
           }
@@ -946,9 +996,9 @@ export class RoadManager {
       }
     }
 
-    // 3. Mirror Buffer Tagging & 4. Safe Despawn Beyond Rear Threshold (runs when tile pass ran or every 10 ticks)
+    // 3. Mirror Buffer Tagging & 4. Safe Budgeted Despawn Beyond Rear Threshold
     let mirrorBufferCount = 0;
-    if (needsTilePass || this.updateTick % 10 === 0) {
+    if (needsTilePass || this.pendingDisposalsCount > 0 || this.updateTick % 10 === 0) {
       const keysToDelete = this.keysToDeleteScratch;
       keysToDelete.length = 0;
 
@@ -956,7 +1006,7 @@ export class RoadManager {
         const tileFrontEdgeZ = tile.worldZ + RoadManager.TILE_SIZE * 0.5;
         const distBehindPlayer = playerZ - tileFrontEdgeZ;
 
-        if (distBehindPlayer > this.mirrorBufferDist + 10) {
+        if (distBehindPlayer > this.mirrorBufferDist + 10 || (onIslandOrBridge && Math.abs(tile.worldX - playerX) > 120)) {
           keysToDelete.push(key);
         } else if (tile.worldZ < playerZ) {
           tile.inMirrorBuffer = true;
@@ -966,15 +1016,19 @@ export class RoadManager {
         }
       });
 
-      for (let ki = 0; ki < keysToDelete.length; ki++) {
+      const maxDisposalsThisFrame = this.updateTick <= 2 ? 999 : 2;
+      const disposeLimit = Math.min(keysToDelete.length, maxDisposalsThisFrame);
+      for (let ki = 0; ki < disposeLimit; ki++) {
         const key = keysToDelete[ki];
         const tile = this.tiles.get(key);
         if (tile) {
-          this.disposeTileSafely(tile);
           this.tiles.delete(key);
+          this.disposeTileSafely(tile);
+          this.lastDisposedTileKey = key;
           this.despawnedTilesTotal++;
         }
       }
+      this.pendingDisposalsCount = Math.max(0, keysToDelete.length - disposeLimit);
     } else {
       mirrorBufferCount = this.lastTelemetry.mirrorBufferedTilesCount;
     }
@@ -1076,10 +1130,45 @@ export class RoadManager {
     };
 
     return this.lastTelemetry;
+    } finally {
+      this.isUpdatingTiles = false;
+    }
   }
 
   public getTelemetry(): StreetNavigationTelemetry {
     return this.lastTelemetry;
+  }
+
+  public getDiagnostics(): {
+    activeTilesCount: number;
+    mirrorBufferedTilesCount: number;
+    despawnedTilesTotal: number;
+    pendingBuildsCount: number;
+    pendingDisposalsCount: number;
+    lastDisposedTileKey: string;
+    cachedTexturesCount: number;
+    sharedGeosCount: number;
+    sharedMatsCount: number;
+  } {
+    return {
+      activeTilesCount: this.tiles.size,
+      mirrorBufferedTilesCount: this.lastTelemetry.mirrorBufferedTilesCount,
+      despawnedTilesTotal: this.despawnedTilesTotal,
+      pendingBuildsCount: this.pendingBuildsCount,
+      pendingDisposalsCount: this.pendingDisposalsCount,
+      lastDisposedTileKey: this.lastDisposedTileKey,
+      cachedTexturesCount: this.textureCache.size,
+      sharedGeosCount: this.sharedTileGeoSet.size,
+      sharedMatsCount: this.sharedTileMatSet.size,
+    };
+  }
+
+  public markCachedTexturesDirty(): void {
+    this.textureCache.forEach((tex) => {
+      if (tex) tex.needsUpdate = true;
+    });
+    if (this.sharedLampPoolTex) this.sharedLampPoolTex.needsUpdate = true;
+    if (this.sharedAsphaltMat?.map) this.sharedAsphaltMat.map.needsUpdate = true;
   }
 
   public getTrafficLightSystem(): TrafficLightSystem {
@@ -2027,9 +2116,16 @@ export class RoadManager {
    * Disposes unique per-tile geometries & sign textures while preserving shared materials.
    */
   private disposeTileSafely(tile: RoadTileRecord) {
-    this.scene.remove(tile.group);
+    if (!tile) return;
+    try {
+      if (tile.group) {
+        this.scene.remove(tile.group);
+      }
+    } catch {}
     if (tile.gridX === 0) {
-      this.trafficLights.removeJunction(tile.key);
+      try {
+        this.trafficLights.removeJunction(tile.key);
+      } catch {}
     }
 
     if (!this.cachedSharedGeos) {
@@ -2088,41 +2184,50 @@ export class RoadManager {
     }
     const sharedGeos = this.cachedSharedGeos;
     const sharedMats = this.cachedSharedMats;
-    const cachedTextures = new Set<THREE.Texture>(this.textureCache.values());
+    // Reuse scratch Set to avoid per-tile Set allocations; protect every texture referenced by textureCache
+    const protectedTextures = this.activeTexValueSetScratch;
+    protectedTextures.clear();
+    this.textureCache.forEach((tex) => {
+      if (tex) protectedTextures.add(tex);
+    });
+    const texSlots = RoadManager.DISPOSABLE_TEX_SLOTS;
 
-    tile.group.traverse((obj: any) => {
-      if (obj.isMesh) {
-        if (obj.geometry && !sharedGeos.has(obj.geometry) && !this.sharedTileGeoSet.has(obj.geometry)) {
-          obj.geometry.dispose();
+    tile.group?.traverse((obj: any) => {
+      try {
+        if (obj.isInstancedMesh && typeof obj.dispose === 'function') {
+          obj.dispose();
         }
-        if (obj.material) {
-          const mats = Array.isArray(obj.material) ? obj.material : [obj.material];
-          for (const m of mats) {
-            if (!sharedMats.has(m) && !this.sharedTileMatSet.has(m)) {
-              if (
-                m.map &&
-                !cachedTextures.has(m.map) &&
-                !isSharedCachedTexture(m.map) &&
-                typeof m.map.dispose === 'function'
-              ) {
-                m.map.dispose();
+        if (obj.isMesh || obj.isLine || obj.isPoints || obj.isSprite) {
+          if (obj.geometry && !sharedGeos.has(obj.geometry) && !this.sharedTileGeoSet.has(obj.geometry)) {
+            obj.geometry.dispose?.();
+          }
+          if (obj.material) {
+            const mats = Array.isArray(obj.material) ? obj.material : [obj.material];
+            for (let mi = 0; mi < mats.length; mi++) {
+              const m = mats[mi];
+              if (m && !sharedMats.has(m) && !this.sharedTileMatSet.has(m)) {
+                for (let si = 0; si < texSlots.length; si++) {
+                  const tex = m[texSlots[si]] as THREE.Texture | undefined;
+                  if (
+                    tex &&
+                    !protectedTextures.has(tex) &&
+                    !isSharedCachedTexture(tex) &&
+                    typeof tex.dispose === 'function'
+                  ) {
+                    tex.dispose();
+                  }
+                }
+                m.dispose?.();
               }
-              if (
-                m.emissiveMap &&
-                !cachedTextures.has(m.emissiveMap) &&
-                !isSharedCachedTexture(m.emissiveMap) &&
-                typeof m.emissiveMap.dispose === 'function'
-              ) {
-                m.emissiveMap.dispose();
-              }
-              m.dispose();
             }
           }
         }
-      }
+      } catch {}
     });
+    protectedTextures.clear();
     tile.nightPools = [];
     tile.lampPositions = [];
+    tile.turnoffBoxes = [];
   }
 
   public setDrawDistance(drawDistanceMeters?: number, lowQuality: boolean = false) {
