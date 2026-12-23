@@ -1263,6 +1263,30 @@ export const ThreeDrivingSimulator: React.FC<ThreeDrivingSimulatorProps> = ({
     }
   });
   const [devDiagSnapshot, setDevDiagSnapshot] = useState<EngineDiagnosticsSnapshot | null>(null);
+  const [liteMode, setLiteMode] = useState<boolean>(() => {
+    try {
+      return typeof window !== 'undefined' && window.localStorage.getItem('lagos_lite_mode_v1') === '1';
+    } catch {
+      return false;
+    }
+  });
+  const liteModeRef = useRef<boolean>(liteMode);
+  const [isRecoveringGraphics, setIsRecoveringGraphics] = useState<boolean>(false);
+  const [liteNotice, setLiteNotice] = useState<string | null>(null);
+
+  useEffect(() => {
+    liteModeRef.current = liteMode;
+    try {
+      window.localStorage.setItem('lagos_lite_mode_v1', liteMode ? '1' : '0');
+    } catch {}
+    engineRef.current?.setLiteMode(liteMode);
+  }, [liteMode]);
+
+  useEffect(() => {
+    if (!liteNotice) return;
+    const id = window.setTimeout(() => setLiteNotice(null), 4500);
+    return () => window.clearTimeout(id);
+  }, [liteNotice]);
 
   useEffect(() => {
     const toggleDiag = (forced?: boolean) => {
@@ -3732,20 +3756,24 @@ export const ThreeDrivingSimulator: React.FC<ThreeDrivingSimulatorProps> = ({
         engine.setContextStatusCallback((lost) => {
           if (cancelled) return;
           if (lost) {
+            setIsRecoveringGraphics(true);
+            setLiteMode(true);
             if (contextLostTimerId !== null) window.clearTimeout(contextLostTimerId);
             contextLostTimerId = window.setTimeout(() => {
               contextLostTimerId = null;
               if (!cancelled) {
+                setIsRecoveringGraphics(false);
                 setWebglInitError(
                   'Graphics context paused due to device memory pressure. Tap Retry below without losing your trip.'
                 );
               }
-            }, 1200);
+            }, 5500);
           } else {
             if (contextLostTimerId !== null) {
               window.clearTimeout(contextLostTimerId);
               contextLostTimerId = null;
             }
+            setIsRecoveringGraphics(false);
             setWebglInitError(null);
           }
         });
@@ -3755,6 +3783,7 @@ export const ThreeDrivingSimulator: React.FC<ThreeDrivingSimulatorProps> = ({
         engine.setVehicleAppearance(busColorHex, busStripeColorHex);
         engine.setPlayerOutfit(previewOutfitId || equippedOutfitId);
         engine.setGaragesState(ownedGarageIdsRef.current, garageStoredVehiclesRef.current);
+        engine.setLiteMode(liteModeRef.current);
         engine.setGraphicsQuality(graphicsQualityRef.current);
         const initSolarId = solarPackageId || gameStateRef.current.solarPackageId || null;
         const initSolarTier = getSolarTierFromPackageId(initSolarId);
@@ -7140,6 +7169,7 @@ export const ThreeDrivingSimulator: React.FC<ThreeDrivingSimulatorProps> = ({
     let loopErrCount = 0;
     let consecutiveLoopErrs = 0;
     let nextRenderDueMs = 0;
+    let consecutiveSlowFrames = 0;
 
     const loop = (currTime: number) => {
       if (isUnmounted) return;
@@ -7168,6 +7198,17 @@ export const ThreeDrivingSimulator: React.FC<ThreeDrivingSimulatorProps> = ({
       }
       try {
       const rawDt = (currTime - lastTime) / 1000;
+      const rawFrameMs = rawDt * 1000;
+      if (!liteModeRef.current && Number.isFinite(rawFrameMs) && rawFrameMs > 95 && rawFrameMs < 1500) {
+        consecutiveSlowFrames++;
+        if (consecutiveSlowFrames >= 12) {
+          consecutiveSlowFrames = 0;
+          setLiteMode(true);
+          setLiteNotice('Auto-enabled Lite Mode (Ultra Save) for smoother driving.');
+        }
+      } else if (rawFrameMs <= 80) {
+        consecutiveSlowFrames = 0;
+      }
       const dt = Number.isFinite(rawDt) && rawDt > 0 ? Math.min(rawDt, 0.09) : 0.016;
       lastTime = currTime;
       telemetryAcc += dt;
@@ -11670,7 +11711,7 @@ export const ThreeDrivingSimulator: React.FC<ThreeDrivingSimulatorProps> = ({
       )}
 
       {/* Rear-View Mirror (Always visible while driving, including Minimal Eye View) */}
-      {!hideDrivingHud && !isSteppedDown && !isBoutiqueOpen && (gear === 'R' || showRearMirrorToggle) && (
+      {!hideDrivingHud && !isSteppedDown && !isBoutiqueOpen && (gear === 'R' || (showRearMirrorToggle && !liteMode)) && (
         <div
           className={`fixed left-1/2 -translate-x-1/2 z-[62] pointer-events-none transition-all duration-200 ${
             !isDashHidden && showTopHUD ? 'top-[44px]' : 'top-[max(6px,env(safe-area-inset-top,6px))]'
@@ -11927,6 +11968,34 @@ export const ThreeDrivingSimulator: React.FC<ThreeDrivingSimulatorProps> = ({
                       );
                     })}
                   </div>
+                </div>
+                <div className="flex items-center justify-between gap-1.5 pt-1 border-t border-white/10">
+                  <span className="text-[10px] font-mono font-bold text-stone-400 uppercase tracking-wider shrink-0">
+                    Lite Mode (Ultra Save)
+                  </span>
+                  <button
+                    type="button"
+                    onClick={() => {
+                      setLiteMode((prev) => {
+                        const next = !prev;
+                        setLiteNotice(
+                          next
+                            ? 'Lite Mode ON: trimmed caches, lower draw distance & bridge weight.'
+                            : 'Lite Mode OFF: standard graphics restored.'
+                        );
+                        return next;
+                      });
+                      soundEngine.playCoin();
+                    }}
+                    className={`px-2.5 py-1 rounded-lg text-[10px] font-mono font-black border transition-colors cursor-pointer ${
+                      liteMode
+                        ? 'bg-emerald-400 text-stone-950 border-emerald-300 shadow'
+                        : 'bg-stone-900 text-stone-300 border-stone-700 hover:border-stone-500'
+                    }`}
+                    title="Reduces texture cache, traffic/pedestrian counts, bridge lights, shadows & draw distance to prevent crashes on long drives"
+                  >
+                    {liteMode ? 'ON · ULTRA SAVE' : 'OFF'}
+                  </button>
                 </div>
                 <div className="space-y-1 max-h-28 overflow-y-auto">
                   {actionFeed.slice(0, 4).map((msg, idx) => (
@@ -19579,14 +19648,14 @@ export const ThreeDrivingSimulator: React.FC<ThreeDrivingSimulatorProps> = ({
               <button
                 type="button"
                 onClick={() => {
-                  engineRef.current?.flushRenderCaches();
+                  engineRef.current?.trimCaches(true);
                   try {
                     setDevDiagSnapshot(engineRef.current?.getDiagnosticsSnapshot() || null);
                   } catch {}
                 }}
                 className="px-1.5 py-0.5 rounded bg-stone-800 hover:bg-stone-700 text-amber-200 border border-stone-600 cursor-pointer"
               >
-                Flush
+                Trim
               </button>
               <button
                 type="button"
@@ -19621,6 +19690,12 @@ export const ThreeDrivingSimulator: React.FC<ThreeDrivingSimulatorProps> = ({
               <span className="text-stone-400">Heap / DPR:</span>
               <span className="text-amber-200">
                 {devDiagSnapshot.heapUsedMb !== null ? `${devDiagSnapshot.heapUsedMb}/${devDiagSnapshot.heapLimitMb ?? '?'} MB` : 'n/a'} · {devDiagSnapshot.pixelRatio.toFixed(2)}x{devDiagSnapshot.shadowsEnabled ? ' SHD' : ''}
+              </span>
+            </div>
+            <div className="flex justify-between gap-2">
+              <span className="text-stone-400">Mode / Trimmed:</span>
+              <span className={devDiagSnapshot.liteMode ? 'text-emerald-300 font-bold' : 'text-stone-200'}>
+                {devDiagSnapshot.liteMode ? 'LITE' : devDiagSnapshot.graphicsQuality} · {devDiagSnapshot.texturesTrimmedTotal}
               </span>
             </div>
             <div className="flex justify-between gap-2">
@@ -19665,6 +19740,19 @@ export const ThreeDrivingSimulator: React.FC<ThreeDrivingSimulatorProps> = ({
               </div>
             )}
           </div>
+        </div>
+      )}
+
+      {(isRecoveringGraphics || liteNotice) && (
+        <div
+          className="fixed top-3 left-1/2 -translate-x-1/2 z-[160] px-3.5 py-2 rounded-xl border text-xs font-mono font-bold shadow-xl pointer-events-none"
+          style={{
+            backgroundColor: 'rgba(9, 9, 11, 0.94)',
+            borderColor: isRecoveringGraphics ? 'rgba(251, 191, 36, 0.7)' : 'rgba(52, 211, 153, 0.6)',
+            color: isRecoveringGraphics ? '#fde68a' : '#a7f3d0',
+          }}
+        >
+          {isRecoveringGraphics ? 'Recovering graphics...' : liteNotice}
         </div>
       )}
     </div>

@@ -506,11 +506,13 @@ export class RoadManager {
       return existing;
     }
     const tex = factory();
-    if (this.textureCache.size >= 320) {
+    const maxCache = this.lowQualityMode || this.isAndroid ? 84 : 160;
+    const evictTarget = this.lowQualityMode || this.isAndroid ? 56 : 110;
+    if (this.textureCache.size >= maxCache) {
       const activeTextures = this.activeTexValueSetScratch;
       this.collectReferencedTextures(activeTextures);
       for (const k of this.textureCache.keys()) {
-        if (this.textureCache.size <= 240) break;
+        if (this.textureCache.size <= evictTarget) break;
         const candidate = this.textureCache.get(k);
         if (candidate && !activeTextures.has(candidate) && !isSharedCachedTexture(candidate)) {
           this.textureCache.delete(k);
@@ -896,7 +898,9 @@ export class RoadManager {
         const blockedRightCompound = this.isSpecialCompoundZ(centerZ, 'R');
         const blockedLeftCompound = this.isSpecialCompoundZ(centerZ, 'L');
 
+        const allowSideStreets = !this.lowQualityMode || Math.abs(playerX) > 20;
         const onRightCorridor =
+          allowSideStreets &&
           nearMainland &&
           !inRightDistrict &&
           !blockedRightCompound &&
@@ -908,6 +912,7 @@ export class RoadManager {
             mainSpec.type === 'EXPRESSWAY_INTERCHANGE');
 
         const onLeftCorridor =
+          allowSideStreets &&
           nearMainland &&
           centerZ < 1975 &&
           !inLeftDistrict &&
@@ -1169,6 +1174,42 @@ export class RoadManager {
     });
     if (this.sharedLampPoolTex) this.sharedLampPoolTex.needsUpdate = true;
     if (this.sharedAsphaltMat?.map) this.sharedAsphaltMat.map.needsUpdate = true;
+  }
+
+  /**
+   * Disposes unreferenced textures from the shared cache.
+   * When `aggressive` is true, evicts every unreferenced texture down to 0.
+   */
+  public trimCaches(aggressive: boolean = false): number {
+    const targetCap = aggressive ? 0 : this.lowQualityMode || this.isAndroid ? 48 : 96;
+    const activeTextures = this.activeTexValueSetScratch;
+    this.collectReferencedTextures(activeTextures);
+    let freed = 0;
+    for (const k of this.textureCache.keys()) {
+      if (!aggressive && this.textureCache.size <= targetCap) break;
+      const candidate = this.textureCache.get(k);
+      if (candidate && !activeTextures.has(candidate) && !isSharedCachedTexture(candidate)) {
+        this.textureCache.delete(k);
+        try {
+          candidate.dispose();
+          freed++;
+        } catch {}
+      }
+    }
+    activeTextures.clear();
+    return freed;
+  }
+
+  /**
+   * Forces a safe re-sync of only the current sector around (playerX, playerZ) after WebGL context loss.
+   */
+  public rebuildAround(playerX: number, playerZ: number): void {
+    if (!Number.isFinite(playerX) || !Number.isFinite(playerZ)) return;
+    this.lastTileSyncZ = -99999;
+    this.lastTileSyncX = -99999;
+    this.lastTileBuildPending = true;
+    this.markCachedTexturesDirty();
+    this.update(playerX, playerZ, 0.016, true);
   }
 
   public getTrafficLightSystem(): TrafficLightSystem {
@@ -2249,11 +2290,18 @@ export class RoadManager {
       const mirrorFactor = lowQuality ? 0.40 : 0.56;
       const minMirror = lowQuality ? 30 : 70;
       const clampedMirror = Math.max(minMirror, Math.min(160, Math.round(clampedFront * mirrorFactor)));
-      this.frontSpawnDist = this.isAndroid ? Math.min(clampedFront, 185) : clampedFront;
-      this.mirrorBufferDist = this.isAndroid ? Math.min(clampedMirror, 100) : clampedMirror;
+      const cappedFront = lowQuality ? Math.min(clampedFront, 95) : clampedFront;
+      const cappedMirror = lowQuality ? Math.min(clampedMirror, 45) : clampedMirror;
+      this.frontSpawnDist = this.isAndroid ? Math.min(cappedFront, 185) : cappedFront;
+      this.mirrorBufferDist = this.isAndroid ? Math.min(cappedMirror, 100) : cappedMirror;
     } else {
-      this.frontSpawnDist = this.isAndroid ? 175 : RoadManager.FRONT_SPAWN_DISTANCE;
-      this.mirrorBufferDist = this.isAndroid ? 95 : RoadManager.MIRROR_BUFFER_DISTANCE;
+      if (lowQuality) {
+        this.frontSpawnDist = 95;
+        this.mirrorBufferDist = 45;
+      } else {
+        this.frontSpawnDist = this.isAndroid ? 175 : RoadManager.FRONT_SPAWN_DISTANCE;
+        this.mirrorBufferDist = this.isAndroid ? 95 : RoadManager.MIRROR_BUFFER_DISTANCE;
+      }
     }
   }
 

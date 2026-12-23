@@ -181,6 +181,8 @@ export interface EngineDiagnosticsSnapshot {
   errorCount: number;
   lastCaughtError: string;
   graphicsQuality: string;
+  liteMode: boolean;
+  texturesTrimmedTotal: number;
 }
 
 function buildExtrudedCoastlineMesh(
@@ -954,6 +956,9 @@ export class ThreeDrivingEngine {
   private lastErrorLogAtMs: number = 0;
   private lastActiveMeshCount: number = 0;
   private lastMeshCountSampleMs: number = 0;
+  private isLiteMode: boolean = false;
+  private texturesTrimmedTotal: number = 0;
+  private lastTextureTrimAtMs: number = 0;
   private recordEngineError(scope: string, err: unknown): void {
     this.engineErrorCount++;
     const raw = err instanceof Error ? err.message : String(err || 'Unknown error');
@@ -979,9 +984,20 @@ export class ThreeDrivingEngine {
     ev.preventDefault();
     this.isContextLost = true;
     this.contextLostCount++;
+    // Auto-enable Lite Mode and panic-trim non-essential GPU caches immediately
+    this.isLiteMode = true;
+    try {
+      if (this.renderer?.shadowMap) {
+        this.renderer.shadowMap.enabled = false;
+        this.renderer.shadowMap.autoUpdate = false;
+        this.renderer.shadowMap.needsUpdate = false;
+      }
+      if (this.sunLight) this.sunLight.castShadow = false;
+      this.trimCaches(true);
+    } catch {}
     try {
       const snap = this.getDiagnosticsSnapshot();
-      const summary = `sector=${snap.sectorId} street=${snap.streetName} pos=(${snap.position.x.toFixed(1)},${snap.position.y.toFixed(1)},${snap.position.z.toFixed(1)}) queue=${snap.pendingBuildsCount + snap.pendingDisposalsCount} tiles=${snap.activeTilesCount} meshes=${snap.activeSceneMeshes} geos=${snap.geometries} tex=${snap.textures} calls=${snap.drawCalls} tris=${snap.triangles} veh=${snap.visibleVehicles}/${snap.totalVehicles} peds=${snap.pedestriansCount}`;
+      const summary = `sector=${snap.sectorId} activeMeshes=${snap.activeSceneMeshes} activeTextures=${snap.textures} trafficCount=${snap.visibleVehicles}/${snap.totalVehicles} tiles=${snap.activeTilesCount} queue=${snap.pendingBuildsCount + snap.pendingDisposalsCount} street=${snap.streetName}`;
       this.lastContextLostSummary = summary;
       console.error('[LagosExpress WebGL Context Lost #' + this.contextLostCount + ']', summary);
       this.recordEngineError('webglcontextlost', summary);
@@ -1018,7 +1034,12 @@ export class ThreeDrivingEngine {
       this.lastZBandCullZ = NaN;
       this.lastRenderListFlushZ = this.busRoot?.position?.z || 0;
       (this.renderer as any)?.renderLists?.dispose?.();
-      this.roadManager?.markCachedTexturesDirty();
+      const restoreX = this.busRoot && Number.isFinite(this.busRoot.position.x) ? this.busRoot.position.x : 0;
+      const restoreZ = this.busRoot && Number.isFinite(this.busRoot.position.z) ? this.busRoot.position.z : 0;
+      if (this.roadManager) {
+        this.roadManager.setDrawDistance(this.isLiteMode ? 95 : undefined, this.isLiteMode || this.graphicsQuality === 'LOW_24FPS');
+        this.roadManager.rebuildAround(restoreX, restoreZ);
+      }
       const seenTex = new Set<THREE.Texture>();
       this.scene?.traverse((obj: any) => {
         if (!obj?.material) return;
@@ -4514,8 +4535,27 @@ export class ThreeDrivingEngine {
     }
   }
 
-  public flushRenderCaches(): void {
+  public setLiteMode(enabled: boolean): void {
+    const next = Boolean(enabled);
+    if (this.isLiteMode === next) return;
+    this.isLiteMode = next;
+    this.setGraphicsQuality(this.graphicsQuality);
+    if (next) {
+      this.trimCaches(true);
+    }
+  }
+
+  public isLiteModeActive(): boolean {
+    return this.isLiteMode;
+  }
+
+  public trimCaches(aggressive: boolean = false): number {
+    let freed = 0;
     try {
+      if (this.roadManager) {
+        freed += this.roadManager.trimCaches(aggressive);
+      }
+      this.disposeRearMirrorResources();
       (this.renderer as any)?.renderLists?.dispose?.();
       this.lastShadowUpdateX = NaN;
       this.lastShadowUpdateZ = NaN;
@@ -4523,15 +4563,26 @@ export class ThreeDrivingEngine {
       if (this.busRoot && Number.isFinite(this.busRoot.position.z)) {
         this.lastRenderListFlushZ = this.busRoot.position.z;
       }
+      this.texturesTrimmedTotal += freed;
+      this.lastTextureTrimAtMs = Date.now();
     } catch (err) {
-      this.recordEngineError('flushRenderCaches', err);
+      this.recordEngineError('trimCaches', err);
     }
+    return freed;
+  }
+
+  public flushRenderCaches(): void {
+    this.trimCaches(false);
   }
 
   public getDiagnosticsSnapshot(): EngineDiagnosticsSnapshot {
     const now = Date.now();
-    // Sample total scene meshes at most once per 900ms to avoid per-frame traversal overhead
-    if (this.scene && (this.lastActiveMeshCount === 0 || now - this.lastMeshCountSampleMs > 900)) {
+    // Sample total scene meshes at most once per 2500ms (skip repeat traversal in Lite Mode)
+    const shouldSampleMeshes =
+      this.scene &&
+      (this.lastActiveMeshCount === 0 ||
+        (!this.isLiteMode && now - this.lastMeshCountSampleMs > 2500));
+    if (shouldSampleMeshes) {
       this.lastMeshCountSampleMs = now;
       let meshCount = 0;
       try {
@@ -4581,6 +4632,8 @@ export class ThreeDrivingEngine {
       errorCount: this.engineErrorCount,
       lastCaughtError: this.lastCaughtEngineError,
       graphicsQuality: this.graphicsQuality,
+      liteMode: this.isLiteMode,
+      texturesTrimmedTotal: this.texturesTrimmedTotal,
     };
   }
 
@@ -18565,14 +18618,17 @@ export class ThreeDrivingEngine {
 
   public setGraphicsQuality(preset: GraphicsQualityPreset) {
     this.graphicsQuality = preset;
-    const isLowQuality = preset === 'LOW_24FPS';
+    const isLowQuality = preset === 'LOW_24FPS' || this.isLiteMode;
     const cfg = GRAPHICS_QUALITY_PRESETS[preset] || GRAPHICS_QUALITY_PRESETS.MEDIUM_30FPS;
     this.rearMirrorQualityDisabled = isLowQuality || preset === 'MEDIUM_30FPS';
     if (this.rearMirrorQualityDisabled) {
       this.disposeRearMirrorResources();
     }
-    this.roadManager?.setDrawDistance(cfg.drawDistanceMeters, isLowQuality);
-    const shadowsActive = Boolean(preset === 'ULTRA_60FPS' && cfg.shadowsEnabled && !this.isSoftwareGl);
+    this.roadManager?.setDrawDistance(
+      this.isLiteMode ? Math.min(cfg.drawDistanceMeters, 95) : cfg.drawDistanceMeters,
+      isLowQuality
+    );
+    const shadowsActive = Boolean(!this.isLiteMode && preset === 'ULTRA_60FPS' && cfg.shadowsEnabled && !this.isSoftwareGl);
     if (this.sunLight) {
       this.sunLight.castShadow = shadowsActive;
     }
@@ -18591,16 +18647,15 @@ export class ThreeDrivingEngine {
       }
     }
     if (this.renderer) {
-      const targetPr = this.isSoftwareGl
-        ? 1
-        : Math.min(
-            window.devicePixelRatio || 1,
-            this.isRealAndroid
-              ? Math.min(0.8, cfg.maxPixelRatio)
-              : this.isAndroid
-                ? Math.min(1.0, cfg.maxPixelRatio)
-                : Math.min(1.25, cfg.maxPixelRatio)
-          );
+      const baseDpr = window.devicePixelRatio || 1;
+      const maxDprCap = this.isRealAndroid
+        ? Math.min(0.8, cfg.maxPixelRatio)
+        : this.isAndroid
+          ? Math.min(1.0, cfg.maxPixelRatio)
+          : this.isLiteMode
+            ? Math.min(1.25, cfg.maxPixelRatio)
+            : Math.min(1.5, cfg.maxPixelRatio);
+      const targetPr = this.isSoftwareGl ? 1 : Math.min(baseDpr, maxDprCap);
       this.renderer.setPixelRatio(targetPr);
       this.renderer.toneMapping =
         this.isAndroid || isLowQuality ? THREE.NoToneMapping : THREE.ACESFilmicToneMapping;
@@ -18618,9 +18673,11 @@ export class ThreeDrivingEngine {
       }
     }
     if (this.camera) {
-      this.camera.far = isLowQuality
-        ? Math.max(95, cfg.drawDistanceMeters * 1.35)
-        : Math.max(240, cfg.drawDistanceMeters * 1.45);
+      this.camera.far = this.isLiteMode
+        ? Math.min(120, Math.max(95, cfg.drawDistanceMeters * 1.25))
+        : isLowQuality
+          ? Math.max(95, cfg.drawDistanceMeters * 1.35)
+          : Math.max(240, cfg.drawDistanceMeters * 1.45);
       this.camera.updateProjectionMatrix();
     }
     if (this.rainParticles && isLowQuality) {
@@ -29773,8 +29830,8 @@ export class ThreeDrivingEngine {
     const femaleHairStyles = ['BOX_BRAIDS', 'PONYTAIL', 'BOB_WIG', 'CORNROWS', 'LONG_SLEEK', 'AFRO_PUFF', 'GELE'] as const;
     const skinTones = [0x4a2c18, 0x3e2723, 0x5c341e, 0x361e10];
 
-    const sidewalkPeds = this.isAndroid ? 20 : 34;
-    const bridgeCrosserPeds = this.isAndroid ? 8 : 14;
+    const sidewalkPeds = this.isAndroid ? 10 : 22;
+    const bridgeCrosserPeds = this.isAndroid ? 4 : 8;
     const totalPeds = sidewalkPeds + bridgeCrosserPeds;
     for (let i = 0; i < totalPeds; i++) {
       const isDedicatedBridgeCrosser = i >= sidewalkPeds;
@@ -29855,7 +29912,7 @@ export class ThreeDrivingEngine {
     }
 
     const oshodiBridgeIdx = this.pedestrianHighBridges.findIndex((hb) => hb.id === 'ped-bridge-oshodi');
-    const isLowQuality = this.graphicsQuality === 'LOW_24FPS';
+    const isLowQuality = this.graphicsQuality === 'LOW_24FPS' || this.isLiteMode;
 
     for (let i = 0; i < this.ambientPedestrians.length; i++) {
       const ped = this.ambientPedestrians[i];
@@ -29864,6 +29921,10 @@ export class ThreeDrivingEngine {
         continue;
       }
       const pos = ped.group.position;
+      if (this.isLiteMode && Math.abs(pos.z - streamZ) > 75) {
+        ped.group.visible = false;
+        continue;
+      }
       if (ped.bridgeCooldown && ped.bridgeCooldown > 0) {
         ped.bridgeCooldown = Math.max(0, ped.bridgeCooldown - dt);
       }
@@ -32270,6 +32331,11 @@ export class ThreeDrivingEngine {
       if (nextSector !== this.currentSectorId) {
         this.lastDisposedSector = this.currentSectorId;
         this.currentSectorId = nextSector;
+        const activeTexCount = this.renderer?.info?.memory?.textures ?? 0;
+        const texCap = this.isLiteMode || this.isAndroid ? 72 : 140;
+        if (activeTexCount > texCap && Date.now() - this.lastTextureTrimAtMs > 1500) {
+          this.trimCaches(false);
+        }
       }
     }
     if (this.roadManager) {
@@ -32277,8 +32343,13 @@ export class ThreeDrivingEngine {
         this.roadManager!.update(streamX, streamZ, dt, playerHeadingFwd);
       });
     }
-    const isLowQualityMode = this.graphicsQuality === 'LOW_24FPS';
-    const activeDrawDist = GRAPHICS_QUALITY_PRESETS[this.graphicsQuality]?.drawDistanceMeters || 210;
+    const isLowQualityMode = this.graphicsQuality === 'LOW_24FPS' || this.isLiteMode;
+    const onBridgeCorridor =
+      (streamX >= 22 && streamX <= 340 && streamZ >= 1995 && streamZ <= 5560) ||
+      (streamX >= 124 && streamX <= 334 && streamZ >= 6344 && streamZ <= 7522);
+    const activeDrawDist = this.isLiteMode
+      ? Math.min(95, GRAPHICS_QUALITY_PRESETS[this.graphicsQuality]?.drawDistanceMeters || 95)
+      : GRAPHICS_QUALITY_PRESETS[this.graphicsQuality]?.drawDistanceMeters || 210;
     if (Number.isFinite(streamZ)) {
       const worldCullMargin = isLowQualityMode
         ? Math.max(75, activeDrawDist + 10)
@@ -33309,7 +33380,7 @@ export class ThreeDrivingEngine {
     }
 
     // 14b. Overhead Highway Billboards, Roadside Displays & Lekki Toll Gate Illuminated Pillar Rotation
-    if (!this.isOverlayPaused && !isLowQualityMode) {
+    if (!this.isOverlayPaused && !isLowQualityMode && !onBridgeCorridor) {
       const nowAdMs = Date.now();
       if (this.billboardMeshes.length > 0 && streamZ <= 5750) {
         if (this.lastHighwayAdCycleMs === 0) {
@@ -33617,20 +33688,20 @@ export class ThreeDrivingEngine {
     const islandUturnZs = ThreeDrivingEngine.TRAFFIC_ISLAND_UTURN_ZS;
     const streetEligibleTypes = ThreeDrivingEngine.TRAFFIC_STREET_ELIGIBLE_TYPES;
 
-    const isLowTrafficQuality = this.graphicsQuality === 'LOW_24FPS';
-    const trafficDrawDist = GRAPHICS_QUALITY_PRESETS[this.graphicsQuality]?.drawDistanceMeters || 210;
+    const isLowTrafficQuality = this.graphicsQuality === 'LOW_24FPS' || this.isLiteMode;
+    const trafficDrawDist = activeDrawDist;
     const trafficCullDist = isLowTrafficQuality
       ? Math.max(68, trafficDrawDist)
       : this.isAndroid
         ? Math.min(165, Math.max(100, trafficDrawDist))
         : Math.min(340, Math.max(130, trafficDrawDist + 15));
-    const inMainlandTrafficZone = streamZ <= 5650;
-    const inBridgeTrafficZone =
-      (isLowTrafficQuality || this.isAndroid ? streamZ >= 1920 : streamZ >= 1750) &&
-      streamZ <= 5850;
-    const inMarinaTrafficZone = streamZ >= 5300 && streamZ <= 6700;
-    const inIslandTrafficZone = streamZ >= 5450;
-    const inIkoyiLinkTrafficZone = streamZ >= 5550 && streamZ <= 7850;
+    // Corridor-isolated traffic zones prevent Mainland, Bridge, Marina, Island & Ikoyi fleets stacking at Bode Thomas / Ojuelegba / CMS
+    const inMainlandTrafficZone = streamZ <= 5480 && (streamX < 36 || streamZ < 2080);
+    const inBridgeTrafficZone = streamX >= 22 && streamZ >= 1980 && streamZ <= 5620;
+    const inMarinaTrafficZone = streamX >= 100 && streamZ >= 5420 && streamZ <= 6500;
+    const inIslandTrafficZone = streamX >= 45 && streamZ >= 5500;
+    const inIkoyiLinkTrafficZone = streamX >= 105 && streamZ >= 5650 && streamZ <= 7750;
+    const maxVisibleVehicles = isLowTrafficQuality ? 12 : this.isAndroid ? 16 : 28;
 
     // Pass 1: Visibility culling + distant horizon recycling, collecting ONLY visible active vehicles
     this._visibleTrafficScratch.length = 0;
@@ -33740,6 +33811,10 @@ export class ThreeDrivingEngine {
         continue;
       }
 
+      if (this._visibleTrafficScratch.length >= maxVisibleVehicles) {
+        t.visible = false;
+        continue;
+      }
       t.visible = true;
       u._trafficIdx = i;
       this._visibleTrafficScratch.push(t);
@@ -34813,8 +34888,18 @@ export class ThreeDrivingEngine {
       }
     }
 
-    // 15c. Dynamic Night PointLight Pool Update (skipped on LOW_24FPS; throttled to every 6th frame)
-    if (this.isNightMode && this.graphicsQuality !== 'LOW_24FPS' && this.mirrorRenderTick % 6 === 0) {
+    // 15c. Dynamic Night PointLight Pool Update (skipped on LOW_24FPS, Lite Mode, and Bridge corridors; throttled to every 6th frame)
+    if (this.isLiteMode || onBridgeCorridor) {
+      for (let i = 0; i < this.streetLampPointLights.length; i++) {
+        this.streetLampPointLights[i].intensity = 0;
+      }
+      for (let i = 0; i < this.npcHeadPointLights.length; i++) {
+        this.npcHeadPointLights[i].intensity = 0;
+      }
+      for (let i = 0; i < this.bridgeBillboardWhiteLights.length; i++) {
+        this.bridgeBillboardWhiteLights[i].intensity = 0;
+      }
+    } else if (this.isNightMode && this.graphicsQuality !== 'LOW_24FPS' && this.mirrorRenderTick % 6 === 0) {
       const focusX = this.camera ? this.camera.position.x : this.busRoot.position.x;
       const focusZ = this.camera ? this.camera.position.z : busZ;
       this.camera.getWorldDirection(this._tmpVecA);
@@ -35284,9 +35369,15 @@ export class ThreeDrivingEngine {
 
       const allowRearMirrorRender =
         !this.isAndroid &&
+        !this.isLiteMode &&
+        !onBridgeCorridor &&
+        isReversingGear &&
         !this.rearMirrorPboFailed &&
         !this.rearMirrorReadbackDisabled &&
         (this.graphicsQuality === 'HIGH_45FPS' || this.graphicsQuality === 'ULTRA_60FPS');
+      if (!allowRearMirrorRender && this.rearMirrorTarget) {
+        this.disposeRearMirrorResources();
+      }
       if (allowRearMirrorRender && !this.rearMirrorPboPending && this.mirrorRenderTick % rearCadence === 0) {
         if (!this.rearMirrorTarget || this.rearMirrorPboW !== rmW || this.rearMirrorPboH !== rmH) {
           this.disposeRearMirrorResources();
@@ -35449,14 +35540,21 @@ export class ThreeDrivingEngine {
     if (this.mirrorRenderTick % 6 === 0) {
       this.updateSkyCelestials(params.worldMinutes);
     }
-    if (this.sunLight && this.sunLight.castShadow && this.busRoot && this.renderer.shadowMap.enabled) {
+    if (
+      !this.isLiteMode &&
+      !onBridgeCorridor &&
+      this.sunLight &&
+      this.sunLight.castShadow &&
+      this.busRoot &&
+      this.renderer.shadowMap.enabled
+    ) {
       const bx = this.busRoot.position.x;
       const bz = this.busRoot.position.z;
       const movedFar =
         !Number.isFinite(this.lastShadowUpdateX) ||
-        Math.abs(bx - this.lastShadowUpdateX) >= 2.0 ||
-        Math.abs(bz - this.lastShadowUpdateZ) >= 2.0;
-      if (movedFar || this.mirrorRenderTick % 4 === 0) {
+        Math.abs(bx - this.lastShadowUpdateX) >= 6.0 ||
+        Math.abs(bz - this.lastShadowUpdateZ) >= 6.0;
+      if (movedFar || this.mirrorRenderTick % 12 === 0) {
         this.lastShadowUpdateX = bx;
         this.lastShadowUpdateZ = bz;
         this.sunLight.target.position.set(bx, 0, bz);
