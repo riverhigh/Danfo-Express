@@ -1158,7 +1158,16 @@ export const PhoneModal: React.FC<PhoneModalProps> = ({
   const storeOnFoot = useDanfoStore((s) => s.isPlayerOnFoot);
   const activeGpsTarget = useDanfoStore((s) => s.activeGpsTarget);
   const [activeApp, setActiveApp] = useState<PhoneApp>('HOME');
-  const [chowTab, setChowTab] = useState<'ORDER' | 'RIDER'>('ORDER');
+  const [chowTab, setChowTab] = useState<'ORDER' | 'RIDER' | 'VENDOR'>('ORDER');
+  const [vendorListings, setVendorListings] = useState<Array<{ id: string; name: string; kind: string; price: number; stock: number; avgRating: number; reviewCount: number }>>(() => {
+    try { return JSON.parse(localStorage.getItem('danfo_chow_vendor_listings') || '[]'); } catch { return []; }
+  });
+  const [vendorReviews, setVendorReviews] = useState<Array<{ dish: string; stars: number; comment: string }>>([]);
+  const [vendorWeeklyOrders, setVendorWeeklyOrders] = useState<number>(0);
+  const [vendorFeedback, setVendorFeedback] = useState<string>('');
+  const [vendorPrepName, setVendorPrepName] = useState<string>('Big Pot Party Jollof');
+  const [vendorPrepPrice, setVendorPrepPrice] = useState<number>(4500);
+  const [vendorPrepKind, setVendorPrepKind] = useState<'POT_FOOD' | 'SMOOTHIE' | 'JUICE' | 'DRINK_SNACK'>('POT_FOOD');
   const [chowRiderActive, setChowRiderActive] = useState<boolean>(false);
   const [chowRiderJob, setChowRiderJob] = useState<{ restaurant: string; dropStop: string; stopsAway: number; fareNaira: number; pickedUp: boolean } | null>(null);
   const [chowRiderFeedback, setChowRiderFeedback] = useState<string>('');
@@ -4929,12 +4938,163 @@ export const PhoneModal: React.FC<PhoneModalProps> = ({
                 <button
                   type="button"
                   onClick={() => setChowTab('RIDER')}
-                  className={`flex-1 py-1.5 rounded-xl text-[11px] font-black cursor-pointer ${chowTab === 'RIDER' ? 'bg-emerald-600 text-white' : 'bg-slate-100 text-slate-600'}`}
+                  className={`flex-1 py-1.5 rounded-xl text-[10.5px] font-black cursor-pointer ${chowTab === 'RIDER' ? 'bg-emerald-600 text-white' : 'bg-slate-100 text-slate-600'}`}
                 >
-                  🚲 Rider Job (E-Bike)
+                  🚲 Rider
+                </button>
+                <button
+                  type="button"
+                  onClick={() => setChowTab('VENDOR')}
+                  className={`flex-1 py-1.5 rounded-xl text-[10.5px] font-black cursor-pointer ${chowTab === 'VENDOR' ? 'bg-purple-600 text-white' : 'bg-slate-100 text-slate-600'}`}
+                >
+                  🏪 Vendor (20%)
                 </button>
               </div>
-              {chowTab === 'RIDER' ? (
+              {chowTab === 'VENDOR' ? (
+                <div className="flex-1 p-3.5 overflow-y-auto space-y-3">
+                  {(() => {
+                    const ownedFurn = ((gameState as any).ownedFurnitureIds || []) as string[];
+                    const hasFreezer = ownedFurn.includes('chest_freezer') || ownedFurn.includes('subzero_smart_fridge');
+                    const hasBlender = ownedFurn.includes('elec_commercial_blender');
+                    const hasJuicer = ownedFurn.includes('elec_coldpress_juicer');
+                    const meetsThreshold = (gameState.bankBalanceNaira || 0) >= 150000 || vendorWeeklyOrders > 0;
+                    const saveListings = (next: typeof vendorListings) => {
+                      setVendorListings(next);
+                      try { localStorage.setItem('danfo_chow_vendor_listings', JSON.stringify(next)); } catch {}
+                    };
+                    return (
+                      <>
+                        <div className="p-3 rounded-2xl bg-purple-50 border border-purple-200 space-y-1">
+                          <div className="text-xs font-black text-purple-900">ChowRun Vendor Kitchen · 20% Commission</div>
+                          <div className="text-[10.5px] text-purple-800">
+                            Threshold: ₦150k Bank + Deep Freezer. Cook big pots, blend smoothies, press fresh juices &amp; store in freezer to sell. Baseline: <strong>≥15 random orders/week</strong> (you keep <strong>80%</strong>).
+                          </div>
+                          <div className="flex flex-wrap gap-1.5 pt-1 text-[10px] font-mono">
+                            <span className={`px-1.5 py-0.5 rounded ${hasFreezer ? 'bg-emerald-100 text-emerald-800' : 'bg-rose-100 text-rose-700'}`}>{hasFreezer ? '✅ Freezer' : '🔒 Need Freezer'}</span>
+                            <span className={`px-1.5 py-0.5 rounded ${hasBlender ? 'bg-emerald-100 text-emerald-800' : 'bg-amber-100 text-amber-800'}`}>{hasBlender ? '✅ Blender' : 'Optional: Blender'}</span>
+                            <span className={`px-1.5 py-0.5 rounded ${hasJuicer ? 'bg-emerald-100 text-emerald-800' : 'bg-amber-100 text-amber-800'}`}>{hasJuicer ? '✅ Juicer' : 'Optional: Juicer'}</span>
+                            <span className="px-1.5 py-0.5 rounded bg-slate-100 text-slate-700">Orders this wk: {vendorWeeklyOrders}/15+</span>
+                          </div>
+                        </div>
+
+                        <div className="p-3 rounded-2xl bg-white border border-slate-200 space-y-2">
+                          <div className="text-xs font-black text-slate-800">Cook / Prep &amp; List Item (From Ingredients)</div>
+                          <div className="grid grid-cols-2 gap-2">
+                            <select
+                              value={vendorPrepKind}
+                              onChange={(e) => setVendorPrepKind(e.target.value as any)}
+                              className="px-2 py-1.5 rounded-lg border border-slate-200 text-[11px]"
+                            >
+                              <option value="POT_FOOD">🍲 Big Pot of Food (10 portions)</option>
+                              <option value="SMOOTHIE">🥤 Smoothie (Needs Blender)</option>
+                              <option value="JUICE">🧃 Fresh Juice (Needs Juicer)</option>
+                              <option value="DRINK_SNACK">🍿 Drinks / Snacks Pack</option>
+                            </select>
+                            <input
+                              type="number"
+                              min={500}
+                              step={500}
+                              value={vendorPrepPrice}
+                              onChange={(e) => setVendorPrepPrice(Math.max(500, Number(e.target.value) || 500))}
+                              className="px-2 py-1.5 rounded-lg border border-slate-200 text-[11px] font-mono"
+                              placeholder="Listing ₦"
+                            />
+                          </div>
+                          <input
+                            type="text"
+                            value={vendorPrepName}
+                            onChange={(e) => setVendorPrepName(e.target.value)}
+                            className="w-full px-2.5 py-1.5 rounded-lg border border-slate-200 text-xs"
+                            placeholder="Dish / drink name"
+                          />
+                          <button
+                            type="button"
+                            disabled={!meetsThreshold && !hasFreezer}
+                            onClick={() => {
+                              if (vendorPrepKind === 'SMOOTHIE' && !hasBlender) { setVendorFeedback('Buy the Commercial Blender in Home Furniture to make smoothies!'); return; }
+                              if (vendorPrepKind === 'JUICE' && !hasJuicer) { setVendorFeedback('Buy the Cold-Press Juicer in Home Furniture to press fresh juice!'); return; }
+                              const ingCost = vendorPrepKind === 'POT_FOOD' ? 12000 : 4500;
+                              onWithdrawCash?.(ingCost);
+                              const next = [
+                                ...vendorListings,
+                                {
+                                  id: `vl-${Date.now()}`,
+                                  name: vendorPrepName || 'Homemade Dish',
+                                  kind: vendorPrepKind,
+                                  price: vendorPrepPrice,
+                                  stock: vendorPrepKind === 'POT_FOOD' ? 10 : 6,
+                                  avgRating: 0,
+                                  reviewCount: 0,
+                                },
+                              ];
+                              saveListings(next);
+                              setVendorFeedback(`✅ Bought ingredients (-₦${ingCost.toLocaleString()}) & stored "${vendorPrepName}" in freezer! Listed at ₦${vendorPrepPrice.toLocaleString()} (you earn ₦${Math.round(vendorPrepPrice * 0.8).toLocaleString()} after 20% fee).`);
+                            }}
+                            className="w-full py-2 rounded-xl bg-purple-600 hover:bg-purple-500 disabled:bg-slate-300 text-white font-black text-xs cursor-pointer"
+                          >
+                            Prep Ingredients &amp; List on ChowRun (Net ₦{Math.round(vendorPrepPrice * 0.8).toLocaleString()})
+                          </button>
+                        </div>
+
+                        <div className="space-y-2">
+                          {vendorListings.map((item) => (
+                            <div key={item.id} className="p-2.5 rounded-xl bg-white border border-slate-200 flex items-center justify-between gap-2">
+                              <div className="min-w-0">
+                                <div className="text-xs font-bold text-slate-900 truncate">{item.name}</div>
+                                <div className="text-[10px] text-slate-500 font-mono">
+                                  ₦{item.price.toLocaleString()} · Stock: {item.stock} · {item.reviewCount > 0 ? `⭐ ${item.avgRating.toFixed(1)} (${item.reviewCount})` : 'No reviews yet'}
+                                </div>
+                              </div>
+                              <button
+                                type="button"
+                                disabled={item.stock <= 0}
+                                onClick={() => {
+                                  const netPay = Math.round(item.price * 0.8);
+                                  const fee = item.price - netPay;
+                                  onDepositCash?.(netPay);
+                                  setVendorWeeklyOrders((w) => w + 1);
+                                  const stars = Math.random() < 0.72 ? 5 : Math.random() < 0.7 ? 4 : 3;
+                                  const quotes = [
+                                    'Hot, fresh & generous portion! Ordering again.',
+                                    'Clean packaging straight from the freezer — tasted homemade!',
+                                    'Sweet blend! Way better than store-bought.',
+                                    'Good taste, delivery took a bit but worth it.',
+                                  ];
+                                  const comment = quotes[Math.floor(Math.random() * quotes.length)];
+                                  setVendorReviews((r) => [{ dish: item.name, stars, comment }, ...r].slice(0, 6));
+                                  const next = vendorListings.map((l) => {
+                                    if (l.id !== item.id) return l;
+                                    const rc = l.reviewCount + 1;
+                                    const avg = (l.avgRating * l.reviewCount + stars) / rc;
+                                    return { ...l, stock: l.stock - 1, reviewCount: rc, avgRating: avg };
+                                  });
+                                  saveListings(next);
+                                  setVendorFeedback(`🛒 Random ChowRun Order Sold! Earned ₦${netPay.toLocaleString()} (ChowRun took 20%: ₦${fee.toLocaleString()}).`);
+                                }}
+                                className="px-2.5 py-1.5 rounded-lg bg-emerald-600 hover:bg-emerald-500 disabled:bg-slate-200 text-white font-black text-[10px] shrink-0 cursor-pointer"
+                              >
+                                Fill Order
+                              </button>
+                            </div>
+                          ))}
+                        </div>
+
+                        {vendorReviews.length > 0 && (
+                          <div className="p-2.5 rounded-xl bg-amber-50 border border-amber-200 space-y-1.5">
+                            <div className="text-[11px] font-black text-amber-900">Customer Food Reviews</div>
+                            {vendorReviews.map((rv, idx) => (
+                              <div key={idx} className="text-[10.5px] text-amber-950">
+                                <strong>{rv.dish}</strong> · {'⭐'.repeat(rv.stars)} — &ldquo;{rv.comment}&rdquo;
+                              </div>
+                            ))}
+                          </div>
+                        )}
+                        {vendorFeedback && <div className="text-[10.5px] font-bold text-purple-800 text-center">{vendorFeedback}</div>}
+                      </>
+                    );
+                  })()}
+                </div>
+              ) : chowTab === 'RIDER' ? (
                 <div className="flex-1 p-3.5 overflow-y-auto space-y-3">
                   <div className="p-3 rounded-2xl bg-emerald-50 border border-emerald-200 space-y-1.5">
                     <div className="text-xs font-black text-emerald-800">ChowRun Rider Mode · Pedal-Assist E-Bike</div>

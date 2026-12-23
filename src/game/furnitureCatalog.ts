@@ -973,4 +973,22 @@ export const HOME_FURNITURE_CATALOG: FurnitureCatalogItem[] = [
     wattageUnits: 0,
     requiresPower: false,
   },
+  {
+    id: 'elec_commercial_blender',
+    name: 'Commercial Heavy-Duty Blender (Smoothies)',
+    priceNaira: 95000,
+    perk: 'Blend fresh fruits into smoothies to drink or sell on ChowRun Vendor Store · Draws +0.9 power/day',
+    category: 'UTILITY',
+    wattageUnits: 0.9,
+    requiresPower: true,
+  },
+  {
+    id: 'elec_coldpress_juicer',
+    name: 'Cold-Press Citrus & Fruit Juicer',
+    priceNaira: 125000,
+    perk: 'Press fresh natural juices from bought fruits for home or ChowRun Vendor Store · Draws +0.8 power/day',
+    category: 'UTILITY',
+    wattageUnits: 0.8,
+    requiresPower: true,
+  },
 ];
