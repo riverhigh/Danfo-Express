@@ -1512,9 +1512,11 @@ export class ThreeDrivingEngine {
     obj: THREE.Object3D;
     minZ: number;
     maxZ: number;
+    minX?: number;
     skipIf?: () => boolean;
   }> = [];
   private lastZBandCullZ: number = Number.NaN;
+  private lastZBandCullX: number = Number.NaN;
   private lastZBandCullMargin: number = -1;
   private lastZBandCullLen: number = -1;
   private _liveJunctionMap: Map<string, JunctionStop> = new Map();
@@ -8970,7 +8972,7 @@ export class ThreeDrivingEngine {
       van.position.set(pv.x, 6.5, pv.z);
       van.rotation.y = pv.yaw;
       tmb.add(van);
-      this.registerZBand(van, pv.z - 220, pv.z + 220);
+      this.registerZBand(van, pv.z - 220, pv.z + 220, undefined, 26);
     });
 
     // 6. MAKOKO WATERFRONT STILT VILLAGE (z = 3350..4500, x = 26..42 — clears widened 86m bridge west parapet at x=45.4!)
@@ -9890,7 +9892,7 @@ export class ThreeDrivingEngine {
       });
 
       tmb.add(bGroup);
-      this.registerZBand(bGroup, bz - 240, bz + 240);
+      this.registerZBand(bGroup, bz - 240, bz + 240, undefined, 30);
       this.bridgeBillboardWhitePositions.push({ x: bx - 16.0, y: boardCenterY - 1.5, z: bz });
       this.bridgeWaterBillboardMeshes.push({
         group: bGroup,
@@ -9949,8 +9951,8 @@ export class ThreeDrivingEngine {
       tmb.add(this.bridgeBillboardWhitePoolMesh);
     }
 
-    // 2 pooled dynamic white PointLights tracking nearest water billboards to illuminate the bridge deck
-    if (this.bridgeBillboardWhiteLights.length === 0) {
+    // 2 pooled dynamic white PointLights tracking nearest water billboards (desktop GPU only; mobile uses additive LED wash planes to avoid extra PointLight shader cost / Ilupeju crash)
+    if (!this.isAndroid && !this.isSoftwareGl && this.bridgeBillboardWhiteLights.length === 0) {
       for (let i = 0; i < 2; i++) {
         const bpl = new THREE.PointLight(0xffffff, 0, 125, 1.25);
         bpl.position.set(128, 16, 2600);
@@ -11610,9 +11612,15 @@ export class ThreeDrivingEngine {
     tmb.add(cmsDanfoSouth);
 
     tmb.updateMatrixWorld(true);
+    const individuallyCulledObjs = new Set<THREE.Object3D>(
+      this.zBandCullables.map((entry) => entry.obj)
+    );
     const tmbBuckets = new Map<string, { group: THREE.Group; minZ: number; maxZ: number }>();
     const childBox = new THREE.Box3();
     for (const child of tmb.children.slice()) {
+      // Leave individually z/x-band-culled children (e.g. water billboards, patrol vans) directly on tmb
+      // so they are not double-toggled or forced visible by a wider 900m bucket while driving on Mainland.
+      if (individuallyCulledObjs.has(child)) continue;
       child.traverse((node) => {
         if ((node as THREE.InstancedMesh).isInstancedMesh) {
           (node as THREE.InstancedMesh).computeBoundingBox();
@@ -11632,9 +11640,10 @@ export class ThreeDrivingEngine {
       }
       bucket.group.add(child);
     }
+    const tmbPad = this.isAndroid ? 110 : 180;
     tmbBuckets.forEach((bucket) => {
       tmb.add(bucket.group);
-      this.registerZBand(bucket.group, bucket.minZ - 180, bucket.maxZ + 180);
+      this.registerZBand(bucket.group, bucket.minZ - tmbPad, bucket.maxZ + tmbPad);
     });
 
     this.scene.add(tmb);
@@ -18180,9 +18189,10 @@ export class ThreeDrivingEngine {
     obj: THREE.Object3D,
     minZ: number,
     maxZ: number,
-    skipIf?: () => boolean
+    skipIf?: () => boolean,
+    minX?: number
   ) {
-    this.zBandCullables.push({ obj, minZ, maxZ, skipIf });
+    this.zBandCullables.push({ obj, minZ, maxZ, minX, skipIf });
   }
 
   private addStaticSceneObject(
@@ -18212,16 +18222,19 @@ export class ThreeDrivingEngine {
     }
   }
 
-  private updateWorldZBandCulling(focusZ: number, margin: number) {
+  private updateWorldZBandCulling(focusZ: number, margin: number, focusX: number = 0) {
     if (
       Number.isFinite(this.lastZBandCullZ) &&
+      Number.isFinite(this.lastZBandCullX) &&
       Math.abs(focusZ - this.lastZBandCullZ) < 6 &&
+      Math.abs(focusX - this.lastZBandCullX) < 8 &&
       margin === this.lastZBandCullMargin &&
       this.zBandCullables.length === this.lastZBandCullLen
     ) {
       return;
     }
     this.lastZBandCullZ = focusZ;
+    this.lastZBandCullX = focusX;
     this.lastZBandCullMargin = margin;
     this.lastZBandCullLen = this.zBandCullables.length;
     const viewMin = focusZ - margin;
@@ -18230,6 +18243,10 @@ export class ThreeDrivingEngine {
       const entry = this.zBandCullables[i];
       if (entry.skipIf && entry.skipIf()) {
         entry.obj.visible = true;
+        continue;
+      }
+      if (entry.minX !== undefined && focusX < entry.minX) {
+        entry.obj.visible = false;
         continue;
       }
       entry.obj.visible = entry.maxZ >= viewMin && entry.minZ <= viewMax;
@@ -20915,9 +20932,18 @@ export class ThreeDrivingEngine {
       board.position.set(gantryCenterX - halfOffsetX, boardY, 0);
       group.add(board);
 
-      // Right companion same-size banner panel (works together with the left panel)
+      // Right companion same-size banner panel (shares texture when identical to save mobile VRAM)
       const ad2 = ads[(idx + (ads.length > 1 ? 1 : 0)) % ads.length] || ad;
-      const owned2 = this.createOwnedBillboardTexture(ad2, 'LAGOS EXPRESSWAY SKYBOARD');
+      const shareTwinTex =
+        ad2.brandName === ad.brandName &&
+        ad2.tagline === ad.tagline &&
+        ad2.bgColor === ad.bgColor &&
+        ad2.textColor === ad.textColor &&
+        ad2.accentColor === ad.accentColor &&
+        (ad2.imageUrl || '') === (ad.imageUrl || '');
+      const owned2 = shareTwinTex
+        ? owned
+        : this.createOwnedBillboardTexture(ad2, 'LAGOS EXPRESSWAY SKYBOARD');
       const boardMat2 = new THREE.MeshStandardMaterial({
         map: owned2.tex,
         emissive: 0xffffff,
@@ -21029,19 +21055,42 @@ export class ThreeDrivingEngine {
         bMesh.tex.needsUpdate = true;
 
         const nextAd2 = highwayAds[(adIdx + (highwayAds.length > 1 ? 1 : 0)) % highwayAds.length];
-        if (nextAd2 && bMesh.boardMat2 && bMesh.texCtx2 && bMesh.texCanvas2 && bMesh.tex2) {
+        if (nextAd2 && bMesh.boardMat2) {
           bMesh.ad2 = nextAd2;
-          drawAdSlideOntoCanvas(
-            bMesh.texCtx2,
-            nextAd2,
-            bMesh.texCanvas2.width,
-            bMesh.texCanvas2.height,
-            'LAGOS EXPRESSWAY SKYBOARD',
-            () => {
-              if (!this.isDisposed && bMesh.tex2) bMesh.tex2.needsUpdate = true;
+          const sameAsPrimary =
+            nextAd2.brandName === nextAd.brandName &&
+            nextAd2.tagline === nextAd.tagline &&
+            nextAd2.bgColor === nextAd.bgColor &&
+            nextAd2.textColor === nextAd.textColor &&
+            nextAd2.accentColor === nextAd.accentColor &&
+            (nextAd2.imageUrl || '') === (nextAd.imageUrl || '');
+          if (sameAsPrimary && bMesh.tex) {
+            bMesh.boardMat2.map = bMesh.tex;
+            bMesh.boardMat2.emissiveMap = bMesh.tex;
+            bMesh.boardMat2.needsUpdate = true;
+          } else {
+            if (!bMesh.tex2 || !bMesh.texCtx2 || !bMesh.texCanvas2 || bMesh.tex2 === bMesh.tex) {
+              const allocated = this.createOwnedBillboardTexture(nextAd2, 'LAGOS EXPRESSWAY SKYBOARD');
+              bMesh.texCanvas2 = allocated.canvas;
+              bMesh.texCtx2 = allocated.ctx;
+              bMesh.tex2 = allocated.tex;
+            } else {
+              drawAdSlideOntoCanvas(
+                bMesh.texCtx2,
+                nextAd2,
+                bMesh.texCanvas2.width,
+                bMesh.texCanvas2.height,
+                'LAGOS EXPRESSWAY SKYBOARD',
+                () => {
+                  if (!this.isDisposed && bMesh.tex2) bMesh.tex2.needsUpdate = true;
+                }
+              );
+              bMesh.tex2.needsUpdate = true;
             }
-          );
-          bMesh.tex2.needsUpdate = true;
+            bMesh.boardMat2.map = bMesh.tex2;
+            bMesh.boardMat2.emissiveMap = bMesh.tex2;
+            bMesh.boardMat2.needsUpdate = true;
+          }
         }
       });
     }
@@ -31882,7 +31931,7 @@ export class ThreeDrivingEngine {
         : this.isAndroid
           ? Math.min(145, Math.max(115, activeDrawDist + 10))
           : Math.max(300, activeDrawDist + 120);
-      this.updateWorldZBandCulling(streamZ, worldCullMargin);
+      this.updateWorldZBandCulling(streamZ, worldCullMargin, streamX);
     }
 
     // Retain road & building segments up to 220m behind center (tighter distance culling on LOW_24FPS)
@@ -32928,19 +32977,39 @@ export class ThreeDrivingEngine {
               bMesh.tex.needsUpdate = true;
 
               const nextAd2 = highwayAds[(adIdx + 1) % highwayAds.length];
-              if (nextAd2 && bMesh.boardMat2 && bMesh.texCtx2 && bMesh.texCanvas2 && bMesh.tex2) {
+              if (nextAd2 && bMesh.boardMat2) {
                 bMesh.ad2 = nextAd2;
-                drawAdSlideOntoCanvas(
-                  bMesh.texCtx2,
-                  nextAd2,
-                  bMesh.texCanvas2.width,
-                  bMesh.texCanvas2.height,
-                  'LAGOS EXPRESSWAY SKYBOARD',
-                  () => {
-                    if (!this.isDisposed && bMesh.tex2) bMesh.tex2.needsUpdate = true;
+                const sameAsPrimary =
+                  nextAd2.brandName === nextAd.brandName &&
+                  nextAd2.tagline === nextAd.tagline &&
+                  nextAd2.bgColor === nextAd.bgColor &&
+                  nextAd2.textColor === nextAd.textColor &&
+                  nextAd2.accentColor === nextAd.accentColor &&
+                  (nextAd2.imageUrl || '') === (nextAd.imageUrl || '');
+                if (sameAsPrimary && bMesh.tex) {
+                  if (bMesh.boardMat2.map !== bMesh.tex) {
+                    bMesh.boardMat2.map = bMesh.tex;
+                    bMesh.boardMat2.emissiveMap = bMesh.tex;
+                    bMesh.boardMat2.needsUpdate = true;
                   }
-                );
-                bMesh.tex2.needsUpdate = true;
+                } else if (bMesh.texCtx2 && bMesh.texCanvas2 && bMesh.tex2 && bMesh.tex2 !== bMesh.tex) {
+                  drawAdSlideOntoCanvas(
+                    bMesh.texCtx2,
+                    nextAd2,
+                    bMesh.texCanvas2.width,
+                    bMesh.texCanvas2.height,
+                    'LAGOS EXPRESSWAY SKYBOARD',
+                    () => {
+                      if (!this.isDisposed && bMesh.tex2) bMesh.tex2.needsUpdate = true;
+                    }
+                  );
+                  bMesh.tex2.needsUpdate = true;
+                  if (bMesh.boardMat2.map !== bMesh.tex2) {
+                    bMesh.boardMat2.map = bMesh.tex2;
+                    bMesh.boardMat2.emissiveMap = bMesh.tex2;
+                    bMesh.boardMat2.needsUpdate = true;
+                  }
+                }
               }
             });
           }
@@ -41687,7 +41756,7 @@ export class ThreeDrivingEngine {
           b.texCanvas.height = 0;
         } catch {}
       }
-      if (b.texCanvas2) {
+      if (b.texCanvas2 && b.texCanvas2 !== b.texCanvas) {
         try {
           b.texCanvas2.width = 0;
           b.texCanvas2.height = 0;

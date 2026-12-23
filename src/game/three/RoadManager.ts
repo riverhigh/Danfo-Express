@@ -1592,7 +1592,7 @@ export class RoadManager {
             roughness: 0.6,
           })
         );
-        [-24.8, isLagoonEastFlyover ? 15.2 : 24.8].forEach((px) => {
+        [-24.8, 24.8].forEach((px) => {
           const pier = new THREE.Mesh(pierGeo, this.sharedWeatheredWallMat);
           pier.position.set(px, 3.8, 0);
           group.add(pier);
@@ -1680,11 +1680,8 @@ export class RoadManager {
 
         const gantryCorridorBounds = this.getCorridorBoundsAtZ(worldZ - 14.5);
         const leftColX = gantryCorridorBounds.canTurnRight ? -37.2 : -24.6;
-        const rightColX = isLagoonEastFlyover
-          ? 14.4
-          : gantryCorridorBounds.canTurnLeft
-            ? 37.2
-            : 24.6;
+        const rightColX =
+          !isLagoonEastFlyover && gantryCorridorBounds.canTurnLeft ? 37.2 : 24.6;
 
         const gantryPoleGeo = this.getSharedGeo('int-gantry-pole', () => new THREE.CylinderGeometry(0.18, 0.24, 14.0, 10));
         [leftColX, rightColX].forEach((gx) => {
@@ -1732,13 +1729,13 @@ export class RoadManager {
         group.add(stopLine);
 
         // 7. Interchange Ground Lamps, Under-Flyover Lighting & Upper Bridge Deck Streetlights
-        [-24.8, isLagoonEastFlyover ? 15.2 : 24.8].forEach((lx) => {
+        [-24.8, 24.8].forEach((lx) => {
           [-16, 16].forEach((lz) => {
             const armDir = lx < 0 ? 1 : -1;
             addTileLamp(lx, 0, lz, armDir, lx + armDir * 5.0, lz, true);
           });
         });
-        [-22.0, -7.0, 7.0, isLagoonEastFlyover ? 14.5 : 22.0].forEach((fx) => {
+        [-22.0, -7.0, 7.0, 22.0].forEach((fx) => {
           addTileLamp(fx, bridgeHeight + 0.56, -5.2, 0, fx, 0, false);
         });
         [-1, 1].forEach((dirSign) => {
