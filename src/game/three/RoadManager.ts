@@ -506,8 +506,8 @@ export class RoadManager {
       return existing;
     }
     const tex = factory();
-    const maxCache = this.lowQualityMode || this.isAndroid ? 84 : 160;
-    const evictTarget = this.lowQualityMode || this.isAndroid ? 56 : 110;
+    const maxCache = this.lowQualityMode || this.isAndroid ? 48 : 140;
+    const evictTarget = this.lowQualityMode || this.isAndroid ? 32 : 96;
     if (this.textureCache.size >= maxCache) {
       const activeTextures = this.activeTexValueSetScratch;
       this.collectReferencedTextures(activeTextures);
@@ -930,6 +930,7 @@ export class RoadManager {
             builtThisFrame++;
           } else {
             anyPending = true;
+            pendingBuilds++;
           }
         }
         if (onLeftCorridor && !this.tiles.has(`1:${gz}`)) {
@@ -1181,7 +1182,7 @@ export class RoadManager {
    * When `aggressive` is true, evicts every unreferenced texture down to 0.
    */
   public trimCaches(aggressive: boolean = false): number {
-    const targetCap = aggressive ? 0 : this.lowQualityMode || this.isAndroid ? 48 : 96;
+    const targetCap = aggressive ? 0 : this.lowQualityMode || this.isAndroid ? 32 : 84;
     const activeTextures = this.activeTexValueSetScratch;
     this.collectReferencedTextures(activeTextures);
     let freed = 0;

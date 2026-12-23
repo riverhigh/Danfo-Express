@@ -959,6 +959,7 @@ export class ThreeDrivingEngine {
   private isLiteMode: boolean = false;
   private texturesTrimmedTotal: number = 0;
   private lastTextureTrimAtMs: number = 0;
+  private lastMemoryTrimZ: number = 0;
   private recordEngineError(scope: string, err: unknown): void {
     this.engineErrorCount++;
     const raw = err instanceof Error ? err.message : String(err || 'Unknown error');
@@ -1040,30 +1041,45 @@ export class ThreeDrivingEngine {
         this.roadManager.setDrawDistance(this.isLiteMode ? 95 : undefined, this.isLiteMode || this.graphicsQuality === 'LOW_24FPS');
         this.roadManager.rebuildAround(restoreX, restoreZ);
       }
+      // Only re-upload textures on currently visible subtrees to avoid a synchronous OOM spike on recovery
       const seenTex = new Set<THREE.Texture>();
-      this.scene?.traverse((obj: any) => {
-        if (!obj?.material) return;
-        const mats = Array.isArray(obj.material) ? obj.material : [obj.material];
-        for (let i = 0; i < mats.length; i++) {
-          const m = mats[i];
-          if (!m) continue;
-          const slots = ['map', 'emissiveMap', 'normalMap', 'roughnessMap', 'metalnessMap', 'bumpMap', 'alphaMap'];
-          for (let s = 0; s < slots.length; s++) {
-            const tex = m[slots[s]] as THREE.Texture | undefined;
-            if (tex && !seenTex.has(tex)) {
-              seenTex.add(tex);
-              tex.needsUpdate = true;
+      if (this.scene) {
+        const stack: THREE.Object3D[] = [this.scene];
+        while (stack.length > 0) {
+          const obj: any = stack.pop();
+          if (!obj || !obj.visible) continue;
+          if (obj.material) {
+            const mats = Array.isArray(obj.material) ? obj.material : [obj.material];
+            for (let i = 0; i < mats.length; i++) {
+              const m = mats[i];
+              if (!m) continue;
+              const slots = ['map', 'emissiveMap', 'normalMap', 'roughnessMap', 'metalnessMap', 'bumpMap', 'alphaMap'];
+              for (let s = 0; s < slots.length; s++) {
+                const tex = m[slots[s]] as THREE.Texture | undefined;
+                if (tex && !seenTex.has(tex)) {
+                  seenTex.add(tex);
+                  tex.needsUpdate = true;
+                }
+              }
+              m.needsUpdate = true;
             }
           }
-          m.needsUpdate = true;
+          const children = obj.children;
+          if (children && children.length > 0) {
+            for (let c = 0; c < children.length; c++) {
+              stack.push(children[c]);
+            }
+          }
         }
-      });
+      }
       if (this.thirdMainlandWaterTex) this.thirdMainlandWaterTex.needsUpdate = true;
       if (this.headLightBeamTex) this.headLightBeamTex.needsUpdate = true;
       if (this.headLightPoolTex) this.headLightPoolTex.needsUpdate = true;
       if (this.roadLampPoolTex) this.roadLampPoolTex.needsUpdate = true;
       this.onResize();
-      this.refreshAllBillboardTextures();
+      if (!this.isLiteMode) {
+        this.refreshAllBillboardTextures();
+      }
       this.refreshBrtAdCarousel(true);
       this.onContextStatusChange?.(false);
     } catch (err) {
@@ -2132,7 +2148,13 @@ export class ThreeDrivingEngine {
     this.camera.aspect = aspect;
     this.camera.fov = aspect < 0.72 ? 68 : aspect < 1.0 ? 63 : 58;
     this.camera.updateProjectionMatrix();
-    this.renderer.setSize(width, height);
+    const pr = this.renderer.getPixelRatio() || 1;
+    const targetBufW = Math.max(1, Math.floor(width * pr));
+    const targetBufH = Math.max(1, Math.floor(height * pr));
+    const canvas = this.renderer.domElement;
+    if (canvas.width !== targetBufW || canvas.height !== targetBufH) {
+      this.renderer.setSize(width, height);
+    }
   };
 
   public setMiniMapZoom(zoom: number) {
@@ -4562,6 +4584,7 @@ export class ThreeDrivingEngine {
       this.lastZBandCullZ = NaN;
       if (this.busRoot && Number.isFinite(this.busRoot.position.z)) {
         this.lastRenderListFlushZ = this.busRoot.position.z;
+        this.lastMemoryTrimZ = this.busRoot.position.z;
       }
       this.texturesTrimmedTotal += freed;
       this.lastTextureTrimAtMs = Date.now();
@@ -8256,6 +8279,18 @@ export class ThreeDrivingEngine {
     const sidewalkMat = new THREE.MeshStandardMaterial({ color: 0x4b5563, roughness: 0.9 });
     const yellowLineMat = new THREE.MeshBasicMaterial({ color: 0xfacc15 });
     const greenNeonMat = new THREE.MeshBasicMaterial({ color: 0x22c55e });
+    const miniMapGreenMat = new THREE.MeshBasicMaterial({ color: 0x10b981 });
+    const sideRoadGeo = new THREE.PlaneGeometry(14, 26);
+    const dashGeo = new THREE.PlaneGeometry(0.25, 7);
+    const chevGeo = new THREE.ConeGeometry(0.9, 2.2, 3);
+    const miniMapConnGeo = new THREE.PlaneGeometry(14, 5);
+    const speedBumpMatShared = new THREE.MeshStandardMaterial({ color: 0xfacc15, roughness: 0.7 });
+    const speedBumpGeoShared = new THREE.BoxGeometry(8.5, 0.08, 0.7);
+    const exitSignTexShared = createSignboardTexture('↩ REJOIN MAIN EXPRESSWAY', 'MERGE BACK ONTO LAGOS CORRIDOR', '#0284c7');
+    const exitSignMatShared = new THREE.MeshStandardMaterial({ map: exitSignTexShared, roughness: 0.3 });
+    const exitSignGeoShared = new THREE.BoxGeometry(9.5, 2.0, 0.3);
+    const shortcutOuterBGeoCache = new Map<number, THREE.BoxGeometry>();
+    const shortcutMatCache = new Map<string, THREE.MeshStandardMaterial>();
 
     const shortcutConfigs = ThreeDrivingEngine.SHORTCUT_CORRIDORS;
 
@@ -8273,13 +8308,13 @@ export class ThreeDrivingEngine {
       group.add(padSlab);
 
       // 1. Entry 90-Degree Intersection Road Box at startZ (strictly outside |x| >= 24.0)
-      const entryRoad = new THREE.Mesh(new THREE.PlaneGeometry(14, 26), shortcutMat);
+      const entryRoad = new THREE.Mesh(sideRoadGeo, shortcutMat);
       entryRoad.rotation.x = -Math.PI / 2;
       entryRoad.position.set(sideSign * 31.0, 0.012, sc.startZ);
       group.add(entryRoad);
 
       // 1b. Mid-Corridor Crossroad Link at crossroadZ linking side street back to main expressway!
-      const crossRoad = new THREE.Mesh(new THREE.PlaneGeometry(14, 26), shortcutMat);
+      const crossRoad = new THREE.Mesh(sideRoadGeo, shortcutMat);
       crossRoad.rotation.x = -Math.PI / 2;
       crossRoad.position.set(sideSign * 31.0, 0.012, sc.crossroadZ);
       group.add(crossRoad);
@@ -8291,7 +8326,7 @@ export class ThreeDrivingEngine {
       group.add(bypassRoad);
 
       // 3. Exit 90-Degree Intersection Road Box looping back onto main expressway at endZ
-      const exitRoad = new THREE.Mesh(new THREE.PlaneGeometry(14, 26), shortcutMat);
+      const exitRoad = new THREE.Mesh(sideRoadGeo, shortcutMat);
       exitRoad.rotation.x = -Math.PI / 2;
       exitRoad.position.set(sideSign * 31.0, 0.025, sc.endZ);
       group.add(exitRoad);
@@ -8303,7 +8338,7 @@ export class ThreeDrivingEngine {
 
       // 4. Center Dashed Yellow Line & Layer-1 Satellite Mini-Map Highlight Strip
       for (let z = sc.startZ; z <= sc.endZ; z += 14) {
-        const dash = new THREE.Mesh(new THREE.PlaneGeometry(0.25, 7), yellowLineMat);
+        const dash = new THREE.Mesh(dashGeo, yellowLineMat);
         dash.rotation.x = -Math.PI / 2;
         dash.position.set(sc.laneCenterX, 0.05, z);
         group.add(dash);
@@ -8311,11 +8346,9 @@ export class ThreeDrivingEngine {
 
       // Subtle painted yellow market speed-bump strips along Market Alley corridors
       if (sc.corridorType === 'MARKET_ALLEY') {
-        const speedBumpMat = new THREE.MeshStandardMaterial({ color: 0xfacc15, roughness: 0.7 });
-        const speedBumpGeo = new THREE.BoxGeometry(8.5, 0.08, 0.7);
         for (let sz = sc.startZ + 90; sz < sc.endZ - 60; sz += 140) {
           if (Math.abs(sz - sc.crossroadZ) < 30) continue;
-          const bump = new THREE.Mesh(speedBumpGeo, speedBumpMat);
+          const bump = new THREE.Mesh(speedBumpGeoShared, speedBumpMatShared);
           bump.position.set(sc.laneCenterX, 0.04, sz);
           group.add(bump);
         }
@@ -8323,26 +8356,20 @@ export class ThreeDrivingEngine {
 
       const miniMapPath = new THREE.Mesh(
         new THREE.PlaneGeometry(3.5, lengthZ),
-        new THREE.MeshBasicMaterial({ color: 0x10b981 })
+        miniMapGreenMat
       );
       miniMapPath.rotation.x = -Math.PI / 2;
       miniMapPath.position.set(sc.laneCenterX, 0.25, midZ);
       miniMapPath.layers.set(1);
       group.add(miniMapPath);
 
-      const miniMapEntry = new THREE.Mesh(
-        new THREE.PlaneGeometry(14, 5),
-        new THREE.MeshBasicMaterial({ color: 0x10b981 })
-      );
+      const miniMapEntry = new THREE.Mesh(miniMapConnGeo, miniMapGreenMat);
       miniMapEntry.rotation.x = -Math.PI / 2;
       miniMapEntry.position.set(sideSign * 31.0, 0.25, sc.startZ);
       miniMapEntry.layers.set(1);
       group.add(miniMapEntry);
 
-      const miniMapExit = new THREE.Mesh(
-        new THREE.PlaneGeometry(14, 5),
-        new THREE.MeshBasicMaterial({ color: 0x10b981 })
-      );
+      const miniMapExit = new THREE.Mesh(miniMapConnGeo, miniMapGreenMat);
       miniMapExit.rotation.x = -Math.PI / 2;
       miniMapExit.position.set(sideSign * 31.0, 0.25, sc.endZ);
       miniMapExit.layers.set(1);
@@ -8351,13 +8378,13 @@ export class ThreeDrivingEngine {
       // 5. Glowing Entry & Exit Guidance Chevrons on the road surface
       [24.5, 27.5, 30.5].forEach((absX, idx) => {
         const cx = sideSign * absX;
-        const entryChev = new THREE.Mesh(new THREE.ConeGeometry(0.9, 2.2, 3), idx % 2 === 0 ? greenNeonMat : yellowLineMat);
+        const entryChev = new THREE.Mesh(chevGeo, idx % 2 === 0 ? greenNeonMat : yellowLineMat);
         entryChev.rotation.x = Math.PI / 2;
         entryChev.rotation.z = -sideSign * (Math.PI / 4);
         entryChev.position.set(cx, 0.09, sc.startZ - 4 + idx * 3);
         group.add(entryChev);
 
-        const exitChev = new THREE.Mesh(new THREE.ConeGeometry(0.9, 2.2, 3), idx % 2 === 0 ? greenNeonMat : yellowLineMat);
+        const exitChev = new THREE.Mesh(chevGeo, idx % 2 === 0 ? greenNeonMat : yellowLineMat);
         exitChev.rotation.x = Math.PI / 2;
         exitChev.rotation.z = sideSign * (Math.PI / 4);
         exitChev.position.set(cx, 0.09, sc.endZ - 4 + idx * 3);
@@ -8373,11 +8400,7 @@ export class ThreeDrivingEngine {
       entrySign.position.set(sideSign * 27.5, 10.8, sc.startZ - 10);
       group.add(entrySign);
 
-      const exitSignTex = createSignboardTexture('↩ REJOIN MAIN EXPRESSWAY', 'MERGE BACK ONTO LAGOS CORRIDOR', '#0284c7');
-      const exitSign = new THREE.Mesh(
-        new THREE.BoxGeometry(9.5, 2.0, 0.3),
-        new THREE.MeshStandardMaterial({ map: exitSignTex, roughness: 0.3 })
-      );
+      const exitSign = new THREE.Mesh(exitSignGeoShared, exitSignMatShared);
       exitSign.position.set(sideSign * 30.5, 10.2, sc.endZ - 6);
       group.add(exitSign);
 
@@ -8390,7 +8413,6 @@ export class ThreeDrivingEngine {
         ['LADIPO AUTO SPARES PLAZA', '#4338ca'],
         ['SURULERE SHOPPING ARCADE', '#15803d'],
       ];
-      const shortcutMatCache = new Map<string, THREE.MeshStandardMaterial>();
       for (let bz = sc.startZ + 22; bz < sc.endZ - 20; bz += 22) {
         const bInfo = shortcutBuildings[Math.abs(Math.round(bz)) % shortcutBuildings.length];
         const bMatKey = `${bInfo[0]}::${bInfo[1]}`;
@@ -8411,14 +8433,20 @@ export class ThreeDrivingEngine {
           shortcutMatCache.set(bMatKey, bMat);
         }
         const bHeight = 14 + (bz % 10);
+        const totalH = bHeight + 4;
+        let outerBGeo = shortcutOuterBGeoCache.get(totalH);
+        if (!outerBGeo) {
+          outerBGeo = new THREE.BoxGeometry(11.5, totalH, 17);
+          shortcutOuterBGeoCache.set(totalH, outerBGeo);
+        }
 
         // Outer building row pushed well behind bus stop shelters (never blocks crossroads or bus stops!)
         const nearMainlandBusStop = DEFAULT_JUNCTIONS.some(
           (j) => !j.isOffCorridor && (j.xOffsetMeters || 0) === 0 && Math.abs(bz - j.distanceMarkerMeters) <= 22
         );
         if (!nearMainlandBusStop) {
-          const outerB = new THREE.Mesh(new THREE.BoxGeometry(11.5, bHeight + 4, 17), bMat);
-          outerB.position.set(sideSign * 52.0, (bHeight + 4) / 2, bz);
+          const outerB = new THREE.Mesh(outerBGeo, bMat);
+          outerB.position.set(sideSign * 52.0, totalH / 2, bz);
           group.add(outerB);
         }
 
@@ -18646,17 +18674,21 @@ export class ThreeDrivingEngine {
         this.scene.environment = this.envMapTarget.texture;
       }
     }
-    if (this.renderer) {
+    if (this.renderer && !this.isDisposed && !this.isContextLost) {
       const baseDpr = window.devicePixelRatio || 1;
       const maxDprCap = this.isRealAndroid
         ? Math.min(0.8, cfg.maxPixelRatio)
         : this.isAndroid
-          ? Math.min(1.0, cfg.maxPixelRatio)
+          ? Math.min(this.isLiteMode ? 0.8 : 1.0, cfg.maxPixelRatio)
           : this.isLiteMode
-            ? Math.min(1.25, cfg.maxPixelRatio)
-            : Math.min(1.5, cfg.maxPixelRatio);
+            ? Math.min(1.0, cfg.maxPixelRatio)
+            : Math.min(1.0, cfg.maxPixelRatio);
       const targetPr = this.isSoftwareGl ? 1 : Math.min(baseDpr, maxDprCap);
-      this.renderer.setPixelRatio(targetPr);
+      const curPr = this.renderer.getPixelRatio() || 1;
+      if (Math.abs(curPr - targetPr) > 0.01) {
+        this.renderer.setPixelRatio(targetPr);
+        this.onResize();
+      }
       this.renderer.toneMapping =
         this.isAndroid || isLowQuality ? THREE.NoToneMapping : THREE.ACESFilmicToneMapping;
       this.renderer.shadowMap.enabled = shadowsActive && !this.isAndroid && this.contextLostCount === 0;
@@ -18665,7 +18697,6 @@ export class ThreeDrivingEngine {
       this.lastShadowUpdateX = NaN;
       this.lastShadowUpdateZ = NaN;
       this.lastZBandCullZ = NaN;
-      this.onResize();
       if (isLowQuality) {
         try {
           this.renderer.renderLists.dispose();
@@ -32328,11 +32359,16 @@ export class ThreeDrivingEngine {
     const playerHeadingFwd = Math.cos(this.busHeadingYaw) >= 0;
     if (Number.isFinite(streamX) && Number.isFinite(streamZ)) {
       const nextSector = getLagosSectorId(streamX, streamZ);
-      if (nextSector !== this.currentSectorId) {
+      const sectorChanged = nextSector !== this.currentSectorId;
+      const traveledFarSinceTrim = Math.abs(streamZ - this.lastMemoryTrimZ) >= 250;
+      if (sectorChanged) {
         this.lastDisposedSector = this.currentSectorId;
         this.currentSectorId = nextSector;
+      }
+      if (sectorChanged || traveledFarSinceTrim) {
+        this.lastMemoryTrimZ = streamZ;
         const activeTexCount = this.renderer?.info?.memory?.textures ?? 0;
-        const texCap = this.isLiteMode || this.isAndroid ? 72 : 140;
+        const texCap = this.isLiteMode || this.isAndroid ? 64 : 130;
         if (activeTexCount > texCap && Date.now() - this.lastTextureTrimAtMs > 1500) {
           this.trimCaches(false);
         }
@@ -41099,10 +41135,14 @@ export class ThreeDrivingEngine {
 
       // Floating Nameplate Sprite
       const c = document.createElement('canvas');
-      c.width = 360;
-      c.height = 88;
+      const npcLowMem = this.isAndroid || this.isSoftwareGl;
+      c.width = npcLowMem ? 240 : 360;
+      c.height = npcLowMem ? 58 : 88;
       const ctx = c.getContext('2d');
       if (ctx) {
+        if (npcLowMem) {
+          ctx.scale(240 / 360, 58 / 88);
+        }
         ctx.fillStyle = 'rgba(12, 10, 9, 0.86)';
         ctx.beginPath();
         drawRoundedRect(ctx, 6, 6, 348, 76, 14);
@@ -41119,6 +41159,11 @@ export class ThreeDrivingEngine {
         ctx.fillText(npc.role.slice(0, 30), 180, 66);
       }
       const tex = new THREE.CanvasTexture(c);
+      tex.colorSpace = THREE.SRGBColorSpace;
+      tex.generateMipmaps = false;
+      tex.minFilter = THREE.LinearFilter;
+      tex.magFilter = THREE.LinearFilter;
+      tex.anisotropy = 1;
       const sprite = new THREE.Sprite(
         new THREE.SpriteMaterial({ map: tex, transparent: true, depthTest: false })
       );
@@ -41607,7 +41652,10 @@ export class ThreeDrivingEngine {
         labelCanvas.height = 92;
         const labelCtx = labelCanvas.getContext('2d')!;
         const labelTex = new THREE.CanvasTexture(labelCanvas);
+        labelTex.generateMipmaps = false;
         labelTex.minFilter = THREE.LinearFilter;
+        labelTex.magFilter = THREE.LinearFilter;
+        labelTex.anisotropy = 1;
         const spriteMat = new THREE.SpriteMaterial({
           map: labelTex,
           transparent: true,
@@ -41960,7 +42008,10 @@ export class ThreeDrivingEngine {
         const labelCtx = labelCanvas.getContext('2d')!;
         const labelTex = new THREE.CanvasTexture(labelCanvas);
         labelTex.colorSpace = THREE.SRGBColorSpace;
+        labelTex.generateMipmaps = false;
         labelTex.minFilter = THREE.LinearFilter;
+        labelTex.magFilter = THREE.LinearFilter;
+        labelTex.anisotropy = 1;
         const labelSprite = new THREE.Sprite(
           new THREE.SpriteMaterial({ map: labelTex, transparent: true, depthTest: false })
         );

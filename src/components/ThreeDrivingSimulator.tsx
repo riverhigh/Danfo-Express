@@ -7199,7 +7199,7 @@ export const ThreeDrivingSimulator: React.FC<ThreeDrivingSimulatorProps> = ({
       try {
       const rawDt = (currTime - lastTime) / 1000;
       const rawFrameMs = rawDt * 1000;
-      if (!liteModeRef.current && Number.isFinite(rawFrameMs) && rawFrameMs > 95 && rawFrameMs < 1500) {
+      if (!liteModeRef.current && Number.isFinite(rawFrameMs) && rawFrameMs > 110 && rawFrameMs < 1500) {
         consecutiveSlowFrames++;
         if (consecutiveSlowFrames >= 12) {
           consecutiveSlowFrames = 0;

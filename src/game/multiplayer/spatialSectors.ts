@@ -8,6 +8,8 @@
 export type LagosSectorRoomId =
   | 'sector:mainland_north'
   | 'sector:oshodi'
+  | 'sector:maryland_yaba'
+  | 'sector:ojuelegba_surulere'
   | 'sector:3mb'
   | 'sector:ikoyi'
   | 'sector:vi_lekki'
@@ -21,7 +23,9 @@ export const DB_BATCH_SAVE_INTERVAL_MS = 20_000;
 export function getLagosSectorId(x: number, z: number): LagosSectorRoomId {
   if (x >= 40 && z >= 2100 && z <= 5550) return 'sector:3mb';
   if (z < 1400) return 'sector:mainland_north';
-  if (z < 5550) return 'sector:oshodi';
+  if (z < 2600) return 'sector:oshodi';
+  if (z < 4250) return 'sector:maryland_yaba';
+  if (z < 5550) return 'sector:ojuelegba_surulere';
   if (z < 6450) return 'sector:ikoyi';
   if (z < 9400) return 'sector:vi_lekki';
   return 'sector:epe';
