@@ -1509,6 +1509,73 @@ function computeGlobalDayRolloverEffects(params: {
   };
 }
 
+function hasMetIslandParkChairman(
+  save: Pick<
+    SaveData,
+    'islandParkTicketExpiryDay' | 'rasakiHiredOnce' | 'rasakiDeferredAtIslandPark'
+  >
+): boolean {
+  return Boolean(
+    (save.islandParkTicketExpiryDay ?? 0) > 0 ||
+      save.rasakiHiredOnce ||
+      save.rasakiDeferredAtIslandPark
+  );
+}
+
+function resolveConductorState(
+  save: Pick<
+    SaveData,
+    'conductorActiveId' | 'islandParkTicketExpiryDay' | 'rasakiHiredOnce' | 'rasakiDeferredAtIslandPark'
+  >,
+  isKeke: boolean,
+  prev?: GameState['conductor']
+): GameState['conductor'] {
+  const base: GameState['conductor'] = prev || {
+    hasConductor: false,
+    id: '',
+    name: isKeke ? 'Solo Rider' : 'Solo Driver',
+    nickname: isKeke ? 'Owner-Rider' : 'Owner-Driver',
+    energy: 100,
+    callingLocation: false,
+    hangingOutDoor: false,
+    currentAction: 'IDLE',
+    collectedCash: 0,
+  };
+
+  if (isKeke) {
+    return {
+      ...base,
+      hasConductor: false,
+      id: '',
+      name: 'Solo Rider',
+      nickname: 'Owner-Rider',
+    };
+  }
+
+  const activeId = save.conductorActiveId || '';
+  const canUseRasaki = hasMetIslandParkChairman(save);
+  if (activeId && (activeId !== 'rasaki' || canUseRasaki)) {
+    const profile = CONDUCTOR_ROSTER.find((c) => c.id === activeId);
+    if (profile) {
+      return {
+        ...base,
+        hasConductor: true,
+        id: profile.id,
+        name: profile.name,
+        nickname: profile.nickname,
+      };
+    }
+  }
+
+  return {
+    ...base,
+    hasConductor: false,
+    id: '',
+    name: 'Solo Driver',
+    nickname: 'Owner-Driver',
+  };
+}
+
 export default function App() {
   const {
     slots,
@@ -1928,17 +1995,7 @@ export default function App() {
       shiftClockDisplay: formatWorldClock(startMinutes),
       worldMinutes: startMinutes,
       bus: bus,
-      conductor: {
-        hasConductor: !isKekeStarter,
-        id: 'rasaki',
-        name: isKekeStarter ? 'Solo Rider' : 'Rasaki Catch-It',
-        nickname: isKekeStarter ? 'Owner-Rider' : 'Agbero Pro',
-        energy: 100,
-        callingLocation: false,
-        hangingOutDoor: false,
-        currentAction: 'IDLE',
-        collectedCash: 0,
-      },
+      conductor: resolveConductorState(saveData, isKekeStarter),
       walletNaira: saveData.walletNaira,
       bankBalanceNaira: saveData.bankBalanceNaira ?? 0,
       streetCred: saveData.streetCred,
@@ -2109,10 +2166,7 @@ export default function App() {
         worldMinutes: currentMinutes,
         bus,
         conductor: {
-          ...prev.conductor,
-          hasConductor: !isKeke,
-          name: isKeke ? 'Solo Rider' : 'Rasaki Catch-It',
-          nickname: isKeke ? 'Owner-Rider' : 'Agbero Pro',
+          ...resolveConductorState(targetSave, isKeke, prev.conductor),
           collectedCash: 0,
         },
         jerrycans: targetSave.jerrycans || prev.jerrycans || [],
@@ -2210,12 +2264,7 @@ export default function App() {
         screen: 'MENU',
         bus,
         house: loadedHouse,
-        conductor: {
-          ...prev.conductor,
-          hasConductor: !isKekeStarter,
-          name: isKekeStarter ? 'Solo Rider' : 'Rasaki Catch-It',
-          nickname: isKekeStarter ? 'Owner-Rider' : 'Agbero Pro',
-        },
+        conductor: resolveConductorState(loaded, isKekeStarter, prev.conductor),
         dayNumber: loadedDay,
         worldMinutes: loadedMinutes,
         shiftClockDisplay: formatWorldClock(loadedMinutes),
@@ -6233,18 +6282,17 @@ export default function App() {
       setGameState((prev) => ({
         ...prev,
         bus: nextBus,
-        conductor: {
-          ...prev.conductor,
-          hasConductor: !isKeke,
-          name: isKeke ? 'Solo Rider' : 'Rasaki Catch-It',
-          nickname: isKeke ? 'Owner-Rider' : 'Agbero Pro',
-        },
+        conductor: resolveConductorState(saveData, isKeke, prev.conductor),
       }));
       soundEngine.playHorn(false);
       addFeedMessage(`🚘 GARAGE: Switched active ride to ${nextBus.name} (${nextBus.capacity} seats).`);
     },
     [
       saveData.ownedVehicles,
+      saveData.conductorActiveId,
+      saveData.islandParkTicketExpiryDay,
+      saveData.rasakiHiredOnce,
+      saveData.rasakiDeferredAtIslandPark,
       isDanfoOverdue,
       hiredContracts,
       saveData.busUpgrades,
@@ -6393,12 +6441,7 @@ export default function App() {
         bus: nextBus,
         financeLogs: nextLogs,
         ...(busKegGrant.addedKeg ? { jerrycans: busKegGrant.nextJerrycans } : {}),
-        conductor: {
-          ...prev.conductor,
-          hasConductor: !isKeke,
-          name: isKeke ? 'Solo Rider' : 'Rasaki Catch-It',
-          nickname: isKeke ? 'Owner-Rider' : 'Agbero Pro',
-        },
+        conductor: resolveConductorState(saveData, isKeke, prev.conductor),
       }));
       soundEngine.playUpgradeChime();
       const kegNote = busKegGrant.addedKeg ? ' (+ Free 25L Bus Fuel Keg in trunk!)' : '';
@@ -6419,6 +6462,10 @@ export default function App() {
       walletNaira,
       bankBalanceNaira,
       saveData.ownedVehicles,
+      saveData.conductorActiveId,
+      saveData.islandParkTicketExpiryDay,
+      saveData.rasakiHiredOnce,
+      saveData.rasakiDeferredAtIslandPark,
       saveData.busUpgrades,
       saveData.dayNumber,
       saveData.vehicleMaintenance,
@@ -6516,12 +6563,7 @@ export default function App() {
         nextBusUpdate = {
           ...nextBusUpdate,
           bus: clonedBus,
-          conductor: {
-            ...gameStateRef.current.conductor,
-            hasConductor: !isKekeFallback,
-            name: isKekeFallback ? 'Solo Rider' : 'Rasaki Catch-It',
-            nickname: isKekeFallback ? 'Owner-Rider' : 'Agbero Pro',
-          },
+          conductor: resolveConductorState(saveData, isKekeFallback, gameStateRef.current.conductor),
         };
       }
 
@@ -6547,6 +6589,10 @@ export default function App() {
     },
     [
       saveData.ownedVehicles,
+      saveData.conductorActiveId,
+      saveData.islandParkTicketExpiryDay,
+      saveData.rasakiHiredOnce,
+      saveData.rasakiDeferredAtIslandPark,
       saveData.officeEmployees,
       saveData.vehicleMaintenance,
       saveData.garageStoredVehicles,
@@ -7150,20 +7196,26 @@ export default function App() {
     setGameState((prev) => ({
       ...prev,
       bus: rusticBus,
-      conductor: {
-        ...prev.conductor,
-        hasConductor: true,
-        id: 'rasaki',
-        name: 'Rasaki Catch-It',
-        nickname: 'Agbero Pro',
-      },
+      conductor: resolveConductorState(saveData, false, prev.conductor),
     }));
     soundEngine.playUpgradeChime();
     soundEngine.playHorn(false, 'RUSTIC_VAN');
     addFeedMessage(
-      '🚌 BOARDED RUSTIC DANFO AT BUS STOP! Rasaki is on the door — you can also rent out your old Keke for ₦10,000/week in Out Drive!'
+      hasMetIslandParkChairman(saveData)
+        ? '🚌 BOARDED RUSTIC DANFO AT BUS STOP! You can also rent out your old Keke for ₦10,000/week in Out Drive!'
+        : '🚌 BOARDED RUSTIC DANFO AT BUS STOP! Drive to Island Motor Park (₦15,000/wk) to meet the Chairman & unlock Rasaki — you can also rent out your old Keke for ₦10,000/week in Out Drive!'
     );
-  }, [saveData.ownedVehicles, saveData.busUpgrades, saveData.busDurability, updateSave, addFeedMessage]);
+  }, [
+    saveData.ownedVehicles,
+    saveData.conductorActiveId,
+    saveData.islandParkTicketExpiryDay,
+    saveData.rasakiHiredOnce,
+    saveData.rasakiDeferredAtIslandPark,
+    saveData.busUpgrades,
+    saveData.busDurability,
+    updateSave,
+    addFeedMessage,
+  ]);
 
   const handleBoardDanfoFromHome = useCallback(() => {
     if (isDanfoOverdue) {
@@ -7263,10 +7315,7 @@ export default function App() {
       nextFuelPriceChangeDay: fuelEval.nextChangeDay,
       bus: bus,
       conductor: {
-        ...prev.conductor,
-        hasConductor: !isKeke,
-        name: isKeke ? 'Solo Rider' : prev.conductor.name,
-        nickname: isKeke ? 'Owner-Rider' : prev.conductor.nickname,
+        ...resolveConductorState(saveData, isKeke, prev.conductor),
         collectedCash: 0,
       },
       selectedSpawnParkId: undefined,
@@ -7410,10 +7459,7 @@ export default function App() {
       nextFuelPriceChangeDay: fuelEval.nextChangeDay,
       bus: bus,
       conductor: {
-        ...prev.conductor,
-        hasConductor: !isKeke,
-        name: isKeke ? 'Solo Rider' : prev.conductor.name,
-        nickname: isKeke ? 'Owner-Rider' : prev.conductor.nickname,
+        ...resolveConductorState(saveData, isKeke, prev.conductor),
         collectedCash: 0,
       },
       tutorialSafehouse: isMultiplayerConvoy
@@ -7760,17 +7806,30 @@ export default function App() {
   // Hire Conductor
   const handleHireConductor = (conductorId: string | null) => {
     if (!conductorId) {
+      updateSave({
+        conductorActiveId: null,
+        conductorActiveName: '',
+        conductorNextBillingDay: 0,
+      });
       setGameState((prev) => ({
         ...prev,
         conductor: {
           ...prev.conductor,
           hasConductor: false,
+          id: '',
           name: 'Solo Driver',
           nickname: 'Owner-Driver',
         },
       }));
       addFeedMessage('🚗 SOLO DRIVER MODE: No conductor. Open the door and collect fares (Key C) yourself!');
       setIsConductorModalOpen(false);
+      return;
+    }
+
+    if (conductorId === 'rasaki' && !hasMetIslandParkChairman(saveData)) {
+      addFeedMessage(
+        '🌴 Rasaki is not available yet! Drive your bus to Island Motor Park and meet the Island Park Chairman (₦15,000/week) first.'
+      );
       return;
     }
 
@@ -11476,12 +11535,7 @@ export default function App() {
         ...prev,
         bus: clonedBus,
         ...(busKegGrant.addedKeg ? { jerrycans: busKegGrant.nextJerrycans } : {}),
-        conductor: {
-          ...prev.conductor,
-          hasConductor: !isKeke,
-          name: isKeke ? 'Solo Rider' : 'Rasaki Catch-It',
-          nickname: isKeke ? 'Owner-Rider' : 'Agbero Pro',
-        },
+        conductor: resolveConductorState(saveData, isKeke, prev.conductor),
       }));
       soundEngine.playUpgradeChime();
       const msg = `Drove ${pv.title} (${pv.mileageKm.toLocaleString()} km) out of Apapa Port Yard!${busKegGrant.addedKeg ? ' (+ Free 25L Bus Fuel Keg added!)' : ''}`;
@@ -11490,6 +11544,10 @@ export default function App() {
     },
     [
       saveData.portStoredVehicles,
+      saveData.conductorActiveId,
+      saveData.islandParkTicketExpiryDay,
+      saveData.rasakiHiredOnce,
+      saveData.rasakiDeferredAtIslandPark,
       saveData.dayNumber,
       saveData.ownedVehicles,
       saveData.jerrycans,
@@ -12053,12 +12111,7 @@ export default function App() {
       setGameState((prev) => ({
         ...prev,
         bus: clonedBus,
-        conductor: {
-          ...prev.conductor,
-          hasConductor: !isKeke,
-          name: isKeke ? 'Solo Rider' : 'Rasaki Catch-It',
-          nickname: isKeke ? 'Owner-Rider' : 'Agbero Pro',
-        },
+        conductor: resolveConductorState(saveData, isKeke, prev.conductor),
       }));
       soundEngine.playUpgradeChime();
       const msg = `Equipped fully restored ${job.vehicleName} (100% Engine & AC)!`;
@@ -12067,6 +12120,10 @@ export default function App() {
     },
     [
       saveData.mechanicRepairJobs,
+      saveData.conductorActiveId,
+      saveData.islandParkTicketExpiryDay,
+      saveData.rasakiHiredOnce,
+      saveData.rasakiDeferredAtIslandPark,
       saveData.islandDealership,
       saveData.dayNumber,
       saveData.ownedVehicles,
@@ -12727,12 +12784,7 @@ export default function App() {
       setGameState((prev) => ({
         ...prev,
         bus: nextBus,
-        conductor: {
-          ...prev.conductor,
-          hasConductor: !isKeke,
-          name: isKeke ? 'Solo Rider' : 'Rasaki Catch-It',
-          nickname: isKeke ? 'Owner-Rider' : 'Agbero Pro',
-        },
+        conductor: resolveConductorState(saveData, isKeke, prev.conductor),
       }));
       addFeedMessage(
         swapCurrentVehicleId
@@ -12743,6 +12795,10 @@ export default function App() {
     },
     [
       saveData.ownedGarageIds,
+      saveData.conductorActiveId,
+      saveData.islandParkTicketExpiryDay,
+      saveData.rasakiHiredOnce,
+      saveData.rasakiDeferredAtIslandPark,
       saveData.garageStoredVehicles,
       saveData.busUpgrades,
       saveData.busDurability,
@@ -16772,12 +16828,7 @@ export default function App() {
         setGameState((prev) => ({
           ...prev,
           bus: clonedBus,
-          conductor: {
-            ...prev.conductor,
-            hasConductor: !isKeke,
-            name: isKeke ? 'Solo Rider' : 'Rasaki Catch-It',
-            nickname: isKeke ? 'Owner-Rider' : 'Agbero Pro',
-          },
+          conductor: resolveConductorState(saveData, isKeke, prev.conductor),
         }));
       }
       const msg = `Listed ${lotCar.vehicleName} (${lotCar.mileageKm.toLocaleString()} km · ${lotCar.conditionLabel}) on showroom lot for ₦${price.toLocaleString()}!`;
@@ -16786,6 +16837,10 @@ export default function App() {
     },
     [
       saveData.islandDealership,
+      saveData.conductorActiveId,
+      saveData.islandParkTicketExpiryDay,
+      saveData.rasakiHiredOnce,
+      saveData.rasakiDeferredAtIslandPark,
       saveData.dayNumber,
       saveData.portStoredVehicles,
       saveData.importedResaleUnits,
@@ -17179,12 +17234,7 @@ export default function App() {
           setGameState((prev) => ({
             ...prev,
             bus: clonedBus,
-            conductor: {
-              ...prev.conductor,
-              hasConductor: !isKeke,
-              name: isKeke ? 'Solo Rider' : 'Rasaki Catch-It',
-              nickname: isKeke ? 'Owner-Rider' : 'Agbero Pro',
-            },
+            conductor: resolveConductorState(saveData, isKeke, prev.conductor),
           }));
         }
         soundEngine.playUpgradeChime();
@@ -17197,6 +17247,10 @@ export default function App() {
     },
     [
       saveData.islandDealership,
+      saveData.conductorActiveId,
+      saveData.islandParkTicketExpiryDay,
+      saveData.rasakiHiredOnce,
+      saveData.rasakiDeferredAtIslandPark,
       saveData.dayNumber,
       saveData.financeLogs,
       saveData.portStoredVehicles,
@@ -17436,12 +17490,7 @@ export default function App() {
         nextBusUpdate = {
           ...nextBusUpdate,
           bus: clonedBus,
-          conductor: {
-            ...gameStateRef.current.conductor,
-            hasConductor: !isKekeFallback,
-            name: isKekeFallback ? 'Solo Rider' : 'Rasaki Catch-It',
-            nickname: isKekeFallback ? 'Owner-Rider' : 'Agbero Pro',
-          },
+          conductor: resolveConductorState(saveData, isKekeFallback, gameStateRef.current.conductor),
         };
       }
 
@@ -17463,6 +17512,10 @@ export default function App() {
     },
     [
       saveData.ownedVehicles,
+      saveData.conductorActiveId,
+      saveData.islandParkTicketExpiryDay,
+      saveData.rasakiHiredOnce,
+      saveData.rasakiDeferredAtIslandPark,
       saveData.officeEmployees,
       saveData.vehicleMaintenance,
       saveData.garageStoredVehicles,
@@ -19753,17 +19806,23 @@ export default function App() {
       setGameState((prev) => ({
         ...prev,
         bus: nextBus,
-        conductor: {
-          ...prev.conductor,
-          hasConductor: !isKeke,
-          name: isKeke ? 'Solo Rider' : 'Rasaki Catch-It',
-          nickname: isKeke ? 'Owner-Rider' : 'Agbero Pro',
-        },
+        conductor: resolveConductorState(saveData, isKeke, prev.conductor),
       }));
       addFeedMessage(`🔑 HOME BAY RETRIEVED: Drove out ${nextBus.name}!`);
       return true;
     },
-    [saveData.garageStoredVehicles, saveData.busUpgrades, saveData.busDurability, saveData.ownedVehicles, updateSave, addFeedMessage]
+    [
+      saveData.garageStoredVehicles,
+      saveData.conductorActiveId,
+      saveData.islandParkTicketExpiryDay,
+      saveData.rasakiHiredOnce,
+      saveData.rasakiDeferredAtIslandPark,
+      saveData.busUpgrades,
+      saveData.busDurability,
+      saveData.ownedVehicles,
+      updateSave,
+      addFeedMessage,
+    ]
   );
 
   const handleCompleteOutDriveJob = useCallback(
@@ -23480,6 +23539,9 @@ export default function App() {
                 return { ok: true, msg: '🌴 Paid Island Park Chairman (₦15,000/wk)! A guy called Rasaki wants to talk to you!' };
               }
               if (actionId === 'ACCEPT_RASAKI') {
+                if (!hasMetIslandParkChairman(saveData)) {
+                  return { ok: false, msg: 'Meet the Island Park Chairman (₦15,000/wk) at Island Motor Park first before hiring Rasaki!' };
+                }
                 const rasakiFee = 20_000;
                 if (walletNaira + bankBalanceNaira < rasakiFee) {
                   return { ok: false, msg: 'Need ₦20,000 (Wallet or Bank) to hire Rasaki for his first week!' };
@@ -23513,7 +23575,9 @@ export default function App() {
                 return { ok: true, msg: '🧑🏾‍🦱 Rasaki hired (₦20,000/week)! He now auto-shouts stops and auto-collects passenger fares!' };
               }
               if (actionId === 'DEFER_RASAKI') {
-                updateSave({ rasakiDeferredAtIslandPark: true });
+                if (hasMetIslandParkChairman(saveData)) {
+                  updateSave({ rasakiDeferredAtIslandPark: true });
+                }
                 return { ok: true, msg: '👍 Told Rasaki you will meet him later at Island Park whenever you are ready.' };
               }
               if (actionId === 'WIRE_BAG_KEEP') {
@@ -24859,11 +24923,16 @@ export default function App() {
             <div className="space-y-3">
               {CONDUCTOR_ROSTER.map((c) => {
                 const isCurrent = gameState.conductor.hasConductor && gameState.conductor.id === c.id;
+                const isLocked = c.id === 'rasaki' && !hasMetIslandParkChairman(saveData);
                 return (
                   <div
                     key={c.id}
                     className={`p-3.5 rounded-xl border flex items-center justify-between ${
-                      isCurrent ? 'bg-amber-400/10 border-amber-400' : 'bg-stone-950 border-stone-800'
+                      isCurrent
+                        ? 'bg-amber-400/10 border-amber-400'
+                        : isLocked
+                          ? 'bg-stone-950/60 border-stone-800/80 opacity-75'
+                          : 'bg-stone-950 border-stone-800'
                     }`}
                   >
                     <div>
@@ -24871,18 +24940,25 @@ export default function App() {
                         <span>{c.name}</span>
                         <span className="text-[10px] text-amber-400 font-mono">({c.nickname})</span>
                       </div>
-                      <div className="text-[11px] text-stone-400 mt-0.5">{c.description}</div>
+                      <div className="text-[11px] text-stone-400 mt-0.5">
+                        {isLocked
+                          ? 'Locked — drive your bus to Island Motor Park and meet the Island Park Chairman (₦15,000/wk) first.'
+                          : c.description}
+                      </div>
                     </div>
 
                     <button
+                      disabled={isLocked}
                       onClick={() => handleHireConductor(c.id)}
-                      className={`ml-3 px-3 py-1.5 rounded-lg text-xs font-bold shrink-0 font-mono cursor-pointer ${
+                      className={`ml-3 px-3 py-1.5 rounded-lg text-xs font-bold shrink-0 font-mono ${
                         isCurrent
-                          ? 'bg-emerald-500 text-stone-950 font-black'
-                          : 'bg-amber-400 hover:bg-amber-300 text-stone-950 font-black'
+                          ? 'bg-emerald-500 text-stone-950 font-black cursor-pointer'
+                          : isLocked
+                            ? 'bg-stone-800 text-stone-500 cursor-not-allowed'
+                            : 'bg-amber-400 hover:bg-amber-300 text-stone-950 font-black cursor-pointer'
                       }`}
                     >
-                      {isCurrent ? 'ACTIVE' : `HIRE ₦${c.dailyFee.toLocaleString()}/wk`}
+                      {isCurrent ? 'ACTIVE' : isLocked ? 'LOCKED' : `HIRE ₦${c.dailyFee.toLocaleString()}/wk`}
                     </button>
                   </div>
                 );

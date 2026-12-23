@@ -2997,6 +2997,8 @@ export const ThreeDrivingSimulator: React.FC<ThreeDrivingSimulatorProps> = ({
   mainlandPassengersUnlockedRef.current = mainlandPassengersUnlocked;
   const rasakiDeferredRef = useRef(rasakiDeferredAtIslandPark);
   rasakiDeferredRef.current = rasakiDeferredAtIslandPark;
+  const islandParkTicketExpiryDayRef = useRef(islandParkTicketExpiryDay);
+  islandParkTicketExpiryDayRef.current = islandParkTicketExpiryDay;
   const onAdvanceStoryQuestRef = useRef(onAdvanceStoryQuest);
   onAdvanceStoryQuestRef.current = onAdvanceStoryQuest;
 
@@ -7735,7 +7737,12 @@ export const ThreeDrivingSimulator: React.FC<ThreeDrivingSimulatorProps> = ({
         }
 
         let nextRasakiPark: { id: string; name: string } | null = null;
-        if (rasakiDeferredRef.current && !gameStateRef.current.conductor?.hasConductor && sim.speed < 12) {
+        if (
+          islandParkTicketExpiryDayRef.current > 0 &&
+          rasakiDeferredRef.current &&
+          !gameStateRef.current.conductor?.hasConductor &&
+          sim.speed < 12
+        ) {
           const matchIsland = MOTOR_PARK_SPAWN_LOCATIONS.find((p) => {
             if (p.corridor !== 'ISLAND') return false;
             const pc = getParkSpawnCoords(p);
@@ -15317,7 +15324,7 @@ export const ThreeDrivingSimulator: React.FC<ThreeDrivingSimulatorProps> = ({
       )}
 
       {/* Revisit Island Park to Hire Rasaki Later */}
-      {!hideDrivingHud && !nearbyStoryPark && nearIslandParkForRasaki && !gameState.conductor.hasConductor && !showRasakiOfferModal && (
+      {!hideDrivingHud && !nearbyStoryPark && islandParkTicketExpiryDay > 0 && nearIslandParkForRasaki && !gameState.conductor.hasConductor && !showRasakiOfferModal && (
         <div className="fixed bottom-28 left-1/2 -translate-x-1/2 z-[155] w-[92vw] max-w-md bg-stone-950/95 border-2 border-emerald-400/80 rounded-2xl p-3.5 shadow-2xl flex items-center justify-between gap-3 pointer-events-auto">
           <div className="min-w-0">
             <div className="text-[10px] font-['Bungee'] text-emerald-300 uppercase">RASAKI IS WAITING</div>
