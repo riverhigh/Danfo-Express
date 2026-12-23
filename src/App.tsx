@@ -14565,7 +14565,7 @@ export default function App() {
       }
       const curHealth = saveData.phoneHealth || { battery: 100, chargingPort: 100, screen: 100 };
       const curIssues = saveData.phoneIssues || { battery: false, chargingPort: false, screen: false };
-      if (!curIssues[part] && (curHealth[part] ?? 100) >= 95) {
+      if (!curIssues[part] && (curHealth[part] ?? 100) >= 100) {
         return { ok: false, msg: `Your phone ${part} is already in top shape!` };
       }
       const nextBag = curBag
@@ -14590,18 +14590,7 @@ export default function App() {
 
   const handleTechRepairPhonePart = useCallback(
     (part: PhoneHardwarePartKey, payFrom: 'WALLET' | 'BANK' = 'WALLET'): { ok: boolean; msg: string } => {
-      const hasPhysicalShop = Boolean(
-        saveData.phoneRepairShopOwned ||
-          (saveData.rentedCommercial || []).some((p) => p.id === 'rent-cvillage-tech')
-      );
-      if (!hasPhysicalShop || !saveData.repairWorkstationOwned) {
-        return {
-          ok: false,
-          msg: !hasPhysicalShop
-            ? 'Lease the Computer Village Phone & Gadget Shop from Eko Homes Agency first!'
-            : 'Buy the Repair Workstation (₦350,000) inside your shop before repairing phones!',
-        };
-      }
+      // Walk-in technician service is open to all players — no shop lease or workstation required.
       const curHealth = saveData.phoneHealth || { battery: 100, chargingPort: 100, screen: 100 };
       const curIssues = saveData.phoneIssues || { battery: false, chargingPort: false, screen: false };
       if (!curIssues[part] && (curHealth[part] ?? 100) >= 95) {

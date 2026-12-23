@@ -5405,14 +5405,16 @@ export const ThreeDrivingSimulator: React.FC<ThreeDrivingSimulatorProps> = ({
 
       for (let i = 0; i < boardCount; i++) {
         const destStop = fallbackStops[Math.floor(Math.random() * Math.min(8, fallbackStops.length))];
-        const stdFare = getAssociationStopFare(parkStop, destStop);
+        const liveBayFuel = getLiveFuelPricePerLiter(snap.gasStations?.[0]?.id) || 950;
+        const minBayFare = liveBayFuel >= 1600 ? 400 : 200;
+        const stdFare = getAssociationStopFare(parkStop, destStop, liveBayFuel);
         const rushMult = rushHourModeRef.current !== 'NONE' ? 1.35 : 1.0;
         const nightMult = snap.isNightTrip ? 1.2 : 1.0;
         const parkOnIsland = isIslandLocationStop(parkStop) || isIslandLocationStop(destStop);
         const rawBayFare = Math.round((stdFare * rushMult * nightMult) / 50) * 50;
         const fare = parkOnIsland
-          ? Math.max(600, Math.min(2500, rawBayFare))
-          : Math.max(200, Math.min(2500, rawBayFare));
+          ? Math.max(600, Math.min(4000, rawBayFare))
+          : Math.max(minBayFare, Math.min(2500, rawBayFare));
         const name = PASSENGER_NAMES[Math.floor(Math.random() * PASSENGER_NAMES.length)];
         addedPassengers.push({
           id: `p-bay-${Date.now()}-${i}-${Math.random().toString(36).slice(2, 5)}`,
@@ -9372,9 +9374,11 @@ export const ThreeDrivingSimulator: React.FC<ThreeDrivingSimulatorProps> = ({
                     isIslandLocationStop(targetStop)
                   );
                   const distGapMeters = Math.abs(targetStop.distanceMarkerMeters - activeJ.distanceMarkerMeters);
-                  const associationBase = getAssociationStopFare(activeJ, targetStop);
+                  const liveFuelNow = getLiveFuelPricePerLiter(currentGameState.gasStations?.[0]?.id) || 950;
+                  const minPaxFareNow = liveFuelNow >= 1600 ? 400 : 200;
+                  const associationBase = getAssociationStopFare(activeJ, targetStop, liveFuelNow);
                   const longHaulBase = isCrossBridgeRoute
-                    ? Math.min(2500, Math.round((600 + distGapMeters * 0.25) / 50) * 50)
+                    ? Math.min(4000, Math.round((600 + distGapMeters * 0.25) / 50) * 50)
                     : associationBase;
                   const stopBaseFare = Math.max(associationBase, longHaulBase);
                   const tripFareMult = currentGameState.isNightTrip ? 1.2 : (currentGameState.activeShift.fareMultiplier || 1.0);
@@ -9420,8 +9424,10 @@ export const ThreeDrivingSimulator: React.FC<ThreeDrivingSimulatorProps> = ({
                     : isLateNight3to6
                     ? 600 + Math.floor(Math.random() * 13) * 50
                     : isAirportStop
-                    ? Math.max(1200, Math.min(2500, rawSeatFare))
-                    : Math.max(600, Math.min(2500, rawSeatFare));
+                    ? Math.max(1200, Math.min(4000, rawSeatFare))
+                    : isCrossBridgeRoute
+                    ? Math.max(600, Math.min(4000, rawSeatFare))
+                    : Math.max(minPaxFareNow, Math.min(2500, rawSeatFare));
                   const fareToCharge = seatFare + cargoFee;
 
                   const isReturnTripPax = targetStop.distanceMarkerMeters < activeJ.distanceMarkerMeters;

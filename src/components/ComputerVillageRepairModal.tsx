@@ -302,7 +302,7 @@ export const ComputerVillageRepairModal: React.FC<ComputerVillageRepairModalProp
                   {phonePartSpecs.map((part) => {
                     const partHealth = Math.max(0, Math.min(100, Math.round(phoneHealth[part.key] ?? 100)));
                     const hasIssue = Boolean(phoneIssues[part.key]);
-                    const needsFix = hasIssue || partHealth < 95;
+                    const needsFix = hasIssue || partHealth < 100;
                     const techFee = phoneModel === 'EYEFON_15' ? PHONE_TECH_REPAIR_FEES[part.key] : BONKIA_TECH_REPAIR_FEES[part.key];
                     const hasSparePart = getBagQty(part.partId) > 0;
                     const canDiy = phoneRepairTrained && hasPhoneKit && hasSparePart;

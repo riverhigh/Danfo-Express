@@ -34830,7 +34830,7 @@ export class ThreeDrivingEngine {
     this.busBody.visible = true;
     try {
       this.renderer.setViewport(0, 0, fullW, fullH);
-      this.renderer.render(this.scene, this.camera);
+      try { this.renderer.render(this.scene, this.camera); } catch {}
     } catch (err) {
       console.warn('WebGL render skipped due to transient context state:', err);
     }
