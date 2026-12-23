@@ -736,6 +736,7 @@ export type PhoneApp =
   | 'SERVER_CONNECT'
   | 'BANK'
   | 'CHOWDECK'
+  | 'KUMIA'
   | 'HOUSING'
   | 'OUT_DRIVE'
   | 'OUTDRIVE_PRO'
@@ -770,6 +771,7 @@ type HomeAppId =
   | 'MAPS'
   | 'BANK'
   | 'CHOWDECK'
+  | 'KUMIA'
   | 'TOW'
   | 'OUT_DRIVE'
   | 'OUTDRIVE_PRO'
@@ -811,6 +813,7 @@ const DEFAULT_HOME_APP_ORDER: HomeAppId[] = [
   'MAPS',
   'BANK',
   'CHOWDECK',
+  'KUMIA',
   'TOW',
   'OUT_DRIVE',
   'OUTDRIVE_PRO',
@@ -2179,6 +2182,10 @@ export const PhoneModal: React.FC<PhoneModalProps> = ({
                     soundEngine.playCoin();
                     setActiveApp('CHOWDECK');
                     break;
+                  case 'KUMIA':
+                    soundEngine.playCoin();
+                    setActiveApp('KUMIA');
+                    break;
                   case 'TOW':
                     soundEngine.playCoin();
                     setActiveApp('TOW');
@@ -2660,6 +2667,9 @@ export const PhoneModal: React.FC<PhoneModalProps> = ({
                   break;
                 case 'CHOWDECK':
                   label = 'ChowRun';
+                  break;
+                case 'KUMIA':
+                  label = 'Kumia';
                   iconNode = (
                     <div className="w-14 h-14 rounded-2xl bg-gradient-to-br from-orange-400 to-orange-600 flex items-center justify-center shadow-md shadow-orange-200">
                       <Utensils className="w-7 h-7 text-white" />
@@ -4917,6 +4927,61 @@ export const PhoneModal: React.FC<PhoneModalProps> = ({
           )}
 
           {/* ======================================================== */}
+          {activeApp === 'KUMIA' && (
+            <div className="flex-1 bg-amber-50/60 text-slate-900 flex flex-col overflow-hidden">
+              <div className="h-12 bg-white border-b border-amber-200 px-3.5 flex items-center gap-2.5 shrink-0">
+                <button
+                  type="button"
+                  onClick={() => setActiveApp('HOME')}
+                  className="w-8 h-8 rounded-xl bg-amber-100 hover:bg-amber-200 flex items-center justify-center text-amber-900 cursor-pointer"
+                >
+                  <ArrowLeft className="w-4 h-4" />
+                </button>
+                <div>
+                  <h2 className="font-bold text-sm text-amber-700">Kumia Electronics</h2>
+                  <span className="text-[10px] text-slate-500">
+                    +45% markup · Flat ₦15,000 delivery/order · Cheaper at Alaba Market
+                  </span>
+                </div>
+              </div>
+              <div className="flex-1 p-3.5 overflow-y-auto space-y-2.5">
+                <div className="p-3 rounded-2xl bg-amber-100 border border-amber-300 text-[10.5px] text-amber-950">
+                  Order home electronics &amp; gadgets delivered straight home. Drive to <strong>Alaba International Market</strong> for cheaper wholesale prices!
+                </div>
+                {kumiaFeedback && <div className="text-[11px] font-bold text-emerald-700 text-center">{kumiaFeedback}</div>}
+                {ELECTRONICS_CATALOG.map((el) => {
+                  const kumiaPrice = Math.round((el.priceNaira * KUMIA_MARKUP_MULT) / 500) * 500;
+                  const totalDue = kumiaPrice + KUMIA_DELIVERY_FEE_NAIRA;
+                  return (
+                    <div key={el.id} className="p-2.5 bg-white border border-amber-200 rounded-xl flex items-center justify-between gap-2 shadow-xs">
+                      <div className="min-w-0">
+                        <div className="text-xs font-bold text-slate-900 truncate">{el.name}</div>
+                        <div className="text-[10px] text-slate-500 truncate">{el.perk}</div>
+                        <div className="text-[10.5px] font-mono font-bold text-amber-700">
+                          ₦{kumiaPrice.toLocaleString()} + ₦15k ship = ₦{totalDue.toLocaleString()}
+                        </div>
+                      </div>
+                      <button
+                        type="button"
+                        disabled={(gameState.bankBalanceNaira || 0) < totalDue}
+                        onClick={() => {
+                          setGameState((prev) => ({
+                            ...prev,
+                            bankBalanceNaira: Math.max(0, (prev.bankBalanceNaira || 0) - totalDue),
+                          }));
+                          setKumiaFeedback(`✅ Ordered ${el.name} via Kumia (-₦${totalDue.toLocaleString()} incl. ₦15,000 delivery)!`);
+                        }}
+                        className="px-2.5 py-1.5 rounded-lg bg-amber-500 hover:bg-amber-400 disabled:bg-slate-200 disabled:text-slate-400 text-slate-950 font-black text-[10px] shrink-0 cursor-pointer"
+                      >
+                        Order
+                      </button>
+                    </div>
+                  );
+                })}
+              </div>
+            </div>
+          )}
+
           {/* APP 3: CHOWDECK (LAGOS FOOD TAKEOUT) */}
           {/* ======================================================== */}
           {activeApp === 'CHOWDECK' && (
@@ -4929,16 +4994,7 @@ export const PhoneModal: React.FC<PhoneModalProps> = ({
                   <ArrowLeft className="w-4 h-4" />
                 </button>
                 <div>
-                  <div className="flex items-center gap-2">
-                    <h2 className="font-bold text-sm text-orange-600">ChowRun Lagos</h2>
-                    <button
-                      type="button"
-                      onClick={() => setShowKumiaApp((v) => !v)}
-                      className="px-2 py-0.5 rounded-lg bg-amber-400 hover:bg-amber-300 text-slate-950 font-black text-[9.5px] cursor-pointer"
-                    >
-                      {showKumiaApp ? '← ChowRun' : '🛒 Kumia Electronics'}
-                    </button>
-                  </div>
+                  <h2 className="font-bold text-sm text-orange-600">ChowRun Lagos</h2>
                   <span className="text-[10px] text-slate-500">
                     Flat ₦6,000 delivery/order · Food, Groceries & Pharmacy · Oshodi Market is cheaper!
                   </span>
@@ -4968,46 +5024,7 @@ export const PhoneModal: React.FC<PhoneModalProps> = ({
                   🏪 Vendor (20%)
                 </button>
               </div>
-              {showKumiaApp ? (
-                <div className="flex-1 p-3.5 overflow-y-auto space-y-2.5 bg-amber-50/40">
-                  <div className="p-3 rounded-2xl bg-amber-100 border border-amber-300 space-y-1">
-                    <div className="text-xs font-black text-amber-950">🛒 Kumia Electronics &amp; Gadgets Mall</div>
-                    <div className="text-[10.5px] text-amber-900">
-                      Home delivery at <strong>+45% markup</strong> + flat <strong>₦15,000 delivery fee/order</strong>. Cheaper in person at <strong>Alaba International Market</strong>!
-                    </div>
-                  </div>
-                  {kumiaFeedback && <div className="text-[11px] font-bold text-emerald-700 text-center">{kumiaFeedback}</div>}
-                  {ELECTRONICS_CATALOG.map((el) => {
-                    const kumiaPrice = Math.round((el.priceNaira * KUMIA_MARKUP_MULT) / 500) * 500;
-                    const totalDue = kumiaPrice + KUMIA_DELIVERY_FEE_NAIRA;
-                    return (
-                      <div key={el.id} className="p-2.5 bg-white border border-amber-200 rounded-xl flex items-center justify-between gap-2 shadow-xs">
-                        <div className="min-w-0">
-                          <div className="text-xs font-bold text-slate-900 truncate">{el.name}</div>
-                          <div className="text-[10px] text-slate-500 truncate">{el.perk}</div>
-                          <div className="text-[10.5px] font-mono font-bold text-amber-700">
-                            ₦{kumiaPrice.toLocaleString()} + ₦15k ship = ₦{totalDue.toLocaleString()}
-                          </div>
-                        </div>
-                        <button
-                          type="button"
-                          disabled={(gameState.bankBalanceNaira || 0) < totalDue}
-                          onClick={() => {
-                            setGameState((prev) => ({
-                              ...prev,
-                              bankBalanceNaira: Math.max(0, (prev.bankBalanceNaira || 0) - totalDue),
-                            }));
-                            setKumiaFeedback(`✅ Ordered ${el.name} via Kumia (-₦${totalDue.toLocaleString()} incl. ₦15,000 delivery)!`);
-                          }}
-                          className="px-2.5 py-1.5 rounded-lg bg-amber-500 hover:bg-amber-400 disabled:bg-slate-200 disabled:text-slate-400 text-slate-950 font-black text-[10px] shrink-0 cursor-pointer"
-                        >
-                          Order
-                        </button>
-                      </div>
-                    );
-                  })}
-                </div>
-              ) : chowTab === 'VENDOR' ? (
+              {chowTab === 'VENDOR' ? (
                 <div className="flex-1 p-3.5 overflow-y-auto space-y-3">
                   {(() => {
                     const ownedFurn = ((gameState as any).ownedFurnitureIds || []) as string[];

@@ -31,7 +31,8 @@ export type DownloadableAppId =
   | 'ytube'
   | 'pikpok'
   | 'events'
-  | 'charity';
+  | 'charity'
+  | 'kumia';
 
 export const STARTER_PHONE_APP_IDS = [
   'DIALER',
@@ -73,6 +74,7 @@ export const HOME_APP_TO_MARKET_ID: Record<string, DownloadableAppId | undefined
   PIKPOK: 'pikpok',
   EVENTS: 'events',
   CHARITY: 'charity',
+  KUMIA: 'kumia',
 };
 
 export const MARKET_ID_TO_HOME_APP: Record<DownloadableAppId, string> = {
@@ -107,6 +109,7 @@ export const MARKET_ID_TO_HOME_APP: Record<DownloadableAppId, string> = {
   pikpok: 'PIKPOK',
   events: 'EVENTS',
   charity: 'CHARITY',
+  kumia: 'KUMIA',
 };
 
 export function formatAppSize(sizeMb: number): string {
@@ -355,6 +358,15 @@ export const APP_MARKET_CATALOG: AppMarketItem[] = [
     description: 'Order hot Jollof, Suya, cold drinks & Quick Buy vouchers straight to your location.',
     accent: 'from-orange-500 to-rose-500',
     badge: 'FOOD',
+  },
+  {
+    id: 'kumia',
+    name: 'Kumia',
+    category: 'Shopping',
+    sizeMb: 920,
+    description: 'Order home electronics & gadgets with delivery (+₦15,000 fee). Cheaper in person at Alaba Market.',
+    accent: 'from-amber-500 to-orange-600',
+    badge: 'TECH',
   },
   {
     id: 'tow_service',
