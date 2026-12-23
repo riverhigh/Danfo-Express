@@ -93,6 +93,7 @@ export const GasStationServiceModal: React.FC<GasStationServiceModalProps> = ({
 }) => {
   const pricePerLiter = isElectric ? EV_GRID_PRICE_PER_KWH : (station.pricePerLiter || BASE_FUEL_PRICE_PER_LITER);
   const ownsSolarCharger = hasSolarPackage || hasPortableSolarGen;
+  const [jerrycanNotice, setJerrycanNotice] = useState<string>('');
   const effectiveEvRate = ownsSolarCharger ? 0 : pricePerLiter;
   const isScarcitySurge = !isElectric && pricePerLiter > 1200;
   const maxTankCapacityLiters = Math.max(10, tankCapacityLiters);
@@ -636,6 +637,7 @@ export const GasStationServiceModal: React.FC<GasStationServiceModalProps> = ({
                 <span className="text-[10px] font-mono text-stone-400">Wallet or Bank POS</span>
               </div>
 
+              {jerrycanNotice && (<div className="px-2.5 py-1.5 rounded-lg bg-emerald-950/60 border border-emerald-500/40 text-emerald-300 text-[10.5px] font-bold">{jerrycanNotice}</div>)}
               {jerrycans.map((jc) => {
                 const neededL = Math.max(0, Number((jc.capacityLiters - jc.filledLiters).toFixed(1)));
                 const fillCost = Math.round(neededL * pricePerLiter);
@@ -654,7 +656,7 @@ export const GasStationServiceModal: React.FC<GasStationServiceModalProps> = ({
                       <button
                         type="button"
                         disabled={totalAvailableFunds < fillCost}
-                        onClick={() => onFillJerrycan(jc.id, neededL, fillCost)}
+                        onClick={() => { onFillJerrycan(jc.id, neededL, fillCost); setJerrycanNotice(`Filled ${jc.label} (+${neededL}L)!`); }}
                         className="px-2.5 py-1.5 rounded-lg bg-emerald-500 hover:bg-emerald-400 disabled:bg-stone-800 disabled:text-stone-500 text-stone-950 font-black text-[10px] font-mono cursor-pointer shrink-0"
                       >
                         Fill +{neededL}L (₦{fillCost.toLocaleString()})

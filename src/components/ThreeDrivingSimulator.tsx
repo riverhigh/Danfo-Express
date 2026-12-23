@@ -5606,28 +5606,20 @@ export const ThreeDrivingSimulator: React.FC<ThreeDrivingSimulatorProps> = ({
       const bankDebit = costNaira - walletDebit;
       const nextWallet = walletBal - walletDebit;
       const nextBank = bankBal - bankDebit;
-      const nextJcs = (snap.jerrycans || []).map((jc) =>
-        jc.id === jerrycanId
-          ? {
-              ...jc,
-              filledLiters: Math.min(jc.capacityLiters, Number((jc.filledLiters + litersToAdd).toFixed(1))),
-            }
-          : jc
-      );
+      const safeAdd = Math.max(0, Number(litersToAdd) || 0);
+      const nextJcs = (snap.jerrycans || []).map((jc) => {
+        if (jc.id !== jerrycanId) return jc;
+        const cap = Math.max(1, Number(jc.capacityLiters) || JERRYCAN_CAPACITY_LITERS);
+        const cur = Math.max(0, Number(jc.filledLiters) || 0);
+        return { ...jc, capacityLiters: cap, filledLiters: Math.min(cap, Number((cur + safeAdd).toFixed(1))) };
+      });
       gameStateRef.current = { ...snap, walletNaira: nextWallet, bankBalanceNaira: nextBank, jerrycans: nextJcs };
       onUpdateSave?.({ walletNaira: nextWallet, bankBalanceNaira: nextBank, jerrycans: nextJcs });
       setGameState((prev) => ({
         ...prev,
         walletNaira: Math.max(0, (prev.walletNaira || 0) - walletDebit),
         bankBalanceNaira: Math.max(0, (prev.bankBalanceNaira || 0) - bankDebit),
-        jerrycans: (prev.jerrycans || []).map((jc) =>
-          jc.id === jerrycanId
-            ? {
-                ...jc,
-                filledLiters: Math.min(jc.capacityLiters, Number((jc.filledLiters + litersToAdd).toFixed(1))),
-              }
-            : jc
-        ),
+        jerrycans: nextJcs,
         selectedJerrycanId: jerrycanId,
       }));
       triggerCashToast(-costNaira, `-₦${costNaira.toLocaleString()} Jerrycan Filled${bankDebit > 0 ? ' (POS)' : ''}`);
@@ -14714,10 +14706,6 @@ export const ThreeDrivingSimulator: React.FC<ThreeDrivingSimulatorProps> = ({
               hasGasCylinder={(gameState.inventory || []).some((i) => i.id === 'item-lpg-cylinder-empty' || i.id === 'item-lpg-gas')}
               onBuyGasCylinder={(kg, cost) => {
                 const snap = gameStateRef.current;
-                if (!(snap.inventory || []).some((i) => i.id === 'item-lpg-cylinder-empty' || i.id === 'item-lpg-gas')) {
-                  addFeedMessage('🛢️ Buy a 6kg or 12.5kg LPG Gas Cylinder first before filling cooking gas!');
-                  return false;
-                }
                 if ((snap.walletNaira ?? 0) < cost) {
                   addFeedMessage(`⚠️ Need ₦${cost.toLocaleString()} cash to buy ${kg}kg LPG Gas Cylinder!`);
                   return false;

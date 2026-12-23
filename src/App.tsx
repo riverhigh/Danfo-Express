@@ -4963,7 +4963,8 @@ export default function App() {
       const issues = saveData.phoneIssues || { battery: false, chargingPort: false, screen: false };
       // Reduced phone battery decay speed by -40% (-30% base + extra 10% battery life boost)
       const baseDrain = issues.battery ? amount * 1.5 : amount;
-      const reducedDrain = baseDrain * 0.51;
+      const isBonkia3310 = (saveData.phoneModel || 'BONKIA_3310') === 'BONKIA_3310';
+      const reducedDrain = baseDrain * (isBonkia3310 ? 0.12 : 0.51);
       const total = phoneBatteryDrainRemainderRef.current + reducedDrain;
       const effectiveDrain = Math.floor(total);
       phoneBatteryDrainRemainderRef.current = total - effectiveDrain;
@@ -4980,7 +4981,7 @@ export default function App() {
         handleDamagePhonePart('battery', 12);
       }
     },
-    [saveData.phoneBatteryPercent, saveData.phoneIssues, updateSave, addFeedMessage, handleDamagePhonePart]
+    [saveData.phoneBatteryPercent, saveData.phoneIssues, saveData.phoneModel, updateSave, addFeedMessage, handleDamagePhonePart]
   );
 
   const handleDropPhoneOnTable = useCallback(

@@ -36184,7 +36184,7 @@ export class ThreeDrivingEngine {
     let nearbyFuelPump: { stationId: string; stationName: string; brand: string; pricePerLiter: number; dist: number } | null = null;
     for (const fp of this.fuelPumpPositions) {
       const dist = Math.hypot(p.x - fp.x, p.z - fp.z);
-      if (dist < 4.5) {
+      if (dist < 7.5) {
         nearbyFuelPump = {
           stationId: fp.stationId,
           stationName: fp.stationName,

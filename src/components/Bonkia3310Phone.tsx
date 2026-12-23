@@ -438,6 +438,16 @@ export const Bonkia3310Phone: React.FC<Bonkia3310PhoneProps> = ({
 
             {/* LCD Body */}
             <div className="flex-1 px-2 py-1.5 overflow-y-auto text-[11px] leading-tight">
+              {phoneBattery <= 0 ? (
+                <div className="h-full flex flex-col items-center justify-center text-center bg-[#091209] text-[#4c6e4c] rounded-md p-2 space-y-1.5">
+                  <div className="text-xl">🪫</div>
+                  <div className="text-[11px] font-black tracking-wider uppercase">POWERED OFF — BATTERY DEAD (0%)</div>
+                  <div className="text-[9.5px] opacity-80 leading-snug">
+                    Charge your Bonkia 3310 at home or use a Power Bank to turn it back on.
+                  </div>
+                </div>
+              ) : (
+                <>
               {screen === 'HOME' && (
                 <div className="h-full flex flex-col justify-between items-center text-center py-1">
                   <div className="text-[9.5px] font-bold tracking-wide uppercase opacity-80">
@@ -453,8 +463,8 @@ export const Bonkia3310Phone: React.FC<Bonkia3310PhoneProps> = ({
                   </div>
                   <div className="w-full border-t border-[#0f380f]/25 pt-1 text-[9.5px] font-bold space-y-0.5">
                     <div className="flex justify-between px-1">
-                      <span>Cash: ₦{(gameState.walletNaira ?? 0).toLocaleString()}</span>
-                      <span>Bank: ₦{(gameState.bankBalanceNaira ?? 0).toLocaleString()}</span>
+                      <span>Cash: NGN {Math.max(0, Math.round(Number(gameState.walletNaira) || 0)).toLocaleString()}</span>
+                      <span>Bank: NGN {Math.max(0, Math.round(Number(gameState.bankBalanceNaira) || 0)).toLocaleString()}</span>
                     </div>
                     <div>
                       Data: {formatMbCompact(mobileDataMb)} · {unreadCount > 0 ? `✉ ${unreadCount} Unread SMS` : 'No New SMS'}
@@ -760,6 +770,8 @@ export const Bonkia3310Phone: React.FC<Bonkia3310PhoneProps> = ({
                     📍 Visit Computer Village (Otigba St, Ikeja) to buy EyeFon 15 (₦400,000)!
                   </div>
                 </div>
+              )}
+                </>
               )}
             </div>
 
