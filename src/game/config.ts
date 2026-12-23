@@ -5198,10 +5198,10 @@ export const DEFAULT_ROADSIDE_SHOPS: import('../types/game').RoadsideShop[] = [
   {
     id: 'shop-maryland',
     name: 'Maryland Mall Food & Market',
-    locationName: 'Opebi / Ikeja Car Park',
-    distanceMarkerMeters: 1110,
-    xOffsetMeters: 50.5,
-    side: 'LEFT',
+    locationName: 'Purple Maryland Mall Forecourt',
+    distanceMarkerMeters: 2708,
+    xOffsetMeters: -50.5,
+    side: 'RIGHT',
     brand: 'ROADSIDE',
     category: 'FOOD',
     items: [

@@ -25177,6 +25177,11 @@ export default function App() {
                 (saveData.rentedCommercial || []).some((p) => p.id === 'rent-cvillage-tech')
             )}
             workstationOwned={Boolean(saveData.repairWorkstationOwned)}
+            phoneModel={saveData.phoneModel || 'BONKIA_3310'}
+            walletNaira={walletNaira}
+            phoneHealth={saveData.phoneHealth || { battery: 100, chargingPort: 100, screen: 100 }}
+            phoneIssues={saveData.phoneIssues || { battery: false, chargingPort: false, screen: false }}
+            onTechRepairPhonePart={handleTechRepairPhonePart}
             bankBalanceNaira={bankBalanceNaira}
             partsInventory={saveData.phoneRepairParts || {}}
             onBuyWorkstation={() => {

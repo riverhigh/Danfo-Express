@@ -2,6 +2,7 @@ import React, { useState } from 'react';
 import { Wrench, X, Package, TrendingUp, Lock, CheckCircle2, Building2 } from 'lucide-react';
 import { PHONE_REPAIR_PARTS, RepairPartDef } from '../game/expansionSystems';
 import { soundEngine } from '../audio/soundEngine';
+import { BONKIA_TECH_REPAIR_FEES, PHONE_TECH_REPAIR_FEES } from '../game/economyData';
 
 export const REPAIR_WORKSTATION_PRICE = 350_000;
 export const REPAIR_PARTS_MAX_SLOTS = 100;
@@ -15,6 +16,11 @@ export interface PhoneRepairShopModalProps {
   partsInventory: Record<string, number>;
   onBuyWorkstation?: () => void;
   repairSkillLevel?: number;
+  phoneModel?: 'BONKIA_3310' | 'EYEFON_15';
+  walletNaira?: number;
+  phoneHealth?: { battery: number; chargingPort: number; screen: number };
+  phoneIssues?: { battery: boolean; chargingPort: boolean; screen: boolean };
+  onTechRepairPhonePart?: (part: 'battery' | 'chargingPort' | 'screen', payFrom?: 'WALLET' | 'BANK') => { ok: boolean; msg: string };
   onBuyPart: (partId: RepairPartDef['id'], bulk: boolean) => void;
   onCompleteRepair: (partId: RepairPartDef['id'], customerFeeNaira: number) => void;
 }
@@ -36,6 +42,11 @@ export const PhoneRepairShopModal: React.FC<PhoneRepairShopModalProps> = ({
   onBuyWorkstation,
   onBuyPart,
   onCompleteRepair,
+  phoneModel = 'BONKIA_3310',
+  walletNaira = 0,
+  phoneHealth = { battery: 100, chargingPort: 100, screen: 100 },
+  phoneIssues = { battery: false, chargingPort: false, screen: false },
+  onTechRepairPhonePart,
 }) => {
   const [customerIdx, setCustomerIdx] = useState(0);
   const [selectedFault, setSelectedFault] = useState<RepairPartDef['id']>('screen');
@@ -96,23 +107,58 @@ export const PhoneRepairShopModal: React.FC<PhoneRepairShopModalProps> = ({
 
         <div className="p-4 overflow-y-auto space-y-4">
           {!shopOwned ? (
-            <div className="p-4 rounded-xl bg-slate-950 border border-amber-400/35 space-y-3 text-center">
-              <div className="w-11 h-11 mx-auto rounded-2xl bg-amber-500/15 border border-amber-400/35 flex items-center justify-center text-amber-300">
-                <Building2 className="w-5 h-5" />
+            <div className="p-4 rounded-xl bg-slate-950 border border-cyan-400/35 space-y-3">
+              <div className="flex items-center justify-between gap-2">
+                <div>
+                  <div className="text-sm font-black text-cyan-300">Walk-In Technician Counter</div>
+                  <div className="text-[11px] text-slate-400">
+                    {phoneModel === 'EYEFON_15' ? 'Eyefon 15 Smartphone' : 'Bonkia 3310 Button Phone'} · Pay technician to fix your phone
+                  </div>
+                </div>
+                <span className="text-[10px] font-mono text-emerald-300 bg-emerald-950/60 border border-emerald-500/35 px-2 py-1 rounded-lg">
+                  Cash ₦{walletNaira.toLocaleString()} · Bank ₦{bankBalanceNaira.toLocaleString()}
+                </span>
               </div>
-              <div className="text-sm font-black text-amber-300">Physical Shop Lease Required</div>
-              <p className="text-xs text-slate-300 leading-relaxed">
-                This Phone &amp; Laptop Repair Shop is a real physical commercial property. Visit{' '}
-                <strong className="text-white">Eko Homes &amp; Tenancy Agency</strong> in Lagos and lease the{' '}
-                <strong className="text-cyan-300">Computer Village Phone &amp; Gadget Shop</strong> under Commercial Leases to unlock it.
-              </p>
-              <button
-                type="button"
-                onClick={onClose}
-                className="w-full py-2.5 rounded-xl bg-slate-800 hover:bg-slate-700 text-white font-black text-xs cursor-pointer"
-              >
-                Got It — I&apos;ll Rent It at the Agency
-              </button>
+              <div className="space-y-2">
+                {(['battery', 'chargingPort', 'screen'] as const).map((partKey) => {
+                  const fees = phoneModel === 'EYEFON_15' ? PHONE_TECH_REPAIR_FEES : BONKIA_TECH_REPAIR_FEES;
+                  const fee = fees[partKey];
+                  const label = partKey === 'battery' ? 'Battery Cell' : partKey === 'chargingPort' ? 'Charging Port' : 'Screen Display';
+                  const hp = Math.round(phoneHealth[partKey] ?? 100);
+                  const broken = Boolean(phoneIssues[partKey]) || hp < 95;
+                  const payFrom: 'WALLET' | 'BANK' = walletNaira >= fee ? 'WALLET' : 'BANK';
+                  const canAfford = walletNaira >= fee || bankBalanceNaira >= fee;
+                  return (
+                    <div key={partKey} className="p-2.5 rounded-xl bg-slate-900 border border-white/10 flex items-center justify-between gap-2">
+                      <div>
+                        <div className="text-xs font-bold text-white">{label}</div>
+                        <div className={`text-[10px] font-mono ${broken ? 'text-amber-300' : 'text-emerald-400'}`}>
+                          Health: {hp}% {broken ? '· Needs Repair' : '· OK'}
+                        </div>
+                      </div>
+                      <button
+                        type="button"
+                        disabled={!broken || !canAfford || !onTechRepairPhonePart}
+                        onClick={() => {
+                          const res = onTechRepairPhonePart?.(partKey, payFrom);
+                          if (res) {
+                            if (res.ok) soundEngine.playCoin();
+                            setFeedback(res.msg);
+                          }
+                        }}
+                        className="px-3 py-1.5 rounded-lg bg-cyan-500 hover:bg-cyan-400 disabled:bg-slate-800 disabled:text-slate-500 text-slate-950 font-black text-[10.5px] cursor-pointer shrink-0"
+                      >
+                        {!broken ? 'Healthy' : `Fix ₦${fee.toLocaleString()}`}
+                      </button>
+                    </div>
+                  );
+                })}
+              </div>
+              {feedback && <div className="text-xs font-bold text-emerald-300 text-center">{feedback}</div>}
+              <div className="pt-2 border-t border-white/10 text-[10.5px] text-slate-400 text-center">
+                Want to <strong className="text-white">own &amp; run</strong> this shop as a business? Optional lease available at{' '}
+                <strong className="text-amber-300">Eko Homes &amp; Tenancy Agency</strong>.
+              </div>
             </div>
           ) : (
             <>
