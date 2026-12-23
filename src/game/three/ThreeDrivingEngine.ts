@@ -1035,10 +1035,15 @@ export class ThreeDrivingEngine {
   private billboardMeshes: {
     group: THREE.Group;
     ad: BillboardAd;
+    ad2?: BillboardAd;
     boardMat?: THREE.MeshStandardMaterial;
     texCanvas?: HTMLCanvasElement;
     texCtx?: CanvasRenderingContext2D;
     tex?: THREE.CanvasTexture;
+    boardMat2?: THREE.MeshStandardMaterial;
+    texCanvas2?: HTMLCanvasElement;
+    texCtx2?: CanvasRenderingContext2D;
+    tex2?: THREE.CanvasTexture;
   }[] = [];
   private bridgeWaterBillboardMeshes: {
     group: THREE.Group;
@@ -20843,7 +20848,13 @@ export class ThreeDrivingEngine {
    */
   private setupBillboards() {
     const ads = getCustomBillboards();
-    ads.forEach((ad) => {
+    const steelMat = new THREE.MeshStandardMaterial({ color: 0x334155, metalness: 0.7, roughness: 0.3 });
+    const colMat = new THREE.MeshStandardMaterial({ color: 0x475569, metalness: 0.8, roughness: 0.3 });
+    const seamGap = 0.6;
+    const boardHeight = 15.4;
+    const boardY = 17.6;
+
+    ads.forEach((ad, idx) => {
       const group = new THREE.Group();
       group.position.set(0, 0, ad.distanceMarkerMeters);
       const bbSpan = this.computeGantrySpan(0, ad.distanceMarkerMeters);
@@ -20852,26 +20863,47 @@ export class ThreeDrivingEngine {
       const isMainlandBb = ad.distanceMarkerMeters < 1978;
       const safeLeftX = isMainlandBb && bbSpan.leftX > -33.5 && bbSpan.leftX < -23.0 ? -34.0 : bbSpan.leftX;
       const safeRightX = isMainlandBb && bbSpan.rightX > 23.0 && bbSpan.rightX < 33.5 ? 34.0 : bbSpan.rightX;
+      const gantryCenterX = (safeLeftX + safeRightX) * 0.5;
+      const gantrySpanWidth = Math.abs(safeRightX - safeLeftX) + 1.0;
+
       [safeLeftX, safeRightX].forEach((colX) => {
         const col = new THREE.Mesh(
           new THREE.CylinderGeometry(0.36, 0.44, 26.2, 12),
-          new THREE.MeshStandardMaterial({ color: 0x475569, metalness: 0.8, roughness: 0.3 })
+          colMat
         );
         col.position.set(colX, 13.1, 0);
         group.add(col);
       });
 
-      // Overhead cross-truss bridge spanning across all express & service lanes
+      // Overhead cross-truss bridge spanning flush between both gantry columns
       const truss = new THREE.Mesh(
-        new THREE.BoxGeometry(bbSpan.span, 0.9, 1.4),
-        new THREE.MeshStandardMaterial({ color: 0x334155, metalness: 0.7, roughness: 0.3 })
+        new THREE.BoxGeometry(gantrySpanWidth, 0.9, 1.4),
+        steelMat
       );
-      truss.position.set(bbSpan.barCenterX, 25.8, 0);
+      truss.position.set(gantryCenterX, 25.8, 0);
       group.add(truss);
 
-      // Large Tall High-Impact Illuminated Billboard LED Board (26.5m x 15.4m so My Ads images show full-height without cropping)
+      // Twin matching same-size illuminated billboards filling the full gantry width together
+      const innerSpan = Math.max(0, Math.abs(safeRightX - safeLeftX) - 1.2);
+      const boardWidth = Math.max(24.0, (innerSpan - seamGap) * 0.5);
+      const halfOffsetX = (boardWidth + seamGap) * 0.5;
+      const boardGeo = new THREE.BoxGeometry(boardWidth, boardHeight, 0.48);
+
+      // Bottom support rail & center steel divider mullion uniting the twin panels
+      const lowerRail = new THREE.Mesh(
+        new THREE.BoxGeometry(gantrySpanWidth, 0.52, 0.85),
+        steelMat
+      );
+      lowerRail.position.set(gantryCenterX, boardY - boardHeight * 0.5 - 0.26, 0);
+      const centerMullion = new THREE.Mesh(
+        new THREE.BoxGeometry(seamGap, boardHeight + 0.5, 0.72),
+        steelMat
+      );
+      centerMullion.position.set(gantryCenterX, boardY, 0);
+      group.add(lowerRail, centerMullion);
+
+      // Left primary banner panel
       const owned = this.createOwnedBillboardTexture(ad, 'LAGOS EXPRESSWAY SKYBOARD');
-      const boardGeo = new THREE.BoxGeometry(26.5, 15.4, 0.48);
       const boardMat = new THREE.MeshStandardMaterial({
         map: owned.tex,
         emissive: 0xffffff,
@@ -20880,17 +20912,36 @@ export class ThreeDrivingEngine {
         roughness: 0.18,
       });
       const board = new THREE.Mesh(boardGeo, boardMat);
-      board.position.set(0, 17.6, 0);
+      board.position.set(gantryCenterX - halfOffsetX, boardY, 0);
       group.add(board);
+
+      // Right companion same-size banner panel (works together with the left panel)
+      const ad2 = ads[(idx + (ads.length > 1 ? 1 : 0)) % ads.length] || ad;
+      const owned2 = this.createOwnedBillboardTexture(ad2, 'LAGOS EXPRESSWAY SKYBOARD');
+      const boardMat2 = new THREE.MeshStandardMaterial({
+        map: owned2.tex,
+        emissive: 0xffffff,
+        emissiveMap: owned2.tex,
+        emissiveIntensity: 0.48,
+        roughness: 0.18,
+      });
+      const board2 = new THREE.Mesh(boardGeo, boardMat2);
+      board2.position.set(gantryCenterX + halfOffsetX, boardY, 0);
+      group.add(board2);
 
       this.addStaticSceneObject(group, ad.distanceMarkerMeters - 160, ad.distanceMarkerMeters + 160);
       this.billboardMeshes.push({
         group,
         ad,
+        ad2,
         boardMat,
         texCanvas: owned.canvas,
         texCtx: owned.ctx,
         tex: owned.tex,
+        boardMat2,
+        texCanvas2: owned2.canvas,
+        texCtx2: owned2.ctx,
+        tex2: owned2.tex,
       });
     });
   }
@@ -20972,10 +21023,26 @@ export class ThreeDrivingEngine {
           bMesh.texCanvas.height,
           'LAGOS EXPRESSWAY SKYBOARD',
           () => {
-            bMesh.tex!.needsUpdate = true;
+            if (!this.isDisposed && bMesh.tex) bMesh.tex.needsUpdate = true;
           }
         );
         bMesh.tex.needsUpdate = true;
+
+        const nextAd2 = highwayAds[(adIdx + (highwayAds.length > 1 ? 1 : 0)) % highwayAds.length];
+        if (nextAd2 && bMesh.boardMat2 && bMesh.texCtx2 && bMesh.texCanvas2 && bMesh.tex2) {
+          bMesh.ad2 = nextAd2;
+          drawAdSlideOntoCanvas(
+            bMesh.texCtx2,
+            nextAd2,
+            bMesh.texCanvas2.width,
+            bMesh.texCanvas2.height,
+            'LAGOS EXPRESSWAY SKYBOARD',
+            () => {
+              if (!this.isDisposed && bMesh.tex2) bMesh.tex2.needsUpdate = true;
+            }
+          );
+          bMesh.tex2.needsUpdate = true;
+        }
       });
     }
 
@@ -32841,10 +32908,11 @@ export class ThreeDrivingEngine {
         } else if (nowAdMs - this.lastHighwayAdCycleMs >= 30000) {
           this.lastHighwayAdCycleMs = nowAdMs;
           const highwayAds = getCustomBillboards();
-          if (highwayAds.length > this.billboardMeshes.length) {
+          if (highwayAds.length > 1) {
             this.highwayAdCycleOffset = (this.highwayAdCycleOffset + 1) % highwayAds.length;
             this.billboardMeshes.forEach((bMesh, idx) => {
-              const nextAd = highwayAds[(idx + this.highwayAdCycleOffset) % highwayAds.length];
+              const adIdx = (idx + this.highwayAdCycleOffset) % highwayAds.length;
+              const nextAd = highwayAds[adIdx];
               if (!bMesh.group.visible || !nextAd || !bMesh.boardMat || !bMesh.texCtx || !bMesh.texCanvas || !bMesh.tex) return;
               bMesh.ad = nextAd;
               drawAdSlideOntoCanvas(
@@ -32858,6 +32926,22 @@ export class ThreeDrivingEngine {
                 }
               );
               bMesh.tex.needsUpdate = true;
+
+              const nextAd2 = highwayAds[(adIdx + 1) % highwayAds.length];
+              if (nextAd2 && bMesh.boardMat2 && bMesh.texCtx2 && bMesh.texCanvas2 && bMesh.tex2) {
+                bMesh.ad2 = nextAd2;
+                drawAdSlideOntoCanvas(
+                  bMesh.texCtx2,
+                  nextAd2,
+                  bMesh.texCanvas2.width,
+                  bMesh.texCanvas2.height,
+                  'LAGOS EXPRESSWAY SKYBOARD',
+                  () => {
+                    if (!this.isDisposed && bMesh.tex2) bMesh.tex2.needsUpdate = true;
+                  }
+                );
+                bMesh.tex2.needsUpdate = true;
+              }
             });
           }
         }
@@ -34884,19 +34968,25 @@ export class ThreeDrivingEngine {
     const miniMapCadence =
       this.graphicsQuality === 'LOW_24FPS' ? 12 : this.isAndroid ? 8 : 5;
     if (this.miniMapCanvas && this.mirrorRenderTick % miniMapCadence === 0) {
-      this.drawVectorMiniMap(
-        junctions || [],
-        params.isNightTrip,
-        params.activePassengerDestUids,
-        params.tutorialSafehouseZ,
-        params.activeDelivery,
-        params.isStoryMode,
-        isSteppedDown,
-        params.homeTierIndex ?? this.activeHomeTierIndex,
-        params.unlockedHouses,
-        params.activeGpsTarget,
-        params.storyTargetCoords
-      );
+      try {
+        this.drawVectorMiniMap(
+          junctions || [],
+          params.isNightTrip,
+          params.activePassengerDestUids,
+          params.tutorialSafehouseZ,
+          params.activeDelivery,
+          params.isStoryMode,
+          isSteppedDown,
+          params.homeTierIndex ?? this.activeHomeTierIndex,
+          params.unlockedHouses,
+          params.activeGpsTarget,
+          params.storyTargetCoords
+        );
+      } catch (miniErr) {
+        if (this.mirrorRenderTick % 120 === 0) {
+          console.warn('Mini-map render skipped:', miniErr);
+        }
+      }
     }
 
     // 17c. Render main camera scene across full window cleanly
@@ -41595,6 +41685,12 @@ export class ThreeDrivingEngine {
         try {
           b.texCanvas.width = 0;
           b.texCanvas.height = 0;
+        } catch {}
+      }
+      if (b.texCanvas2) {
+        try {
+          b.texCanvas2.width = 0;
+          b.texCanvas2.height = 0;
         } catch {}
       }
     }

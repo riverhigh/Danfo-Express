@@ -11974,29 +11974,43 @@ export const ThreeDrivingSimulator: React.FC<ThreeDrivingSimulatorProps> = ({
 
             {/* 2. Compact Top-Left Navigation & Active Run Cluster (clear below Rear-View Mirror) */}
             <div className="flex items-start justify-between gap-2 mt-0.5">
-              <div className="flex flex-col items-start gap-1 min-w-0 flex-1 max-w-[50%] sm:max-w-[235px] pointer-events-auto">
+              <div className="flex flex-col items-start gap-1 min-w-0 flex-1 max-w-[58%] sm:max-w-[248px] pointer-events-auto">
                 {/* Unified Compact Navigation Card: Destination · Turn/Side-St · At-Stop */}
                 {(() => {
-                  const currentX = simRef.current.laneOffset;
+                  const currentX = Number.isFinite(simRef.current.laneOffset) ? simRef.current.laneOffset : 0;
+                  const safeDist = Number.isFinite(currentDist) ? currentDist : 0;
                   const nearJ =
                     !gameState.tutorialSafehouse?.active && !activeGasStation && !activeShop && !isSteppedDown
-                      ? gameState.junctions.find((j) =>
+                      ? (gameState.junctions || []).find((j) =>
                           j.isOffCorridor
-                            ? Math.hypot(currentX - (j.xOffsetMeters || 0), j.distanceMarkerMeters - currentDist) <= 32
-                            : Math.abs(currentX) <= 28 && Math.abs(j.distanceMarkerMeters - currentDist) <= 28
+                            ? Math.hypot(currentX - (j.xOffsetMeters || 0), j.distanceMarkerMeters - safeDist) <= 32
+                            : Math.abs(currentX) <= 28 && Math.abs(j.distanceMarkerMeters - safeDist) <= 28
                         )
                       : undefined;
                   const dropOffsCount = nearJ
-                    ? (gameState.bus.passengers || []).filter((p) =>
+                    ? (gameState.bus?.passengers || []).filter((p) =>
                         p.destinationUid ? p.destinationUid === nearJ.uid : p.destination === nearJ.destinationTag
                       ).length
                     : 0;
-                  const activeGps = activeGpsTarget;
+                  const activeGps =
+                    activeGpsTarget && Number.isFinite(activeGpsTarget.x) && Number.isFinite(activeGpsTarget.z)
+                      ? activeGpsTarget
+                      : null;
                   const clearActiveGps = clearActiveGpsTarget;
-                  const gpsRouteInfo = activeGps
-                    ? computeLagosRoutePath(currentX, currentDist, activeGps.x, activeGps.z)
-                    : null;
-                  const gpsDistMeters = gpsRouteInfo ? gpsRouteInfo.routeDistanceMeters : 0;
+                  let gpsRouteInfo: ReturnType<typeof computeLagosRoutePath> | null = null;
+                  if (activeGps) {
+                    try {
+                      gpsRouteInfo = computeLagosRoutePath(currentX, safeDist, activeGps.x, activeGps.z);
+                    } catch {
+                      gpsRouteInfo = null;
+                    }
+                  }
+                  const gpsDistMeters =
+                    gpsRouteInfo && Number.isFinite(gpsRouteInfo.routeDistanceMeters)
+                      ? gpsRouteInfo.routeDistanceMeters
+                      : activeGps
+                        ? Math.round(Math.hypot(activeGps.x - currentX, activeGps.z - safeDist))
+                        : 0;
                   const gpsDistText =
                     gpsDistMeters >= 1000
                       ? `${(gpsDistMeters / 1000).toFixed(1)} km`
@@ -12296,54 +12310,58 @@ export const ThreeDrivingSimulator: React.FC<ThreeDrivingSimulatorProps> = ({
                 })()}
 
                 {/* Compact Modifier Badges Row */}
-                {(rushHourMode !== 'NONE' || isKekeBridgeWarning || (mpConnected && mpActiveServerId) || weatherState.isRaining) && (
+                {(rushHourMode !== 'NONE' || isKekeBridgeWarning || (mpConnected && mpActiveServerId) || weatherState?.isRaining) && (
                   <div className="flex items-center flex-wrap gap-1">
                     {rushHourMode !== 'NONE' && (
                       <div
-                        className={`h-[19px] px-1.5 rounded-md border shadow-sm flex items-center text-[9px] font-black leading-none whitespace-nowrap ${
+                        className={`min-h-[20px] px-1.5 py-0.5 rounded-md border shadow-sm inline-flex items-center gap-1 text-[9px] font-black leading-none whitespace-nowrap overflow-hidden ${
                           rushHourMode === 'MORNING_ISLAND'
                             ? 'bg-amber-950/95 border-amber-400/65 text-amber-300'
                             : 'bg-orange-950/95 border-orange-400/65 text-orange-300'
                         }`}
                         title="Third Mainland Bridge Rush Hour Surge: +35% passenger fares & heavier directional highway traffic!"
                       >
-                        {rushHourMode === 'MORNING_ISLAND' ? '🌅 RUSH ➔ ISLAND +35%' : '🌆 RUSH ➔ MAINLAND +35%'}
+                        <span className="shrink-0 leading-none">{rushHourMode === 'MORNING_ISLAND' ? '🌅' : '🌆'}</span>
+                        <span>{rushHourMode === 'MORNING_ISLAND' ? 'RUSH ➔ ISLAND +35%' : 'RUSH ➔ MAINLAND +35%'}</span>
                       </div>
                     )}
                     {isKekeBridgeWarning && (
                       <div
-                        className="h-[19px] px-1.5 rounded-md bg-rose-950/95 border border-rose-400/75 shadow-sm flex items-center text-[9px] font-black leading-none text-rose-200 whitespace-nowrap"
+                        className="min-h-[20px] px-1.5 py-0.5 rounded-md bg-rose-950/95 border border-rose-400/75 shadow-sm inline-flex items-center gap-1 text-[9px] font-black leading-none text-rose-200 whitespace-nowrap overflow-hidden"
                         title="LASTWA strictly bans Keke Napep on Third Mainland Bridge (₦3,500 fine)"
                       >
-                        🚫 KEKE BANNED ON BRIDGE
+                        <span className="shrink-0 leading-none">🚫</span>
+                        <span>KEKE BANNED ON BRIDGE</span>
                       </div>
                     )}
                     {mpConnected && mpActiveServerId && (
                       <div
-                        className="h-[19px] px-1.5 rounded-md bg-emerald-950/95 border border-emerald-400/60 shadow-sm flex items-center text-[9px] font-black leading-none text-emerald-300 whitespace-nowrap"
+                        className="min-h-[20px] px-1.5 py-0.5 rounded-md bg-emerald-950/95 border border-emerald-400/60 shadow-sm inline-flex items-center gap-1 text-[9px] font-black leading-none text-emerald-300 whitespace-nowrap overflow-hidden"
                         title="Connected Online: +15% fares & shared stops!"
                       >
-                        🌐 ONLINE +15%
+                        <span className="shrink-0 leading-none">🌐</span>
+                        <span>ONLINE +15%</span>
                       </div>
                     )}
-                    {weatherState.isRaining && (
+                    {weatherState?.isRaining && (
                       <div
-                        className="h-[19px] px-1.5 rounded-md bg-sky-950/95 border border-sky-400/65 shadow-sm flex items-center text-[9px] font-black leading-none text-sky-200 whitespace-nowrap"
+                        className="min-h-[20px] px-1.5 py-0.5 rounded-md bg-sky-950/95 border border-sky-400/65 shadow-sm inline-flex items-center gap-1 text-[9px] font-black leading-none text-sky-200 whitespace-nowrap overflow-hidden"
                         title="Lagos Rain Shower active — slick tarmac & longer braking distance"
                       >
-                        🌧️ {weatherState.label === 'TROPICAL DOWNPOUR' ? 'DOWNPOUR' : 'RAIN'}
+                        <span className="shrink-0 leading-none">🌧️</span>
+                        <span>{weatherState.label === 'TROPICAL DOWNPOUR' ? 'DOWNPOUR' : 'RAIN'}</span>
                       </div>
                     )}
                   </div>
                 )}
 
                 {/* Single Ultra-Compact Status Chip under GPS (Passengers · AC; Boost/Cam/ODO inside Car Menu) */}
-                <div className="flex items-center gap-1">
+                <div className="flex items-center flex-wrap gap-1">
                   {(!gameState.tutorialSafehouse?.active || mainlandPassengersUnlocked) && (
                     <button
                       type="button"
                       onClick={() => setShowPassengersDrawer((v) => !v)}
-                      className="h-[20px] px-1.5 rounded-full bg-stone-950/70 backdrop-blur-sm border border-white/15 text-white text-[9.5px] font-bold flex items-center gap-1 cursor-pointer active:scale-95"
+                      className="min-h-[20px] px-1.5 py-0.5 rounded-full bg-stone-950/70 backdrop-blur-sm border border-white/15 text-white text-[9.5px] font-bold inline-flex items-center gap-1 leading-none whitespace-nowrap cursor-pointer active:scale-95"
                     >
                       <Car className="w-2.5 h-2.5 text-emerald-400 shrink-0" />
                       <span className="tabular-nums">{passengersList.length}/{busCapacity}</span>
@@ -12361,7 +12379,7 @@ export const ThreeDrivingSimulator: React.FC<ThreeDrivingSimulatorProps> = ({
                           }
                           onToggleAc();
                         }}
-                        className={`h-[20px] px-1.5 rounded-full border text-[9.5px] font-bold flex items-center gap-1 cursor-pointer active:scale-95 ${
+                        className={`min-h-[20px] px-1.5 py-0.5 rounded-full border text-[9.5px] font-bold inline-flex items-center gap-1 leading-none whitespace-nowrap cursor-pointer active:scale-95 ${
                           isAcRunning ? 'bg-sky-500/85 border-sky-300 text-stone-950' : 'bg-stone-950/70 backdrop-blur-sm border-white/15 text-stone-300'
                         }`}
                       >
@@ -12374,9 +12392,10 @@ export const ThreeDrivingSimulator: React.FC<ThreeDrivingSimulatorProps> = ({
                     <button
                       type="button"
                       onClick={handleUseRepairKit}
-                      className="h-[20px] px-1.5 rounded-full bg-sky-950/85 border border-sky-400/50 text-sky-200 text-[9px] font-bold cursor-pointer"
+                      className="min-h-[20px] px-1.5 py-0.5 rounded-full bg-sky-950/85 border border-sky-400/50 text-sky-200 text-[9.5px] font-bold inline-flex items-center gap-1 leading-none whitespace-nowrap overflow-hidden cursor-pointer active:scale-95"
                     >
-                      🧰 Fix
+                      <span className="shrink-0 leading-none">🧰</span>
+                      <span>Fix</span>
                     </button>
                   )}
                 </div>

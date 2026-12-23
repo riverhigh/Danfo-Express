@@ -1909,6 +1909,14 @@ export function computeLagosRoutePath(
   targetX: number,
   targetZ: number
 ): { points: Array<{ x: number; z: number }>; routeDistanceMeters: number } {
+  if (
+    !Number.isFinite(startX) ||
+    !Number.isFinite(startZ) ||
+    !Number.isFinite(targetX) ||
+    !Number.isFinite(targetZ)
+  ) {
+    return { points: [], routeDistanceMeters: 0 };
+  }
   const pts: Array<{ x: number; z: number }> = [{ x: startX, z: startZ }];
 
   interface CloseEndpointResolution {
@@ -1980,6 +1988,18 @@ export function computeLagosRoutePath(
           bestStreet = r;
         }
       }
+    }
+
+    if (!bestStreet) {
+      return {
+        handled: false,
+        district: null,
+        streetCenterX: px,
+        feederZ: pz,
+        expressX: px,
+        apronPoint: null,
+        alreadyOnFeeder: false,
+      };
     }
 
     const streetCenterX = (bestStreet.minX + bestStreet.maxX) * 0.5;
