@@ -1,6 +1,14 @@
 import React, { useState } from 'react';
-import { X, Shield, AlertTriangle, CheckCircle2, Car, Truck, DollarSign, FileText, BadgeAlert } from 'lucide-react';
+import { X, CheckCircle2, Truck, FileText, BadgeAlert, Lock, BadgeCheck, Play } from 'lucide-react';
 import { soundEngine } from '../audio/soundEngine';
+import {
+  DutyAgencyId,
+  ENFORCEMENT_AGENCIES,
+  EnforcementThresholdInput,
+  evaluateDutyThreshold,
+  getDutyRankInfo,
+  getMonthlySalaryStatus,
+} from '../game/enforcementData';
 
 interface PoliceLastwaModalProps {
   isOpen: boolean;
@@ -17,6 +25,19 @@ interface PoliceLastwaModalProps {
   streetHeat?: number;
   drugCount?: number;
   onConfiscateAndSettle?: (fineNaira: number) => void;
+  // Career Application & Duty props
+  activeDutyRole?: 'NONE' | 'LASTWA' | 'POLICE';
+  purchasedDutyForms?: DutyAgencyId[];
+  enrolledDutyRoles?: DutyAgencyId[];
+  dutyDailyEarnedNaira?: number;
+  dutyDailyShiftsPlayed?: number;
+  currentDay?: number;
+  dutyRankXp?: Partial<Record<DutyAgencyId, number>>;
+  dutyLastSalaryPaidDay?: Partial<Record<DutyAgencyId, number>>;
+  thresholdStats?: EnforcementThresholdInput;
+  onBuyDutyForm?: (agency: DutyAgencyId) => { ok: boolean; msg: string };
+  onEnrollDutyAgency?: (agency: DutyAgencyId) => { ok: boolean; msg: string };
+  onOpenDutyMiniGame?: (agency?: DutyAgencyId) => void;
 }
 
 export const PoliceLastwaModal: React.FC<PoliceLastwaModalProps> = ({
@@ -34,12 +55,25 @@ export const PoliceLastwaModal: React.FC<PoliceLastwaModalProps> = ({
   streetHeat = 0,
   drugCount = 0,
   onConfiscateAndSettle,
+  activeDutyRole = 'NONE',
+  purchasedDutyForms = [],
+  enrolledDutyRoles = [],
+  dutyDailyEarnedNaira = 0,
+  dutyDailyShiftsPlayed = 0,
+  currentDay = 1,
+  dutyRankXp = {},
+  dutyLastSalaryPaidDay = {},
+  thresholdStats,
+  onBuyDutyForm,
+  onEnrollDutyAgency,
+  onOpenDutyMiniGame,
 }) => {
   const safeWallet = Number.isFinite(Number(walletNaira)) ? Math.max(0, Number(walletNaira)) : 0;
   const safeBank = Number.isFinite(Number(bankBalanceNaira)) ? Math.max(0, Number(bankBalanceNaira)) : 0;
   const totalAvailable = safeWallet + safeBank;
   const safeFine = Number.isFinite(Number(impoundFineDue)) ? Math.max(0, Number(impoundFineDue)) : 0;
-  const [activeTab, setActiveTab] = useState<'DESK' | 'IMPOUND' | 'CLEARANCE'>('DESK');
+  const [activeTab, setActiveTab] = useState<'DESK' | 'APPLY' | 'IMPOUND' | 'CLEARANCE'>('DESK');
+  const [selectedAgency, setSelectedAgency] = useState<DutyAgencyId>('POLICE');
   const [officerDialogue, setOfficerDialogue] = useState<string>(
     'Marshal Balogun: "Oga driver! Park your vehicle properly. If you block the expressway outside designated stops, our heavy tow truck will bring you here!"'
   );
@@ -113,42 +147,53 @@ export const PoliceLastwaModal: React.FC<PoliceLastwaModalProps> = ({
         </div>
 
         {/* Navigation Tabs */}
-        <div className="grid grid-cols-3 bg-stone-950 border-b border-stone-800 text-[11px] font-['Bungee'] shrink-0">
+        <div className="grid grid-cols-4 bg-stone-950 border-b border-stone-800 text-[10px] font-['Bungee'] shrink-0">
           <button
             type="button"
             onClick={() => setActiveTab('DESK')}
-            className={`py-2.5 transition-colors border-b-2 flex items-center justify-center gap-1.5 cursor-pointer ${
+            className={`py-2.5 transition-colors border-b-2 flex items-center justify-center gap-1 cursor-pointer ${
               activeTab === 'DESK'
                 ? 'border-amber-400 text-amber-400 bg-stone-900/50'
                 : 'border-transparent text-stone-400 hover:text-white'
             }`}
           >
-            <span>👮 COUNTER</span>
+            <span>👮 DESK</span>
+          </button>
+          <button
+            type="button"
+            onClick={() => setActiveTab('APPLY')}
+            className={`py-2.5 transition-colors border-b-2 flex items-center justify-center gap-1 cursor-pointer ${
+              activeTab === 'APPLY'
+                ? 'border-sky-400 text-sky-300 bg-stone-900/50'
+                : 'border-transparent text-stone-400 hover:text-white'
+            }`}
+          >
+            <span>📝 APPLY</span>
           </button>
           <button
             type="button"
             onClick={() => setActiveTab('IMPOUND')}
-            className={`py-2.5 transition-colors border-b-2 flex items-center justify-center gap-1.5 relative cursor-pointer ${
+            className={`py-2.5 transition-colors border-b-2 flex items-center justify-center gap-1 relative cursor-pointer ${
               activeTab === 'IMPOUND'
                 ? 'border-rose-500 text-rose-400 bg-stone-900/50'
                 : 'border-transparent text-stone-400 hover:text-white'
             }`}
           >
-            <span>🏗️ IMPOUND YARD</span>
+            <span>🏗️ YARD</span>
             {safeFine > 0 && (
-              <span className="w-2 h-2 rounded-full bg-rose-500 animate-ping absolute top-2 right-2" />
+              <span className="w-2 h-2 rounded-full bg-rose-500 animate-ping absolute top-2 right-1.5" />
             )}
           </button>
           <button
             type="button"
             onClick={() => setActiveTab('CLEARANCE')}
-            className={`py-2.5 transition-colors border-b-2 flex items-center justify-center gap-1.5 cursor-pointer ${
+            className={`py-2.5 transition-colors border-b-2 flex items-center justify-center gap-1 cursor-pointer ${
               activeTab === 'CLEARANCE'
                 ? 'border-emerald-400 text-emerald-400 bg-stone-900/50'
                 : 'border-transparent text-stone-400 hover:text-white'
             }`}
           >
-            <span>🛡️ ROAD PASS</span>
+            <span>🛡️ PASS</span>
           </button>
         </div>
 
@@ -259,6 +304,244 @@ export const PoliceLastwaModal: React.FC<PoliceLastwaModalProps> = ({
               </div>
             </div>
           )}
+
+          {/* TAB: APPLY & DUTY RECRUITMENT */}
+          {activeTab === 'APPLY' && (() => {
+            const spec = ENFORCEMENT_AGENCIES[selectedAgency];
+            const stats: EnforcementThresholdInput = thresholdStats || {
+              streetCred: 0,
+              karmaScore: 10,
+              streetHeat,
+              totalShiftsCompleted: 0,
+              hasValidDriverLicense: false,
+            };
+            const evalRes = evaluateDutyThreshold(selectedAgency, stats);
+            const hasForm = purchasedDutyForms.includes(selectedAgency);
+            const isEnrolled = enrolledDutyRoles.includes(selectedAgency);
+            const rankInfo = getDutyRankInfo(selectedAgency, dutyRankXp[selectedAgency] ?? 0);
+            const salaryStatus = getMonthlySalaryStatus(currentDay, dutyLastSalaryPaidDay[selectedAgency]);
+            const effectiveDailyCap = rankInfo.currentRank.dailyEarningsCapNaira;
+            const canAffordForm = totalAvailable >= spec.formFeeNaira;
+            const remainingCap = Math.max(0, effectiveDailyCap - dutyDailyEarnedNaira);
+            const capPct = Math.min(100, Math.round((dutyDailyEarnedNaira / Math.max(1, effectiveDailyCap)) * 100));
+
+            return (
+              <div className="space-y-3">
+                {/* Agency selector */}
+                <div className="grid grid-cols-2 gap-2">
+                  {(['POLICE', 'LASTWA'] as DutyAgencyId[]).map((aid) => {
+                    const aSpec = ENFORCEMENT_AGENCIES[aid];
+                    const aRank = getDutyRankInfo(aid, dutyRankXp[aid] ?? 0);
+                    const enrolled = enrolledDutyRoles.includes(aid);
+                    const selected = selectedAgency === aid;
+                    return (
+                      <button
+                        key={aid}
+                        type="button"
+                        onClick={() => setSelectedAgency(aid)}
+                        className={`p-3 rounded-2xl border-2 text-left transition cursor-pointer ${
+                          selected
+                            ? aid === 'POLICE'
+                              ? 'border-sky-400 bg-sky-950/60'
+                              : 'border-rose-400 bg-rose-950/60'
+                            : 'border-stone-800 bg-stone-900/70 hover:bg-stone-800/70'
+                        }`}
+                      >
+                        <div className="flex items-center justify-between">
+                          <span className="text-xl">{aSpec.icon}</span>
+                          {enrolled ? (
+                            <span className="text-[9px] font-mono font-black px-1.5 py-0.5 rounded bg-emerald-500/20 text-emerald-300 border border-emerald-500/40">
+                              R{aRank.currentRank.level}
+                            </span>
+                          ) : (
+                            <span className="text-[10px] font-mono font-black text-amber-300">
+                              ₦{(aSpec.formFeeNaira / 1000).toFixed(0)}k Form
+                            </span>
+                          )}
+                        </div>
+                        <div className="mt-1.5 text-xs font-black text-white font-['Bungee']">
+                          {aSpec.shortLabel}
+                        </div>
+                        <div className="text-[9.5px] font-mono text-emerald-300 mt-0.5">
+                          ₦{aRank.currentRank.monthlySalaryNaira.toLocaleString()}/mo · ₦{aRank.currentRank.dailyEarningsCapNaira.toLocaleString()}/day
+                        </div>
+                      </button>
+                    );
+                  })}
+                </div>
+
+                {/* Details Card */}
+                <div className="bg-stone-900/90 border border-stone-700 rounded-2xl p-3.5 space-y-3">
+                  <div className="flex items-start justify-between gap-2">
+                    <div>
+                      <div className="text-xs font-black text-white">{spec.fullName}</div>
+                      <p className="text-[10.5px] text-stone-300 mt-0.5 leading-snug">{spec.description}</p>
+                    </div>
+                    <div className="text-right shrink-0 font-mono">
+                      <div className="text-[9px] text-stone-400">FORM FEE</div>
+                      <div className="text-sm font-black text-amber-300">
+                        ₦{spec.formFeeNaira.toLocaleString()}
+                      </div>
+                    </div>
+                  </div>
+
+                  {/* Balance strip */}
+                  <div className="flex items-center justify-between text-[10px] font-mono bg-stone-950 rounded-xl px-3 py-2 border border-stone-800">
+                    <span className="text-stone-400">Cash + Bank Available:</span>
+                    <span className={canAffordForm || hasForm ? 'text-emerald-400 font-black' : 'text-rose-400 font-black'}>
+                      ₦{totalAvailable.toLocaleString()}
+                    </span>
+                  </div>
+
+                  {/* Rank Ladder Preview */}
+                  <div className="bg-stone-950/90 border border-stone-800 rounded-xl p-2.5 space-y-1">
+                    <div className="text-[9.5px] font-mono font-bold text-amber-300 uppercase">
+                      Rank Ladder &amp; Pay (Monthly Salary · Daily Duty Cap)
+                    </div>
+                    <div className="space-y-1">
+                      {spec.ranks.map((rk) => {
+                        const isCur = isEnrolled && rk.level === rankInfo.currentRank.level;
+                        return (
+                          <div
+                            key={rk.level}
+                            className={`flex items-center justify-between text-[10px] font-mono px-2 py-1 rounded ${
+                              isCur
+                                ? 'bg-sky-500/20 border border-sky-400/50 text-sky-200 font-black'
+                                : 'text-stone-300'
+                            }`}
+                          >
+                            <span>
+                              R{rk.level} {rk.title} {isCur ? '← YOU' : ''}
+                            </span>
+                            <span>
+                              ₦{(rk.monthlySalaryNaira / 1000).toFixed(0)}k/mo · ₦{rk.dailyEarningsCapNaira.toLocaleString()}/d
+                            </span>
+                          </div>
+                        );
+                      })}
+                    </div>
+                  </div>
+
+                  {/* Threshold checklist */}
+                  {!isEnrolled && (
+                    <div className="space-y-1.5">
+                      <div className="flex items-center justify-between text-[10px] font-mono font-bold uppercase">
+                        <span className="text-stone-300">Station Eligibility Threshold</span>
+                        <span className={evalRes.eligible ? 'text-emerald-400' : 'text-rose-400'}>
+                          {evalRes.eligible ? '✓ QUALIFIED' : 'LOCKED'}
+                        </span>
+                      </div>
+                      <div className="space-y-1">
+                        {evalRes.checks.map((c) => (
+                          <div
+                            key={c.id}
+                            className={`flex items-center justify-between px-2.5 py-1.5 rounded-lg text-[10.5px] font-mono border ${
+                              c.passed
+                                ? 'bg-emerald-950/35 border-emerald-500/30 text-emerald-200'
+                                : 'bg-rose-950/35 border-rose-500/30 text-rose-200'
+                            }`}
+                          >
+                            <span>
+                              {c.passed ? '✅' : '❌'} {c.label}
+                            </span>
+                            <span className="font-bold">
+                              {c.currentText} / {c.requiredText}
+                            </span>
+                          </div>
+                        ))}
+                      </div>
+                    </div>
+                  )}
+
+                  {/* Daily cap & monthly salary summary if enrolled */}
+                  {isEnrolled && (
+                    <div className="p-2.5 rounded-xl bg-stone-950 border border-emerald-500/35 space-y-1.5">
+                      <div className="flex items-center justify-between text-[10.5px] font-mono">
+                        <span className="text-emerald-300 font-bold flex items-center gap-1">
+                          <BadgeCheck className="w-3.5 h-3.5" />
+                          {rankInfo.currentRank.title} (R{rankInfo.currentRank.level})
+                        </span>
+                        <span className="text-amber-300 font-bold">
+                          ₦{dutyDailyEarnedNaira.toLocaleString()} / ₦{effectiveDailyCap.toLocaleString()}
+                        </span>
+                      </div>
+                      <div className="h-2 rounded-full bg-stone-800 overflow-hidden">
+                        <div
+                          className={`h-full ${remainingCap <= 0 ? 'bg-rose-500' : 'bg-emerald-400'}`}
+                          style={{ width: `${capPct}%` }}
+                        />
+                      </div>
+                      <div className="text-[9.5px] font-mono text-stone-400 flex justify-between">
+                        <span>
+                          Shifts: {dutyDailyShiftsPlayed}/{spec.dailyMaxShifts} · XP: {rankInfo.xp}
+                          {rankInfo.nextRank ? `/${rankInfo.nextRank.minXp}` : ''}
+                        </span>
+                        <span>
+                          {salaryStatus.isDue
+                            ? 'Payroll DUE!'
+                            : `Payday: Day ${salaryStatus.nextPayDay}`}
+                        </span>
+                      </div>
+                    </div>
+                  )}
+
+                  {/* Action CTA */}
+                  {isEnrolled ? (
+                    <button
+                      type="button"
+                      onClick={() => {
+                        onOpenDutyMiniGame?.(selectedAgency);
+                        onClose?.();
+                      }}
+                      className="w-full py-3 rounded-xl bg-gradient-to-r from-emerald-500 to-teal-400 hover:from-emerald-400 hover:to-teal-300 text-stone-950 font-['Bungee'] text-xs flex items-center justify-center gap-2 cursor-pointer active:scale-95 transition"
+                    >
+                      <Play className="w-4 h-4" />
+                      <span>OPEN {spec.shortLabel.toUpperCase()} DUTY MINI-GAME</span>
+                    </button>
+                  ) : !hasForm ? (
+                    <button
+                      type="button"
+                      disabled={!evalRes.eligible || !canAffordForm || !onBuyDutyForm}
+                      onClick={() => {
+                        const res = onBuyDutyForm?.(selectedAgency);
+                        if (res?.msg) {
+                          setOfficerDialogue(res.msg);
+                        }
+                      }}
+                      className={`w-full py-3 rounded-xl font-['Bungee'] text-xs flex items-center justify-center gap-2 transition ${
+                        evalRes.eligible && canAffordForm && onBuyDutyForm
+                          ? 'bg-amber-400 hover:bg-amber-300 text-stone-950 cursor-pointer active:scale-95'
+                          : 'bg-stone-800 text-stone-500 cursor-not-allowed'
+                      }`}
+                    >
+                      {!evalRes.eligible && <Lock className="w-3.5 h-3.5" />}
+                      <span>
+                        {!evalRes.eligible
+                          ? 'MEET THRESHOLD TO BUY FORM'
+                          : !canAffordForm
+                            ? `NEED ₦${spec.formFeeNaira.toLocaleString()} FOR FORM`
+                            : `BUY ${spec.shortLabel.toUpperCase()} FORM (₦${spec.formFeeNaira.toLocaleString()})`}
+                      </span>
+                    </button>
+                  ) : (
+                    <button
+                      type="button"
+                      onClick={() => {
+                        const res = onEnrollDutyAgency?.(selectedAgency);
+                        if (res?.msg) {
+                          setOfficerDialogue(res.msg);
+                        }
+                      }}
+                      className="w-full py-3 rounded-xl bg-sky-500 hover:bg-sky-400 text-stone-950 font-['Bungee'] text-xs flex items-center justify-center gap-2 cursor-pointer active:scale-95 transition"
+                    >
+                      <BadgeCheck className="w-4 h-4" />
+                      <span>COMPLETE ENROLLMENT &amp; CLAIM BADGE</span>
+                    </button>
+                  )}
+                </div>
+              </div>
+            );
+          })()}
 
           {/* TAB 2: IMPOUND YARD & TOW DESK */}
           {activeTab === 'IMPOUND' && (

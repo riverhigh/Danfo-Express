@@ -273,6 +273,14 @@ import { StartMenu } from './components/StartMenu';
 import { SplashLoadingScreen } from './components/SplashLoadingScreen';
 import { ErrorBoundary } from './components/ErrorBoundary';
 import { HOME_FURNITURE_CATALOG } from './game/furnitureCatalog';
+import {
+  DutyAgencyId,
+  ENFORCEMENT_AGENCIES,
+  evaluateDutyThreshold,
+  getDutyRankInfo,
+  getEffectiveDailyDutyStats,
+  getMonthlySalaryStatus,
+} from './game/enforcementData';
 import type { BankingHallMode } from './components/BankBuilding2D';
 import type { StoryCutsceneMode } from './components/StoryIntroCutscene';
 import { evaluateBillboardCampaignsForDay } from './game/billboards';
@@ -8937,6 +8945,307 @@ export default function App() {
     [walletNaira, bankBalanceNaira, saveData.dayNumber, saveData.financeLogs, saveData.selectedBusId, saveData.vehicleHiddenStorage, saveData.vehicleStorageItems, gameState.dayNumber, updateSave, addFeedMessage]
   );
 
+  const enforcementThresholdStats = useMemo(() => {
+    const curDay = Math.max(1, Math.round(saveData.dayNumber || gameState.dayNumber || 1));
+    const dl = saveData.civilRegistry?.driverLicense;
+    const hasValidDriverLicense = Boolean(
+      dl && dl.idNumber && (dl.expiresDay === null || dl.expiresDay === undefined || dl.expiresDay >= curDay)
+    );
+    return {
+      streetCred: saveData.streetCred ?? 0,
+      karmaScore: saveData.karmaScore ?? 10,
+      streetHeat: saveData.streetHeat ?? 0,
+      totalShiftsCompleted: saveData.totalShiftsCompleted ?? 0,
+      hasValidDriverLicense,
+    };
+  }, [
+    saveData.dayNumber,
+    gameState.dayNumber,
+    saveData.civilRegistry?.driverLicense,
+    saveData.streetCred,
+    saveData.karmaScore,
+    saveData.streetHeat,
+    saveData.totalShiftsCompleted,
+  ]);
+
+  const dailyDutyStats = useMemo(
+    () =>
+      getEffectiveDailyDutyStats({
+        dayNumber: saveData.dayNumber || gameState.dayNumber || 1,
+        dutyDailyDayKey: saveData.dutyDailyDayKey,
+        dutyDailyEarnedNaira: saveData.dutyDailyEarnedNaira,
+        dutyDailyShiftsPlayed: saveData.dutyDailyShiftsPlayed,
+      }),
+    [
+      saveData.dayNumber,
+      gameState.dayNumber,
+      saveData.dutyDailyDayKey,
+      saveData.dutyDailyEarnedNaira,
+      saveData.dutyDailyShiftsPlayed,
+    ]
+  );
+
+  const handleBuyDutyForm = useCallback(
+    (agency: DutyAgencyId): { ok: boolean; msg: string } => {
+      const spec = ENFORCEMENT_AGENCIES[agency];
+      const existingForms = saveData.purchasedDutyForms || [];
+      if (existingForms.includes(agency)) {
+        return { ok: true, msg: `You already bought the ${spec.shortLabel} application form! Submit enrollment now.` };
+      }
+      const check = evaluateDutyThreshold(agency, enforcementThresholdStats);
+      if (!check.eligible) {
+        const msg = `Cannot buy ${spec.shortLabel} form yet — missing: ${check.missingSummary}.`;
+        addFeedMessage(`🔒 ${msg}`);
+        return { ok: false, msg };
+      }
+      const fee = spec.formFeeNaira;
+      if (walletNaira + bankBalanceNaira < fee) {
+        const msg = `Need ₦${fee.toLocaleString()} (Cash + Bank) to buy the ${spec.shortLabel} form!`;
+        addFeedMessage(`⚠️ ${msg}`);
+        return { ok: false, msg };
+      }
+      const fromWallet = Math.min(walletNaira, fee);
+      const fromBank = fee - fromWallet;
+      const nextWallet = Math.max(0, walletNaira - fromWallet);
+      const nextBank = Math.max(0, bankBalanceNaira - fromBank);
+      const nextForms = Array.from(new Set([...existingForms, agency])) as DutyAgencyId[];
+      const currentDay = saveData.dayNumber || gameState.dayNumber || 1;
+      const logEntry: FinanceLogEntry = {
+        id: `fin-dutyform-${agency}-${Date.now()}`,
+        title: `${spec.shortLabel} Application Form`,
+        amount: fee,
+        kind: 'DEBIT',
+        category: 'CIVIL_REGISTRY',
+        time: gameStateRef.current.shiftClockDisplay || '08:00 AM',
+        dayNumber: currentDay,
+      };
+      const nextLogs = [logEntry, ...(saveData.financeLogs || gameStateRef.current.financeLogs || [])].slice(0, 40);
+      updateSave({
+        walletNaira: nextWallet,
+        bankBalanceNaira: nextBank,
+        purchasedDutyForms: nextForms,
+        financeLogs: nextLogs,
+      });
+      setGameState((prev) => ({
+        ...prev,
+        walletNaira: nextWallet,
+        bankBalanceNaira: nextBank,
+        financeLogs: nextLogs,
+      }));
+      soundEngine.playBankTellerStamp();
+      const msg = `${spec.shortLabel} form purchased for ₦${fee.toLocaleString()}! Complete enrollment to claim your badge.`;
+      addFeedMessage(`📝 ${msg}`);
+      return { ok: true, msg };
+    },
+    [
+      saveData.purchasedDutyForms,
+      saveData.dayNumber,
+      saveData.financeLogs,
+      gameState.dayNumber,
+      enforcementThresholdStats,
+      walletNaira,
+      bankBalanceNaira,
+      updateSave,
+      addFeedMessage,
+    ]
+  );
+
+  const handleEnrollDutyAgency = useCallback(
+    (agency: DutyAgencyId): { ok: boolean; msg: string } => {
+      const spec = ENFORCEMENT_AGENCIES[agency];
+      if (!(saveData.purchasedDutyForms || []).includes(agency)) {
+        return { ok: false, msg: `Buy the ${spec.shortLabel} form (₦${spec.formFeeNaira.toLocaleString()}) first.` };
+      }
+      const nextEnrolled = Array.from(new Set([...(saveData.enrolledDutyRoles || []), agency])) as DutyAgencyId[];
+      const currentDay = Math.max(1, Math.round(saveData.dayNumber || gameState.dayNumber || 1));
+      const nextSalaryAnchor = {
+        ...(saveData.dutyLastSalaryPaidDay || {}),
+        ...(saveData.dutyLastSalaryPaidDay?.[agency] ? {} : { [agency]: currentDay }),
+      };
+      const rankInfo = getDutyRankInfo(agency, saveData.dutyRankXp?.[agency] ?? 0);
+      updateSave({
+        enrolledDutyRoles: nextEnrolled,
+        activeDutyRole: agency,
+        dutyLastSalaryPaidDay: nextSalaryAnchor,
+      });
+      soundEngine.playCoin();
+      const msg = `Officer ${saveData.playerName || 'Captain'}, welcome to ${spec.fullName}! Rank: ${rankInfo.currentRank.title} (₦${rankInfo.currentRank.monthlySalaryNaira.toLocaleString()}/mo).`;
+      addFeedMessage(`🎉 ${msg}`);
+      return { ok: true, msg };
+    },
+    [
+      saveData.purchasedDutyForms,
+      saveData.enrolledDutyRoles,
+      saveData.playerName,
+      saveData.dayNumber,
+      saveData.dutyLastSalaryPaidDay,
+      saveData.dutyRankXp,
+      gameState.dayNumber,
+      updateSave,
+      addFeedMessage,
+    ]
+  );
+
+  const handleClaimMonthlyDutySalary = useCallback(
+    (agency: DutyAgencyId): { ok: boolean; paidNaira?: number; msg: string } => {
+      if (!(saveData.enrolledDutyRoles || []).includes(agency)) {
+        return { ok: false, msg: 'Not enrolled in this agency.' };
+      }
+      const currentDay = Math.max(1, Math.round(saveData.dayNumber || gameState.dayNumber || 1));
+      const status = getMonthlySalaryStatus(currentDay, saveData.dutyLastSalaryPaidDay?.[agency]);
+      if (!status.isDue) {
+        return { ok: false, msg: `Monthly salary not due yet (${status.daysRemaining}d remaining).` };
+      }
+      const spec = ENFORCEMENT_AGENCIES[agency];
+      const rankInfo = getDutyRankInfo(agency, saveData.dutyRankXp?.[agency] ?? 0);
+      const salary = rankInfo.currentRank.monthlySalaryNaira;
+      const nextBank = bankBalanceNaira + salary;
+      const nextLogs = [
+        {
+          id: `fin-dutypayroll-${agency}-${Date.now()}`,
+          title: `${spec.shortLabel} Monthly Salary (${rankInfo.currentRank.title})`,
+          amount: salary,
+          kind: 'CREDIT' as const,
+          category: 'HUSTLE' as const,
+          time: gameStateRef.current.shiftClockDisplay || '08:00 AM',
+          dayNumber: currentDay,
+        },
+        ...(saveData.financeLogs || gameStateRef.current.financeLogs || []),
+      ].slice(0, 40);
+      updateSave({
+        bankBalanceNaira: nextBank,
+        dutySalaryEarnedNaira: (saveData.dutySalaryEarnedNaira ?? 0) + salary,
+        dutyLastSalaryPaidDay: {
+          ...(saveData.dutyLastSalaryPaidDay || {}),
+          [agency]: currentDay,
+        },
+        financeLogs: nextLogs,
+      });
+      setGameState((prev) => ({ ...prev, bankBalanceNaira: nextBank, financeLogs: nextLogs }));
+      const msg = `${spec.shortLabel} monthly payroll paid: +₦${salary.toLocaleString()} (${rankInfo.currentRank.title}) to Bank!`;
+      addFeedMessage(`💰 ${msg}`);
+      return { ok: true, paidNaira: salary, msg };
+    },
+    [
+      saveData.enrolledDutyRoles,
+      saveData.dayNumber,
+      saveData.dutyLastSalaryPaidDay,
+      saveData.dutyRankXp,
+      saveData.dutySalaryEarnedNaira,
+      saveData.financeLogs,
+      gameState.dayNumber,
+      bankBalanceNaira,
+      updateSave,
+      addFeedMessage,
+    ]
+  );
+
+  const handleOpenDutyMiniGame = useCallback(
+    (agency?: DutyAgencyId) => {
+      const enrolled = saveData.enrolledDutyRoles || [];
+      if (agency && enrolled.includes(agency)) {
+        updateSave({ activeDutyRole: agency });
+      } else if (!enrolled.includes(saveData.activeDutyRole as DutyAgencyId) && enrolled.length > 0) {
+        updateSave({ activeDutyRole: enrolled[0] });
+      }
+      setIsEnforcementOpen(true);
+    },
+    [saveData.enrolledDutyRoles, saveData.activeDutyRole, updateSave]
+  );
+
+  const handleCompleteDutyMiniGame = useCallback(
+    (payload: {
+      agency: DutyAgencyId;
+      rawEarnedNaira: number;
+      correctCount: number;
+      totalCount: number;
+      bestStreak: number;
+    }): { ok: boolean; paidNaira: number; capped: boolean; promotedTo?: string | null; msg: string } => {
+      const spec = ENFORCEMENT_AGENCIES[payload.agency];
+      const prevXp = saveData.dutyRankXp?.[payload.agency] ?? 0;
+      const prevRankInfo = getDutyRankInfo(payload.agency, prevXp);
+      const stats = getEffectiveDailyDutyStats({
+        dayNumber: saveData.dayNumber || gameState.dayNumber || 1,
+        dutyDailyDayKey: saveData.dutyDailyDayKey,
+        dutyDailyEarnedNaira: saveData.dutyDailyEarnedNaira,
+        dutyDailyShiftsPlayed: saveData.dutyDailyShiftsPlayed,
+      });
+      if (stats.todayShifts >= spec.dailyMaxShifts) {
+        const msg = `Daily shift limit reached (${spec.dailyMaxShifts}/${spec.dailyMaxShifts}) for ${spec.shortLabel}. Come back tomorrow!`;
+        addFeedMessage(`🛑 ${msg}`);
+        return { ok: false, paidNaira: 0, capped: true, msg };
+      }
+      const remainingCap = Math.max(0, prevRankInfo.currentRank.dailyEarningsCapNaira - stats.todayEarned);
+      const boundedRaw = Math.min(prevRankInfo.currentRank.shiftMaxRewardNaira, Math.max(0, Math.round(payload.rawEarnedNaira)));
+      const paidNaira = Math.min(remainingCap, boundedRaw);
+      const capped = paidNaira < payload.rawEarnedNaira;
+      const gainedXp = payload.correctCount + (payload.correctCount >= 5 ? 1 : 0);
+      const nextXp = prevXp + gainedXp;
+      const nextRankInfo = getDutyRankInfo(payload.agency, nextXp);
+      const promotedTo =
+        nextRankInfo.currentRank.level > prevRankInfo.currentRank.level
+          ? nextRankInfo.currentRank.title
+          : null;
+      const nextBank = bankBalanceNaira + paidNaira;
+      const nextTodayEarned = stats.todayEarned + paidNaira;
+      const nextTodayShifts = stats.todayShifts + 1;
+      const nextTotalSalary = (saveData.dutySalaryEarnedNaira ?? 0) + paidNaira;
+      const nextLogs =
+        paidNaira > 0
+          ? [
+              {
+                id: `fin-dutyshift-${Date.now()}`,
+                title: `${spec.shortLabel} Shift (${prevRankInfo.currentRank.title} · ${payload.correctCount}/${payload.totalCount})`,
+                amount: paidNaira,
+                kind: 'CREDIT' as const,
+                category: 'HUSTLE' as const,
+                time: gameStateRef.current.shiftClockDisplay || '08:00 AM',
+                dayNumber: stats.currentDay,
+              },
+              ...(saveData.financeLogs || gameStateRef.current.financeLogs || []),
+            ].slice(0, 40)
+          : saveData.financeLogs || gameStateRef.current.financeLogs || [];
+
+      updateSave({
+        bankBalanceNaira: nextBank,
+        dutyDailyDayKey: stats.currentDay,
+        dutyDailyEarnedNaira: nextTodayEarned,
+        dutyDailyShiftsPlayed: nextTodayShifts,
+        dutySalaryEarnedNaira: nextTotalSalary,
+        dutyCitationsIssued: (saveData.dutyCitationsIssued ?? 0) + payload.correctCount,
+        dutyRankXp: {
+          ...(saveData.dutyRankXp || {}),
+          [payload.agency]: nextXp,
+        },
+        financeLogs: nextLogs,
+      });
+      setGameState((prev) => ({ ...prev, bankBalanceNaira: nextBank, financeLogs: nextLogs }));
+      const promoLine = promotedTo
+        ? ` PROMOTED to ${promotedTo} (₦${nextRankInfo.currentRank.monthlySalaryNaira.toLocaleString()}/mo)!`
+        : '';
+      const msg =
+        paidNaira > 0
+          ? `${spec.shortLabel} shift paid +₦${paidNaira.toLocaleString()} (+${gainedXp} XP). Daily cap: ₦${nextTodayEarned.toLocaleString()}/₦${prevRankInfo.currentRank.dailyEarningsCapNaira.toLocaleString()}.${promoLine}`
+          : `Daily ${spec.shortLabel} duty cap reached (₦${prevRankInfo.currentRank.dailyEarningsCapNaira.toLocaleString()}). +${gainedXp} XP earned!${promoLine}`;
+      addFeedMessage(`🏅 ${msg}`);
+      return { ok: true, paidNaira, capped, promotedTo, msg };
+    },
+    [
+      saveData.dayNumber,
+      saveData.dutyDailyDayKey,
+      saveData.dutyDailyEarnedNaira,
+      saveData.dutyDailyShiftsPlayed,
+      saveData.dutySalaryEarnedNaira,
+      saveData.dutyCitationsIssued,
+      saveData.dutyRankXp,
+      saveData.financeLogs,
+      gameState.dayNumber,
+      bankBalanceNaira,
+      updateSave,
+      addFeedMessage,
+    ]
+  );
+
   const buildDarkwebOrdersBatch = useCallback((count = 3): DarkwebCustomerOrder[] => {
     const drugKeys = Object.keys(DRUG_MAP) as DrugItemId[];
     const profiles = [...DARKWEB_CUSTOMER_PROFILES].sort(() => Math.random() - 0.5);
@@ -13357,18 +13666,29 @@ export default function App() {
   }, [activeSlotId, activeOutDriveJob, mpActiveServerId, consumeMobileOrHomeWifiMb, addFeedMessage]);
 
   // Continuous background phone battery drain while on shift or running phone-heavy hustle
+  const phoneBatteryRef = useRef<number>(saveData.phoneBatteryPercent ?? 88);
+  phoneBatteryRef.current = saveData.phoneBatteryPercent ?? gameStateRef.current.phoneBatteryPercent ?? 88;
+  const handleDrainPhoneBatteryRef = useRef(handleDrainPhoneBattery);
+  handleDrainPhoneBatteryRef.current = handleDrainPhoneBattery;
+  const activeOutDriveJobRef = useRef(activeOutDriveJob);
+  activeOutDriveJobRef.current = activeOutDriveJob;
+  const isPhoneOpenRef = useRef(isPhoneOpen);
+  isPhoneOpenRef.current = isPhoneOpen;
+
   useEffect(() => {
     if (activeSlotId === null || gameState.screen !== 'SHIFT_ACTIVE') return;
     const iv = window.setInterval(() => {
-      const cur = saveData.phoneBatteryPercent ?? gameStateRef.current.phoneBatteryPercent ?? 88;
+      const cur = phoneBatteryRef.current;
       if (cur <= 0) return;
-      const drain = activeOutDriveJob ? 5 : isPhoneOpen ? 4 : 3;
-      handleDrainPhoneBattery(drain);
+      const drain = activeOutDriveJobRef.current ? 5 : isPhoneOpenRef.current ? 4 : 3;
+      handleDrainPhoneBatteryRef.current(drain);
     }, 15000);
     return () => window.clearInterval(iv);
-  }, [activeSlotId, gameState.screen, activeOutDriveJob, isPhoneOpen, saveData.phoneBatteryPercent, handleDrainPhoneBattery]);
+  }, [activeSlotId, gameState.screen]);
 
   // Live charging tick ONLY when phone is dropped on a table at home with power ON & working charging port
+  const phoneBatteryIssueRef = useRef<boolean>(Boolean(saveData.phoneIssues?.battery));
+  phoneBatteryIssueRef.current = Boolean(saveData.phoneIssues?.battery);
   useEffect(() => {
     if (
       activeSlotId === null ||
@@ -13381,8 +13701,8 @@ export default function App() {
       return;
     }
     const iv = window.setInterval(() => {
-      const cap = saveData.phoneIssues?.battery ? 55 : 100;
-      const cur = saveData.phoneBatteryPercent ?? gameStateRef.current.phoneBatteryPercent ?? 88;
+      const cap = phoneBatteryIssueRef.current ? 55 : 100;
+      const cur = phoneBatteryRef.current;
       if (cur >= cap) return;
       const next = Math.min(cap, cur + 4);
       updateSave({ phoneBatteryPercent: next });
@@ -13395,8 +13715,6 @@ export default function App() {
     saveData.phoneLeftAtHome,
     saveData.phoneChargingOnTable,
     saveData.phoneIssues?.chargingPort,
-    saveData.phoneIssues?.battery,
-    saveData.phoneBatteryPercent,
     homePowerSummary.effectivePowerOn,
     updateSave,
   ]);
@@ -22916,6 +23234,17 @@ export default function App() {
             onRecordVehicleMileage={handleRecordVehicleMileage}
             onWashVehicle={handleWashVehicle}
             onConfiscateAndSettle={handleConfiscateAndSettle}
+            activeDutyRole={saveData.activeDutyRole || 'NONE'}
+            purchasedDutyForms={saveData.purchasedDutyForms || []}
+            enrolledDutyRoles={saveData.enrolledDutyRoles || []}
+            dutyDailyEarnedNaira={dailyDutyStats.todayEarned}
+            dutyDailyShiftsPlayed={dailyDutyStats.todayShifts}
+            dutyRankXp={saveData.dutyRankXp || {}}
+            dutyLastSalaryPaidDay={saveData.dutyLastSalaryPaidDay || {}}
+            enforcementThresholdStats={enforcementThresholdStats}
+            onBuyDutyForm={handleBuyDutyForm}
+            onEnrollDutyAgency={handleEnrollDutyAgency}
+            onOpenDutyMiniGame={handleOpenDutyMiniGame}
             playerNetWorthNaira={playerNetWorthNaira}
             ownedExportBusinesses={saveData.ownedExportBusinesses || []}
             exportShipments={saveData.exportShipments || []}
@@ -24259,6 +24588,10 @@ export default function App() {
               onRemoveDebitCard={handleRemoveDebitCard}
               bankStanding={saveData.bankStanding || 'CLEAN'}
               dutyRole={saveData.activeDutyRole || 'NONE'}
+              onOpenEnforcement={() => {
+                setIsWalletModalOpen(false);
+                handleOpenDutyMiniGame();
+              }}
               hasUsdAccount={Boolean(saveData.tabletOwned || saveData.nt5TabletOwned || (saveData.usdBalance ?? 0) > 0)}
               usdBalance={saveData.usdBalance ?? 0}
               karmaScore={saveData.karmaScore ?? 10}
@@ -25056,10 +25389,21 @@ export default function App() {
             isOpen={isEnforcementOpen}
             onClose={() => setIsEnforcementOpen(false)}
             activeDutyRole={saveData.activeDutyRole || 'NONE'}
+            enrolledDutyRoles={saveData.enrolledDutyRoles || []}
             dutyCitationsIssued={saveData.dutyCitationsIssued ?? 0}
             dutyLastTicketAt={saveData.dutyLastTicketAt ?? 0}
             dutySalaryEarnedNaira={saveData.dutySalaryEarnedNaira ?? 0}
+            dutyDailyEarnedNaira={dailyDutyStats.todayEarned}
+            dutyDailyShiftsPlayed={dailyDutyStats.todayShifts}
+            currentDay={dailyDutyStats.currentDay}
+            dutyRankXp={saveData.dutyRankXp || {}}
+            dutyLastSalaryPaidDay={saveData.dutyLastSalaryPaidDay || {}}
+            onClaimMonthlySalary={handleClaimMonthlyDutySalary}
             onSetRole={(role) => {
+              if (role !== 'NONE' && !(saveData.enrolledDutyRoles || []).includes(role)) {
+                addFeedMessage(`🔒 Apply & enroll for ${role} at Zone 2 Station first!`);
+                return;
+              }
               updateSave({ activeDutyRole: role });
               addFeedMessage(
                 role === 'NONE'
@@ -25068,29 +25412,49 @@ export default function App() {
               );
             }}
             onIssueCitation={(fineNaira, reason) => {
+              const role = saveData.activeDutyRole;
+              if (role !== 'POLICE' && role !== 'LASTWA') {
+                return { ok: false, msg: 'Go on duty first.' };
+              }
+              const spec = ENFORCEMENT_AGENCIES[role];
+              const prevXp = saveData.dutyRankXp?.[role] ?? 0;
+              const rankInfo = getDutyRankInfo(role, prevXp);
               const now = Date.now();
-              if (now - (saveData.dutyLastTicketAt ?? 0) < 90_000) return;
-              const bonus = Math.round(fineNaira * 0.25);
+              if (now - (saveData.dutyLastTicketAt ?? 0) < spec.citationCooldownMs) {
+                return { ok: false, msg: 'Cooldown active.' };
+              }
+              const remainingCap = Math.max(0, rankInfo.currentRank.dailyEarningsCapNaira - dailyDutyStats.todayEarned);
+              if (remainingCap <= 0) {
+                addFeedMessage(`🛑 Daily ${spec.shortLabel} duty cap reached (₦${rankInfo.currentRank.dailyEarningsCapNaira.toLocaleString()})!`);
+                return { ok: false, msg: 'Daily cap reached.' };
+              }
+              const rawBonus = Math.min(rankInfo.currentRank.citationBonusCapNaira, Math.round(fineNaira * 0.1));
+              const bonus = Math.min(remainingCap, rawBonus);
+              const nextXp = prevXp + 1;
+              const nextRankInfo = getDutyRankInfo(role, nextXp);
               const nextBank = bankBalanceNaira + bonus;
               updateSave({
                 dutyCitationsIssued: (saveData.dutyCitationsIssued ?? 0) + 1,
                 dutyLastTicketAt: now,
                 dutySalaryEarnedNaira: (saveData.dutySalaryEarnedNaira ?? 0) + bonus,
+                dutyDailyDayKey: dailyDutyStats.currentDay,
+                dutyDailyEarnedNaira: dailyDutyStats.todayEarned + bonus,
+                dutyDailyShiftsPlayed: dailyDutyStats.todayShifts,
+                dutyRankXp: {
+                  ...(saveData.dutyRankXp || {}),
+                  [role]: nextXp,
+                },
                 bankBalanceNaira: nextBank,
               });
               setGameState((prev) => ({ ...prev, bankBalanceNaira: nextBank }));
-              addFeedMessage(`🚓 Issued ${reason} citation (₦${fineNaira.toLocaleString()}) · +₦${bonus.toLocaleString()} duty bonus!`);
+              const promoNote =
+                nextRankInfo.currentRank.level > rankInfo.currentRank.level
+                  ? ` PROMOTED to ${nextRankInfo.currentRank.title}!`
+                  : '';
+              addFeedMessage(`🚓 Issued ${reason} citation (₦${fineNaira.toLocaleString()}) · +₦${bonus.toLocaleString()} capped bonus (+1 XP).${promoNote}`);
+              return { ok: true, paidNaira: bonus };
             }}
-            onClaimDutyPay={() => {
-              const stipend = 18_000;
-              const nextBank = bankBalanceNaira + stipend;
-              updateSave({
-                dutySalaryEarnedNaira: (saveData.dutySalaryEarnedNaira ?? 0) + stipend,
-                bankBalanceNaira: nextBank,
-              });
-              setGameState((prev) => ({ ...prev, bankBalanceNaira: nextBank }));
-              addFeedMessage(`🛡️ Logged traffic patrol — +₦${stipend.toLocaleString()} duty stipend paid to Bank!`);
-            }}
+            onCompleteDutyMiniGame={handleCompleteDutyMiniGame}
           />
         </Suspense>
       )}

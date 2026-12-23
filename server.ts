@@ -1670,6 +1670,7 @@ async function startServer() {
 
   // 12Hz delta broadcast loop for active rooms with movement, Co-Op rivals & bus stop queue respawns
   let lastLoopMs = Date.now();
+  let lastServersListBroadcastMs = 0;
   const broadcastInterval = setInterval(() => {
     const now = Date.now();
     const dtSec = Math.min(0.25, Math.max(0.02, (now - lastLoopMs) / 1000));
@@ -1722,7 +1723,8 @@ async function startServer() {
         io.to(serverId).emit('room:state', buildRoomSnapshot(room));
       }
     }
-    if (anyActive) {
+    if (anyActive && now - lastServersListBroadcastMs >= 2000) {
+      lastServersListBroadcastMs = now;
       broadcastServersList();
     }
   }, 85);

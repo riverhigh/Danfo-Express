@@ -34755,6 +34755,8 @@ export class ThreeDrivingEngine {
 
       const allowRearMirrorRender =
         !this.isAndroid &&
+        !this.rearMirrorPboFailed &&
+        !this.rearMirrorReadbackDisabled &&
         (this.graphicsQuality === 'HIGH_45FPS' || this.graphicsQuality === 'ULTRA_60FPS');
       if (allowRearMirrorRender && !this.rearMirrorPboPending && this.mirrorRenderTick % rearCadence === 0) {
         if (!this.rearMirrorTarget || this.rearMirrorPboW !== rmW || this.rearMirrorPboH !== rmH) {

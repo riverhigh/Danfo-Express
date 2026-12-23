@@ -207,9 +207,16 @@ export interface SaveData {
   creatorMonthKey?: number;
   wikiBioText?: string;
   activeDutyRole?: 'NONE' | 'LASTWA' | 'POLICE';
+  purchasedDutyForms?: Array<'POLICE' | 'LASTWA'>;
+  enrolledDutyRoles?: Array<'POLICE' | 'LASTWA'>;
   dutyCitationsIssued?: number;
   dutyLastTicketAt?: number;
   dutySalaryEarnedNaira?: number;
+  dutyDailyDayKey?: number;
+  dutyDailyEarnedNaira?: number;
+  dutyDailyShiftsPlayed?: number;
+  dutyRankXp?: Partial<Record<'POLICE' | 'LASTWA', number>>;
+  dutyLastSalaryPaidDay?: Partial<Record<'POLICE' | 'LASTWA', number>>;
   phoneRepairShopOwned?: boolean;
   repairWorkstationOwned?: boolean;
   phoneRepairParts?: Record<string, number>;
@@ -678,6 +685,17 @@ export const DEFAULT_SAVE: SaveData = {
   ahmedaTotalBulkSoldNaira: 0,
   garageStoredVehicles: {},
   discoveredLandmarks: [],
+  activeDutyRole: 'NONE',
+  purchasedDutyForms: [],
+  enrolledDutyRoles: [],
+  dutyCitationsIssued: 0,
+  dutyLastTicketAt: 0,
+  dutySalaryEarnedNaira: 0,
+  dutyDailyDayKey: 1,
+  dutyDailyEarnedNaira: 0,
+  dutyDailyShiftsPlayed: 0,
+  dutyRankXp: { POLICE: 0, LASTWA: 0 },
+  dutyLastSalaryPaidDay: {},
   civilRegistry: {
     birthCertificate: null,
     nin: null,
@@ -2116,6 +2134,66 @@ function normalizeSave(raw: any): SaveData {
         islandWorkPass: normDoc(cr.islandWorkPass, false),
       };
     })(),
+    activeDutyRole:
+      parsed.activeDutyRole === 'POLICE' || parsed.activeDutyRole === 'LASTWA'
+        ? parsed.activeDutyRole
+        : 'NONE',
+    purchasedDutyForms: Array.isArray(parsed.purchasedDutyForms)
+      ? Array.from(
+          new Set(
+            parsed.purchasedDutyForms.filter((r: any) => r === 'POLICE' || r === 'LASTWA')
+          )
+        )
+      : [],
+    enrolledDutyRoles: Array.isArray(parsed.enrolledDutyRoles)
+      ? Array.from(
+          new Set(
+            parsed.enrolledDutyRoles.filter((r: any) => r === 'POLICE' || r === 'LASTWA')
+          )
+        )
+      : [],
+    dutyCitationsIssued:
+      typeof parsed.dutyCitationsIssued === 'number' && Number.isFinite(parsed.dutyCitationsIssued)
+        ? Math.max(0, Math.round(parsed.dutyCitationsIssued))
+        : 0,
+    dutyLastTicketAt:
+      typeof parsed.dutyLastTicketAt === 'number' && Number.isFinite(parsed.dutyLastTicketAt)
+        ? Math.max(0, Math.round(parsed.dutyLastTicketAt))
+        : 0,
+    dutySalaryEarnedNaira:
+      typeof parsed.dutySalaryEarnedNaira === 'number' && Number.isFinite(parsed.dutySalaryEarnedNaira)
+        ? Math.max(0, Math.round(parsed.dutySalaryEarnedNaira))
+        : 0,
+    dutyDailyDayKey:
+      typeof parsed.dutyDailyDayKey === 'number' && Number.isFinite(parsed.dutyDailyDayKey)
+        ? Math.max(1, Math.round(parsed.dutyDailyDayKey))
+        : 1,
+    dutyDailyEarnedNaira:
+      typeof parsed.dutyDailyEarnedNaira === 'number' && Number.isFinite(parsed.dutyDailyEarnedNaira)
+        ? Math.max(0, Math.round(parsed.dutyDailyEarnedNaira))
+        : 0,
+    dutyDailyShiftsPlayed:
+      typeof parsed.dutyDailyShiftsPlayed === 'number' && Number.isFinite(parsed.dutyDailyShiftsPlayed)
+        ? Math.max(0, Math.round(parsed.dutyDailyShiftsPlayed))
+        : 0,
+    dutyRankXp: {
+      POLICE:
+        typeof parsed.dutyRankXp?.POLICE === 'number' && Number.isFinite(parsed.dutyRankXp.POLICE)
+          ? Math.max(0, Math.floor(parsed.dutyRankXp.POLICE))
+          : 0,
+      LASTWA:
+        typeof parsed.dutyRankXp?.LASTWA === 'number' && Number.isFinite(parsed.dutyRankXp.LASTWA)
+          ? Math.max(0, Math.floor(parsed.dutyRankXp.LASTWA))
+          : 0,
+    },
+    dutyLastSalaryPaidDay: {
+      ...(typeof parsed.dutyLastSalaryPaidDay?.POLICE === 'number' && Number.isFinite(parsed.dutyLastSalaryPaidDay.POLICE)
+        ? { POLICE: Math.max(1, Math.round(parsed.dutyLastSalaryPaidDay.POLICE)) }
+        : {}),
+      ...(typeof parsed.dutyLastSalaryPaidDay?.LASTWA === 'number' && Number.isFinite(parsed.dutyLastSalaryPaidDay.LASTWA)
+        ? { LASTWA: Math.max(1, Math.round(parsed.dutyLastSalaryPaidDay.LASTWA)) }
+        : {}),
+    },
   };
 }
 
@@ -2366,6 +2444,8 @@ function pruneSlotsForQuota(nextSlots: SaveSlotsMap): SaveSlotsMap {
   return pruned;
 }
 
+let lastSerializedSlotsCache = '';
+
 function persistSlotsNow(
   nextSlots: SaveSlotsMap,
   options?: { allowEmptyWrite?: boolean; lockedSlots?: LockedSlotsMap }
@@ -2380,10 +2460,14 @@ function persistSlotsNow(
   let serialized = '';
   try {
     serialized = JSON.stringify(nextSlots);
+    if (serialized === lastSerializedSlotsCache && !options?.allowEmptyWrite) {
+      return;
+    }
     localStorage.setItem(SLOTS_KEY, serialized);
     if (hasAny) {
       localStorage.setItem(SLOTS_BACKUP_KEY, serialized);
     }
+    lastSerializedSlotsCache = serialized;
   } catch {
     // Attempt bounded recovery on QuotaExceededError by pruning oldest log bloat
     try {
@@ -2395,6 +2479,7 @@ function persistSlotsNow(
           localStorage.setItem(SLOTS_BACKUP_KEY, serialized);
         } catch {}
       }
+      lastSerializedSlotsCache = serialized;
     } catch (e) {
       console.error('Failed to persist save slots even after pruning', e);
     }
@@ -2446,7 +2531,7 @@ export function useGameSave() {
       } else {
         runFlush();
       }
-    }, 1500);
+    }, 2500);
   }, []);
 
   // Ask browser/iOS Safari for persistent storage and auto-restore from IndexedDB vault if localStorage was wiped

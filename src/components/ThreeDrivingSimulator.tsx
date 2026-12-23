@@ -145,6 +145,7 @@ import { NpcInteractionModal } from './NpcInteractionModal';
 import { GasStationServiceModal } from './GasStationServiceModal';
 import { MechanicServiceModal } from './MechanicServiceModal';
 import { PoliceLastwaModal } from './PoliceLastwaModal';
+import type { DutyAgencyId, EnforcementThresholdInput } from '../game/enforcementData';
 import { BoutiqueWardrobeModal } from './BoutiqueWardrobeModal';
 import { EyeFitnessGymModal } from './EyeFitnessGymModal';
 import { LoungeModal, LoungeMenuItem } from './LoungeModal';
@@ -540,6 +541,17 @@ interface ThreeDrivingSimulatorProps {
   onRecordVehicleMileage?: (busId: string, deltaKm: number) => void;
   onWashVehicle?: (busId: string, costNaira: number) => boolean;
   onConfiscateAndSettle?: (fineNaira: number) => void;
+  activeDutyRole?: 'NONE' | 'LASTWA' | 'POLICE';
+  purchasedDutyForms?: DutyAgencyId[];
+  enrolledDutyRoles?: DutyAgencyId[];
+  dutyDailyEarnedNaira?: number;
+  dutyDailyShiftsPlayed?: number;
+  dutyRankXp?: Partial<Record<DutyAgencyId, number>>;
+  dutyLastSalaryPaidDay?: Partial<Record<DutyAgencyId, number>>;
+  enforcementThresholdStats?: EnforcementThresholdInput;
+  onBuyDutyForm?: (agency: DutyAgencyId) => { ok: boolean; msg: string };
+  onEnrollDutyAgency?: (agency: DutyAgencyId) => { ok: boolean; msg: string };
+  onOpenDutyMiniGame?: (agency?: DutyAgencyId) => void;
   playerNetWorthNaira?: number;
   ownedExportBusinesses?: OwnedExportBusinessRecord[];
   exportShipments?: ExportShipmentRecord[];
@@ -979,6 +991,17 @@ export const ThreeDrivingSimulator: React.FC<ThreeDrivingSimulatorProps> = ({
   onRecordVehicleMileage,
   onWashVehicle,
   onConfiscateAndSettle,
+  activeDutyRole = 'NONE',
+  purchasedDutyForms = [],
+  enrolledDutyRoles = [],
+  dutyDailyEarnedNaira = 0,
+  dutyDailyShiftsPlayed = 0,
+  dutyRankXp = {},
+  dutyLastSalaryPaidDay = {},
+  enforcementThresholdStats,
+  onBuyDutyForm,
+  onEnrollDutyAgency,
+  onOpenDutyMiniGame,
   playerNetWorthNaira = 0,
   ownedExportBusinesses = [],
   exportShipments = [],
@@ -18534,6 +18557,18 @@ export const ThreeDrivingSimulator: React.FC<ThreeDrivingSimulatorProps> = ({
             Object.values(vehicleHiddenStorage[gameState.bus.id] || {}).reduce((s, n) => s + (n || 0), 0)
           }
           onConfiscateAndSettle={onConfiscateAndSettle}
+          activeDutyRole={activeDutyRole}
+          purchasedDutyForms={purchasedDutyForms}
+          enrolledDutyRoles={enrolledDutyRoles}
+          dutyDailyEarnedNaira={dutyDailyEarnedNaira}
+          dutyDailyShiftsPlayed={dutyDailyShiftsPlayed}
+          currentDay={gameState.dayNumber || 1}
+          dutyRankXp={dutyRankXp}
+          dutyLastSalaryPaidDay={dutyLastSalaryPaidDay}
+          thresholdStats={enforcementThresholdStats}
+          onBuyDutyForm={onBuyDutyForm}
+          onEnrollDutyAgency={onEnrollDutyAgency}
+          onOpenDutyMiniGame={onOpenDutyMiniGame}
           onPayImpoundFine={(amount) => {
             const snap = gameStateRef.current;
             const bankBal = snap.bankBalanceNaira ?? 0;
