@@ -24,6 +24,9 @@ export interface SocketOffset {
 
 /**
  * Local character GLBs bundled in `/public/models/`.
+ * Note: `human.glb` (132 joints) and `african_female_model.glb` (32 joints) are rigged
+ * static-pose bases with no embedded animation clips or textures; CharacterRig handles
+ * missing clips gracefully until animated base GLBs are dropped in.
  */
 export const CHARACTER_GLB_PRESETS = {
   maleBase: '/models/human.glb',
@@ -374,6 +377,23 @@ export class CharacterRig {
     if (!existing) return;
     existing.parent?.remove(existing);
     this.attachedItems.delete(slotName);
+  }
+
+  /**
+   * Attach a layered garment mesh/group (e.g., outer agbada drape, fitted gown, ipele shawl)
+   * directly to the character rig root or a named bone socket.
+   */
+  setGarmentLayer(slotName: string, garment: THREE.Object3D, socketKey?: CharacterSocketKey): void {
+    this.detachSlot(slotName);
+    garment.traverse((node) => {
+      if ((node as THREE.Mesh).isMesh) {
+        node.castShadow = this.allowCastShadow;
+      }
+    });
+    const parent: THREE.Object3D =
+      (socketKey ? this.sockets.get(socketKey) : undefined) || this.model || this.root;
+    parent.add(garment);
+    this.attachedItems.set(slotName, garment);
   }
 
   /**

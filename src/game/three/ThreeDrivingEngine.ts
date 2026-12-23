@@ -5735,7 +5735,7 @@ export class ThreeDrivingEngine {
   }
 
   private setupLighting() {
-    this.ambientLight = new THREE.AmbientLight(0xf0f9ff, 1.05);
+    this.ambientLight = new THREE.AmbientLight(0xfff7ed, 0.80);
     this.scene.add(this.ambientLight);
 
     this.sunLight = new THREE.DirectionalLight(0xfffbeb, 2.25);
@@ -5753,7 +5753,7 @@ export class ThreeDrivingEngine {
     this.scene.add(this.sunLight);
     this.scene.add(this.sunLight.target);
 
-    this.skyLight = new THREE.HemisphereLight(0x38bdf8, 0x78716c, 1.05);
+    this.skyLight = new THREE.HemisphereLight(0x38bdf8, 0xb07d4f, 1.22);
     this.scene.add(this.skyLight);
 
     // Lightweight Sky Dome (Atmospheric sky gradient + horizon scattering + wispy clouds + stars after dusk)
@@ -6437,8 +6437,8 @@ export class ThreeDrivingEngine {
         this.skyDomeMat.uniforms.uStarStrength.value = 0.0;
       }
       if (this.ambientLight) {
-        this.ambientLight.color.setHex(0xf0f9ff).lerp(this._tmpColorB.setHex(0x94a3b8), r * 0.75);
-        this.ambientLight.intensity = 1.05 - r * 0.28;
+        this.ambientLight.color.setHex(0xfff7ed).lerp(this._tmpColorB.setHex(0x94a3b8), r * 0.75);
+        this.ambientLight.intensity = 0.80 - r * 0.08;
       }
       if (this.sunLight) {
         this.sunLight.color.setHex(0xfffbeb).lerp(this._tmpColorB.setHex(0xcbd5e1), r);
@@ -6446,8 +6446,8 @@ export class ThreeDrivingEngine {
       }
       if (this.skyLight) {
         this.skyLight.color.setHex(0x38bdf8).lerp(this._tmpColorB.setHex(0x64748b), r * 0.8);
-        this.skyLight.groundColor.setHex(0x78716c).lerp(this._tmpColorB.setHex(0x334155), r * 0.65);
-        this.skyLight.intensity = 1.05 - r * 0.25;
+        this.skyLight.groundColor.setHex(0xb07d4f).lerp(this._tmpColorB.setHex(0x334155), r * 0.65);
+        this.skyLight.intensity = 1.22 - r * 0.36;
       }
     }
   }

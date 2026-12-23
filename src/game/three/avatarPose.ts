@@ -63,10 +63,14 @@ export function applyAvatarPose(
   const torso = human.userData.torso as THREE.Object3D | undefined;
   const head = human.userData.head as THREE.Object3D | undefined;
   const footRing = human.userData.footRing as THREE.Object3D | undefined;
+  const contactShadow = human.userData.contactShadow as THREE.Object3D | undefined;
   const isWoman = Boolean(human.userData.isWoman);
 
   if (footRing) {
     footRing.visible = pose === 'STAND' || pose === 'WALK' || pose === 'RUN';
+  }
+  if (contactShadow) {
+    contactShadow.visible = pose !== 'LIE_BED' && pose !== 'SWIMMING';
   }
 
   let targetHumanRotX = 0;

@@ -103,9 +103,216 @@ function getAnkaraTrimTexture(accentHex: string): THREE.CanvasTexture {
     tex.wrapS = THREE.RepeatWrapping;
     tex.wrapT = THREE.RepeatWrapping;
     tex.colorSpace = THREE.SRGBColorSpace;
+    tex.generateMipmaps = false;
+    tex.minFilter = THREE.LinearFilter;
     texCache.set(key, tex);
   }
   return tex;
+}
+
+function toHexString(color: number | string): string {
+  return typeof color === 'number' ? `#${color.toString(16).padStart(6, '0')}` : color;
+}
+
+function getContactShadowTexture(): THREE.CanvasTexture {
+  const key = 'contact_shadow_radial';
+  let tex = texCache.get(key);
+  if (!tex) {
+    const c = document.createElement('canvas');
+    c.width = 64;
+    c.height = 64;
+    const ctx = c.getContext('2d')!;
+    const grad = ctx.createRadialGradient(32, 32, 2, 32, 32, 31);
+    grad.addColorStop(0.0, 'rgba(0, 0, 0, 0.44)');
+    grad.addColorStop(0.45, 'rgba(0, 0, 0, 0.24)');
+    grad.addColorStop(0.78, 'rgba(0, 0, 0, 0.06)');
+    grad.addColorStop(1.0, 'rgba(0, 0, 0, 0.0)');
+    ctx.fillStyle = grad;
+    ctx.fillRect(0, 0, 64, 64);
+    tex = new THREE.CanvasTexture(c);
+    tex.colorSpace = THREE.SRGBColorSpace;
+    tex.generateMipmaps = false;
+    tex.minFilter = THREE.LinearFilter;
+    texCache.set(key, tex);
+  }
+  return tex;
+}
+
+function getFabricWeaveTexture(
+  baseHex: string,
+  accentHex: string,
+  style: 'cotton' | 'satin' | 'robe'
+): THREE.CanvasTexture {
+  const key = `fabric:${style}:${baseHex}:${accentHex}`;
+  let tex = texCache.get(key);
+  if (!tex) {
+    const c = document.createElement('canvas');
+    c.width = 64;
+    c.height = 64;
+    const ctx = c.getContext('2d')!;
+    ctx.fillStyle = baseHex;
+    ctx.fillRect(0, 0, 64, 64);
+
+    if (style === 'cotton') {
+      // Subtle linen/knit weave so shirts don't read as flat solid plastic
+      ctx.fillStyle = 'rgba(255, 255, 255, 0.045)';
+      for (let y = 0; y < 64; y += 4) ctx.fillRect(0, y, 64, 1);
+      ctx.fillStyle = 'rgba(0, 0, 0, 0.05)';
+      for (let x = 0; x < 64; x += 4) ctx.fillRect(x, 0, 1, 64);
+      // Soft vertical tonal folds
+      const foldGrad = ctx.createLinearGradient(0, 0, 64, 0);
+      foldGrad.addColorStop(0.0, 'rgba(0, 0, 0, 0.08)');
+      foldGrad.addColorStop(0.3, 'rgba(255, 255, 255, 0.06)');
+      foldGrad.addColorStop(0.65, 'rgba(0, 0, 0, 0.05)');
+      foldGrad.addColorStop(1.0, 'rgba(0, 0, 0, 0.08)');
+      ctx.fillStyle = foldGrad;
+      ctx.fillRect(0, 0, 64, 64);
+    } else if (style === 'satin') {
+      // Rich woven Aso-Oke / evening gown shimmer with delicate metallic threads
+      const sheen = ctx.createLinearGradient(0, 0, 64, 64);
+      sheen.addColorStop(0.0, 'rgba(255, 255, 255, 0.14)');
+      sheen.addColorStop(0.5, 'rgba(0, 0, 0, 0.08)');
+      sheen.addColorStop(1.0, 'rgba(255, 255, 255, 0.12)');
+      ctx.fillStyle = sheen;
+      ctx.fillRect(0, 0, 64, 64);
+      ctx.fillStyle = accentHex;
+      ctx.globalAlpha = 0.18;
+      for (let y = 4; y < 64; y += 12) ctx.fillRect(0, y, 64, 2);
+      ctx.globalAlpha = 0.28;
+      for (let y = 8; y < 64; y += 16) {
+        for (let x = 4; x < 64; x += 12) ctx.fillRect(x, y, 3, 3);
+      }
+      ctx.globalAlpha = 1.0;
+    } else {
+      // Ceremonial Agbada damask weave with tonal stripes
+      ctx.fillStyle = 'rgba(255, 255, 255, 0.06)';
+      for (let x = 0; x < 64; x += 8) ctx.fillRect(x, 0, 2, 64);
+      ctx.fillStyle = accentHex;
+      ctx.globalAlpha = 0.14;
+      for (let y = 2; y < 64; y += 16) {
+        ctx.beginPath();
+        ctx.moveTo(8, y);
+        ctx.lineTo(14, y + 6);
+        ctx.lineTo(8, y + 12);
+        ctx.lineTo(2, y + 6);
+        ctx.closePath();
+        ctx.fill();
+        ctx.beginPath();
+        ctx.moveTo(40, y);
+        ctx.lineTo(46, y + 6);
+        ctx.lineTo(40, y + 12);
+        ctx.lineTo(34, y + 6);
+        ctx.closePath();
+        ctx.fill();
+      }
+      ctx.globalAlpha = 1.0;
+    }
+
+    tex = new THREE.CanvasTexture(c);
+    tex.wrapS = THREE.RepeatWrapping;
+    tex.wrapT = THREE.RepeatWrapping;
+    tex.repeat.set(2, 2);
+    tex.colorSpace = THREE.SRGBColorSpace;
+    tex.generateMipmaps = false;
+    tex.minFilter = THREE.LinearFilter;
+    texCache.set(key, tex);
+  }
+  return tex;
+}
+
+function getAgbadaEmbroideryTexture(baseHex: string, accentHex: string): THREE.CanvasTexture {
+  const key = `agbada_emb:${baseHex}:${accentHex}`;
+  let tex = texCache.get(key);
+  if (!tex) {
+    const c = document.createElement('canvas');
+    c.width = 96;
+    c.height = 128;
+    const ctx = c.getContext('2d')!;
+    ctx.fillStyle = baseHex;
+    ctx.fillRect(0, 0, 96, 128);
+
+    // Ornate embroidered vertical center placket & swirling shoulder wings
+    ctx.fillStyle = accentHex;
+    ctx.fillRect(36, 0, 24, 122);
+    ctx.strokeStyle = accentHex;
+    ctx.lineWidth = 4;
+    ctx.strokeRect(28, 6, 40, 108);
+
+    // Inner filigree contrast diamonds
+    ctx.fillStyle = baseHex;
+    for (let y = 16; y < 108; y += 22) {
+      ctx.beginPath();
+      ctx.moveTo(48, y);
+      ctx.lineTo(56, y + 8);
+      ctx.lineTo(48, y + 16);
+      ctx.lineTo(40, y + 8);
+      ctx.closePath();
+      ctx.fill();
+    }
+    // Traditional left-chest spiral emblem
+    ctx.strokeStyle = accentHex;
+    ctx.lineWidth = 3;
+    ctx.beginPath();
+    ctx.arc(16, 44, 10, 0, Math.PI * 2);
+    ctx.stroke();
+    ctx.beginPath();
+    ctx.arc(80, 44, 10, 0, Math.PI * 2);
+    ctx.stroke();
+    ctx.fillStyle = accentHex;
+    ctx.fillRect(42, 0, 12, 34);
+
+    tex = new THREE.CanvasTexture(c);
+    tex.colorSpace = THREE.SRGBColorSpace;
+    tex.generateMipmaps = false;
+    tex.minFilter = THREE.LinearFilter;
+    texCache.set(key, tex);
+  }
+  return tex;
+}
+
+function getContactShadowMaterial(): THREE.MeshBasicMaterial {
+  const key = 'shared_contact_shadow_mat';
+  let m = matCache.get(key) as unknown as THREE.MeshBasicMaterial | undefined;
+  if (!m) {
+    m = new THREE.MeshBasicMaterial({
+      map: getContactShadowTexture(),
+      transparent: true,
+      opacity: 0.78,
+      depthWrite: false,
+      polygonOffset: true,
+      polygonOffsetFactor: -1,
+      polygonOffsetUnits: -1,
+    });
+    matCache.set(key, m as unknown as THREE.MeshStandardMaterial);
+  }
+  return m;
+}
+
+function makePleatedSkirtGeometry(
+  topR: number,
+  botR: number,
+  height: number,
+  radialSegs: number,
+  folds: number,
+  amp: number,
+  scaleX: number,
+  scaleZ: number
+): THREE.BufferGeometry {
+  const g = new THREE.CylinderGeometry(topR, botR, height, radialSegs, 5, true);
+  const pos = g.attributes.position as THREE.BufferAttribute;
+  for (let i = 0; i < pos.count; i++) {
+    const x = pos.getX(i);
+    const y = pos.getY(i);
+    const z = pos.getZ(i);
+    const t = Math.max(0, Math.min(1, (height * 0.5 - y) / height)); // 0 top, 1 hem
+    const ang = Math.atan2(z, x);
+    // Gentle vertical fabric fold ripples stronger near the hem
+    const ripple = 1 + Math.sin(ang * folds) * amp * (0.15 + 0.85 * t * t);
+    const flare = 1 + Math.sin(t * Math.PI * 0.65) * 0.06;
+    pos.setXYZ(i, x * ripple * flare * scaleX, y, z * ripple * flare * scaleZ);
+  }
+  g.computeVertexNormals();
+  return g;
 }
 
 export function isSharedHumanResource(
@@ -191,30 +398,46 @@ export function buildStylizedHuman(opts: StylizedHumanOptions = {}): THREE.Group
   const seg = opts.lightweight ? 10 : 14;
   const limbSeg = opts.lightweight ? 8 : 12;
 
-  // Soft matte skin & fabric PBR materials for warm, natural look under Lagos day/night lighting
-  const skinMat = getMat(skinCol, 0.78, 0.01);
-  const topMat = getMat(topCol, isBlazer ? 0.56 : 0.72, 0.02);
-  const accentMat = getMat(accentCol, 0.54, 0.05);
-  const pantsMat = getMat(pantsCol, 0.78, 0.02);
-  const shoeMat = getMat(shoeCol, 0.48, 0.06);
-  const soleMat = getMat(soleCol, 0.62, 0.03);
-  const hairMat = getMat(hairCol, 0.84, 0.02);
+  // Distinct PBR skin & textured fabric materials (matte skin vs woven cotton vs satin/embroidered drapes)
+  const topHex = toHexString(topCol);
+  const accentHex = toHexString(accentCol);
+  const skinMat = getMat(skinCol, 0.8, 0.01);
+  const fabricStyle: 'cotton' | 'satin' | 'robe' = isRobe
+    ? isWoman
+      ? 'satin'
+      : 'robe'
+    : 'cotton';
+  const topMatKey = `woven_top:${fabricStyle}:${topHex}:${accentHex}:${isBlazer ? 'b' : 's'}`;
+  let topMat = matCache.get(topMatKey);
+  if (!topMat) {
+    topMat = new THREE.MeshStandardMaterial({
+      map: getFabricWeaveTexture(topHex, accentHex, fabricStyle),
+      roughness: isRobe ? (isWoman ? 0.36 : 0.44) : isBlazer ? 0.5 : 0.82,
+      metalness: isRobe ? (isWoman ? 0.16 : 0.09) : isBlazer ? 0.05 : 0.0,
+    });
+    matCache.set(topMatKey, topMat);
+  }
+  const accentMat = getMat(accentCol, isRobe ? 0.34 : 0.52, isRobe ? 0.24 : 0.06);
+  const pantsMat = getMat(pantsCol, 0.82, 0.01);
+  const shoeMat = getMat(shoeCol, 0.42, 0.08);
+  const soleMat = getMat(soleCol, 0.65, 0.02);
+  const hairMat = getMat(hairCol, 0.86, 0.02);
   const eyeMat = getMat(0x0b0b0f, 0.16, 0.08);
   const scleraMat = getMat(0xf4f5f7, 0.32, 0.0);
   const browMat = getMat(0x16110e, 0.78, 0.01);
-  const lipMat = getMat(isWoman ? 0x6b2f2d : 0x3b1f18, isWoman ? 0.48 : 0.68, 0.02);
-  const goldMat = getMat(0xf5c542, 0.28, 0.78);
+  const lipMat = getMat(isWoman ? 0x6b2f2d : 0x3b1f18, isWoman ? 0.46 : 0.68, 0.02);
+  const goldMat = getMat(0xf5c542, 0.26, 0.82);
   const shadesMat = getMat(0x07080c, 0.12, 0.72);
-  const beadMat = getMat(0xd97706, 0.3, 0.5);
+  const beadMat = getMat(0xd97706, 0.28, 0.55);
 
-  // Subtle natural height & frame differentiation (male taller/broader, female slimmer/curvier)
+  // Subtle natural height & frame differentiation with pulled-in seamless shoulder joints
   const hipY = seated ? 0.46 : isWoman ? 0.845 : 0.865;
   const torsoY = seated ? 0.715 : isWoman ? 1.1 : 1.135;
   const neckY = seated ? 0.99 : isWoman ? 1.375 : 1.42;
   const headY = seated ? 1.135 : isWoman ? 1.52 : 1.575;
-  const shoulderY = seated ? 0.935 : isWoman ? 1.318 : 1.365;
-  const shoulderX = isWoman ? 0.172 : 0.214;
-  const legSpreadX = isWoman ? 0.072 : 0.095;
+  const shoulderY = seated ? 0.922 : isWoman ? 1.308 : 1.352;
+  const shoulderX = isWoman ? 0.15 : 0.186;
+  const legSpreadX = isWoman ? 0.072 : 0.092;
   const chestFrontZ = isWoman ? 0.106 : 0.118;
   const waistRadiusX = isWoman ? 0.114 : 0.142;
 
@@ -269,6 +492,18 @@ export function buildStylizedHuman(opts: StylizedHumanOptions = {}): THREE.Group
     topMat
   );
   torsoGroup.add(torsoMesh);
+
+  // Sculpted trapezius/clavicle shoulder yoke so neck & arms flow seamlessly without peg shoulders
+  const yoke = new THREE.Mesh(
+    cachedGeo(`sculpt_yoke_${limbSeg}_${isWoman ? 'f' : 'm'}`, () => {
+      const g = new THREE.SphereGeometry(isWoman ? 0.148 : 0.184, limbSeg, 8, 0, Math.PI * 2, 0, Math.PI * 0.52);
+      g.scale(1.06, isWoman ? 0.36 : 0.4, 0.62);
+      return g;
+    }),
+    topMat
+  );
+  yoke.position.set(0, 0.195, 0);
+  torsoGroup.add(yoke);
 
   // Integrated natural bust contour for female preset (subtle, smooth blend)
   if (isWoman && !isRobe) {
@@ -356,29 +591,139 @@ export function buildStylizedHuman(opts: StylizedHumanOptions = {}): THREE.Group
       torsoGroup.add(lapel);
     });
   } else if (isRobe) {
-    const accentStr =
-      typeof accentCol === 'number' ? `#${accentCol.toString(16).padStart(6, '0')}` : accentCol;
-    const robeTrimMatKey = `ankara_mat_${accentStr}`;
-    let robeTrimMat = matCache.get(robeTrimMatKey);
-    if (!robeTrimMat) {
-      robeTrimMat = new THREE.MeshStandardMaterial({
-        map: getAnkaraTrimTexture(accentStr),
-        roughness: 0.58,
-        metalness: 0.06,
+    const robeEmbroKey = `agbada_emb_mat:${topHex}:${accentHex}`;
+    let robeEmbroMat = matCache.get(robeEmbroKey);
+    if (!robeEmbroMat) {
+      robeEmbroMat = new THREE.MeshStandardMaterial({
+        map: isWoman
+          ? getAnkaraTrimTexture(accentHex)
+          : getAgbadaEmbroideryTexture(topHex, accentHex),
+        roughness: 0.38,
+        metalness: isWoman ? 0.16 : 0.28,
       });
-      matCache.set(robeTrimMatKey, robeTrimMat);
+      matCache.set(robeEmbroKey, robeEmbroMat);
     }
-    const sash = new THREE.Mesh(
-      cachedGeo('agbada_embroidery_clean', () => new THREE.BoxGeometry(0.095, 0.36, 0.018)),
-      robeTrimMat
+
+    const drapeKey = `robe_drape_mat:${topHex}:${accentHex}:${isWoman ? 'f' : 'm'}`;
+    let drapeMat = matCache.get(drapeKey);
+    if (!drapeMat) {
+      drapeMat = new THREE.MeshStandardMaterial({
+        map: getFabricWeaveTexture(topHex, accentHex, isWoman ? 'satin' : 'robe'),
+        roughness: isWoman ? 0.34 : 0.42,
+        metalness: isWoman ? 0.18 : 0.1,
+        side: THREE.DoubleSide,
+      });
+      matCache.set(drapeKey, drapeMat);
+    }
+
+    if (isWoman) {
+      // Sculpted hourglass floor-length maxi gown/iro wrapper with pleated folds
+      if (!seated) {
+        const gownSkirt = new THREE.Mesh(
+          cachedGeo(`female_gown_skirt_${seg}`, () =>
+            makePleatedSkirtGeometry(0.14, 0.295, 0.86, Math.max(14, seg + 4), 10, 0.065, 1.08, 0.88)
+          ),
+          drapeMat
+        );
+        gownSkirt.position.set(0, -0.62, 0);
+        torsoGroup.add(gownSkirt);
+      }
+      // Draped satin Aso-Oke shoulder shawl (ipele) sweeping across torso
+      const shawl = new THREE.Mesh(
+        cachedGeo('female_ipele_shawl', () => {
+          const g = new THREE.TorusGeometry(0.155, 0.042, 7, 16, Math.PI * 1.12);
+          g.scale(1.08, 1.45, 0.72);
+          return g;
+        }),
+        robeEmbroMat
+      );
+      shawl.position.set(-0.02, 0.08, 0.025);
+      shawl.rotation.set(0.32, 0.2, 0.78);
+      torsoGroup.add(shawl);
+
+      // Decorative waist obi/sash accent
+      const waistSash = new THREE.Mesh(
+        cachedGeo('female_gown_sash', () => {
+          const g = new THREE.CylinderGeometry(0.122, 0.132, 0.055, seg);
+          g.scale(1.08, 1, 0.76);
+          return g;
+        }),
+        accentMat
+      );
+      waistSash.position.set(0, -0.085, 0);
+      torsoGroup.add(waistSash);
+    } else {
+      // Regal Male Agbada: embroidered chest placket + sweeping shoulder cape wings + flowing kaftan hem
+      const placket = new THREE.Mesh(
+        cachedGeo('agbada_placket_sculpt', () => new THREE.CylinderGeometry(0.068, 0.052, 0.34, 8, 1, false, -0.65, 1.3)),
+        robeEmbroMat
+      );
+      placket.scale.set(1.0, 1.0, 0.75);
+      placket.position.set(0, 0.04, chestFrontZ * 0.62);
+      torsoGroup.add(placket);
+
+      // Flowing draped Agbada cape wings over left & right shoulders
+      const capeGeo = cachedGeo(`agbada_cape_${limbSeg}`, () => {
+        const g = new THREE.CylinderGeometry(0.145, 0.265, 0.56, Math.max(10, limbSeg), 4, true, -Math.PI * 0.48, Math.PI * 0.96);
+        g.scale(1.22, 1.0, 0.78);
+        return g;
+      });
+      const cape = new THREE.Mesh(capeGeo, drapeMat);
+      cape.position.set(0, -0.05, 0);
+      cape.rotation.y = Math.PI;
+      torsoGroup.add(cape);
+
+      const capeFrontL = new THREE.Mesh(
+        cachedGeo('agbada_wing_panel', () => new THREE.BoxGeometry(0.11, 0.52, 0.24)),
+        drapeMat
+      );
+      capeFrontL.position.set(-0.205, -0.05, 0.0);
+      capeFrontL.rotation.z = -0.14;
+      const capeFrontR = capeFrontL.clone();
+      capeFrontR.position.x = 0.205;
+      capeFrontR.rotation.z = 0.14;
+      torsoGroup.add(capeFrontL, capeFrontR);
+
+      if (!seated) {
+        // Pleated flowing lower kaftan hem (buba/sokoto drape)
+        const kaftanHem = new THREE.Mesh(
+          cachedGeo(`male_kaftan_hem_${seg}`, () =>
+            makePleatedSkirtGeometry(0.175, 0.245, 0.52, Math.max(12, seg), 8, 0.045, 1.08, 0.78)
+          ),
+          drapeMat
+        );
+        kaftanHem.position.set(0, -0.45, 0);
+        torsoGroup.add(kaftanHem);
+      }
+    }
+  } else if (isWoman) {
+    // Distinct tailored female neckline & cinched blouse trim (never identical block shirt!)
+    const neckline = new THREE.Mesh(
+      cachedGeo('female_scoop_neck', () => {
+        const g = new THREE.SphereGeometry(0.068, 10, 6);
+        g.scale(1.05, 0.72, 0.45);
+        return g;
+      }),
+      skinMat
     );
-    sash.position.set(0, 0.02, chestFrontZ * 0.94);
-    torsoGroup.add(sash);
+    neckline.position.set(0, 0.228, 0.048);
+    torsoGroup.add(neckline);
+
+    const trimBand = new THREE.Mesh(
+      cachedGeo(`female_blouse_hem_${seg}`, () => {
+        const g = new THREE.CylinderGeometry(0.118, 0.132, 0.042, seg);
+        g.scale(1.06, 1, 0.74);
+        return g;
+      }),
+      accentMat
+    );
+    trimBand.position.set(0, -0.125, 0);
+    torsoGroup.add(trimBand);
   } else {
-    // Crisp collar + tailored chest stripe (for uniforms like LASTMA/Police & street shirts) + chest pocket
+    // Crisp male collared polo/shirt + tailored shoulder yoke accent & chest pocket
     const collar = new THREE.Mesh(
-      cachedGeo(`shirt_collar_${isWoman ? 'f' : 'm'}`, () =>
-        new THREE.CylinderGeometry(isWoman ? 0.066 : 0.074, isWoman ? 0.076 : 0.084, 0.046, 12)
+      cachedGeo('shirt_collar_m', () =>
+        new THREE.CylinderGeometry(0.072, 0.082, 0.046, 12)
       ),
       accentMat
     );
@@ -387,26 +732,21 @@ export function buildStylizedHuman(opts: StylizedHumanOptions = {}): THREE.Group
     torsoGroup.add(collar);
 
     const chestTrim = new THREE.Mesh(
-      cachedGeo(`shirt_trim_${seg}_${isWoman ? 'f' : 'm'}`, () => {
-        const g = new THREE.CylinderGeometry(
-          isWoman ? 0.14 : 0.172,
-          isWoman ? 0.132 : 0.16,
-          0.048,
-          seg
-        );
-        g.scale(isWoman ? 1.05 : 1.09, 1, 0.72);
+      cachedGeo(`shirt_trim_${seg}_m`, () => {
+        const g = new THREE.CylinderGeometry(0.168, 0.158, 0.04, seg);
+        g.scale(1.08, 1, 0.72);
         return g;
       }),
       accentMat
     );
-    chestTrim.position.set(0, 0.115, 0.006);
+    chestTrim.position.set(0, 0.115, 0.004);
     torsoGroup.add(chestTrim);
 
     const pocket = new THREE.Mesh(
-      cachedGeo('shirt_pocket_clean', () => new THREE.BoxGeometry(0.042, 0.048, 0.014)),
+      cachedGeo('shirt_pocket_clean', () => new THREE.BoxGeometry(0.042, 0.046, 0.012)),
       accentMat
     );
-    pocket.position.set(isWoman ? 0.056 : 0.068, 0.085, chestFrontZ * 0.86);
+    pocket.position.set(0.064, 0.085, chestFrontZ * 0.82);
     torsoGroup.add(pocket);
   }
 
@@ -794,13 +1134,34 @@ export function buildStylizedHuman(opts: StylizedHumanOptions = {}): THREE.Group
     visor.rotation.x = 0.08;
     headGroup.add(capCrown, visor);
   } else if (hairStyle === 'FILA') {
-    const fila = new THREE.Mesh(
-      cachedGeo('headwear_fila', () => new THREE.CylinderGeometry(0.112, 0.118, 0.1, 12)),
+    const filaBody = new THREE.Mesh(
+      cachedGeo('headwear_fila_sculpt', () =>
+        makeLatheProfile(
+          [
+            [0.112, 0.0],
+            [0.115, 0.03],
+            [0.106, 0.085],
+            [0.088, 0.112],
+            [0.01, 0.116],
+          ],
+          14,
+          0.98,
+          1.0,
+          1.04
+        )
+      ),
       hairMat
     );
-    fila.position.set(0.01, 0.1, -0.006);
-    fila.rotation.z = -0.14;
-    headGroup.add(fila);
+    filaBody.position.set(0.012, 0.056, -0.006);
+    filaBody.rotation.z = -0.18;
+    const filaBand = new THREE.Mesh(
+      cachedGeo('headwear_fila_band', () => new THREE.CylinderGeometry(0.113, 0.116, 0.022, 14)),
+      accentMat
+    );
+    filaBand.scale.set(0.98, 1, 1.04);
+    filaBand.position.set(0.005, 0.062, -0.006);
+    filaBand.rotation.z = -0.18;
+    headGroup.add(filaBody, filaBand);
   } else if (hairStyle === 'FEDORA') {
     const brim = new THREE.Mesh(
       cachedGeo('headwear_fedora_brim', () => new THREE.CylinderGeometry(0.18, 0.185, 0.016, 16)),
@@ -819,13 +1180,35 @@ export function buildStylizedHuman(opts: StylizedHumanOptions = {}): THREE.Group
     ribbon.position.set(0, 0.09, 0);
     headGroup.add(brim, crown, ribbon);
   } else if (hairStyle === 'GELE') {
-    const gele = new THREE.Mesh(
-      cachedGeo('headwear_gele', () => new THREE.CylinderGeometry(0.16, 0.122, 0.135, 14)),
-      hairMat
+    // Layered sculpted pleated Aso-Oke Gele fan crown
+    const geleMatKey = `gele_shimmer:${toHexString(hairCol)}:${accentHex}`;
+    let geleMat = matCache.get(geleMatKey);
+    if (!geleMat) {
+      geleMat = new THREE.MeshStandardMaterial({
+        map: getFabricWeaveTexture(toHexString(hairCol), accentHex, 'satin'),
+        roughness: 0.36,
+        metalness: 0.18,
+      });
+      matCache.set(geleMatKey, geleMat);
+    }
+    const baseWrap = new THREE.Mesh(
+      cachedGeo('headwear_gele_base', () => new THREE.CylinderGeometry(0.128, 0.116, 0.078, 14)),
+      geleMat
     );
-    gele.position.set(0, 0.096, -0.006);
-    gele.rotation.z = 0.12;
-    headGroup.add(gele);
+    baseWrap.position.set(0, 0.072, -0.008);
+    const pleatGeo = cachedGeo('headwear_gele_pleat', () => {
+      const g = new THREE.TorusGeometry(0.132, 0.026, 7, 16, Math.PI * 1.18);
+      g.scale(1.18, 1.0, 0.72);
+      return g;
+    });
+    const pleat1 = new THREE.Mesh(pleatGeo, geleMat);
+    pleat1.position.set(0, 0.102, -0.014);
+    pleat1.rotation.set(0.32, -0.08, -0.14);
+    const pleat2 = new THREE.Mesh(pleatGeo, geleMat);
+    pleat2.scale.set(1.14, 1.12, 1.05);
+    pleat2.position.set(0, 0.126, -0.026);
+    pleat2.rotation.set(0.46, 0.08, -0.14);
+    headGroup.add(baseWrap, pleat1, pleat2);
   } else if (hairStyle === 'BERET') {
     const beret = new THREE.Mesh(
       cachedGeo('headwear_beret', () => new THREE.CylinderGeometry(0.135, 0.118, 0.06, 12)),
@@ -916,23 +1299,27 @@ export function buildStylizedHuman(opts: StylizedHumanOptions = {}): THREE.Group
     wristPivot.position.set(0, -0.235, 0);
 
     const palm = new THREE.Mesh(
-      cachedGeo(`arm_hand_palm_${isWoman ? 'f' : 'm'}`, () =>
-        new THREE.BoxGeometry(0.026 * armScale, 0.064 * armScale, 0.054 * armScale)
-      ),
+      cachedGeo(`arm_hand_palm_round_${isWoman ? 'f' : 'm'}`, () => {
+        const g = new THREE.SphereGeometry(0.032 * armScale, 8, 6);
+        g.scale(0.62, 1.05, 0.92);
+        return g;
+      }),
       skinMat
     );
-    palm.position.set(0, -0.03, 0.004);
+    palm.position.set(0, -0.032, 0.004);
     wristPivot.add(palm);
 
     const fingers = new THREE.Mesh(
-      cachedGeo(`arm_hand_fingers_${isWoman ? 'f' : 'm'}`, () =>
-        new THREE.BoxGeometry(0.021 * armScale, 0.052 * armScale, 0.05 * armScale)
-      ),
+      cachedGeo(`arm_hand_fingers_round_${isWoman ? 'f' : 'm'}`, () => {
+        const g = new THREE.SphereGeometry(0.026 * armScale, 8, 6);
+        g.scale(0.56, 1.28, 0.88);
+        return g;
+      }),
       skinMat
     );
-    fingers.position.set(side * -0.005, -0.074 * armScale, 0.007);
-    fingers.rotation.z = side * 0.32;
-    fingers.rotation.x = -0.16;
+    fingers.position.set(side * -0.005, -0.072 * armScale, 0.008);
+    fingers.rotation.z = side * 0.28;
+    fingers.rotation.x = -0.18;
     wristPivot.add(fingers);
 
     const thumb = new THREE.Mesh(
@@ -1043,31 +1430,26 @@ export function buildStylizedHuman(opts: StylizedHumanOptions = {}): THREE.Group
     anklePivot.position.set(0, -shinLen, 0);
 
     const shoeUpper = new THREE.Mesh(
-      cachedGeo(`shoe_upper_${isWoman ? 'f' : 'm'}`, () =>
-        new THREE.BoxGeometry(0.084 * legScale, 0.054, 0.175 * legScale)
-      ),
-      shoeMat
-    );
-    shoeUpper.position.set(0, -0.024, 0.032);
-    const shoeToe = new THREE.Mesh(
-      cachedGeo(`shoe_toe_${isWoman ? 'f' : 'm'}`, () => {
-        const g = new THREE.SphereGeometry(0.042 * legScale, 8, 6);
-        g.scale(1.0, 0.64, 1.32);
+      cachedGeo(`shoe_upper_round_${isWoman ? 'f' : 'm'}`, () => {
+        const g = new THREE.SphereGeometry(0.05 * legScale, 10, 7);
+        g.scale(0.86, 0.62, 1.88);
         return g;
       }),
       shoeMat
     );
-    shoeToe.position.set(0, -0.03, 0.112 * legScale);
+    shoeUpper.position.set(0, -0.028, 0.042);
 
     const shoeSole = new THREE.Mesh(
-      cachedGeo(`shoe_sole_${isWoman ? 'f' : 'm'}`, () =>
-        new THREE.BoxGeometry(0.09 * legScale, 0.022, 0.2 * legScale)
-      ),
+      cachedGeo(`shoe_sole_round_${isWoman ? 'f' : 'm'}`, () => {
+        const g = new THREE.CylinderGeometry(0.046 * legScale, 0.048 * legScale, 0.02, 10);
+        g.scale(0.95, 1.0, 2.05);
+        return g;
+      }),
       soleMat
     );
-    shoeSole.position.set(0, -0.055, 0.038);
+    shoeSole.position.set(0, -0.055, 0.042);
 
-    anklePivot.add(shoeUpper, shoeToe, shoeSole);
+    anklePivot.add(shoeUpper, shoeSole);
     kneePivot.add(anklePivot);
     legPivot.add(kneePivot);
     root.add(legPivot);
@@ -1231,6 +1613,15 @@ export function buildStylizedHuman(opts: StylizedHumanOptions = {}): THREE.Group
     root.add(bookletGroup);
   }
 
+  // Soft shared radial contact shadow grounding both standing and seated figures
+  const contactShadow = new THREE.Mesh(
+    cachedGeo('human_contact_shadow_disc', () => new THREE.CircleGeometry(0.38, 16)),
+    getContactShadowMaterial()
+  );
+  contactShadow.rotation.x = -Math.PI / 2;
+  contactShadow.position.set(0, seated ? 0.012 : 0.014, seated ? 0.14 : 0);
+  root.add(contactShadow);
+
   let footRing: THREE.Mesh | null = null;
   if (opts.withSelectionRing) {
     footRing = new THREE.Mesh(
@@ -1271,6 +1662,7 @@ export function buildStylizedHuman(opts: StylizedHumanOptions = {}): THREE.Group
     head: headGroup,
     torso: torsoGroup,
     footRing,
+    contactShadow,
     isWoman,
   };
 
