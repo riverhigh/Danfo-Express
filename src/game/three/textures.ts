@@ -71,11 +71,10 @@ export function finalizeCanvasToTexture(
     anisotropy,
     generateMipmaps,
   } = options;
-  // Default mipmaps ON only for repeating surface textures (asphalt, curb, water, facades);
-  // keep signage/UI textures crisp & mipmap-free to save VRAM and startup time.
-  const useMipmaps = generateMipmaps !== undefined ? generateMipmaps : wrapRepeat;
+  // Disable mipmaps on mobile to eliminate +33% VRAM overhead and GPU mip generation spikes.
+  const useMipmaps = !IS_MOBILE_VIEWPORT && (generateMipmaps !== undefined ? generateMipmaps : wrapRepeat);
   const safeAnisotropy = useMipmaps
-    ? Math.min(2, Math.max(1, anisotropy ?? (IS_MOBILE_VIEWPORT ? 1 : 2)))
+    ? Math.min(2, Math.max(1, anisotropy ?? 2))
     : 1;
 
   let tex: THREE.Texture;
@@ -129,11 +128,11 @@ export function createStaticDataTexture(
 }
 
 function registerSharedTexture(tex: THREE.Texture, keepMipmaps?: boolean): THREE.Texture {
-  const useMipmaps = keepMipmaps !== undefined ? keepMipmaps : tex.generateMipmaps;
+  const useMipmaps = !IS_MOBILE_VIEWPORT && (keepMipmaps !== undefined ? keepMipmaps : tex.generateMipmaps);
   tex.generateMipmaps = useMipmaps;
   tex.minFilter = useMipmaps ? THREE.LinearMipmapLinearFilter : THREE.LinearFilter;
   tex.magFilter = THREE.LinearFilter;
-  tex.anisotropy = useMipmaps && !IS_MOBILE_VIEWPORT ? 2 : 1;
+  tex.anisotropy = useMipmaps ? 2 : 1;
   (tex as any).__isSharedCachedTex = true;
   sharedTextureSet.add(tex);
   return tex;
@@ -192,8 +191,10 @@ export function createAsphaltTexture(): THREE.Texture {
 export function createCurbTexture(): THREE.Texture {
   if (cachedCurbTex) return cachedCurbTex;
 
-  const { canvas, ctx } = getScratchCanvas(512, 128);
-  ctx.setTransform(2, 0, 0, 2, 0, 0);
+  const cw = IS_MOBILE_VIEWPORT ? 256 : 512;
+  const ch = IS_MOBILE_VIEWPORT ? 64 : 128;
+  const { canvas, ctx } = getScratchCanvas(cw, ch);
+  ctx.setTransform(cw / 256, 0, 0, ch / 64, 0, 0);
 
   // Alternating Lagos Yellow and Black hazard stripes
   const stripeWidth = 32;
@@ -219,8 +220,8 @@ export function createBuildingFacadeTexture(name: string, accentColor: string): 
   const existing = facadeTextureCache.get(cacheKey);
   if (existing) return existing;
 
-  const w = IS_MOBILE_VIEWPORT ? 160 : 256;
-  const h = IS_MOBILE_VIEWPORT ? 160 : 256;
+  const w = IS_MOBILE_VIEWPORT ? 128 : 256;
+  const h = IS_MOBILE_VIEWPORT ? 128 : 256;
   const { canvas, ctx } = getScratchCanvas(w, h);
   ctx.setTransform(w / 256, 0, 0, h / 256, 0, 0);
 
@@ -270,8 +271,8 @@ export function createBuildingNightEmissiveTexture(name: string, accentColor: st
   const existing = nightEmissiveCache.get(cacheKey);
   if (existing) return existing;
 
-  const w = IS_MOBILE_VIEWPORT ? 160 : 256;
-  const h = IS_MOBILE_VIEWPORT ? 160 : 256;
+  const w = IS_MOBILE_VIEWPORT ? 128 : 256;
+  const h = IS_MOBILE_VIEWPORT ? 128 : 256;
   const { canvas, ctx } = getScratchCanvas(w, h);
   ctx.setTransform(w / 256, 0, 0, h / 256, 0, 0);
 
@@ -321,8 +322,8 @@ export function createSignboardTexture(text: string, subtext: string, bgColor: s
   const existing = signboardTextureCache.get(cacheKey);
   if (existing) return existing;
 
-  const w = IS_MOBILE_VIEWPORT ? 288 : 512;
-  const h = IS_MOBILE_VIEWPORT ? 90 : 160;
+  const w = IS_MOBILE_VIEWPORT ? 192 : 512;
+  const h = IS_MOBILE_VIEWPORT ? 60 : 160;
   const { canvas, ctx } = getScratchCanvas(w, h);
   ctx.setTransform(w / 512, 0, 0, h / 160, 0, 0);
 
@@ -362,8 +363,8 @@ export function createWideBannerTexture(text: string, subtext: string, bgColor: 
   const existing = signboardTextureCache.get(cacheKey);
   if (existing) return existing;
 
-  const w = IS_MOBILE_VIEWPORT ? 512 : 768;
-  const h = IS_MOBILE_VIEWPORT ? 48 : 64;
+  const w = IS_MOBILE_VIEWPORT ? 256 : 768;
+  const h = IS_MOBILE_VIEWPORT ? 32 : 64;
   const { canvas, ctx } = getScratchCanvas(w, h);
   ctx.setTransform(w / 1536, 0, 0, h / 128, 0, 0);
 
@@ -416,8 +417,8 @@ export function createBusStopSignTexture(
   const existing = busStopSignTextureCache.get(cacheKey);
   if (existing) return existing;
 
-  const w = IS_MOBILE_VIEWPORT ? 320 : 512;
-  const h = IS_MOBILE_VIEWPORT ? 160 : 256;
+  const w = IS_MOBILE_VIEWPORT ? 192 : 512;
+  const h = IS_MOBILE_VIEWPORT ? 96 : 256;
   const { canvas, ctx } = getScratchCanvas(w, h);
   ctx.setTransform(w / 512, 0, 0, h / 256, 0, 0);
 
@@ -662,8 +663,8 @@ export function createBankCorporateTexture(
   const existing = bankSignTextureCache.get(cacheKey);
   if (existing) return existing;
 
-  const w = IS_MOBILE_VIEWPORT ? 320 : 512;
-  const h = IS_MOBILE_VIEWPORT ? 120 : 192;
+  const w = IS_MOBILE_VIEWPORT ? 192 : 512;
+  const h = IS_MOBILE_VIEWPORT ? 72 : 192;
   const { canvas, ctx } = getScratchCanvas(w, h);
   ctx.setTransform(w / 512, 0, 0, h / 192, 0, 0);
 
@@ -707,8 +708,8 @@ export function createBankCorporateTexture(
 }
 
 export function createBankQueueDisplayTexture(): THREE.Texture {
-  const w = IS_MOBILE_VIEWPORT ? 256 : 384;
-  const h = IS_MOBILE_VIEWPORT ? 86 : 128;
+  const w = IS_MOBILE_VIEWPORT ? 192 : 384;
+  const h = IS_MOBILE_VIEWPORT ? 64 : 128;
   const { canvas, ctx } = getScratchCanvas(w, h);
   ctx.setTransform(w / 384, 0, 0, h / 128, 0, 0);
 
@@ -741,8 +742,8 @@ export function createPosUmbrellaSignTexture(
   agentName: string = 'AUNTY BUKKY',
   themeColor: string = '#16a34a'
 ): THREE.Texture {
-  const w = IS_MOBILE_VIEWPORT ? 256 : 384;
-  const h = IS_MOBILE_VIEWPORT ? 128 : 192;
+  const w = IS_MOBILE_VIEWPORT ? 192 : 384;
+  const h = IS_MOBILE_VIEWPORT ? 96 : 192;
   const { canvas, ctx } = getScratchCanvas(w, h);
   ctx.setTransform(w / 384, 0, 0, h / 192, 0, 0);
 
@@ -782,8 +783,8 @@ export function createCustomCarShopTexture(
   shopName: string = 'ALABA CUSTOM DANFO & SPRAY',
   subText: string = 'PAINT • BODY KITS • ARTWORK • HORNS'
 ): THREE.Texture {
-  const w = IS_MOBILE_VIEWPORT ? 320 : 512;
-  const h = IS_MOBILE_VIEWPORT ? 120 : 192;
+  const w = IS_MOBILE_VIEWPORT ? 192 : 512;
+  const h = IS_MOBILE_VIEWPORT ? 72 : 192;
   const { canvas, ctx } = getScratchCanvas(w, h);
   ctx.setTransform(w / 512, 0, 0, h / 192, 0, 0);
 
@@ -828,8 +829,8 @@ export function createPoliceLastwaSignTexture(
   const cached = policeLastwaSignTextureCache.get(key);
   if (cached) return cached;
 
-  const w = IS_MOBILE_VIEWPORT ? 320 : 512;
-  const h = IS_MOBILE_VIEWPORT ? 120 : 192;
+  const w = IS_MOBILE_VIEWPORT ? 192 : 512;
+  const h = IS_MOBILE_VIEWPORT ? 72 : 192;
   const { canvas, ctx } = getScratchCanvas(w, h);
   ctx.setTransform(w / 512, 0, 0, h / 192, 0, 0);
 
@@ -888,8 +889,8 @@ export function createHighwayGantrySignTexture(
   const existing = highwayGantryTextureCache.get(cacheKey);
   if (existing) return existing;
 
-  const w = IS_MOBILE_VIEWPORT ? 640 : 1024;
-  const h = IS_MOBILE_VIEWPORT ? 175 : 280;
+  const w = IS_MOBILE_VIEWPORT ? 384 : 1024;
+  const h = IS_MOBILE_VIEWPORT ? 105 : 280;
   const { canvas, ctx } = getScratchCanvas(w, h);
   ctx.setTransform(w / 1024, 0, 0, h / 280, 0, 0);
 
@@ -975,8 +976,8 @@ export function createRoundaboutSignTexture(
   const existing = roundaboutSignTextureCache.get(name);
   if (existing) return existing;
 
-  const w = IS_MOBILE_VIEWPORT ? 320 : 512;
-  const h = IS_MOBILE_VIEWPORT ? 160 : 256;
+  const w = IS_MOBILE_VIEWPORT ? 192 : 512;
+  const h = IS_MOBILE_VIEWPORT ? 96 : 256;
   const { canvas, ctx } = getScratchCanvas(w, h);
   ctx.setTransform(w / 512, 0, 0, h / 256, 0, 0);
 
@@ -1023,7 +1024,7 @@ export function createRoundaboutSignTexture(
 export function createHardwoodFloorTexture(): THREE.Texture {
   if (cachedHardwoodFloorTex) return cachedHardwoodFloorTex;
 
-  const size = IS_MOBILE_VIEWPORT ? 256 : 512;
+  const size = IS_MOBILE_VIEWPORT ? 128 : 512;
   const { canvas, ctx } = getScratchCanvas(size, size);
   ctx.setTransform(size / 512, 0, 0, size / 512, 0, 0);
 
@@ -1074,7 +1075,7 @@ export function createHardwoodFloorTexture(): THREE.Texture {
 export function createBoutiqueRugTexture(): THREE.Texture {
   if (cachedBoutiqueRugTex) return cachedBoutiqueRugTex;
 
-  const size = IS_MOBILE_VIEWPORT ? 256 : 512;
+  const size = IS_MOBILE_VIEWPORT ? 128 : 512;
   const { canvas, ctx } = getScratchCanvas(size, size);
   ctx.setTransform(size / 512, 0, 0, size / 512, 0, 0);
 
@@ -1119,8 +1120,8 @@ export function createBoutiqueSignTexture(
   const existing = boutiqueSignTextureCache.get(key);
   if (existing) return existing;
 
-  const w = IS_MOBILE_VIEWPORT ? 320 : 512;
-  const h = IS_MOBILE_VIEWPORT ? 80 : 128;
+  const w = IS_MOBILE_VIEWPORT ? 192 : 512;
+  const h = IS_MOBILE_VIEWPORT ? 48 : 128;
   const { canvas, ctx } = getScratchCanvas(w, h);
   ctx.setTransform(w / 1024, 0, 0, h / 256, 0, 0);
 
@@ -1159,8 +1160,8 @@ export function createLoungeSignTexture(
   const existing = loungeSignTextureCache.get(key);
   if (existing) return existing;
 
-  const w = IS_MOBILE_VIEWPORT ? 320 : 512;
-  const h = IS_MOBILE_VIEWPORT ? 80 : 128;
+  const w = IS_MOBILE_VIEWPORT ? 192 : 512;
+  const h = IS_MOBILE_VIEWPORT ? 48 : 128;
   const { canvas, ctx } = getScratchCanvas(w, h);
   ctx.setTransform(w / 1024, 0, 0, h / 256, 0, 0);
 
@@ -1198,8 +1199,8 @@ let cachedMobileWcTex: THREE.Texture | null = null;
 export function createMobileToiletSignTexture(): THREE.Texture {
   if (cachedMobileWcTex) return cachedMobileWcTex;
 
-  const w = IS_MOBILE_VIEWPORT ? 320 : 512;
-  const h = IS_MOBILE_VIEWPORT ? 120 : 192;
+  const w = IS_MOBILE_VIEWPORT ? 192 : 512;
+  const h = IS_MOBILE_VIEWPORT ? 72 : 192;
   const { canvas, ctx } = getScratchCanvas(w, h);
   ctx.setTransform(w / 512, 0, 0, h / 192, 0, 0);
 
@@ -1299,8 +1300,8 @@ export function createAirportGantrySignTexture(
   const existing = airportSignTextureCache.get(key);
   if (existing) return existing;
 
-  const w = IS_MOBILE_VIEWPORT ? 320 : 512;
-  const h = IS_MOBILE_VIEWPORT ? 80 : 128;
+  const w = IS_MOBILE_VIEWPORT ? 192 : 512;
+  const h = IS_MOBILE_VIEWPORT ? 48 : 128;
   const { canvas, ctx } = getScratchCanvas(w, h);
   ctx.setTransform(w / 1024, 0, 0, h / 256, 0, 0);
 
@@ -1344,7 +1345,7 @@ let cachedLagoonWaterTex: THREE.Texture | null = null;
 export function createLagoonWaterTexture(): THREE.Texture {
   if (cachedLagoonWaterTex) return cachedLagoonWaterTex;
 
-  const size = IS_MOBILE_VIEWPORT ? 256 : 512;
+  const size = IS_MOBILE_VIEWPORT ? 128 : 512;
   const { canvas, ctx } = getScratchCanvas(size, size);
   ctx.setTransform(size / 512, 0, 0, size / 512, 0, 0);
 
@@ -1387,7 +1388,7 @@ export function createSpeedLimitSignTexture(limitText: string = '80'): THREE.Tex
   const existing = speedSignTextureCache.get(limitText);
   if (existing) return existing;
 
-  const size = IS_MOBILE_VIEWPORT ? 160 : 256;
+  const size = IS_MOBILE_VIEWPORT ? 128 : 256;
   const { canvas, ctx } = getScratchCanvas(size, size);
   ctx.setTransform(size / 256, 0, 0, size / 256, 0, 0);
 

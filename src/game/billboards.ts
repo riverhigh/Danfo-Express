@@ -458,7 +458,9 @@ const IS_MOBILE_BILLBOARD =
   typeof navigator !== 'undefined' &&
   (/Android|iPhone|iPad|iPod|Mobile/i.test(navigator.userAgent) ||
     (/Macintosh/i.test(navigator.userAgent) && navigator.maxTouchPoints > 1));
-const MAX_SLIDE_CANVAS_CACHE = IS_MOBILE_BILLBOARD ? 16 : 64;
+const MAX_SLIDE_CANVAS_CACHE = IS_MOBILE_BILLBOARD ? 6 : 64;
+const MAX_DECODED_IMAGE_CACHE = IS_MOBILE_BILLBOARD ? 12 : 64;
+const MAX_BILLBOARD_TEXTURE_CACHE = IS_MOBILE_BILLBOARD ? 10 : 24;
 
 const decodedImageCache = new Map<string, HTMLImageElement>();
 const pendingImageLoads = new Map<string, Array<(img: HTMLImageElement) => void>>();
@@ -492,7 +494,7 @@ function getBillboardSlideCacheKey(
 }
 
 function cacheDecodedImage(src: string, img: HTMLImageElement) {
-  if (decodedImageCache.size >= 64) {
+  if (decodedImageCache.size >= MAX_DECODED_IMAGE_CACHE) {
     const oldestKey = decodedImageCache.keys().next().value;
     if (oldestKey) decodedImageCache.delete(oldestKey);
   }
@@ -1218,7 +1220,7 @@ export function createBillboardTexture(
   texture.anisotropy = IS_MOBILE_BILLBOARD ? 1 : 2;
   (texture as any).__isSharedCachedTex = true;
 
-  if (billboardTextureCache.size >= 24) {
+  if (billboardTextureCache.size >= MAX_BILLBOARD_TEXTURE_CACHE) {
     const oldestKey = billboardTextureCache.keys().next().value;
     if (oldestKey) {
       const oldestTex = billboardTextureCache.get(oldestKey);

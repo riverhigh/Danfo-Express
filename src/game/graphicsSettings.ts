@@ -57,11 +57,8 @@ export function getDefaultGraphicsQuality(): GraphicsQualityPreset {
     const isMobileOrTouch =
       /Android|iPhone|iPad|iPod|Mobile/i.test(navigator.userAgent) ||
       (/Macintosh/i.test(navigator.userAgent) && navigator.maxTouchPoints > 1);
-    if (/Android/i.test(navigator.userAgent)) {
-      return 'LOW_24FPS';
-    }
     if (isMobileOrTouch) {
-      return 'MEDIUM_30FPS';
+      return 'LOW_24FPS';
     }
   }
   return 'MEDIUM_30FPS';

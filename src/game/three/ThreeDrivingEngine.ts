@@ -3021,6 +3021,10 @@ export class ThreeDrivingEngine {
   ) {
     const isSurge = pricePerLiter > 1200;
     const dieselPrice = Math.round(pricePerLiter * 1.12);
+    const cw = ctx.canvas.width || 256;
+    const ch = ctx.canvas.height || 384;
+    ctx.save();
+    ctx.setTransform(cw / 256, 0, 0, ch / 384, 0, 0);
     ctx.fillStyle = '#09090b';
     ctx.fillRect(0, 0, 256, 384);
     ctx.fillStyle = accentHex;
@@ -3052,6 +3056,7 @@ export class ThreeDrivingEngine {
     ctx.fillStyle = '#38bdf8';
     ctx.font = 'bold 18px sans-serif';
     ctx.fillText('DRIVE IN • EXIT ➔', 128, 338);
+    ctx.restore();
   }
 
   public updateFuelStationPrices(pricesById: Record<string, number>) {
@@ -3072,18 +3077,23 @@ export class ThreeDrivingEngine {
         pylon.tex.needsUpdate = true;
 
         const sCtx = pylon.signTexCtx;
+        const sw = pylon.signTexCanvas.width || 768;
+        const sh = pylon.signTexCanvas.height || 128;
+        sCtx.save();
+        sCtx.setTransform(sw / 768, 0, 0, sh / 128, 0, 0);
         sCtx.fillStyle = '#18181b';
-        sCtx.fillRect(0, 0, pylon.signTexCanvas.width, pylon.signTexCanvas.height);
+        sCtx.fillRect(0, 0, 768, 128);
         sCtx.fillStyle = '#facc15';
-        sCtx.fillRect(0, 0, pylon.signTexCanvas.width, 10);
-        sCtx.fillRect(0, pylon.signTexCanvas.height - 10, pylon.signTexCanvas.width, 10);
+        sCtx.fillRect(0, 0, 768, 10);
+        sCtx.fillRect(0, 118, 768, 10);
         sCtx.fillStyle = nextPrice > 1200 ? '#fb7185' : '#ffffff';
         sCtx.font = 'bold 38px sans-serif';
         sCtx.textAlign = 'center';
-        sCtx.fillText(`${pylon.brand} · PMS ₦${nextPrice.toLocaleString()}/L`, pylon.signTexCanvas.width / 2, 56);
+        sCtx.fillText(`${pylon.brand} · PMS ₦${nextPrice.toLocaleString()}/L`, 384, 56);
         sCtx.fillStyle = '#facc15';
         sCtx.font = 'bold 22px monospace';
-        sCtx.fillText('DRIVE IN ➔ FUEL PUMPS ➔ DRIVE OUT', pylon.signTexCanvas.width / 2, 98);
+        sCtx.fillText('DRIVE IN ➔ FUEL PUMPS ➔ DRIVE OUT', 384, 98);
+        sCtx.restore();
         pylon.signTex.needsUpdate = true;
       }
     }
@@ -17006,10 +17016,13 @@ export class ThreeDrivingEngine {
       });
 
       // 3. Station Brand Fascia Signboard (Front, Back & Expressway Side — Live-updatable canvas!)
+      const lowMemStationTex = this.isAndroid || this.isSoftwareGl;
       const signCanvas = document.createElement('canvas');
-      signCanvas.width = 768;
-      signCanvas.height = 128;
+      signCanvas.width = lowMemStationTex ? 384 : 768;
+      signCanvas.height = lowMemStationTex ? 64 : 128;
       const signCtx = signCanvas.getContext('2d')!;
+      signCtx.save();
+      signCtx.setTransform(signCanvas.width / 768, 0, 0, signCanvas.height / 128, 0, 0);
       signCtx.fillStyle = '#18181b';
       signCtx.fillRect(0, 0, 768, 128);
       signCtx.fillStyle = '#facc15';
@@ -17022,8 +17035,15 @@ export class ThreeDrivingEngine {
       signCtx.fillStyle = '#facc15';
       signCtx.font = 'bold 22px monospace';
       signCtx.fillText('DRIVE IN ➔ FUEL PUMPS ➔ DRIVE OUT', 384, 98);
+      signCtx.restore();
       const signTex = new THREE.CanvasTexture(signCanvas);
       signTex.colorSpace = THREE.SRGBColorSpace;
+      if (lowMemStationTex) {
+        signTex.generateMipmaps = false;
+        signTex.minFilter = THREE.LinearFilter;
+        signTex.magFilter = THREE.LinearFilter;
+        signTex.anisotropy = 1;
+      }
 
       const signMat = new THREE.MeshStandardMaterial({
         map: signTex,
@@ -17042,12 +17062,18 @@ export class ThreeDrivingEngine {
 
       // 3b. Digital LED Price Board Pylon
       const pylonCanvas = document.createElement('canvas');
-      pylonCanvas.width = 256;
-      pylonCanvas.height = 384;
+      pylonCanvas.width = lowMemStationTex ? 128 : 256;
+      pylonCanvas.height = lowMemStationTex ? 192 : 384;
       const pCtx = pylonCanvas.getContext('2d')!;
       this.drawStationPylonCanvas(pCtx, st.brand, st.accentHex, 900);
       const pylonTex = new THREE.CanvasTexture(pylonCanvas);
       pylonTex.colorSpace = THREE.SRGBColorSpace;
+      if (lowMemStationTex) {
+        pylonTex.generateMipmaps = false;
+        pylonTex.minFilter = THREE.LinearFilter;
+        pylonTex.magFilter = THREE.LinearFilter;
+        pylonTex.anisotropy = 1;
+      }
       const pylonPole = new THREE.Mesh(new THREE.BoxGeometry(0.42, 2.25, 0.42), steelMat);
       pylonPole.position.set(roadFacingSign * 3.8, 1.12, entryZSign * 22.5);
       const pylonMesh = new THREE.Mesh(
@@ -35094,7 +35120,11 @@ export class ThreeDrivingEngine {
       this.renderer.setViewport(0, 0, fullW, fullH);
       this.renderer.render(this.scene, this.camera);
     } catch (err) {
-      if (this.mirrorRenderTick % 60 === 0) {
+      const glLost = Boolean(this.renderer.getContext?.()?.isContextLost?.());
+      if (glLost && !this.isContextLost) {
+        this.isContextLost = true;
+        this.onContextStatusChange?.(true);
+      } else if (this.mirrorRenderTick % 60 === 0) {
         console.warn('WebGL render skipped due to transient context state:', err);
       }
     }

@@ -3812,7 +3812,13 @@ export const ThreeDrivingSimulator: React.FC<ThreeDrivingSimulatorProps> = ({
       } catch (err) {
         clearWatchdog();
         console.error('Failed to initialize 3D engine:', err);
-        setWebglInitError('3D road engine could not start right now. Tap Retry below without losing your trip.');
+        const rawMsg = err instanceof Error ? err.message : String(err || '');
+        const shortMsg = rawMsg.replace(/\s+/g, ' ').trim().slice(0, 90);
+        setWebglInitError(
+          shortMsg
+            ? `3D road engine could not start (${shortMsg}). Tap Retry below without losing your trip.`
+            : '3D road engine could not start right now. Tap Retry below without losing your trip.'
+        );
       }
     };
 
@@ -7060,6 +7066,7 @@ export const ThreeDrivingSimulator: React.FC<ThreeDrivingSimulatorProps> = ({
     const isAndroidDevice = typeof navigator !== 'undefined' && /Android/i.test(navigator.userAgent);
 
     let loopErrCount = 0;
+    let consecutiveLoopErrs = 0;
     let nextRenderDueMs = 0;
 
     const loop = (currTime: number) => {
@@ -11273,10 +11280,25 @@ export const ThreeDrivingSimulator: React.FC<ThreeDrivingSimulatorProps> = ({
           onUpdateSaveRef.current?.({ walletNaira: currentGameState.walletNaira });
         }
       }
+      consecutiveLoopErrs = 0;
       } catch (loopErr) {
+        consecutiveLoopErrs += 1;
+        const rawLoopMsg = loopErr instanceof Error ? loopErr.message : String(loopErr || '');
+        const shortLoopMsg = rawLoopMsg.replace(/\s+/g, ' ').trim().slice(0, 90);
+        if (typeof window !== 'undefined') {
+          (window as unknown as { __lagosLastSimError?: string }).__lagosLastSimError = shortLoopMsg;
+        }
         if (loopErrCount < 6) {
           loopErrCount += 1;
           console.warn('[LagosExpress SimLoop Guard]', loopErr);
+        }
+        if (consecutiveLoopErrs >= 15) {
+          setWebglInitError(
+            shortLoopMsg
+              ? `Driving loop stopped (${shortLoopMsg}). Tap Retry below without losing your trip.`
+              : 'Driving loop stopped due to a graphics error. Tap Retry below without losing your trip.'
+          );
+          return;
         }
       }
 
