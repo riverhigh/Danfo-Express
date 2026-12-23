@@ -10,7 +10,7 @@ import {
   X,
 } from 'lucide-react';
 import { soundEngine } from '../audio/soundEngine';
-import { REPAIR_KIT_PRICE_NAIRA, REPAIR_KIT_REPAIR_PERCENT } from '../game/config';
+import { getDynamicRepairKitPrice, getTieredRepairCost, REPAIR_KIT_PRICE_NAIRA, REPAIR_KIT_REPAIR_PERCENT } from '../game/config';
 import {
   DEALERSHIP_VEHICLE_MAP,
   isBusVehicleId,
@@ -197,6 +197,11 @@ export const MechanicServiceModal: React.FC<MechanicServiceModalProps> = ({
   const safeEngineHeat = Number.isFinite(engineHeat) ? Math.max(0, engineHeat) : 25;
   const safeBusComfort = Number.isFinite(busComfort) ? Math.max(0, Math.min(100, busComfort)) : 80;
   const safeWalletNaira = Number.isFinite(walletNaira) ? Math.max(0, walletNaira) : 0;
+  const activeVehiclePriceNaira = DEALERSHIP_VEHICLE_MAP[busId]?.priceNaira || 0;
+  const dynamicRepairKitPrice = getDynamicRepairKitPrice(activeVehiclePriceNaira, dayNumber || 1);
+  const tieredFullRepairCost = getTieredRepairCost(activeVehiclePriceNaira, Math.max(5, 100 - (busCondition ?? 100)));
+  void REPAIR_KIT_PRICE_NAIRA;
+  void tieredFullRepairCost;
   const safeDayNumber = Number.isFinite(dayNumber) ? Math.max(1, dayNumber) : 1;
   const safeRepairKitCount = Number.isFinite(repairKitCount) ? Math.max(0, repairKitCount) : 0;
 
@@ -336,7 +341,10 @@ export const MechanicServiceModal: React.FC<MechanicServiceModalProps> = ({
               type="button"
               onClick={() => {
                 try { soundEngine.playUpgradeChime(); } catch {}
-                setActiveMessage('“Keke chassis & plug clean! Next stop: KonOil Fuel Station (210m) — fuel dey 44%!”');
+                // One-time reward: 1 free first-time repair + 1 free repair kit
+                onServiceApplied({ newCondition: 100, newHeat: 30, costNaira: 0, serviceName: 'Free First-Time Story Repair' });
+                onBuyRepairKit?.(1, 0);
+                setActiveMessage('“Keke repaired FREE + 1 Free Repair Kit in your bag! Next stop: Park Chairman / KonOil Fuel Station!”');
                 onCompleteStoryMechanicIntro?.();
               }}
               className="min-h-[40px] px-3.5 py-2 rounded-xl bg-amber-400 hover:bg-amber-300 text-stone-950 font-['Bungee'] text-[11px] shrink-0 cursor-pointer shadow"
@@ -1054,18 +1062,18 @@ export const MechanicServiceModal: React.FC<MechanicServiceModalProps> = ({
               </div>
               <button
                 type="button"
-                disabled={safeWalletNaira < REPAIR_KIT_PRICE_NAIRA || isServicing || !onBuyRepairKit}
+                disabled={safeWalletNaira < dynamicRepairKitPrice || isServicing || !onBuyRepairKit}
                 onClick={() => {
-                  if (safeWalletNaira < REPAIR_KIT_PRICE_NAIRA || isServicing || !onBuyRepairKit) return;
+                  if (safeWalletNaira < dynamicRepairKitPrice || isServicing || !onBuyRepairKit) return;
                   try { soundEngine.playCoin(); } catch {}
-                  onBuyRepairKit(1, REPAIR_KIT_PRICE_NAIRA);
+                  onBuyRepairKit(1, dynamicRepairKitPrice);
                   setActiveMessage(
                     `“Sharp! 1 Roadside Repair Kit inside your bag (+1 kit). Remember, each kit only patches +${REPAIR_KIT_REPAIR_PERCENT}% health!”`
                   );
                 }}
                 className="py-1.5 px-3 bg-amber-400 hover:bg-amber-300 active:scale-95 disabled:opacity-30 disabled:cursor-not-allowed text-stone-950 font-black text-[10px] font-['Bungee'] rounded-lg shrink-0 shadow transition cursor-pointer tabular-nums"
               >
-                ₦{REPAIR_KIT_PRICE_NAIRA.toLocaleString()} • BUY KIT
+                ₦{dynamicRepairKitPrice.toLocaleString()} • BUY KIT
               </button>
             </div>
 

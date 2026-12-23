@@ -4885,12 +4885,7 @@ export const PlayerHome2D: React.FC<PlayerHome2DProps> = ({
     ? APARTMENT_ROOMS
     : APARTMENT_ROOMS.filter((r) => r.tierRequired <= unlockedTierIndex);
 
-  const sleepActionLabel =
-    unlockedTierIndex >= 3 || hasBedUpgrade
-      ? 'Sleep (Bed)'
-      : hasFoamMattress
-      ? 'Sleep (Foam)'
-      : 'Sleep (Mat)';
+  const sleepActionLabel = 'Sleep';
 
   const unreadMessagesCount = (gameState.messages || []).filter((m) =>
     m.isRead !== undefined ? !m.isRead : m.unread
@@ -4990,6 +4985,11 @@ export const PlayerHome2D: React.FC<PlayerHome2DProps> = ({
   };
 
   const triggerSleepAction = (seatMeta?: HomeSeatMeta) => {
+    if ((typeof energy === 'number' ? energy : 100) >= 95) {
+      setStatusToast('⚡ Energy is already high — no need to sleep right now!');
+      setShowSleepPicker(false);
+      return;
+    }
     const sleepRoom: RoomId = unlockedTierIndex >= 3 ? 'bedroom_major_studio' : 'bedroom_minor';
     const resolved = resolveSeatTarget(seatMeta);
     if (resolved) {
@@ -5042,8 +5042,30 @@ export const PlayerHome2D: React.FC<PlayerHome2DProps> = ({
     setActiveRoom(sleepRoom);
     setDrawerTab('NONE');
     setShowTopStatsDropdown(false);
-    setShowSleepPicker(true);
-    setStatusToast(`${currentRoomDef.shortName} · Lying down — choose sleep duration`);
+    setShowSleepPicker(false);
+    const hasCoolingRest =
+      isPowerOnline &&
+      ((hasStandingFan && fansOn) || (hasSplitAc && acOn && acSupportedBySource) || isSolarPowered);
+    const tierCap = Math.min(
+      100,
+      (unlockedTierIndex >= 3 || hasBedUpgrade ? 100 : hasFoamMattress ? 88 : 70) +
+        (hasStandingFan && fansOn ? 8 : 0)
+    );
+    const finalEnergy = Math.max(energy, hasCoolingRest ? tierCap : Math.min(tierCap, isPowerOnline ? 85 : 74));
+    onUpdateWalletAndCred(0, 0, finalEnergy);
+    onAdvanceTime?.(360, false, false);
+    if (streetHeat > 0) {
+      onReduceStreetHeat?.(22, 'Home Sleep & Lay Low');
+    }
+    const hasMosquitoProtection = hasCoolingRest;
+    if (!hasMosquitoProtection && Math.random() < 0.45) {
+      const illness = Math.random() < 0.65 ? 'MALARIA' : 'TYPHOID';
+      try { localStorage.setItem('danfo_sickness', illness); } catch {}
+      onUpdateNeeds?.({ health: Math.max(20, (gameState.needs?.health ?? 100) - 22) });
+      setStatusToast(`🦟 Mosquito bites! You caught ${illness} (no Fan/AC). Order meds on ChowRun Pharmacy — driving capped at 30 km/h!`);
+    } else {
+      setStatusToast(`😴 Slept well — Energy restored to ${Math.round(finalEnergy)}%`);
+    }
   };
 
   const openKitchenModal = (tab: 'STOVE' | 'FRIDGE' | 'CUPBOARD' = 'STOVE') => {
@@ -5539,7 +5561,25 @@ export const PlayerHome2D: React.FC<PlayerHome2DProps> = ({
       playerTargetRef.current = { x: 9.7, z: 6.8 };
       playerPoseRef.current = { arrivePose: 'SIT_RELAX', yaw: 0, seatY: 0.34 };
       setIsBathing(true);
-      setStatusToast('🛁 Taking a refreshing bath — clothes automatically removed');
+      const ownedIds = (gameState.ownedFurnitureIds || []) as string[];
+      const hasWaterDrumOrTank = ownedIds.some((id) => id.startsWith('water_drum_') || id.startsWith('water_tank_'));
+      const hasPump = ownedIds.includes('borehole_water_pump');
+      const hasJacuzzi = ownedIds.includes('luxury_jacuzzi_spa');
+      const isStarterNoRunningWater = unlockedTierIndex <= 1 && !hasPump && !hasWaterDrumOrTank;
+      if (isStarterNoRunningWater) {
+        if ((gameState.walletNaira || 0) < 100) {
+          setStatusToast('💧 No running water! Need ₦100 to buy 1 bucket of water (or buy a 25L–100L Drum / Borehole Pump).');
+          return;
+        }
+        onUpdateWalletAndCred(-100, 0, energy);
+        setStatusToast('🪣 Bought 1 bucket of water (₦100) & bathing! Upgrade to 25L–100L Drum or 200L–500L Tank + Pump.');
+      } else if (hasJacuzzi) {
+        setStatusToast('🛁 Soaking in your Hydro-Jet Jacuzzi (+100 Hygiene, +22 Energy)!');
+      } else if (hasPump) {
+        setStatusToast('🚿 Running tank water via Borehole Pump (high power draw — switch off after 1 hr fill).');
+      } else {
+        setStatusToast('🛁 Taking a refreshing bath using stored Drum/Tank water!');
+      }
       if (bathTimerRef.current) window.clearTimeout(bathTimerRef.current);
       bathTimerRef.current = window.setTimeout(() => {
         setIsBathing(false);

@@ -508,7 +508,8 @@ export const BankBuilding2D: React.FC<BankBuilding2DProps> = ({
 
       {/* MAIN CONTENT: 2D INTERACTIVE BUILDING FLOORPLAN + COUNTER CONTROLS */}
       <div className="flex-1 overflow-y-auto px-3 sm:px-6 py-4 space-y-4 max-w-4xl w-full mx-auto pb-[max(20px,env(safe-area-inset-bottom,20px))]">
-        {/* 2D INTERACTIVE BANK COMPOUND FLOORPLAN */}
+        {/* 2D INTERACTIVE BANK COMPOUND FLOORPLAN (BANK HALL ONLY — STRICTLY SEPARATED FROM POS) */}
+        {mode === 'BANK_HALL' && allowBankHall && (
         <section className="bg-stone-900 border border-stone-800 rounded-2xl p-3 space-y-2.5">
           <div className="flex items-center justify-between gap-2">
             <span className="text-xs font-bold text-amber-300">
@@ -654,6 +655,7 @@ export const BankBuilding2D: React.FC<BankBuilding2DProps> = ({
             </div>
           )}
         </section>
+        )}
 
         {/* TONY BANK STORY QUEST ACTIVATION & MULTI-BANK LOCK-IN PERKS (ONLY INSIDE BANKING HALL) */}
         {!isStandalonePos && (
@@ -834,7 +836,7 @@ export const BankBuilding2D: React.FC<BankBuilding2DProps> = ({
         )}
 
         {/* ONE-TAP END-OF-DAY DEPOSIT BANNER WHENEVER PLAYER HAS >= ₦60,000 EXCESS CASH INSIDE BANK HALL */}
-        {allowBankHall && excessOverFloat >= MIN_BANK_DEPOSIT_NAIRA && (
+        {mode === 'BANK_HALL' && allowBankHall && excessOverFloat >= MIN_BANK_DEPOSIT_NAIRA && (
           <div className="bg-emerald-950/50 border border-emerald-400/60 rounded-2xl p-3.5 flex flex-wrap items-center justify-between gap-3">
             <div>
               <div className="text-xs font-black text-emerald-300 uppercase font-mono">

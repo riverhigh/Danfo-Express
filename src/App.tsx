@@ -224,6 +224,7 @@ import {
   DANFO_LOAN_REMAINING_NAIRA,
   DANFO_WEEKLY_INSTALLMENT_NAIRA,
   DEFAULT_INVENTORY,
+  DEFAULT_CUPBOARD_PANTRY,
   DEFAULT_MESSAGES,
   DEFAULT_GAS_STATIONS,
   DEFAULT_ROADSIDE_SHOPS,
@@ -3261,7 +3262,7 @@ export default function App() {
       {
         bagInventory: bagInv,
         fridgeItems: saveData.fridgeItems || [],
-        cupboardItems: saveData.cupboardItems || [],
+        cupboardItems: Array.isArray(saveData.cupboardItems) && saveData.cupboardItems.length > 0 ? saveData.cupboardItems : DEFAULT_CUPBOARD_PANTRY.map((it) => ({ ...it })),
         vehicleStorageItems: saveData.vehicleStorageItems || {},
         homeStorageBoxes: saveData.homeStorageBoxes || [],
       },

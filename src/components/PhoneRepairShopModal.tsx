@@ -14,6 +14,7 @@ export interface PhoneRepairShopModalProps {
   bankBalanceNaira: number;
   partsInventory: Record<string, number>;
   onBuyWorkstation?: () => void;
+  repairSkillLevel?: number;
   onBuyPart: (partId: RepairPartDef['id'], bulk: boolean) => void;
   onCompleteRepair: (partId: RepairPartDef['id'], customerFeeNaira: number) => void;
 }
@@ -40,6 +41,19 @@ export const PhoneRepairShopModal: React.FC<PhoneRepairShopModalProps> = ({
   const [selectedFault, setSelectedFault] = useState<RepairPartDef['id']>('screen');
   const [markupPct, setMarkupPct] = useState(100);
   const [feedback, setFeedback] = useState<string>('');
+  const [skillLevel, setSkillLevel] = useState<number>(() => {
+    try { return Math.max(1, Number(localStorage.getItem('danfo_repair_skill') || '1')); } catch { return 1; }
+  });
+  const [miniGameActive, setMiniGameActive] = useState<boolean>(false);
+  const [miniGameProgress, setMiniGameProgress] = useState<number>(0);
+  const [miniGameSteps, setMiniGameSteps] = useState<number>(0);
+  const faultMeta: Record<string, { reqSkill: number; label: string; stepsNeeded: number; hint: string }> = {
+    screen: { reqSkill: 1, label: 'Flex-Cable Alignment', stepsNeeded: 3, hint: 'Tap to seat display ribbon & seal adhesive' },
+    charging_port: { reqSkill: 1, label: 'Micro-Solder Pulse', stepsNeeded: 4, hint: 'Tap steadily to reflow Type-C pins' },
+    battery: { reqSkill: 1, label: 'Connector Seat Drill', stepsNeeded: 3, hint: 'Tap to lock battery connector & test voltage' },
+    motherboard_ic: { reqSkill: 2, label: 'IC Reball & Hot-Air', stepsNeeded: 5, hint: 'Requires Skill Lv.2 · Tap to align PMIC chip' },
+  };
+  const activeMeta = faultMeta[selectedFault] || faultMeta.screen;
 
   if (!isOpen) return null;
 
@@ -235,6 +249,59 @@ export const PhoneRepairShopModal: React.FC<PhoneRepairShopModalProps> = ({
                     Warning: Price too high — rival kiosk across the lane may steal this customer!
                   </div>
                 )}
+                {/* Repair Skill Gate */}
+                <div className="flex items-center justify-between gap-2 px-2.5 py-2 rounded-xl bg-slate-900 border border-cyan-500/30 text-[11px]">
+                  <span className="font-bold text-cyan-200">Repair Skill: Lv.{skillLevel} · Needed: Lv.{activeMeta.reqSkill}</span>
+                  <button
+                    type="button"
+                    onClick={() => {
+                      const next = skillLevel + 1;
+                      setSkillLevel(next);
+                      try { localStorage.setItem('danfo_repair_skill', String(next)); } catch {}
+                      setFeedback(`Practiced on scrap boards! Repair Skill upgraded to Lv.${next}.`);
+                    }}
+                    className="px-2 py-1 rounded-lg bg-cyan-500/20 hover:bg-cyan-500/35 text-cyan-300 font-bold text-[10px] cursor-pointer"
+                  >
+                    + Practice Drill
+                  </button>
+                </div>
+                {miniGameActive && (
+                  <div className="p-3 rounded-xl bg-indigo-950/70 border border-indigo-400/50 space-y-2">
+                    <div className="flex items-center justify-between text-xs font-black text-indigo-200">
+                      <span>🔧 {activeMeta.label} Mini-Game</span>
+                      <span className="font-mono">{miniGameSteps}/{activeMeta.stepsNeeded}</span>
+                    </div>
+                    <div className="text-[10px] text-indigo-200/80">{activeMeta.hint}</div>
+                    <div className="w-full h-2 rounded-full bg-slate-950 overflow-hidden">
+                      <div className="h-full bg-emerald-400 transition-all" style={{ width: `${Math.min(100, miniGameProgress)}%` }} />
+                    </div>
+                    <button
+                      type="button"
+                      onClick={() => {
+                        const nextStep = miniGameSteps + 1;
+                        const nextPct = Math.round((nextStep / activeMeta.stepsNeeded) * 100);
+                        setMiniGameSteps(nextStep);
+                        setMiniGameProgress(nextPct);
+                        soundEngine.playCoin();
+                        if (nextStep >= activeMeta.stepsNeeded) {
+                          setMiniGameActive(false);
+                          setMiniGameSteps(0);
+                          setMiniGameProgress(0);
+                          if (rivalUndercut && Math.random() < 0.65) {
+                            setFeedback(`${customer.name} walked to a rival shop due to high markup!`);
+                          } else {
+                            onCompleteRepair(selectedFault, quotedFee);
+                            setFeedback(`✅ Repair Mini-Game Passed! Fixed ${customer.phone} & earned ₦${quotedFee.toLocaleString()} to Bank.`);
+                          }
+                          setCustomerIdx((i) => i + 1);
+                        }
+                      }}
+                      className="w-full py-2 rounded-lg bg-indigo-400 hover:bg-indigo-300 text-slate-950 font-black text-xs cursor-pointer"
+                    >
+                      {miniGameSteps + 1 >= activeMeta.stepsNeeded ? 'Finish & Seal Device' : `Perform Step ${miniGameSteps + 1} (${activeMeta.label})`}
+                    </button>
+                  </div>
+                )}
                 <button
                   type="button"
                   disabled={!workstationOwned || (partsInventory[selectedFault] || 0) <= 0}
@@ -248,15 +315,15 @@ export const PhoneRepairShopModal: React.FC<PhoneRepairShopModalProps> = ({
                       soundEngine.playHorn(false);
                       return;
                     }
-                    if (rivalUndercut && Math.random() < 0.65) {
-                      setFeedback(`${customer.name} walked to a rival shop due to high markup!`);
-                      setCustomerIdx((i) => i + 1);
+                    if (skillLevel < activeMeta.reqSkill) {
+                      setFeedback(`Need Repair Skill Lv.${activeMeta.reqSkill} for ${partDef.name}! Tap "+ Practice Drill" above.`);
+                      soundEngine.playHorn(false);
                       return;
                     }
-                    soundEngine.playCoin();
-                    onCompleteRepair(selectedFault, quotedFee);
-                    setFeedback(`Fixed ${customer.phone}! Collected ₦${quotedFee.toLocaleString()} to Bank.`);
-                    setCustomerIdx((i) => i + 1);
+                    setMiniGameSteps(0);
+                    setMiniGameProgress(0);
+                    setMiniGameActive(true);
+                    setFeedback(`Started ${activeMeta.label} mini-game — complete all steps to finish repair.`);
                   }}
                   className="w-full py-2.5 rounded-xl bg-emerald-500 hover:bg-emerald-400 disabled:bg-slate-700 disabled:text-slate-400 text-slate-950 font-black text-xs cursor-pointer"
                 >

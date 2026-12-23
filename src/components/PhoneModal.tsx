@@ -4893,7 +4893,7 @@ export const PhoneModal: React.FC<PhoneModalProps> = ({
                 <div>
                   <h2 className="font-bold text-sm text-orange-600">ChowRun Lagos</h2>
                   <span className="text-[10px] text-slate-500">
-                    Delivers to Bag · Store in Fridge/Cupboard (3d fresh)
+                    Flat ₦6,000 delivery/order · Food, Groceries & Pharmacy · Oshodi Market is cheaper!
                   </span>
                 </div>
               </div>

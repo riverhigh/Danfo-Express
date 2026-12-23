@@ -2340,6 +2340,7 @@ export const ThreeDrivingSimulator: React.FC<ThreeDrivingSimulatorProps> = ({
     data?: any;
   } | null>(null);
   const lastWalkTargetKeyRef = useRef<string>('');
+  const lastAutoEnterBuildingAtRef = useRef<number>(0);
 
   const [isGasModalOpen, setIsGasModalOpen] = useState<boolean>(false);
   const [isMechanicModalOpen, setIsMechanicModalOpen] = useState<boolean>(false);
@@ -7220,8 +7221,9 @@ export const ThreeDrivingSimulator: React.FC<ThreeDrivingSimulatorProps> = ({
         : sim.laneOffset >= 45 && sim.distanceTraveled >= 5620 && sim.distanceTraveled <= 7600 ? 70
         : sim.distanceTraveled >= 7600 ? 120
         : 100;
-      const busTopSpeed = lowEnergyRestricted
-        ? (curEnergyLvl <= 5 ? 10 : 18)
+      const isSickSlowCap = Boolean((currentGameState as any).sickness || (currentGameState as any).isSick || (currentGameState.needs?.health ?? 100) < 40);
+      const busTopSpeed = (lowEnergyRestricted || isSickSlowCap)
+        ? Math.min(30, curEnergyLvl <= 5 ? 15 : 30)
         : Math.max(70, currentGameState.bus.maxSpeed || 85) * fatigueMult;
       const busBaseAccel = Math.max(8, (currentGameState.bus.acceleration || 18) * (lowEnergyRestricted ? 0.45 : 1.45));
       const rawMaxForwardSpeed = inOshodiMarket ? Math.min(26, busTopSpeed) : (busTopSpeed + boostAddSpeed);
@@ -8111,9 +8113,15 @@ export const ThreeDrivingSimulator: React.FC<ThreeDrivingSimulatorProps> = ({
         }
 
         if (nextWalkKey !== lastWalkTargetKeyRef.current) {
+          const prevTargetKey = lastWalkTargetKeyRef.current;
           lastWalkTargetKeyRef.current = nextWalkKey;
           walkInteractTargetRef.current = nextWalkTarget;
           setWalkInteractTarget(nextWalkTarget);
+          // Auto-enter Bank Hall directly on walk-in without intermediate popup
+          if (nextWalkTarget?.type === 'BANK' && !prevTargetKey.startsWith('BANK') && Date.now() - lastAutoEnterBuildingAtRef.current > 6000) {
+            lastAutoEnterBuildingAtRef.current = Date.now();
+            onOpenPosOrBank?.('BANK_HALL', true);
+          }
         }
       } else {
         if (walkBrtStationRef.current) {
@@ -9028,9 +9036,24 @@ export const ThreeDrivingSimulator: React.FC<ThreeDrivingSimulatorProps> = ({
           !waybillOfferedStopsRef.current.has(nearJunc.uid)
         ) {
           waybillOfferedStopsRef.current.add(nearJunc.uid);
-          const downstreamJobs = SAMPLE_DELIVERY_JOBS.filter(
-            (j) => j.destinationMarkerMeters > sim.distanceTraveled + 250
-          );
+          const downstreamJobs = SAMPLE_DELIVERY_JOBS.filter((j) => {
+            if (j.destinationMarkerMeters <= sim.distanceTraveled + 250) return false;
+            if (isKekeVehicle) {
+              const dLower = (j.destinationName || '').toLowerCase();
+              const isIslandOrCms =
+                dLower.includes('cms') ||
+                dLower.includes('island') ||
+                dLower.includes('lekki') ||
+                dLower.includes('victoria') ||
+                dLower.includes('vi') ||
+                dLower.includes('ikoyi') ||
+                dLower.includes('ajah') ||
+                dLower.includes('epe') ||
+                j.destinationMarkerMeters >= 5400;
+              if (isIslandOrCms) return false;
+            }
+            return true;
+          });
           if (downstreamJobs.length > 0 && Math.random() < 0.65) {
             const randomJob = downstreamJobs[Math.floor(Math.random() * downstreamJobs.length)];
             setGameState((prev) => {
@@ -9103,6 +9126,7 @@ export const ThreeDrivingSimulator: React.FC<ThreeDrivingSimulatorProps> = ({
         const canBoardNow =
           mainlandPassengersUnlockedRef.current &&
           isCommercialPaxVehicle &&
+          !parkedHouseRef.current &&
           isAtStop &&
           doorReady &&
           !nearJunc.cleared &&
@@ -12815,7 +12839,7 @@ export const ThreeDrivingSimulator: React.FC<ThreeDrivingSimulatorProps> = ({
               </div>
               <button
                 onClick={toggleStepDown}
-                className="px-2 py-1 bg-emerald-400 hover:bg-emerald-300 active:scale-95 text-stone-950 font-black text-[10px] rounded-lg flex items-center gap-1 transition cursor-pointer shrink-0"
+                className="px-1.5 py-0.5 bg-emerald-400 hover:bg-emerald-300 active:scale-95 text-stone-950 font-black text-[9px] rounded-md flex items-center gap-0.5 transition cursor-pointer shrink-0"
               >
                 <span>🚶 Step Out</span>
               </button>
@@ -12838,7 +12862,7 @@ export const ThreeDrivingSimulator: React.FC<ThreeDrivingSimulatorProps> = ({
               </div>
               <button
                 onClick={toggleStepDown}
-                className="px-2 py-1 bg-amber-400 hover:bg-amber-300 active:scale-95 text-stone-950 font-black text-[10px] rounded-lg flex items-center gap-1 transition cursor-pointer shrink-0"
+                className="px-1.5 py-0.5 bg-amber-400 hover:bg-amber-300 active:scale-95 text-stone-950 font-black text-[9px] rounded-md flex items-center gap-0.5 transition cursor-pointer shrink-0"
               >
                 <span>🚶 Step Out</span>
               </button>
@@ -13532,14 +13556,14 @@ export const ThreeDrivingSimulator: React.FC<ThreeDrivingSimulatorProps> = ({
                       syncLivePositionToGameStateBeforeDealer();
                       onOpenDealership?.(parkedBay.id);
                     }}
-                    className="px-2 py-1 bg-amber-400 hover:bg-amber-300 active:scale-95 text-stone-950 font-black text-[10px] rounded-lg flex items-center gap-1 transition cursor-pointer"
+                    className="px-1.5 py-0.5 bg-amber-400 hover:bg-amber-300 active:scale-95 text-stone-950 font-black text-[9px] rounded-md flex items-center gap-0.5 transition cursor-pointer"
                   >
                     <span>Showroom</span>
                   </button>
                 )}
                 <button
                   onClick={toggleStepDown}
-                  className="px-2 py-1 bg-amber-400 hover:bg-amber-300 active:scale-95 text-stone-950 font-black text-[10px] rounded-lg flex items-center gap-1 transition cursor-pointer"
+                  className="px-1.5 py-0.5 bg-amber-400 hover:bg-amber-300 active:scale-95 text-stone-950 font-black text-[9px] rounded-md flex items-center gap-0.5 transition cursor-pointer"
                 >
                   <span>🚶 Step Out</span>
                 </button>
@@ -13847,7 +13871,7 @@ export const ThreeDrivingSimulator: React.FC<ThreeDrivingSimulatorProps> = ({
                 </div>
                 <button
                   onClick={() => setSelectedShopModal(activeShop)}
-                  className={`px-2.5 py-1.5 font-black text-[9px] font-['Bungee'] rounded-xl shadow shrink-0 active:scale-95 cursor-pointer ${
+                  className={`px-2 py-1 font-bold text-[8.5px] font-['Bungee'] rounded-lg shadow shrink-0 active:scale-95 cursor-pointer ${
                     isBokuaaBanner
                       ? 'bg-yellow-400 hover:bg-yellow-300 text-blue-950'
                       : isYokoyaBanner
@@ -13855,7 +13879,7 @@ export const ThreeDrivingSimulator: React.FC<ThreeDrivingSimulatorProps> = ({
                       : 'bg-amber-400 hover:bg-amber-300 text-stone-950'
                   }`}
                 >
-                  {isBokuaaBanner ? 'ENTER 2D STORE' : isYokoyaBanner ? 'DINE IN (2D)' : 'ENTER 2D SHOP'}
+                  {isBokuaaBanner ? 'Store' : isYokoyaBanner ? 'Dine In' : 'Shop'}
                 </button>
               </div>
             );
@@ -13886,7 +13910,7 @@ export const ThreeDrivingSimulator: React.FC<ThreeDrivingSimulatorProps> = ({
 
           {/* Eko Crest Bank Notification (Walk-In Hall Only, Min ₦60k Deposit; Use POS in Vehicle) */}
           {Math.abs(currentDist - 950) <= 32 && !isSteppedDown && (
-            <div className="w-full bg-stone-950/92 border border-blue-400/80 rounded-2xl px-3 py-1.5 shadow-xl flex items-center gap-2.5 pointer-events-auto">
+            <div className="w-full bg-stone-950/92 border border-blue-400/80 rounded-xl px-2 py-1 shadow-lg flex items-center gap-2 pointer-events-auto">
               <Building2 className="w-4 h-4 text-blue-400 shrink-0" />
               <div className="min-w-0 flex-1">
                 <div className="text-[10px] font-mono font-black text-blue-300 truncate">🏛️ EKO CREST BANK</div>
@@ -14016,7 +14040,7 @@ export const ThreeDrivingSimulator: React.FC<ThreeDrivingSimulatorProps> = ({
           {walkInteractTarget.type === 'MOBILE_TOILET' && (
             <button
               onClick={() => handleUseMobileToilet(walkInteractTarget.data)}
-              className="px-3.5 py-1.5 bg-gradient-to-r from-sky-400 to-cyan-400 hover:from-sky-300 hover:to-cyan-300 active:scale-95 text-stone-950 font-black text-[11px] rounded-xl shadow-lg border border-white/80 flex items-center gap-1.5 cursor-pointer whitespace-nowrap"
+              className="px-2.5 py-1 bg-gradient-to-r from-sky-400 to-cyan-400 hover:from-sky-300 hover:to-cyan-300 active:scale-95 text-stone-950 font-black text-[9.5px] rounded-lg shadow border border-white/80 flex items-center gap-1.5 cursor-pointer whitespace-nowrap"
             >
               <span>
                 🚽 Mobile Toilet ({gameState.walletNaira >= (walkInteractTarget.data?.feeNaira ?? 100) ? `₦${walkInteractTarget.data?.feeNaira ?? 100}` : 'Free'})
@@ -14036,7 +14060,7 @@ export const ThreeDrivingSimulator: React.FC<ThreeDrivingSimulatorProps> = ({
           {walkInteractTarget.type === 'BANK' && (
             <button
               onClick={() => onOpenPosOrBank?.('BANK_HALL', true)}
-              className="px-3.5 py-1.5 bg-blue-600 hover:bg-blue-500 active:scale-95 text-white font-black text-[11px] rounded-xl shadow-lg border border-amber-300/80 flex items-center gap-1.5 cursor-pointer whitespace-nowrap"
+              className="px-2.5 py-1 bg-blue-600 hover:bg-blue-500 active:scale-95 text-white font-black text-[9.5px] rounded-lg shadow border border-amber-300/80 flex items-center gap-1.5 cursor-pointer whitespace-nowrap"
             >
               <span>🏛️ Banking Counter</span>
               <span className="px-1.5 py-0.5 rounded bg-black/35 text-[9px] font-mono text-amber-300">E</span>
@@ -14047,7 +14071,7 @@ export const ThreeDrivingSimulator: React.FC<ThreeDrivingSimulatorProps> = ({
               {storyQuestStep === 'SIM_UMBRELLA' && (
                 <button
                   onClick={() => setIsSimRegModalOpen(true)}
-                  className="px-3.5 py-1.5 bg-amber-400 hover:bg-amber-300 active:scale-95 text-stone-950 font-black text-[11px] rounded-xl shadow-lg border border-amber-200 flex items-center gap-1.5 cursor-pointer whitespace-nowrap"
+                  className="px-2.5 py-1 bg-amber-400 hover:bg-amber-300 active:scale-95 text-stone-950 font-black text-[9.5px] rounded-lg shadow border border-amber-200 flex items-center gap-1.5 cursor-pointer whitespace-nowrap"
                 >
                   <span>📲 Register SIM · {walkInteractTarget.name}</span>
                   <span className="px-1.5 py-0.5 rounded bg-black/25 text-[9px] font-mono text-white">E</span>
@@ -14055,7 +14079,7 @@ export const ThreeDrivingSimulator: React.FC<ThreeDrivingSimulatorProps> = ({
               )}
               <button
                 onClick={() => onOpenPosOrBank?.('POS_KIOSK', false)}
-                className="px-3.5 py-1.5 bg-emerald-400 hover:bg-emerald-300 active:scale-95 text-stone-950 font-black text-[11px] rounded-xl shadow-lg border border-emerald-200 flex items-center gap-1.5 cursor-pointer whitespace-nowrap"
+                className="px-2.5 py-1 bg-emerald-400 hover:bg-emerald-300 active:scale-95 text-stone-950 font-black text-[9.5px] rounded-lg shadow border border-emerald-200 flex items-center gap-1.5 cursor-pointer whitespace-nowrap"
               >
                 <span>💳 POS · {walkInteractTarget.name}</span>
               </button>
@@ -14064,7 +14088,7 @@ export const ThreeDrivingSimulator: React.FC<ThreeDrivingSimulatorProps> = ({
           {walkInteractTarget.type === 'GAS' && (
             <button
               onClick={() => setIsGasModalOpen(true)}
-              className="px-3.5 py-1.5 bg-emerald-400 hover:bg-emerald-300 active:scale-95 text-stone-950 font-black text-[11px] rounded-xl shadow-lg border border-emerald-200 flex items-center gap-1.5 cursor-pointer whitespace-nowrap"
+              className="px-2.5 py-1 bg-emerald-400 hover:bg-emerald-300 active:scale-95 text-stone-950 font-black text-[9.5px] rounded-lg shadow border border-emerald-200 flex items-center gap-1.5 cursor-pointer whitespace-nowrap"
             >
               <span>⛽ {walkInteractTarget.name}</span>
               <span className="px-1.5 py-0.5 rounded bg-black/25 text-[9px] font-mono text-white">E</span>
@@ -14073,7 +14097,7 @@ export const ThreeDrivingSimulator: React.FC<ThreeDrivingSimulatorProps> = ({
           {walkInteractTarget.type === 'MECHANIC' && (
             <button
               onClick={() => setIsMechanicModalOpen(true)}
-              className="px-3.5 py-1.5 bg-sky-400 hover:bg-sky-300 active:scale-95 text-stone-950 font-black text-[11px] rounded-xl shadow-lg border border-sky-200 flex items-center gap-1.5 cursor-pointer whitespace-nowrap"
+              className="px-2.5 py-1 bg-sky-400 hover:bg-sky-300 active:scale-95 text-stone-950 font-black text-[9.5px] rounded-lg shadow border border-sky-200 flex items-center gap-1.5 cursor-pointer whitespace-nowrap"
             >
               <span>🔧 {walkInteractTarget.data?.mechanicName || 'Mechanic'}</span>
               <span className="px-1.5 py-0.5 rounded bg-black/25 text-[9px] font-mono text-white">E</span>
@@ -14092,7 +14116,7 @@ export const ThreeDrivingSimulator: React.FC<ThreeDrivingSimulatorProps> = ({
                   }
                 );
               }}
-              className="px-3.5 py-1.5 bg-amber-400 hover:bg-amber-300 active:scale-95 text-stone-950 font-black text-[11px] rounded-xl shadow-lg border border-amber-200 flex items-center gap-1.5 cursor-pointer whitespace-nowrap"
+              className="px-2.5 py-1 bg-amber-400 hover:bg-amber-300 active:scale-95 text-stone-950 font-black text-[9.5px] rounded-lg shadow border border-amber-200 flex items-center gap-1.5 cursor-pointer whitespace-nowrap"
             >
               <span>
                 {walkInteractTarget.data?.kind === 'SUYA'
@@ -14191,7 +14215,7 @@ export const ThreeDrivingSimulator: React.FC<ThreeDrivingSimulatorProps> = ({
                     setIsGasModalOpen(true);
                   }
                 }}
-                className="px-3.5 py-1.5 bg-emerald-400 hover:bg-emerald-300 active:scale-95 text-stone-950 font-black text-[11px] rounded-xl shadow-lg border border-emerald-200 flex items-center gap-1.5 cursor-pointer whitespace-nowrap"
+                className="px-2.5 py-1 bg-emerald-400 hover:bg-emerald-300 active:scale-95 text-stone-950 font-black text-[9.5px] rounded-lg shadow border border-emerald-200 flex items-center gap-1.5 cursor-pointer whitespace-nowrap"
               >
                 <span>⛽ Fill Jerrycan (₦{livePumpPrice.toLocaleString()}/L)</span>
                 <span className="px-1.5 py-0.5 rounded bg-black/25 text-[9px] font-mono text-white">E</span>
@@ -14210,7 +14234,7 @@ export const ThreeDrivingSimulator: React.FC<ThreeDrivingSimulatorProps> = ({
           {walkInteractTarget.type === 'HOUSING_AGENCY' && (
             <button
               onClick={() => setIsHousingAgencyOpen(true)}
-              className="px-3.5 py-1.5 bg-amber-400 hover:bg-amber-300 active:scale-95 text-stone-950 font-black text-[11px] rounded-xl shadow-lg border border-amber-200 flex items-center gap-1.5 cursor-pointer whitespace-nowrap"
+              className="px-2.5 py-1 bg-amber-400 hover:bg-amber-300 active:scale-95 text-stone-950 font-black text-[9.5px] rounded-lg shadow border border-amber-200 flex items-center gap-1.5 cursor-pointer whitespace-nowrap"
             >
               <span>🏢 Housing Agent (₦{(HOUSING_AGENCY_FEE_NAIRA / 1000).toFixed(0)}k)</span>
               <span className="px-1.5 py-0.5 rounded bg-black/25 text-[9px] font-mono text-white">E</span>
@@ -14219,7 +14243,7 @@ export const ThreeDrivingSimulator: React.FC<ThreeDrivingSimulatorProps> = ({
           {walkInteractTarget.type === 'CIVIL_REGISTRY' && (
             <button
               onClick={() => setIsCivilRegistryOpen(true)}
-              className="px-3.5 py-1.5 bg-emerald-400 hover:bg-emerald-300 active:scale-95 text-stone-950 font-black text-[11px] rounded-xl shadow-lg border border-emerald-200 flex items-center gap-1.5 cursor-pointer whitespace-nowrap"
+              className="px-2.5 py-1 bg-emerald-400 hover:bg-emerald-300 active:scale-95 text-stone-950 font-black text-[9.5px] rounded-lg shadow border border-emerald-200 flex items-center gap-1.5 cursor-pointer whitespace-nowrap"
             >
               <span>🪪 Civil Registry Counter</span>
               <span className="px-1.5 py-0.5 rounded bg-black/25 text-[9px] font-mono text-white">E</span>
@@ -14327,7 +14351,7 @@ export const ThreeDrivingSimulator: React.FC<ThreeDrivingSimulatorProps> = ({
           {walkInteractTarget.type === 'HOUSE' && onGoHome && (
             <button
               onClick={() => onGoHome(getShiftSummary(), typeof walkInteractTarget?.data?.tierIndex === 'number' ? walkInteractTarget.data.tierIndex : undefined)}
-              className="px-3.5 py-1.5 bg-emerald-400 hover:bg-emerald-300 active:scale-95 text-stone-950 font-black text-[11px] rounded-xl shadow-lg border border-emerald-200 flex items-center gap-1.5 cursor-pointer whitespace-nowrap"
+              className="px-2.5 py-1 bg-emerald-400 hover:bg-emerald-300 active:scale-95 text-stone-950 font-black text-[9.5px] rounded-lg shadow border border-emerald-200 flex items-center gap-1.5 cursor-pointer whitespace-nowrap"
             >
               <span>🏠 Enter {walkInteractTarget.name}</span>
               <span className="px-1.5 py-0.5 rounded bg-black/25 text-[9px] font-mono text-white">E</span>

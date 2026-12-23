@@ -3959,11 +3959,11 @@ export class ThreeDrivingEngine {
               : newZ <= 6337
               ? ((onMarinaEastLane || atAhmaduBelloCross) ? 164.0 : atIslandShopOrBank ? 144.0 : atEastIslandGas ? 146.5 : 109.0)
               : atIkoyiLinkSuraMouth
-              ? (this.isHeavyEighteenWheelerPlayer() ? 163.5 : 184.0)
+              ? (!this.isIkoyiUnlocked || this.isHeavyEighteenWheelerPlayer() ? 163.5 : 184.0)
               : newZ <= 6388
               ? 164.0
               : atIkoyiLinkLekkiMouth
-              ? (this.isHeavyEighteenWheelerPlayer() ? 109.0 : 136.0)
+              ? (!this.isIkoyiUnlocked || this.isHeavyEighteenWheelerPlayer() ? 109.0 : 136.0)
               : atViKuramoMouth
               ? 164.0
               : atEastIslandResMouth
@@ -4014,7 +4014,9 @@ export class ThreeDrivingEngine {
             collided = true;
             isHardHit = false;
             collisionMsg =
-              (atIkoyiLinkSuraMouth || atIkoyiLinkLekkiMouth) && this.isHeavyEighteenWheelerPlayer()
+              (atIkoyiLinkSuraMouth || atIkoyiLinkLekkiMouth) && !this.isIkoyiUnlocked
+                ? '🔒 IKOYI LOCKED: Earn the Bangote Mansion invite to unlock Ikoyi Link Bridge!'
+                : (atIkoyiLinkSuraMouth || atIkoyiLinkLekkiMouth) && this.isHeavyEighteenWheelerPlayer()
                 ? '🚛 18-WHEELER RESTRICTED: Heavy Bangote trailers must use Victoria Island / Lekki–Epe Expressway! Only cars, Kekes & Danfos allowed on Ikoyi Link Bridge!'
                 : newZ >= 5675 && newZ <= 6382 && onMarinaEastLane
                 ? '🏛️ Marina / TBS / Onikan Waterfront seawall!'
@@ -20776,8 +20778,11 @@ export class ThreeDrivingEngine {
       group.position.set(0, 0, ad.distanceMarkerMeters);
       const bbSpan = this.computeGantrySpan(0, ad.distanceMarkerMeters);
 
-      // Tall steel gantry columns placed outside widened service lanes, turnoffs & bays
-      [bbSpan.leftX, bbSpan.rightX].forEach((colX) => {
+      // Tall steel gantry columns pushed clear of service lanes & Mainland railway corridor
+      const isMainlandBb = ad.distanceMarkerMeters < 1978;
+      const safeLeftX = isMainlandBb && bbSpan.leftX > -33.5 && bbSpan.leftX < -23.0 ? -34.0 : bbSpan.leftX;
+      const safeRightX = isMainlandBb && bbSpan.rightX > 23.0 && bbSpan.rightX < 33.5 ? 34.0 : bbSpan.rightX;
+      [safeLeftX, safeRightX].forEach((colX) => {
         const col = new THREE.Mesh(
           new THREE.CylinderGeometry(0.36, 0.44, 26.2, 12),
           new THREE.MeshStandardMaterial({ color: 0x475569, metalness: 0.8, roughness: 0.3 })
@@ -21851,7 +21856,7 @@ export class ThreeDrivingEngine {
     tunnelAsphaltTex.needsUpdate = true;
     const tunnelRoadMesh = new THREE.Mesh(
       tunnelRoadGeo,
-      new THREE.MeshStandardMaterial({ map: tunnelAsphaltTex, roughness: 0.84, metalness: 0.08 })
+      new THREE.MeshStandardMaterial({ map: tunnelAsphaltTex, emissive: 0x332d1f, emissiveIntensity: 0.42, roughness: 0.84, metalness: 0.08 })
     );
     tunnelRoadMesh.receiveShadow = true;
     tunnelGroup.add(tunnelRoadMesh);
@@ -22152,6 +22157,12 @@ export class ThreeDrivingEngine {
       const strip = new THREE.Mesh(new THREE.BoxGeometry(0.48, 0.08, 136.0), tunnelCeilingStripMat);
       strip.position.set(lx, 7.50, 2915);
       tunnelGroup.add(strip);
+    });
+    // Balanced day/night warm interior bounce PointLights inside Maryland Tunnel
+    [2860, 2915, 2970].forEach((lz) => {
+      const tLight = new THREE.PointLight(0xffe599, 2.8, 95, 1.1);
+      tLight.position.set(0, 6.8, lz);
+      tunnelGroup.add(tLight);
     });
 
     // Central Median Twin-Arm Streetlamp Poles (along median inside approach/exit ramps & above overpass)
@@ -36569,7 +36580,7 @@ export class ThreeDrivingEngine {
     let nearbyApapaPort: { id: string; name: string; x: number; z: number; dist: number; insideDock: boolean } | null = null;
     if (this.apapaPortZone) {
       const portDist = Math.hypot(p.x - this.apapaPortZone.x, p.z - this.apapaPortZone.z);
-      const insideDock = this.apapaPortZone.dockBox.containsPoint(p);
+      const insideDock = Boolean(this.apapaPortZone.dockBox?.containsPoint(p));
       if (portDist < 36 || insideDock) {
         nearbyApapaPort = {
           id: this.apapaPortZone.id,

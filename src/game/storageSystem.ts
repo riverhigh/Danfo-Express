@@ -13,11 +13,14 @@ import { DRUG_MAP } from './economyData';
 export const BAG_MAX_ITEMS = 30;
 export const VEHICLE_STORAGE_MAX_ITEMS = 10;
 
+/** Normal vehicle item storage caps: Keke 10, Danfo 30, Rambo Bus 20, Cars ≤50, Sprinter Van 100. */
 export function getVehicleStorageCapacity(busId?: string): number {
-  if (busId === 'SPRINTER_CARGO_MAXI') return 60;
-  if (busId === 'TURBO_SPRINTER') return 25;
-  if (busId === 'HIGH_RISER_COASTER' || busId === 'OSHODI_BEAST') return 30;
-  return VEHICLE_STORAGE_MAX_ITEMS;
+  const id = (busId || '').toUpperCase();
+  if (id === 'SPRINTER_CARGO_MAXI') return 100; // Only vehicle above 50
+  if (id === 'KEKE_NAPEP' || id.includes('KEKE') || id.includes('NAPEP') || id.includes('TRICYCLE')) return 10;
+  if (id === 'RAMBO_BUS' || id === 'OSHODI_BEAST' || id.includes('RAMBO')) return 20;
+  if (id.includes('DANFO') || id.includes('RUSTIC') || id === 'HIGH_RISER_COASTER' || id === 'TURBO_SPRINTER' || id.includes('BUS') || id.includes('COASTER')) return 30;
+  return 50; // Standard cars capped up to 50 items max
 }
 
 export function getVehicleHiddenStorageCapacity(busId?: string): number {
@@ -378,8 +381,9 @@ export function executeStorageTransfer(
       return fail(`Driver Bag is full (${used}/${BAG_MAX_ITEMS} items)!`);
     }
   } else if (to.kind === 'VEHICLE') {
-    if (!state.installedHiddenStorageVehicles?.[to.busId]) {
-      return fail('Hidden Storage not installed on this vehicle! Visit a Mechanic or Custom Shop first.');
+    const isDrugTransfer = itemId === KUSH_STORAGE_ITEM_ID || itemId.startsWith(DRUG_STORAGE_PREFIX);
+    if (isDrugTransfer && !state.installedHiddenStorageVehicles?.[to.busId]) {
+      return fail('Hidden compartment is strictly for drugs and is not installed on this vehicle! Visit a Mechanic first.');
     }
     destFree = getVehicleStorageFree(to.busId, state.vehicleHiddenStorage, state.vehicleStorageItems);
     if (destFree <= 0) {
