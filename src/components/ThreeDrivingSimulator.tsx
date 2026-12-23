@@ -14006,7 +14006,7 @@ export const ThreeDrivingSimulator: React.FC<ThreeDrivingSimulatorProps> = ({
 
       {/* 💬 COMPACT ON-FOOT SERVICE INTERACTION PROMPT */}
       {!hideDrivingHud && !isBoutiqueOpen && !activeEyeGym && !trainRideHud && !aiTransitRideHud && isSteppedDown && walkInteractTarget && (
-        <div className="absolute bottom-[112px] left-1/2 -translate-x-1/2 z-50 pointer-events-auto animate-in fade-in zoom-in-95 duration-150 flex flex-col items-center gap-1.5 max-w-[82vw]">
+        <div className="absolute bottom-[112px] left-1/2 -translate-x-1/2 z-50 pointer-events-auto animate-in fade-in zoom-in-95 duration-150 flex flex-col items-center gap-1.5 max-w-[92vw]">
           {walkInteractTarget.type === 'BOUTIQUE' && (
             <button
               onClick={() => {
@@ -14079,21 +14079,21 @@ export const ThreeDrivingSimulator: React.FC<ThreeDrivingSimulatorProps> = ({
             </button>
           )}
           {walkInteractTarget.type === 'POS_LADY' && (
-            <div className="flex items-center gap-1.5">
+            <div className="flex flex-wrap items-center justify-center gap-1.5 max-w-full">
               {storyQuestStep === 'SIM_UMBRELLA' && (
                 <button
                   onClick={() => setIsSimRegModalOpen(true)}
-                  className="px-2.5 py-1 bg-amber-400 hover:bg-amber-300 active:scale-95 text-stone-950 font-black text-[9.5px] rounded-lg shadow border border-amber-200 flex items-center gap-1.5 cursor-pointer whitespace-nowrap"
+                  className="px-2.5 py-1 bg-amber-400 hover:bg-amber-300 active:scale-95 text-stone-950 font-black text-[10px] leading-tight rounded-lg shadow border border-amber-200 flex items-center gap-1 cursor-pointer whitespace-nowrap"
                 >
-                  <span>📲 Register SIM · {walkInteractTarget.name}</span>
-                  <span className="px-1.5 py-0.5 rounded bg-black/25 text-[9px] font-mono text-white">E</span>
+                  <span>📲 Register SIM</span>
+                  <span className="hidden sm:inline px-1.5 py-0.5 rounded bg-black/25 text-[9px] font-mono text-white">E</span>
                 </button>
               )}
               <button
                 onClick={() => onOpenPosOrBank?.('POS_KIOSK', false)}
-                className="px-2.5 py-1 bg-emerald-400 hover:bg-emerald-300 active:scale-95 text-stone-950 font-black text-[9.5px] rounded-lg shadow border border-emerald-200 flex items-center gap-1.5 cursor-pointer whitespace-nowrap"
+                className="px-2.5 py-1 bg-emerald-400 hover:bg-emerald-300 active:scale-95 text-stone-950 font-black text-[10px] leading-tight rounded-lg shadow border border-emerald-200 flex items-center gap-1 cursor-pointer whitespace-nowrap"
               >
-                <span>💳 POS · {walkInteractTarget.name}</span>
+                <span>💳 POS Kiosk</span>
               </button>
             </div>
           )}

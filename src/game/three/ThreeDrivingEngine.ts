@@ -1626,7 +1626,7 @@ export class ThreeDrivingEngine {
     );
     this.renderer.setSize(width, height);
     this.renderer.clear();
-    this.renderer.toneMapping = this.isRealAndroid ? THREE.NoToneMapping : THREE.ACESFilmicToneMapping;
+    this.renderer.toneMapping = this.isAndroid ? THREE.NoToneMapping : THREE.ACESFilmicToneMapping;
     this.renderer.toneMappingExposure = 1.16;
     this.renderer.shadowMap.enabled = Boolean(this.graphicsQuality === 'ULTRA_60FPS' && qCfgInit.shadowsEnabled && !this.isSoftwareGl && !this.isAndroid);
     this.renderer.shadowMap.type = this.isAndroid ? THREE.BasicShadowMap : THREE.PCFSoftShadowMap;
@@ -4198,7 +4198,17 @@ export class ThreeDrivingEngine {
         } else {
           // Mainland 14-lane Express corridor edges; open in wide merge bays & around ALL compounds/turnoffs
           const mainlandMergeOpen = ((newZ % 150) + 150) % 150 < 90;
-          const activeJuncs = this.junctionMeshes.length > 0 ? this.junctionMeshes.map((jm) => jm.junction) : DEFAULT_JUNCTIONS;
+          let activeJuncs = DEFAULT_JUNCTIONS;
+          if (this.junctionMeshes.length > 0) {
+            if (this._cachedActiveJuncLen !== this.junctionMeshes.length) {
+              this._cachedActiveJuncs.length = 0;
+              for (let ji = 0; ji < this.junctionMeshes.length; ji++) {
+                this._cachedActiveJuncs.push(this.junctionMeshes[ji].junction);
+              }
+              this._cachedActiveJuncLen = this.junctionMeshes.length;
+            }
+            activeJuncs = this._cachedActiveJuncs;
+          }
           const nearCompoundOpening =
             (newZ >= 2670 && newZ <= 3085) ||
             (newZ >= 1545 && newZ <= 1725) ||
@@ -21286,10 +21296,10 @@ export class ThreeDrivingEngine {
     const ctx = canvas.getContext('2d');
     const tex = new THREE.CanvasTexture(canvas);
     tex.colorSpace = THREE.SRGBColorSpace;
-    tex.generateMipmaps = true;
-    tex.minFilter = THREE.LinearMipmapLinearFilter;
+    tex.generateMipmaps = !this.isAndroid;
+    tex.minFilter = this.isAndroid ? THREE.LinearFilter : THREE.LinearMipmapLinearFilter;
     tex.magFilter = THREE.LinearFilter;
-    tex.anisotropy = 2;
+    tex.anisotropy = this.isAndroid ? 1 : 2;
 
     this.brtCarouselCanvas = canvas;
     this.brtCarouselCtx = ctx;
@@ -21315,10 +21325,10 @@ export class ThreeDrivingEngine {
     const ctx = canvas.getContext('2d');
     const tex = new THREE.CanvasTexture(canvas);
     tex.colorSpace = THREE.SRGBColorSpace;
-    tex.generateMipmaps = true;
-    tex.minFilter = THREE.LinearMipmapLinearFilter;
+    tex.generateMipmaps = !this.isAndroid;
+    tex.minFilter = this.isAndroid ? THREE.LinearFilter : THREE.LinearMipmapLinearFilter;
     tex.magFilter = THREE.LinearFilter;
-    tex.anisotropy = 2;
+    tex.anisotropy = this.isAndroid ? 1 : 2;
 
     this.brtRearAdCanvas = canvas;
     this.brtRearAdCtx = ctx;
@@ -21368,10 +21378,10 @@ export class ThreeDrivingEngine {
     const ctx = canvas.getContext('2d')!;
     const tex = new THREE.CanvasTexture(canvas);
     tex.colorSpace = THREE.SRGBColorSpace;
-    tex.generateMipmaps = true;
-    tex.minFilter = THREE.LinearMipmapLinearFilter;
+    tex.generateMipmaps = !this.isAndroid;
+    tex.minFilter = this.isAndroid ? THREE.LinearFilter : THREE.LinearMipmapLinearFilter;
     tex.magFilter = THREE.LinearFilter;
-    tex.anisotropy = 2;
+    tex.anisotropy = this.isAndroid ? 1 : 2;
 
     this.roadsideAdCanvas = canvas;
     this.roadsideAdCtx = ctx;
@@ -21507,8 +21517,9 @@ export class ThreeDrivingEngine {
     this.lastMarylandClockKey = key;
 
     const ctx = this.marylandClockCtx;
-    const w = this.marylandClockCanvas.width;
-    const h = this.marylandClockCanvas.height;
+    // Draw in logical 512x768 coordinates (mobile canvas applies ctx.scale(0.5, 0.5) at setup).
+    const w = 512;
+    const h = 768;
     ctx.fillStyle = '#0c0f15';
     ctx.fillRect(0, 0, w, h);
 
@@ -21681,10 +21692,11 @@ export class ThreeDrivingEngine {
 
     // Upper fascia tenant signboard strip + 'purplemaryland' illuminated lettering (facing +X Ikorodu Road)
     const fasciaTex = createStaticDataTexture(
-      1024,
-      160,
+      this.isAndroid ? 512 : 1024,
+      this.isAndroid ? 80 : 160,
       (fCtx) => {
-        fCtx.scale(0.5, 0.5);
+        const fScale = this.isAndroid ? 0.25 : 0.5;
+        fCtx.scale(fScale, fScale);
         fCtx.fillStyle = '#0d0f13';
         fCtx.fillRect(0, 0, 2048, 320);
         const tenants: Array<{ text: string; bg: string; fg: string; x: number; w: number }> = [
@@ -21715,7 +21727,7 @@ export class ThreeDrivingEngine {
         fCtx.font = '300 72px system-ui, sans-serif';
         fCtx.fillText('maryland', 1718, 162);
       },
-      { srgb: true }
+      { srgb: true, generateMipmaps: false }
     );
 
     const fasciaStrip = new THREE.Mesh(
@@ -21847,7 +21859,7 @@ export class ThreeDrivingEngine {
     for (let s = 0; s <= steps; s++) {
       const z = zStart + s * dzStep;
       const y = this.evaluateMarylandTunnelY(z);
-      const vCoord = s * 0.25;
+      const vCoord = s * 0.125;
       roadVerts.push(-24.0, y, z, 24.0, y, z);
       roadUvs.push(0, vCoord, 6, vCoord);
       if (s < steps) {
@@ -21861,27 +21873,29 @@ export class ThreeDrivingEngine {
     tunnelRoadGeo.setIndex(roadIndices);
     tunnelRoadGeo.computeVertexNormals();
 
-    const tunnelAsphaltTex = createAsphaltTexture().clone();
-    tunnelAsphaltTex.repeat.set(2, 8);
-    tunnelAsphaltTex.needsUpdate = true;
+    // Reuse cached asphalt texture directly (UV scaled by 0.5 avoids cloning & duplicate GPU upload on mobile Safari/WebKit).
+    const tunnelAsphaltTex = createAsphaltTexture();
     const tunnelRoadMesh = new THREE.Mesh(
       tunnelRoadGeo,
       new THREE.MeshStandardMaterial({ map: tunnelAsphaltTex, emissive: 0x4b4229, emissiveIntensity: 0.72, roughness: 0.84, metalness: 0.08 })
     );
-    tunnelRoadMesh.receiveShadow = true;
+    tunnelRoadMesh.receiveShadow = Boolean(this.renderer?.shadowMap?.enabled);
     tunnelGroup.add(tunnelRoadMesh);
 
     // Central sunken divider curb + 14-lane markings via InstancedMesh
     const bwCurbTex = createStaticDataTexture(
-      512,
-      128,
+      this.isAndroid ? 256 : 512,
+      this.isAndroid ? 64 : 128,
       (bwCtx) => {
+        if (this.isAndroid) {
+          bwCtx.scale(0.5, 0.5);
+        }
         for (let k = 0; k < 8; k++) {
           bwCtx.fillStyle = k % 2 === 0 ? '#111827' : '#f8fafc';
           bwCtx.fillRect(k * 64, 0, 64, 128);
         }
       },
-      { srgb: true, wrapRepeat: true, repeatX: 16, repeatY: 1 }
+      { srgb: true, wrapRepeat: true, repeatX: 16, repeatY: 1, generateMipmaps: !this.isAndroid }
     );
     const bwCurbMat = new THREE.MeshStandardMaterial({ map: bwCurbTex, roughness: 0.72 });
 
@@ -21952,10 +21966,11 @@ export class ThreeDrivingEngine {
     // 2b. High-Resolution Donny Walker Mural Retaining Walls + Golden-Yellow Tunnel Interior
     // Scaled 0.5x (1024x256) to cut VRAM 4x on mobile Safari/WebKit while keeping artwork sharp.
     const wallTex = createStaticDataTexture(
-      1024,
-      256,
+      this.isAndroid ? 512 : 1024,
+      this.isAndroid ? 128 : 256,
       (wCtx) => {
-        wCtx.scale(0.5, 0.5);
+        const wScale = this.isAndroid ? 0.25 : 0.5;
+        wCtx.scale(wScale, wScale);
         // Bold Crimson Red Retaining Wall Background
         wCtx.fillStyle = '#dc2626';
         wCtx.fillRect(0, 0, 2048, 512);
@@ -22065,7 +22080,7 @@ export class ThreeDrivingEngine {
         drawWallTitle('DONNY WALKER', 'MARYLAND 14-LANE UNDERPASS', 1024);
         drawWallTitle('DONNY WALKER', 'KEEP STRIDING • IKORODU RD', 1668);
       },
-      { srgb: true, wrapRepeat: true }
+      { srgb: true, wrapRepeat: true, generateMipmaps: !this.isAndroid }
     );
     wallTex.anisotropy = this.isAndroid ? 1 : 2;
     wallTex.needsUpdate = true;
@@ -31728,6 +31743,12 @@ export class ThreeDrivingEngine {
           ? Math.min(185, Math.max(135, activeDrawDist + 25))
           : Math.max(300, activeDrawDist + 120);
       this.updateWorldZBandCulling(streamZ, worldCullMargin);
+      if (this.isAndroid && Math.abs(streamZ - this.lastRenderListFlushZ) >= 500) {
+        this.lastRenderListFlushZ = streamZ;
+        try {
+          (this.renderer as any).renderLists?.dispose?.();
+        } catch {}
+      }
     }
 
     // Retain road & building segments up to 220m behind center (tighter distance culling on LOW_24FPS)
@@ -34830,9 +34851,11 @@ export class ThreeDrivingEngine {
     this.busBody.visible = true;
     try {
       this.renderer.setViewport(0, 0, fullW, fullH);
-      try { this.renderer.render(this.scene, this.camera); } catch {}
+      this.renderer.render(this.scene, this.camera);
     } catch (err) {
-      console.warn('WebGL render skipped due to transient context state:', err);
+      if (this.mirrorRenderTick % 60 === 0) {
+        console.warn('WebGL render skipped due to transient context state:', err);
+      }
     }
   }
 
