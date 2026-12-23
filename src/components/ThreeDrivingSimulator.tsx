@@ -7747,7 +7747,7 @@ export const ThreeDrivingSimulator: React.FC<ThreeDrivingSimulatorProps> = ({
 
           sim.laneOffset -= Math.sin(sim.headingYaw) * speedMps * dt;
           const onOpenTmbRev = sim.laneOffset >= 44.5 && sim.laneOffset <= 131.5 && sim.distanceTraveled >= 2165 && sim.distanceTraveled <= 5440;
-          const tmbRevMult = onOpenTmbRev ? 2.2 : 1.0;
+          const tmbRevMult = onOpenTmbRev ? 3.6 : (sim.laneOffset < 44.5 && sim.distanceTraveled < 5400) ? 1.35 : 1.0;
           sim.distanceTraveled = Math.max(0, sim.distanceTraveled - Math.cos(sim.headingYaw) * speedMps * tmbRevMult * dt);
         } else {
           // Speed-stabilized Ackermann steer: agile at city speeds, rock-solid at 160-240 km/h
@@ -7764,7 +7764,7 @@ export const ThreeDrivingSimulator: React.FC<ThreeDrivingSimulatorProps> = ({
 
           sim.laneOffset += Math.sin(sim.headingYaw) * speedMps * dt;
           const onOpenTmbFwd = sim.laneOffset >= 44.5 && sim.laneOffset <= 131.5 && sim.distanceTraveled >= 2165 && sim.distanceTraveled <= 5440;
-          const shortcutMult = shortcutInfo ? shortcutInfo.speedMultiplier : onOpenTmbFwd ? 2.2 : 1.0;
+          const shortcutMult = shortcutInfo ? shortcutInfo.speedMultiplier : onOpenTmbFwd ? 3.6 : (sim.laneOffset < 44.5 && sim.distanceTraveled < 5400) ? 1.35 : 1.0;
           sim.distanceTraveled = Math.max(0, sim.distanceTraveled + Math.cos(sim.headingYaw) * speedMps * shortcutMult * dt);
         }
 

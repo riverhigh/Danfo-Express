@@ -1783,9 +1783,9 @@ export class ThreeDrivingEngine {
         : Math.min(
             window.devicePixelRatio || 1,
             this.isRealAndroid
-              ? Math.min(0.8, qCfgInit.maxPixelRatio)
+              ? Math.min(0.75, qCfgInit.maxPixelRatio)
               : this.isAndroid
-                ? Math.min(1.0, qCfgInit.maxPixelRatio)
+                ? Math.min(0.85, qCfgInit.maxPixelRatio)
                 : Math.min(1.0, qCfgInit.maxPixelRatio)
           )
     );
@@ -2033,7 +2033,7 @@ export class ThreeDrivingEngine {
     this.roadManager = new RoadManager(
       this.scene,
       this.isAndroid || this.isSoftwareGl,
-      qCfgInit.drawDistanceMeters,
+      this.isAndroid ? Math.min(qCfgInit.drawDistanceMeters, 115) : qCfgInit.drawDistanceMeters,
       this.graphicsQuality === 'LOW_24FPS'
     );
     this.setupGasStations();
@@ -18653,7 +18653,7 @@ export class ThreeDrivingEngine {
       this.disposeRearMirrorResources();
     }
     this.roadManager?.setDrawDistance(
-      this.isLiteMode ? Math.min(cfg.drawDistanceMeters, 95) : cfg.drawDistanceMeters,
+      this.isLiteMode ? Math.min(cfg.drawDistanceMeters, 95) : this.isAndroid ? Math.min(cfg.drawDistanceMeters, 115) : cfg.drawDistanceMeters,
       isLowQuality
     );
     const shadowsActive = Boolean(!this.isLiteMode && preset === 'ULTRA_60FPS' && cfg.shadowsEnabled && !this.isSoftwareGl);
@@ -18668,7 +18668,7 @@ export class ThreeDrivingEngine {
       });
     }
     if (this.scene) {
-      if (isLowQuality) {
+      if (isLowQuality || this.isAndroid) {
         this.scene.environment = null;
       } else if (this.envMapTarget && (preset === 'HIGH_45FPS' || preset === 'ULTRA_60FPS')) {
         this.scene.environment = this.envMapTarget.texture;
@@ -18677,9 +18677,9 @@ export class ThreeDrivingEngine {
     if (this.renderer && !this.isDisposed && !this.isContextLost) {
       const baseDpr = window.devicePixelRatio || 1;
       const maxDprCap = this.isRealAndroid
-        ? Math.min(0.8, cfg.maxPixelRatio)
+        ? Math.min(0.75, cfg.maxPixelRatio)
         : this.isAndroid
-          ? Math.min(this.isLiteMode ? 0.8 : 1.0, cfg.maxPixelRatio)
+          ? Math.min(0.85, cfg.maxPixelRatio)
           : this.isLiteMode
             ? Math.min(1.0, cfg.maxPixelRatio)
             : Math.min(1.0, cfg.maxPixelRatio);
@@ -18697,7 +18697,7 @@ export class ThreeDrivingEngine {
       this.lastShadowUpdateX = NaN;
       this.lastShadowUpdateZ = NaN;
       this.lastZBandCullZ = NaN;
-      if (isLowQuality) {
+      if (isLowQuality || this.isAndroid) {
         try {
           this.renderer.renderLists.dispose();
         } catch {}
@@ -18761,7 +18761,7 @@ export class ThreeDrivingEngine {
           ? 0.22
           : (typeof m.userData.nightEmissive === 'number' ? m.userData.nightEmissive : 1.25);
       }
-      if (isLowQuality) {
+      if (isLowQuality || this.isAndroid) {
         for (let i = 0; i < this.streetLampPointLights.length; i++) {
           this.streetLampPointLights[i].intensity = 0;
         }
@@ -29952,7 +29952,7 @@ export class ThreeDrivingEngine {
         continue;
       }
       const pos = ped.group.position;
-      if (this.isLiteMode && Math.abs(pos.z - streamZ) > 75) {
+      if ((this.isLiteMode || this.isAndroid) && Math.abs(pos.z - streamZ) > (this.isLiteMode ? 75 : 95)) {
         ped.group.visible = false;
         continue;
       }
@@ -32368,7 +32368,7 @@ export class ThreeDrivingEngine {
       if (sectorChanged || traveledFarSinceTrim) {
         this.lastMemoryTrimZ = streamZ;
         const activeTexCount = this.renderer?.info?.memory?.textures ?? 0;
-        const texCap = this.isLiteMode || this.isAndroid ? 64 : 130;
+        const texCap = this.isLiteMode || this.isAndroid ? 48 : 130;
         if (activeTexCount > texCap && Date.now() - this.lastTextureTrimAtMs > 1500) {
           this.trimCaches(false);
         }
@@ -32385,12 +32385,14 @@ export class ThreeDrivingEngine {
       (streamX >= 124 && streamX <= 334 && streamZ >= 6344 && streamZ <= 7522);
     const activeDrawDist = this.isLiteMode
       ? Math.min(95, GRAPHICS_QUALITY_PRESETS[this.graphicsQuality]?.drawDistanceMeters || 95)
-      : GRAPHICS_QUALITY_PRESETS[this.graphicsQuality]?.drawDistanceMeters || 210;
+      : this.isAndroid
+        ? Math.min(115, GRAPHICS_QUALITY_PRESETS[this.graphicsQuality]?.drawDistanceMeters || 115)
+        : GRAPHICS_QUALITY_PRESETS[this.graphicsQuality]?.drawDistanceMeters || 210;
     if (Number.isFinite(streamZ)) {
       const worldCullMargin = isLowQualityMode
         ? Math.max(75, activeDrawDist + 10)
         : this.isAndroid
-          ? Math.min(145, Math.max(115, activeDrawDist + 10))
+          ? Math.min(115, Math.max(90, activeDrawDist))
           : Math.max(300, activeDrawDist + 120);
       this.runSafeSubsystem('worldZBandCulling', () => {
         this.updateWorldZBandCulling(streamZ, worldCullMargin, streamX);
@@ -33729,7 +33731,7 @@ export class ThreeDrivingEngine {
     const trafficCullDist = isLowTrafficQuality
       ? Math.max(68, trafficDrawDist)
       : this.isAndroid
-        ? Math.min(165, Math.max(100, trafficDrawDist))
+        ? Math.min(125, Math.max(85, trafficDrawDist))
         : Math.min(340, Math.max(130, trafficDrawDist + 15));
     // Corridor-isolated traffic zones prevent Mainland, Bridge, Marina, Island & Ikoyi fleets stacking at Bode Thomas / Ojuelegba / CMS
     const inMainlandTrafficZone = streamZ <= 5480 && (streamX < 36 || streamZ < 2080);
@@ -33737,7 +33739,7 @@ export class ThreeDrivingEngine {
     const inMarinaTrafficZone = streamX >= 100 && streamZ >= 5420 && streamZ <= 6500;
     const inIslandTrafficZone = streamX >= 45 && streamZ >= 5500;
     const inIkoyiLinkTrafficZone = streamX >= 105 && streamZ >= 5650 && streamZ <= 7750;
-    const maxVisibleVehicles = isLowTrafficQuality ? 12 : this.isAndroid ? 16 : 28;
+    const maxVisibleVehicles = isLowTrafficQuality || this.isAndroid ? 12 : 28;
 
     // Pass 1: Visibility culling + distant horizon recycling, collecting ONLY visible active vehicles
     this._visibleTrafficScratch.length = 0;
