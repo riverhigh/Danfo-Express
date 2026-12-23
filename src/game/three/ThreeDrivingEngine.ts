@@ -3198,8 +3198,8 @@ export class ThreeDrivingEngine {
     if (z >= 2678 && z <= 2738) {
       minX = Math.min(minX, -35.8);
     }
-    // 8b. Branching Intersection #5: Yaba / Tejuosho Market Backstreet (z = 2950..3470 on Right -X side, laneCenterX = -32.5)
-    if (z >= 2950 && z <= 3470) {
+    // 8b. Branching Intersection #5: Yaba / Tejuosho Market Backstreet (starts after Maryland Tunnel exit z >= 3078 on Right -X side, laneCenterX = -32.5)
+    if (z >= 3078 && z <= 3470) {
       minX = Math.min(minX, -38.5);
     }
     // 9. Mechanic Drive-In Compound #1 & Car Park (Baba Suwe Mechanic Yard at z = 95 on Left +X side)
@@ -8071,12 +8071,11 @@ export class ThreeDrivingEngine {
 
       // Subtle painted yellow market speed-bump strips along Market Alley corridors
       if (sc.corridorType === 'MARKET_ALLEY') {
+        const speedBumpMat = new THREE.MeshStandardMaterial({ color: 0xfacc15, roughness: 0.7 });
+        const speedBumpGeo = new THREE.BoxGeometry(8.5, 0.08, 0.7);
         for (let sz = sc.startZ + 90; sz < sc.endZ - 60; sz += 140) {
           if (Math.abs(sz - sc.crossroadZ) < 30) continue;
-          const bump = new THREE.Mesh(
-            new THREE.BoxGeometry(8.5, 0.08, 0.7),
-            new THREE.MeshStandardMaterial({ color: 0xfacc15, roughness: 0.7 })
-          );
+          const bump = new THREE.Mesh(speedBumpGeo, speedBumpMat);
           bump.position.set(sc.laneCenterX, 0.04, sz);
           group.add(bump);
         }
@@ -8151,20 +8150,26 @@ export class ThreeDrivingEngine {
         ['LADIPO AUTO SPARES PLAZA', '#4338ca'],
         ['SURULERE SHOPPING ARCADE', '#15803d'],
       ];
+      const shortcutMatCache = new Map<string, THREE.MeshStandardMaterial>();
       for (let bz = sc.startZ + 22; bz < sc.endZ - 20; bz += 22) {
         const bInfo = shortcutBuildings[Math.abs(Math.round(bz)) % shortcutBuildings.length];
-        const bTex = createBuildingFacadeTexture(bInfo[0], bInfo[1]);
-        const bEmTex = createBuildingNightEmissiveTexture(bInfo[0], bInfo[1]);
-        const bMat = this.registerNightBuildingMat(
-          new THREE.MeshStandardMaterial({
-            map: bTex,
-            emissive: 0xffffff,
-            emissiveMap: bEmTex,
-            roughness: 0.85,
-          }),
-          0.06,
-          1.2
-        );
+        const bMatKey = `${bInfo[0]}::${bInfo[1]}`;
+        let bMat = shortcutMatCache.get(bMatKey);
+        if (!bMat) {
+          const bTex = createBuildingFacadeTexture(bInfo[0], bInfo[1]);
+          const bEmTex = createBuildingNightEmissiveTexture(bInfo[0], bInfo[1]);
+          bMat = this.registerNightBuildingMat(
+            new THREE.MeshStandardMaterial({
+              map: bTex,
+              emissive: 0xffffff,
+              emissiveMap: bEmTex,
+              roughness: 0.85,
+            }),
+            0.06,
+            1.2
+          );
+          shortcutMatCache.set(bMatKey, bMat);
+        }
         const bHeight = 14 + (bz % 10);
 
         // Outer building row pushed well behind bus stop shelters (never blocks crossroads or bus stops!)
@@ -8396,9 +8401,10 @@ export class ThreeDrivingEngine {
       ? null
       : new THREE.MeshStandardMaterial({ color: 0x051122, roughness: 0.95, metalness: 0.05 });
     if (deepBedMat) {
-      const deepLagoonBed = new THREE.Mesh(new THREE.PlaneGeometry(1200, 4200), deepBedMat);
+      // Keep west edge strictly at x = +25.0 (centerX = 603, width = 1156) so Lagos Lagoon never floods Maryland Tunnel (|x| <= 24.5)!
+      const deepLagoonBed = new THREE.Mesh(new THREE.PlaneGeometry(1156, 4200), deepBedMat);
       deepLagoonBed.rotation.x = -Math.PI / 2;
-      deepLagoonBed.position.set(581, -9.5, 4050);
+      deepLagoonBed.position.set(603, -9.5, 4050);
       const marinaDeepBed = new THREE.Mesh(new THREE.PlaneGeometry(620, 2650), deepBedMat);
       marinaDeepBed.rotation.x = -Math.PI / 2;
       marinaDeepBed.position.set(340, -9.5, 6550);
@@ -8416,9 +8422,9 @@ export class ThreeDrivingEngine {
         roughness: 0.35,
         metalness: 0.3,
       });
-      const deepWaterUnderlay = new THREE.Mesh(new THREE.PlaneGeometry(1200, 4200), deepVolumeMat);
+      const deepWaterUnderlay = new THREE.Mesh(new THREE.PlaneGeometry(1156, 4200), deepVolumeMat);
       deepWaterUnderlay.rotation.x = -Math.PI / 2;
-      deepWaterUnderlay.position.set(581, -5.2, 4050);
+      deepWaterUnderlay.position.set(603, -5.2, 4050);
       const marinaWaterUnderlay = new THREE.Mesh(new THREE.PlaneGeometry(620, 2650), deepVolumeMat);
       marinaWaterUnderlay.rotation.x = -Math.PI / 2;
       marinaWaterUnderlay.position.set(340, -5.2, 6550);
@@ -8457,9 +8463,9 @@ export class ThreeDrivingEngine {
           transparent: true,
           opacity: 0.86,
         });
-    const lagoonWater = new THREE.Mesh(new THREE.PlaneGeometry(1200, 4200), lagoonMat);
+    const lagoonWater = new THREE.Mesh(new THREE.PlaneGeometry(1156, 4200), lagoonMat);
     lagoonWater.rotation.x = -Math.PI / 2;
-    lagoonWater.position.set(581, -2.25, 4050);
+    lagoonWater.position.set(603, -2.25, 4050);
     tmb.add(lagoonWater);
 
     // East Marina, Banana Island & Five Cowrie Creek Lagoon water basin
@@ -21877,7 +21883,7 @@ export class ThreeDrivingEngine {
   }
 
   private setupMarylandCorridor() {
-    const corridor = new THREE.Group();
+    const useLiteMdMats = this.isAndroid || this.isSoftwareGl;
 
     // =========================================================================
     // 1. PURPLE MARYLAND MALL (z = 2678..2738, x = -38.8..-58.8, clear behind bus stop!)
@@ -22151,7 +22157,11 @@ export class ThreeDrivingEngine {
     this.addStreetLampFixture(mallGroup, -24.4, 0.03, -12, -1, -28.5, -12, true, { x: -28.5, y: 8.5, z: mallCenterZ - 12 });
     this.addStreetLampFixture(mallGroup, -24.4, 0.03, 12, -1, -28.5, 12, true, { x: -28.5, y: 8.5, z: mallCenterZ + 12 });
 
-    corridor.add(mallGroup);
+    this.addStaticSceneObject(
+      mallGroup,
+      useLiteMdMats ? 2600 : 2540,
+      useLiteMdMats ? 2860 : 2920
+    );
 
     // =========================================================================
     // 2. MARYLAND TUNNEL / UNDERPASS (z = 2755..3075, centerZ = 2915, x = -24..+24, 14-lane!)
@@ -22269,12 +22279,16 @@ export class ThreeDrivingEngine {
     }
     outerCurbInst.count = ocIdx;
     outerCurbInst.instanceMatrix.needsUpdate = true;
+    outerCurbInst.computeBoundingSphere();
     medSegInst.count = msIdx;
     medSegInst.instanceMatrix.needsUpdate = true;
+    medSegInst.computeBoundingSphere();
     yLineInst.count = ylIdx;
     yLineInst.instanceMatrix.needsUpdate = true;
+    yLineInst.computeBoundingSphere();
     wDashInst.count = wdIdx;
     wDashInst.instanceMatrix.needsUpdate = true;
+    wDashInst.computeBoundingSphere();
     tunnelGroup.add(outerCurbInst, medSegInst, yLineInst, wDashInst);
 
     // 2b. High-Resolution Donny Walker Mural Retaining Walls + Golden-Yellow Tunnel Interior
@@ -22438,11 +22452,10 @@ export class ThreeDrivingEngine {
     });
 
     // Edge shoulders flanking retaining walls cleanly outside 48m road
+    const shoulderMat = new THREE.MeshStandardMaterial({ color: 0x2b2d33, roughness: 0.92 });
+    const shoulderGeo = new THREE.BoxGeometry(1.6, 0.12, 322);
     [-25.2, 25.2].forEach((sx) => {
-      const shoulder = new THREE.Mesh(
-        new THREE.BoxGeometry(1.6, 0.12, 322),
-        new THREE.MeshStandardMaterial({ color: 0x2b2d33, roughness: 0.92 })
-      );
+      const shoulder = new THREE.Mesh(shoulderGeo, shoulderMat);
       shoulder.position.set(sx, -0.04, 2915);
       tunnelGroup.add(shoulder);
     });
@@ -22471,13 +22484,15 @@ export class ThreeDrivingEngine {
       'MARYLAND 14-LANE UNDERPASS • IKORODU ROAD CORRIDOR',
       '#dc2626'
     );
-    const portalBannerMat = new THREE.MeshStandardMaterial({
-      map: portalBannerTex,
-      emissive: 0xffffff,
-      emissiveMap: portalBannerTex,
-      emissiveIntensity: 0.35,
-      roughness: 0.3,
-    });
+    const portalBannerMat = useLiteMdMats
+      ? new THREE.MeshBasicMaterial({ map: portalBannerTex })
+      : new THREE.MeshStandardMaterial({
+          map: portalBannerTex,
+          emissive: 0xffffff,
+          emissiveMap: portalBannerTex,
+          emissiveIntensity: 0.35,
+          roughness: 0.3,
+        });
     const southPortalBanner = new THREE.Mesh(new THREE.PlaneGeometry(48.2, 1.75), portalBannerMat);
     southPortalBanner.rotation.y = Math.PI;
     southPortalBanner.position.set(0, 8.15, 2844.75);
@@ -22486,23 +22501,32 @@ export class ThreeDrivingEngine {
     tunnelGroup.add(southPortalBanner, northPortalBanner);
 
     // Bright Golden-Yellow Tunnel Ceiling LED Light Strips across 14-lane ceiling
-    const tunnelCeilingStripMat = new THREE.MeshStandardMaterial({
-      color: 0xfef08a,
-      emissive: 0xfacc15,
-      emissiveIntensity: 1.5,
-      roughness: 0.2,
-    });
+    const tunnelCeilingStripMat = useLiteMdMats
+      ? new THREE.MeshBasicMaterial({ color: 0xfef08a })
+      : new THREE.MeshStandardMaterial({
+          color: 0xfef08a,
+          emissive: 0xfacc15,
+          emissiveIntensity: 1.5,
+          roughness: 0.2,
+        });
     [-15.5, -5.5, 5.5, 15.5].forEach((lx) => {
       const strip = new THREE.Mesh(new THREE.BoxGeometry(0.48, 0.08, 136.0), tunnelCeilingStripMat);
       strip.position.set(lx, 7.50, 2915);
       tunnelGroup.add(strip);
     });
-    // Zero-shader-cost warm interior bounce glow panels inside Maryland Tunnel (avoids PointLight recompilation crash at Ilupeju)
-    const tunnelGlowWashMat = new THREE.MeshBasicMaterial({ color: 0xffe599, transparent: true, opacity: 0.22, depthWrite: false });
+    // Zero-shader-cost warm interior bounce glow panels flush on Maryland Tunnel floor (-5.14, never floating through vehicles)
+    const tunnelGlowWashMat = new THREE.MeshBasicMaterial({
+      color: 0xffe599,
+      transparent: true,
+      opacity: 0.16,
+      depthWrite: false,
+      polygonOffset: true,
+      polygonOffsetFactor: -1,
+    });
     [-11, 0, 11].forEach((gx) => {
-      const wash = new THREE.Mesh(new THREE.PlaneGeometry(6.5, 134), tunnelGlowWashMat);
+      const wash = new THREE.Mesh(new THREE.PlaneGeometry(6.5, 130), tunnelGlowWashMat);
       wash.rotation.x = -Math.PI / 2;
-      wash.position.set(gx, -4.65, 2915);
+      wash.position.set(gx, -5.14, 2915);
       tunnelGroup.add(wash);
     });
 
@@ -22556,11 +22580,10 @@ export class ThreeDrivingEngine {
       tunnelGroup.add(leg);
     });
 
-    corridor.add(tunnelGroup);
     this.addStaticSceneObject(
-      corridor,
-      this.isAndroid ? 2600 : 2540,
-      this.isAndroid ? 3200 : 3260
+      tunnelGroup,
+      useLiteMdMats ? 2675 : 2615,
+      useLiteMdMats ? 3155 : 3215
     );
   }
 
@@ -33085,7 +33108,7 @@ export class ThreeDrivingEngine {
     }
 
     // 14b. Overhead Highway Billboards, Roadside Displays & Lekki Toll Gate Illuminated Pillar Rotation
-    if (!this.isOverlayPaused) {
+    if (!this.isOverlayPaused && !isLowQualityMode) {
       const nowAdMs = Date.now();
       if (this.billboardMeshes.length > 0 && streamZ <= 5750) {
         if (this.lastHighwayAdCycleMs === 0) {
