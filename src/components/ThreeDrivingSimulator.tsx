@@ -7593,6 +7593,7 @@ export const ThreeDrivingSimulator: React.FC<ThreeDrivingSimulatorProps> = ({
             : 2.72;
         const handlingMult = 1.0 + (currentGameState.bus.handling || 0.65) * 0.42;
 
+        const shortcutInfo = engineRef.current ? engineRef.current.getActiveShortcutInfo() : null;
         if (isReversing) {
           const steerAngleRad = steerFactor * 0.62;
           const yawRate = sim.speed > 0.35 ? (speedMps / wheelbase) * Math.tan(steerAngleRad) * 1.24 * handlingMult : 0;
@@ -7619,14 +7620,12 @@ export const ThreeDrivingSimulator: React.FC<ThreeDrivingSimulatorProps> = ({
           sim.headingYaw = (((sim.headingYaw + Math.PI) % twoPi + twoPi) % twoPi) - Math.PI;
 
           sim.laneOffset += Math.sin(sim.headingYaw) * speedMps * dt;
-          const shortcutInfo = engineRef.current ? engineRef.current.getActiveShortcutInfo() : null;
           const onOpenTmbFwd = sim.laneOffset >= 44.5 && sim.laneOffset <= 131.5 && sim.distanceTraveled >= 2165 && sim.distanceTraveled <= 5440;
           const shortcutMult = shortcutInfo ? shortcutInfo.speedMultiplier : onOpenTmbFwd ? 2.2 : 1.0;
           sim.distanceTraveled = Math.max(0, sim.distanceTraveled + Math.cos(sim.headingYaw) * speedMps * shortcutMult * dt);
         }
 
         // Check if driving on a branching Shortcut / Market Side Street
-        const shortcutInfo = engineRef.current ? engineRef.current.getActiveShortcutInfo() : null;
         const currentlyOnShortcut = Boolean(shortcutInfo);
         if (currentlyOnShortcut !== wasOnShortcutRef.current) {
           wasOnShortcutRef.current = currentlyOnShortcut;

@@ -395,8 +395,8 @@ export function buildStylizedHuman(opts: StylizedHumanOptions = {}): THREE.Group
   const hasShades = opts.hasShades ?? outfit?.hasShades ?? false;
   const hasChain = opts.hasChain ?? outfit?.hasChain ?? false;
   const seated = Boolean(opts.seated);
-  const seg = opts.lightweight ? 10 : 14;
-  const limbSeg = opts.lightweight ? 8 : 12;
+  const seg = opts.lightweight ? 8 : 14;
+  const limbSeg = opts.lightweight ? 6 : 12;
 
   // Distinct PBR skin & textured fabric materials (matte skin vs woven cotton vs satin/embroidered drapes)
   const topHex = toHexString(topCol);
@@ -407,15 +407,26 @@ export function buildStylizedHuman(opts: StylizedHumanOptions = {}): THREE.Group
       ? 'satin'
       : 'robe'
     : 'cotton';
-  const topMatKey = `woven_top:${fabricStyle}:${topHex}:${accentHex}:${isBlazer ? 'b' : 's'}`;
-  let topMat = matCache.get(topMatKey);
-  if (!topMat) {
-    topMat = new THREE.MeshStandardMaterial({
-      map: getFabricWeaveTexture(topHex, accentHex, fabricStyle),
-      roughness: isRobe ? (isWoman ? 0.36 : 0.44) : isBlazer ? 0.5 : 0.82,
-      metalness: isRobe ? (isWoman ? 0.16 : 0.09) : isBlazer ? 0.05 : 0.0,
-    });
-    matCache.set(topMatKey, topMat);
+  let topMat: THREE.MeshStandardMaterial;
+  if (opts.lightweight) {
+    // Reuse cached matte/satin material for crowd & background NPCs to avoid per-color CanvasTexture overhead
+    topMat = getMat(
+      topCol,
+      isRobe ? (isWoman ? 0.36 : 0.44) : isBlazer ? 0.5 : 0.82,
+      isRobe ? (isWoman ? 0.16 : 0.09) : isBlazer ? 0.05 : 0.0
+    );
+  } else {
+    const topMatKey = `woven_top:${fabricStyle}:${topHex}:${accentHex}:${isBlazer ? 'b' : 's'}`;
+    let cachedTop = matCache.get(topMatKey);
+    if (!cachedTop) {
+      cachedTop = new THREE.MeshStandardMaterial({
+        map: getFabricWeaveTexture(topHex, accentHex, fabricStyle),
+        roughness: isRobe ? (isWoman ? 0.36 : 0.44) : isBlazer ? 0.5 : 0.82,
+        metalness: isRobe ? (isWoman ? 0.16 : 0.09) : isBlazer ? 0.05 : 0.0,
+      });
+      matCache.set(topMatKey, cachedTop);
+    }
+    topMat = cachedTop;
   }
   const accentMat = getMat(accentCol, isRobe ? 0.34 : 0.52, isRobe ? 0.24 : 0.06);
   const pantsMat = getMat(pantsCol, 0.82, 0.01);
@@ -742,12 +753,14 @@ export function buildStylizedHuman(opts: StylizedHumanOptions = {}): THREE.Group
     chestTrim.position.set(0, 0.115, 0.004);
     torsoGroup.add(chestTrim);
 
-    const pocket = new THREE.Mesh(
-      cachedGeo('shirt_pocket_clean', () => new THREE.BoxGeometry(0.042, 0.046, 0.012)),
-      accentMat
-    );
-    pocket.position.set(0.064, 0.085, chestFrontZ * 0.82);
-    torsoGroup.add(pocket);
+    if (!opts.lightweight) {
+      const pocket = new THREE.Mesh(
+        cachedGeo('shirt_pocket_clean', () => new THREE.BoxGeometry(0.042, 0.046, 0.012)),
+        accentMat
+      );
+      pocket.position.set(0.064, 0.085, chestFrontZ * 0.82);
+      torsoGroup.add(pocket);
+    }
   }
 
   // Conformed leather belt + brushed buckle
@@ -761,12 +774,15 @@ export function buildStylizedHuman(opts: StylizedHumanOptions = {}): THREE.Group
       getMat(0x18181b, 0.4, 0.22)
     );
     belt.position.set(0, -0.175, 0);
-    const buckle = new THREE.Mesh(
-      cachedGeo('human_buckle', () => new THREE.BoxGeometry(0.036, 0.034, 0.016)),
-      goldMat
-    );
-    buckle.position.set(0, -0.175, isWoman ? 0.098 : 0.106);
-    torsoGroup.add(belt, buckle);
+    torsoGroup.add(belt);
+    if (!opts.lightweight) {
+      const buckle = new THREE.Mesh(
+        cachedGeo('human_buckle', () => new THREE.BoxGeometry(0.036, 0.034, 0.016)),
+        goldMat
+      );
+      buckle.position.set(0, -0.175, isWoman ? 0.098 : 0.106);
+      torsoGroup.add(buckle);
+    }
   }
 
   if (opts.hasTie) {
@@ -844,46 +860,48 @@ export function buildStylizedHuman(opts: StylizedHumanOptions = {}): THREE.Group
   );
   headGroup.add(skull);
 
-  // Subtle sculpted ears
-  [-0.097, 0.097].forEach((earX) => {
-    const ear = new THREE.Mesh(
-      cachedGeo('human_ear_clean', () => {
-        const g = new THREE.SphereGeometry(0.021, 7, 6);
-        g.scale(0.5, 1.18, 0.72);
-        return g;
-      }),
+  if (!opts.lightweight) {
+    // Subtle sculpted ears
+    [-0.097, 0.097].forEach((earX) => {
+      const ear = new THREE.Mesh(
+        cachedGeo('human_ear_clean', () => {
+          const g = new THREE.SphereGeometry(0.021, 7, 6);
+          g.scale(0.5, 1.18, 0.72);
+          return g;
+        }),
+        skinMat
+      );
+      ear.position.set(earX, 0.004, -0.012);
+      headGroup.add(ear);
+    });
+
+    // Subtle nose bridge + tip
+    const noseBridge = new THREE.Mesh(
+      cachedGeo('human_nose_bridge', () => new THREE.CylinderGeometry(0.007, 0.012, 0.034, 6)),
       skinMat
     );
-    ear.position.set(earX, 0.004, -0.012);
-    headGroup.add(ear);
-  });
+    noseBridge.position.set(0, 0.002, 0.106);
+    noseBridge.rotation.x = -0.22;
+    const noseTip = new THREE.Mesh(
+      cachedGeo('human_nose_tip', () => new THREE.SphereGeometry(0.013, 6, 6)),
+      skinMat
+    );
+    noseTip.scale.set(1.12, 0.78, 0.85);
+    noseTip.position.set(0, -0.015, 0.111);
+    headGroup.add(noseBridge, noseTip);
 
-  // Subtle nose bridge + tip
-  const noseBridge = new THREE.Mesh(
-    cachedGeo('human_nose_bridge', () => new THREE.CylinderGeometry(0.007, 0.012, 0.034, 6)),
-    skinMat
-  );
-  noseBridge.position.set(0, 0.002, 0.106);
-  noseBridge.rotation.x = -0.22;
-  const noseTip = new THREE.Mesh(
-    cachedGeo('human_nose_tip', () => new THREE.SphereGeometry(0.013, 6, 6)),
-    skinMat
-  );
-  noseTip.scale.set(1.12, 0.78, 0.85);
-  noseTip.position.set(0, -0.015, 0.111);
-  headGroup.add(noseBridge, noseTip);
-
-  // Expressive sculpted lips (subtle rose/plum tint for female preset)
-  const mouth = new THREE.Mesh(
-    cachedGeo(`sculpt_mouth_${isWoman ? 'f' : 'm'}`, () => {
-      const g = new THREE.SphereGeometry(isWoman ? 0.021 : 0.02, 8, 6);
-      g.scale(isWoman ? 1.25 : 1.18, 0.42, 0.5);
-      return g;
-    }),
-    lipMat
-  );
-  mouth.position.set(0, -0.048, 0.096);
-  headGroup.add(mouth);
+    // Expressive sculpted lips (subtle rose/plum tint for female preset)
+    const mouth = new THREE.Mesh(
+      cachedGeo(`sculpt_mouth_${isWoman ? 'f' : 'm'}`, () => {
+        const g = new THREE.SphereGeometry(isWoman ? 0.021 : 0.02, 8, 6);
+        g.scale(isWoman ? 1.25 : 1.18, 0.42, 0.5);
+        return g;
+      }),
+      lipMat
+    );
+    mouth.position.set(0, -0.048, 0.096);
+    headGroup.add(mouth);
+  }
 
   // Optional male facial hair
   if (!isWoman && facialHair !== 'NONE') {
@@ -938,28 +956,34 @@ export function buildStylizedHuman(opts: StylizedHumanOptions = {}): THREE.Group
     headGroup.add(lensL, lensR, bridge);
   } else {
     [-0.033, 0.033].forEach((ex) => {
-      const eyeWhite = new THREE.Mesh(
-        cachedGeo('human_eye_sclera', () => new THREE.SphereGeometry(0.0135, 8, 6)),
-        scleraMat
-      );
-      eyeWhite.scale.set(1.18, 0.7, 0.58);
-      eyeWhite.position.set(ex, 0.02, 0.098);
+      if (!opts.lightweight) {
+        const eyeWhite = new THREE.Mesh(
+          cachedGeo('human_eye_sclera', () => new THREE.SphereGeometry(0.0135, 8, 6)),
+          scleraMat
+        );
+        eyeWhite.scale.set(1.18, 0.7, 0.58);
+        eyeWhite.position.set(ex, 0.02, 0.098);
+        headGroup.add(eyeWhite);
+      }
 
       const iris = new THREE.Mesh(
         cachedGeo('human_eye', () => new THREE.SphereGeometry(0.0085, 7, 6)),
         eyeMat
       );
       iris.position.set(ex, 0.02, 0.104);
+      headGroup.add(iris);
 
-      const brow = new THREE.Mesh(
-        cachedGeo(`human_brow_${isWoman ? 'f' : 'm'}`, () =>
-          new THREE.BoxGeometry(isWoman ? 0.033 : 0.036, isWoman ? 0.0055 : 0.0085, 0.009)
-        ),
-        browMat
-      );
-      brow.position.set(ex, isWoman ? 0.04 : 0.038, 0.101);
-      brow.rotation.z = ex < 0 ? (isWoman ? 0.1 : 0.04) : isWoman ? -0.1 : -0.04;
-      headGroup.add(eyeWhite, iris, brow);
+      if (!opts.lightweight) {
+        const brow = new THREE.Mesh(
+          cachedGeo(`human_brow_${isWoman ? 'f' : 'm'}`, () =>
+            new THREE.BoxGeometry(isWoman ? 0.033 : 0.036, isWoman ? 0.0055 : 0.0085, 0.009)
+          ),
+          browMat
+        );
+        brow.position.set(ex, isWoman ? 0.04 : 0.038, 0.101);
+        brow.rotation.z = ex < 0 ? (isWoman ? 0.1 : 0.04) : isWoman ? -0.1 : -0.04;
+        headGroup.add(brow);
+      }
 
       // Subtle upper lash line on female preset
       if (isWoman && !opts.lightweight) {

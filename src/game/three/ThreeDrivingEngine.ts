@@ -955,6 +955,8 @@ export class ThreeDrivingEngine {
   private _lastCamAspect: number = -1;
   private _originZero: THREE.Vector3 = new THREE.Vector3(0, 0, 0);
   private _chassisPos: THREE.Vector3 = new THREE.Vector3();
+  private lastShadowUpdateX: number = NaN;
+  private lastShadowUpdateZ: number = NaN;
   private policeCheckpoints: Array<{
     id: string;
     locationName: string;
@@ -1632,7 +1634,9 @@ export class ThreeDrivingEngine {
     this.renderer.toneMapping = this.isAndroid ? THREE.NoToneMapping : THREE.ACESFilmicToneMapping;
     this.renderer.toneMappingExposure = 1.16;
     this.renderer.shadowMap.enabled = Boolean(this.graphicsQuality === 'ULTRA_60FPS' && qCfgInit.shadowsEnabled && !this.isSoftwareGl && !this.isAndroid);
-    this.renderer.shadowMap.type = this.isAndroid ? THREE.BasicShadowMap : THREE.PCFSoftShadowMap;
+    this.renderer.shadowMap.autoUpdate = false;
+    this.renderer.shadowMap.needsUpdate = this.renderer.shadowMap.enabled;
+    this.renderer.shadowMap.type = this.isAndroid ? THREE.BasicShadowMap : THREE.PCFShadowMap;
     this.renderer.domElement.addEventListener('webglcontextlost', this.onWebglContextLost);
     this.renderer.domElement.addEventListener('webglcontextrestored', this.onWebglContextRestored);
     container.appendChild(this.renderer.domElement);
@@ -6502,6 +6506,7 @@ export class ThreeDrivingEngine {
         hasShades: true,
         waving: true,
         scale: 1.0,
+        lightweight: true,
       });
       officer.position.set(-4.6, 0, 1.8);
       officer.rotation.y = Math.PI * 0.15;
@@ -7495,6 +7500,7 @@ export class ThreeDrivingEngine {
           hairColor: 0x1e3a8a,
           skinColor: 0x4a2c18,
           scale: 0.98,
+          lightweight: true,
         });
         const guardX = boothSideX + (d.side === 'RIGHT' ? 1.9 : -1.9);
         guardNpc.position.set(guardX, 0.03, eg.dirSign * 1.1);
@@ -12300,6 +12306,7 @@ export class ThreeDrivingEngine {
         pantsColor: '#0f172a',
         shoeColor: '#f8fafc',
         hairStyle: 'SHORT_FADE',
+        lightweight: true,
       });
       trainerMesh.position.set(facingSign * 3.8, 0.16, 1.4);
       trainerMesh.rotation.y = facingSign > 0 ? Math.PI / 2 : -Math.PI / 2;
@@ -17274,6 +17281,7 @@ export class ThreeDrivingEngine {
         skinColor: 0x5c341d,
         waving: true,
         scale: 0.98,
+        lightweight: true,
       });
       attendant.position.set(isRightSide ? -3.6 : 3.6, 0.015, 0.8);
       attendant.rotation.y = isRightSide ? Math.PI / 2 : -Math.PI / 2;
@@ -18018,6 +18026,7 @@ export class ThreeDrivingEngine {
         skinColor: 0x4a2c18,
         waving: true,
         scale: 1.0,
+        lightweight: true,
       });
       mechNpc.position.set(-roadEdgeSign * 4.15, 0.105, 5.8);
       mechNpc.rotation.y = roadEdgeSign * Math.PI * 0.5;
@@ -18297,7 +18306,10 @@ export class ThreeDrivingEngine {
           );
       this.renderer.setPixelRatio(targetPr);
       this.renderer.shadowMap.enabled = shadowsActive && !this.isAndroid;
+      this.renderer.shadowMap.autoUpdate = false;
       this.renderer.shadowMap.needsUpdate = shadowsActive && !this.isAndroid;
+      this.lastShadowUpdateX = NaN;
+      this.lastShadowUpdateZ = NaN;
       this.onResize();
     }
     if (this.camera) {
@@ -32144,7 +32156,7 @@ export class ThreeDrivingEngine {
     }
 
     const brtSwarmMaxZ = this.isAndroid ? 2120 : 2300;
-    if (streamZ <= brtSwarmMaxZ && this.brtStationCommuterSwarms.length > 0) {
+    if (streamZ >= 1500 && streamZ <= brtSwarmMaxZ && this.brtStationCommuterSwarms.length > 0) {
       const brtAnimTime = frameNowMs * 0.003;
       for (let ci = 0; ci < this.brtStationCommuterSwarms.length; ci++) {
         const c = this.brtStationCommuterSwarms[ci];
@@ -34272,8 +34284,8 @@ export class ThreeDrivingEngine {
       }
     }
 
-    // 15c. Dynamic Night PointLight Pool Update (skipped on LOW_24FPS; throttled to every 3rd frame otherwise)
-    if (this.isNightMode && this.graphicsQuality !== 'LOW_24FPS' && this.mirrorRenderTick % 3 === 0) {
+    // 15c. Dynamic Night PointLight Pool Update (skipped on LOW_24FPS; throttled to every 6th frame)
+    if (this.isNightMode && this.graphicsQuality !== 'LOW_24FPS' && this.mirrorRenderTick % 6 === 0) {
       const focusX = this.camera ? this.camera.position.x : this.busRoot.position.x;
       const focusZ = this.camera ? this.camera.position.z : busZ;
       this.camera.getWorldDirection(this._tmpVecA);
@@ -34333,9 +34345,9 @@ export class ThreeDrivingEngine {
 
       this._npcLightCandidateScratch.length = 0;
       const maxNpcDistSq = 110 * 110;
-      for (let i = 0; i < this.trafficMeshes.length; i++) {
-        const v = this.trafficMeshes[i];
-        if (!v.visible) continue;
+      const visList = this._visibleTrafficScratch;
+      for (let i = 0; i < visList.length; i++) {
+        const v = visList[i];
         const u = v.userData;
         const dirSign = u?.dir === -1 ? -1 : 1;
         const halfL = u?.halfL || 2.4;
@@ -34727,19 +34739,19 @@ export class ThreeDrivingEngine {
 
       const presetMirrorCadence =
         this.graphicsQuality === 'ULTRA_60FPS'
-          ? 18
+          ? 24
           : this.graphicsQuality === 'HIGH_45FPS'
-            ? 24
-            : 30;
+            ? 30
+            : 36;
       const baseCadence = this.isRealAndroid
-        ? Math.max(24, presetMirrorCadence + 8)
+        ? Math.max(28, presetMirrorCadence + 8)
         : this.isAndroid
-          ? Math.max(20, presetMirrorCadence + 4)
+          ? Math.max(24, presetMirrorCadence + 4)
           : isWebGL2
             ? presetMirrorCadence
-            : Math.max(20, presetMirrorCadence + 6);
-      const speedCadence = Math.abs(speedKmH) < 1.0 ? Math.max(30, baseCadence * 2) : baseCadence;
-      const rearCadence = Math.min(60, speedCadence + this.rearMirrorSlowStrikeCount * 8);
+            : Math.max(26, presetMirrorCadence + 6);
+      const speedCadence = Math.abs(speedKmH) < 1.0 ? Math.max(48, baseCadence * 2) : baseCadence;
+      const rearCadence = Math.min(72, speedCadence + this.rearMirrorSlowStrikeCount * 8);
 
       const allowRearMirrorRender =
         !this.isAndroid &&
@@ -34897,17 +34909,24 @@ export class ThreeDrivingEngine {
     if (this.skyDomeMesh) {
       this.skyDomeMesh.position.copy(this.camera.position);
     }
-    if (this.graphicsQuality !== 'LOW_24FPS' || this.mirrorRenderTick % 6 === 0) {
+    if (this.mirrorRenderTick % 6 === 0) {
       this.updateSkyCelestials(params.worldMinutes);
     }
-    if (this.sunLight && this.sunLight.castShadow && this.busRoot) {
-      this.sunLight.target.position.set(this.busRoot.position.x, 0, this.busRoot.position.z);
-      this.sunLight.position.set(
-        this.busRoot.position.x + 28,
-        62,
-        this.busRoot.position.z + 24
-      );
-      this.sunLight.target.updateMatrixWorld();
+    if (this.sunLight && this.sunLight.castShadow && this.busRoot && this.renderer.shadowMap.enabled) {
+      const bx = this.busRoot.position.x;
+      const bz = this.busRoot.position.z;
+      const movedFar =
+        !Number.isFinite(this.lastShadowUpdateX) ||
+        Math.abs(bx - this.lastShadowUpdateX) >= 2.0 ||
+        Math.abs(bz - this.lastShadowUpdateZ) >= 2.0;
+      if (movedFar || this.mirrorRenderTick % 4 === 0) {
+        this.lastShadowUpdateX = bx;
+        this.lastShadowUpdateZ = bz;
+        this.sunLight.target.position.set(bx, 0, bz);
+        this.sunLight.position.set(bx + 28, 62, bz + 24);
+        this.sunLight.target.updateMatrixWorld();
+        this.renderer.shadowMap.needsUpdate = true;
+      }
     }
     this.busBody.visible = true;
     try {
