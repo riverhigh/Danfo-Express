@@ -156,6 +156,7 @@ interface PlayerHome2DProps {
     homeFurnitureLayout?: Record<string, HomeFurniturePlacement>;
   }) => void;
   onUpdateWalletAndCred: (walletDelta: number, credDelta?: number, staminaSet?: number) => void;
+  onDebitBankForHome?: (amountNaira: number, label: string, credBonus?: number) => boolean;
   onGoToDrive: () => void;
   onExitDoor?: () => void;
   onOpenPhone: () => void;
@@ -695,6 +696,7 @@ export const PlayerHome2D: React.FC<PlayerHome2DProps> = ({
   onBuyOutfit,
   onUpdateHomeState,
   onUpdateWalletAndCred,
+  onDebitBankForHome,
   onGoToDrive,
   onExitDoor,
   onOpenPhone,
@@ -799,6 +801,7 @@ export const PlayerHome2D: React.FC<PlayerHome2DProps> = ({
   const fun = gameState.needs?.fun ?? 85;
   const social = gameState.needs?.social ?? 85;
   const hygiene = gameState.needs?.hygiene ?? 85;
+  const bladder = gameState.needs?.bladder ?? 85;
   const maxEnergy = 100;
   const phoneBattery = Math.max(0, Math.min(100, Math.round(phoneBatteryPercent ?? gameState.phoneBatteryPercent ?? 84)));
   const ownPowerBank = Boolean(hasPowerBank ?? gameState.hasPowerBank);
@@ -5698,14 +5701,20 @@ export const PlayerHome2D: React.FC<PlayerHome2DProps> = ({
       setStatusToast('🪑 Buy Study Desk & Office Chair Set first before placing a Workstation PC!');
       return;
     }
-    if (walletNaira < item.priceNaira) {
-      setStatusToast(`Need ₦${item.priceNaira.toLocaleString()} cash to buy ${item.name}`);
-      return;
-    }
     const nextOwned = [...furnitureIds, item.id];
     const credBonus = item.id === 'velvet_sofa' || item.id === 'wall_mirror_dresser' ? 2 : 0;
+    if (onDebitBankForHome) {
+      if (!onDebitBankForHome(item.priceNaira, `Home Furniture: ${item.name}`, credBonus)) {
+        setStatusToast(`Need ₦${item.priceNaira.toLocaleString()} in Bank to buy ${item.name} (home/online uses Bank)`);
+        return;
+      }
+    } else if (bankBalanceNaira < item.priceNaira) {
+      setStatusToast(`Need ₦${item.priceNaira.toLocaleString()} in Bank to buy ${item.name} (home/online uses Bank)`);
+      return;
+    } else {
+      onUpdateWalletAndCred(-item.priceNaira, credBonus);
+    }
     setFurnitureIds(nextOwned);
-    onUpdateWalletAndCred(-item.priceNaira, credBonus);
     onUpdateHomeState?.({ ownedFurniture: nextOwned });
     onQueueUnplacedHomeItem?.(item.id);
     setDrawerTab('NONE');
@@ -5911,6 +5920,38 @@ export const PlayerHome2D: React.FC<PlayerHome2DProps> = ({
                 <Plus className="w-3 h-3 text-emerald-300 shrink-0" />
               </button>
             </div>
+          </div>
+
+          {/* Always-visible compact Live Needs Strip inside House */}
+          <div className="pointer-events-none flex items-center justify-center gap-1 flex-wrap mt-1">
+            {[
+              { label: '🍽️', name: 'Hunger', val: hunger },
+              { label: '⚡', name: 'Energy', val: energy },
+              { label: '🧼', name: 'Hygiene', val: hygiene },
+              { label: '🚻', name: 'Bladder', val: bladder },
+              { label: '🎉', name: 'Fun', val: fun },
+              { label: '💬', name: 'Social', val: social },
+            ].map((need) => {
+              const v = Math.max(0, Math.min(100, Math.round(need.val)));
+              const low = v <= 25;
+              const mid = v <= 50;
+              return (
+                <div
+                  key={need.name}
+                  className={`px-1.5 py-0.5 rounded-lg border text-[10px] font-mono font-bold tabular-nums flex items-center gap-1 backdrop-blur-md ${
+                    low
+                      ? 'bg-rose-950/90 border-rose-400/80 text-rose-200 animate-pulse'
+                      : mid
+                      ? 'bg-amber-950/85 border-amber-400/60 text-amber-200'
+                      : 'bg-[#0F1530]/80 border-white/15 text-sky-100'
+                  }`}
+                  title={`${need.name}: ${v}%`}
+                >
+                  <span>{need.label}</span>
+                  <span>{v}%</span>
+                </div>
+              );
+            })}
           </div>
 
           {/* Centered Stats Dropdown anchored to full-width header so it never clips off-screen */}

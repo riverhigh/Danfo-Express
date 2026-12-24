@@ -1718,8 +1718,7 @@ export class ThreeDrivingEngine {
     (this as any)._currentBusId = this.currentBusId;
     this.container = container;
     this.graphicsQuality = initialGraphicsQuality || getStoredGraphicsQuality();
-    if (this.isAndroid) {
-      // Auto-enable lightweight caps on mobile upfront so iOS/Android never spike VRAM before context loss
+    if (this.isAndroid && this.graphicsQuality === 'LOW_24FPS') {
       this.isLiteMode = true;
     }
     const qCfgInit =
@@ -18675,7 +18674,7 @@ export class ThreeDrivingEngine {
       this.disposeRearMirrorResources();
     }
     this.roadManager?.setDrawDistance(
-      this.isLiteMode ? Math.min(cfg.drawDistanceMeters, 95) : this.isAndroid ? Math.min(cfg.drawDistanceMeters, 115) : cfg.drawDistanceMeters,
+      preset === 'LOW_24FPS' ? 68 : preset === 'ULTRA_60FPS' ? (this.isAndroid ? 165 : cfg.drawDistanceMeters) : this.isLiteMode ? Math.min(cfg.drawDistanceMeters, 95) : this.isAndroid ? Math.min(cfg.drawDistanceMeters, 115) : cfg.drawDistanceMeters,
       isLowQuality
     );
     const shadowsActive = Boolean(!this.isLiteMode && preset === 'ULTRA_60FPS' && cfg.shadowsEnabled && !this.isSoftwareGl);
@@ -18690,7 +18689,7 @@ export class ThreeDrivingEngine {
       });
     }
     if (this.scene) {
-      if (isLowQuality || this.isAndroid) {
+      if (preset === 'LOW_24FPS' || (isLowQuality && preset !== 'ULTRA_60FPS')) {
         this.scene.environment = null;
       } else if (this.envMapTarget && (preset === 'HIGH_45FPS' || preset === 'ULTRA_60FPS')) {
         this.scene.environment = this.envMapTarget.texture;
@@ -18705,7 +18704,7 @@ export class ThreeDrivingEngine {
           : this.isLiteMode
             ? Math.min(1.0, cfg.maxPixelRatio)
             : Math.min(1.0, cfg.maxPixelRatio);
-      const targetPr = this.isSoftwareGl ? 1 : Math.min(baseDpr, maxDprCap);
+      const targetPr = this.isSoftwareGl ? 1 : preset === 'LOW_24FPS' ? 0.45 : preset === 'ULTRA_60FPS' ? Math.min(baseDpr, this.isRealAndroid ? 1.1 : 1.5) : Math.min(baseDpr, maxDprCap);
       const curPr = this.renderer.getPixelRatio() || 1;
       if (Math.abs(curPr - targetPr) > 0.01) {
         this.renderer.setPixelRatio(targetPr);
@@ -18719,14 +18718,14 @@ export class ThreeDrivingEngine {
       this.lastShadowUpdateX = NaN;
       this.lastShadowUpdateZ = NaN;
       this.lastZBandCullZ = NaN;
-      if (isLowQuality || this.isAndroid) {
+      if (preset === 'LOW_24FPS' || (isLowQuality && preset !== 'ULTRA_60FPS')) {
         try {
           this.renderer.renderLists.dispose();
         } catch {}
       }
     }
     if (this.camera) {
-      this.camera.far = this.isLiteMode
+      this.camera.far = preset === 'LOW_24FPS' ? 92 : preset === 'ULTRA_60FPS' ? (this.isAndroid ? 220 : 460) : this.isLiteMode
         ? Math.min(120, Math.max(95, cfg.drawDistanceMeters * 1.25))
         : isLowQuality
           ? Math.max(95, cfg.drawDistanceMeters * 1.35)
@@ -18783,7 +18782,7 @@ export class ThreeDrivingEngine {
           ? 0.22
           : (typeof m.userData.nightEmissive === 'number' ? m.userData.nightEmissive : 1.25);
       }
-      if (isLowQuality || this.isAndroid) {
+      if (preset === 'LOW_24FPS' || (isLowQuality && preset !== 'ULTRA_60FPS')) {
         for (let i = 0; i < this.streetLampPointLights.length; i++) {
           this.streetLampPointLights[i].intensity = 0;
         }
@@ -29904,34 +29903,42 @@ export class ThreeDrivingEngine {
     const convoy = new THREE.Group();
     const strobeMeshes: THREE.Mesh[] = [];
 
-    // 1 Expensive VIP Luxury Car in center
+    // 1 Full-Scale Expensive VIP Luxury Car in center
     const vipCar = this.createProceduralLuxuryCar(spec.luxuryCarColor);
+    vipCar.scale.set(1.22, 1.22, 1.22);
     vipCar.position.set(0, 0, 0);
     convoy.add(vipCar);
 
-    // 3-8 Armed Security Pickup Trucks (half lead, half tail)
+    // 3-8 Full-Scale Armed Security Pickup Trucks (half lead, half tail)
     const bodyMat = new THREE.MeshStandardMaterial({ color: 0x090d16, roughness: 0.35, metalness: 0.65 });
     const glassMat = new THREE.MeshStandardMaterial({ color: 0x020617, roughness: 0.12, metalness: 0.85 });
+    const trimMat = new THREE.MeshStandardMaterial({ color: 0x475569, roughness: 0.4, metalness: 0.7 });
     const wheelMat = new THREE.MeshStandardMaterial({ color: 0x18181b, roughness: 0.85 });
     const redStrobeMat = new THREE.MeshBasicMaterial({ color: 0xef4444 });
     const blueStrobeMat = new THREE.MeshBasicMaterial({ color: 0x3b82f6 });
-    const bedGeo = new THREE.BoxGeometry(2.05, 0.72, 4.9);
-    const cabGeo = new THREE.BoxGeometry(1.94, 0.72, 2.1);
-    const wheelGeo = new THREE.CylinderGeometry(0.42, 0.42, 0.28, 10);
-    const strobeGeo = new THREE.BoxGeometry(0.55, 0.14, 0.22);
+    const bedGeo = new THREE.BoxGeometry(2.35, 0.9, 5.6);
+    const cabGeo = new THREE.BoxGeometry(2.22, 0.86, 2.55);
+    const rollBarGeo = new THREE.BoxGeometry(2.15, 0.52, 0.18);
+    const bumperGeo = new THREE.BoxGeometry(2.42, 0.36, 0.34);
+    const wheelGeo = new THREE.CylinderGeometry(0.48, 0.48, 0.34, 12);
+    const strobeGeo = new THREE.BoxGeometry(0.68, 0.16, 0.26);
 
     const buildSecurityPickup = () => {
       const pGroup = new THREE.Group();
       const chassis = new THREE.Mesh(bedGeo, bodyMat);
-      chassis.position.set(0, 0.74, 0);
+      chassis.position.set(0, 0.94, 0);
       const cab = new THREE.Mesh(cabGeo, glassMat);
-      cab.position.set(0, 1.38, 0.45);
-      pGroup.add(chassis, cab);
+      cab.position.set(0, 1.66, 0.55);
+      const rollBar = new THREE.Mesh(rollBarGeo, trimMat);
+      rollBar.position.set(0, 1.62, -1.0);
+      const frontBumper = new THREE.Mesh(bumperGeo, trimMat);
+      frontBumper.position.set(0, 0.68, 2.86);
+      pGroup.add(chassis, cab, rollBar, frontBumper);
       [
-        [-0.95, 0.42, 1.5],
-        [0.95, 0.42, 1.5],
-        [-0.95, 0.42, -1.5],
-        [0.95, 0.42, -1.5],
+        [-1.12, 0.48, 1.78],
+        [1.12, 0.48, 1.78],
+        [-1.12, 0.48, -1.78],
+        [1.12, 0.48, -1.78],
       ].forEach(([wx, wy, wz]) => {
         const w = new THREE.Mesh(wheelGeo, wheelMat);
         w.rotation.z = Math.PI / 2;
@@ -29939,9 +29946,9 @@ export class ThreeDrivingEngine {
         pGroup.add(w);
       });
       const rLight = new THREE.Mesh(strobeGeo, redStrobeMat);
-      rLight.position.set(-0.34, 1.81, 0.45);
+      rLight.position.set(-0.42, 2.16, 0.55);
       const bLight = new THREE.Mesh(strobeGeo, blueStrobeMat);
-      bLight.position.set(0.34, 1.81, 0.45);
+      bLight.position.set(0.42, 2.16, 0.55);
       pGroup.add(rLight, bLight);
       strobeMeshes.push(rLight, bLight);
       return pGroup;
@@ -29952,12 +29959,12 @@ export class ThreeDrivingEngine {
     const tailCount = totalPickups - leadCount;
     for (let i = 1; i <= leadCount; i++) {
       const p = buildSecurityPickup();
-      p.position.set(0, 0, i * 9.5);
+      p.position.set(0, 0, i * 11.8);
       convoy.add(p);
     }
     for (let i = 1; i <= tailCount; i++) {
       const p = buildSecurityPickup();
-      p.position.set(0, 0, -i * 9.5);
+      p.position.set(0, 0, -i * 11.8);
       convoy.add(p);
     }
 
@@ -30006,6 +30013,36 @@ export class ThreeDrivingEngine {
     const flash = Math.sin(st.strobePhase) > 0;
     for (let i = 0; i < st.strobeMeshes.length; i++) {
       st.strobeMeshes[i].visible = (i % 2 === 0) ? flash : !flash;
+    }
+
+    // Physical collision against every vehicle in the VIP convoy (prevent phasing through)
+    if (this.busRoot && !this.isSteppedDownMode) {
+      const specNow = FORBEES_CONVOY_SPECS[st.specIndex];
+      const totalPickupsNow = specNow ? Math.max(3, Math.min(8, specNow.securityPickupCount)) : 4;
+      const leadNow = Math.ceil(totalPickupsNow / 2);
+      const tailNow = totalPickupsNow - leadNow;
+      const vehOffsets: number[] = [0];
+      for (let i = 1; i <= leadNow; i++) vehOffsets.push(i * 11.8);
+      for (let i = 1; i <= tailNow; i++) vehOffsets.push(-i * 11.8);
+      const bx = this.busRoot.position.x;
+      const bz = this.busRoot.position.z;
+      const hitHalfW = 2.45;
+      const hitHalfL = 4.6;
+      for (let i = 0; i < vehOffsets.length; i++) {
+        const vz = st.z + vehOffsets[i] * (st.dir > 0 ? 1 : -1);
+        const dx = bx - st.x;
+        const dz = bz - vz;
+        if (Math.abs(dx) < hitHalfW && Math.abs(dz) < hitHalfL) {
+          const pushX = dx >= 0 ? hitHalfW : -hitHalfW;
+          const pushZ = dz >= 0 ? hitHalfL : -hitHalfL;
+          if (hitHalfW - Math.abs(dx) < hitHalfL - Math.abs(dz)) {
+            this.busRoot.position.x = st.x + pushX;
+          } else {
+            this.busRoot.position.z = vz + pushZ;
+          }
+          break;
+        }
+      }
     }
 
     if (dist <= 48 && Date.now() - st.lastSpottedAtMs > 60000) {
@@ -30115,7 +30152,7 @@ export class ThreeDrivingEngine {
         continue;
       }
       const pos = ped.group.position;
-      if ((this.isLiteMode || this.isAndroid) && Math.abs(pos.z - streamZ) > (this.isLiteMode ? 75 : 95)) {
+      if ((this.isLiteMode || this.isAndroid) && Math.abs(pos.z - streamZ) > (this.graphicsQuality === 'LOW_24FPS' ? 40 : this.isLiteMode ? 75 : 95)) {
         ped.group.visible = false;
         continue;
       }
@@ -33903,7 +33940,7 @@ export class ThreeDrivingEngine {
     const inMarinaTrafficZone = streamX >= 100 && streamZ >= 5420 && streamZ <= 6500;
     const inIslandTrafficZone = streamX >= 45 && streamZ >= 5500;
     const inIkoyiLinkTrafficZone = streamX >= 105 && streamZ >= 5650 && streamZ <= 7750;
-    const maxVisibleVehicles = isLowTrafficQuality || this.isAndroid ? 12 : 28;
+    const maxVisibleVehicles = this.graphicsQuality === 'LOW_24FPS' ? 6 : isLowTrafficQuality || this.isAndroid ? 12 : 28;
 
     // Pass 1: Visibility culling + distant horizon recycling, collecting ONLY visible active vehicles
     this._visibleTrafficScratch.length = 0;

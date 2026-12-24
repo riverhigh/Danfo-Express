@@ -8947,7 +8947,7 @@ export const ThreeDrivingSimulator: React.FC<ThreeDrivingSimulatorProps> = ({
 
           const droppedIds = new Set(matchedDrops.map((m) => m.p.id));
           const droppedWireCole = matchedDrops.some((m) => m.p.id.startsWith('wire-cole-pax-') || m.p.name === 'Mr. Cole');
-          if (droppedWireCole && storyQuestStepRef.current === 'GRIND_300K' && wireColeRideStageRef.current === 'ONBOARD') {
+          if (droppedWireCole && wireColeRideStageRef.current === 'ONBOARD') {
             onTriggerWireBagEventRef.current?.();
           }
           matchedDrops.forEach((m) => alightedProcessedIdsRef.current.add(m.p.id));
@@ -9621,7 +9621,7 @@ export const ThreeDrivingSimulator: React.FC<ThreeDrivingSimulatorProps> = ({
                   const minPaxFareNow = liveFuelNow >= 1600 ? 400 : 200;
                   const associationBase = getAssociationStopFare(activeJ, targetStop, liveFuelNow);
                   const longHaulBase = isCrossBridgeRoute
-                    ? Math.min(4000, Math.round((600 + distGapMeters * 0.25) / 50) * 50)
+                    ? Math.min(3500, Math.round((600 + distGapMeters * 0.22) / 50) * 50)
                     : associationBase;
                   const stopBaseFare = Math.max(associationBase, longHaulBase);
                   const tripFareMult = currentGameState.isNightTrip ? 1.2 : (currentGameState.activeShift.fareMultiplier || 1.0);
@@ -9658,23 +9658,23 @@ export const ThreeDrivingSimulator: React.FC<ThreeDrivingSimulatorProps> = ({
                     ? outElig.tier === 'OUTDRIVE_X'
                       ? computeOutDriveTripFare(currentGameState.bus.id)
                       : Math.min(
-                          16000,
+                          5500,
                           Math.max(
-                            4500,
-                            Math.round(((4500 + distGapMeters * 1.8) * tripFareMult * onlineFareMult) / 500) * 50
+                            1800,
+                            Math.round(((1800 + distGapMeters * 0.45) * tripFareMult * onlineFareMult) / 100) * 100
                           )
                         )
                     : isLateNight3to6
                     ? 600 + Math.floor(Math.random() * 13) * 50
                     : isAirportStop
-                    ? Math.max(1200, Math.min(4000, rawSeatFare))
+                    ? Math.max(1200, Math.min(3800, rawSeatFare))
                     : isCrossBridgeRoute
-                    ? Math.max(600, Math.min(4000, rawSeatFare))
+                    ? Math.max(600, Math.min(3500, rawSeatFare))
                     : Math.max(minPaxFareNow, Math.min(2500, rawSeatFare));
                   const fareToCharge = seatFare + cargoFee;
 
                   const isReturnTripPax = targetStop.distanceMarkerMeters < activeJ.distanceMarkerMeters;
-                  const isWireColeBoarding = storyQuestStepRef.current === 'GRIND_300K' && wireColeRideStageRef.current === 'WAITING_PICKUP';
+                  const isWireColeBoarding = wireColeRideStageRef.current === 'WAITING_PICKUP';
                   if (isWireColeBoarding) {
                     chosenArch = 'CORPORATE';
                     archLabel = '💼 Sharp VIP (Leather Bag)';

@@ -5906,8 +5906,8 @@ export default function App() {
     if (step === 'GRIND_200K' && hasBusVehicle) {
       updateSave({ storyQuestStep: 'ISLAND_PARK' });
       addFeedMessage('🚐 BUS ACQUIRED! Physically drive your bus to Island Motor Park (Lekki Phase 1) to meet the Chairman (₦15,000/wk) & meet Rasaki!');
-    } else if (step === 'GRIND_300K' && bankBalanceNaira >= 300_000 && (!saveData.wireColeRideStage || saveData.wireColeRideStage === 'NONE')) {
-      updateSave({ wireColeRideStage: 'WAITING_PICKUP' });
+    } else if (bankBalanceNaira >= 300_000 && (saveData.wireColeBagDay ?? 0) === 0 && step !== 'WIRE_BEACH_WAIT' && step !== 'WIRE_BEACH_MEET' && step !== 'WIRE_COLE_INTRO' && step !== 'DONE' && (!saveData.wireColeRideStage || saveData.wireColeRideStage === 'NONE')) {
+      updateSave({ storyQuestStep: 'GRIND_300K', wireColeRideStage: 'WAITING_PICKUP' });
       addFeedMessage('💼 ₦300k HIT! Pick up commuters at any bus stop — a sharp passenger with a leather bag is waiting!');
     } else if (step === 'WIRE_BEACH_WAIT' && (saveData.wireColeBagDay ?? 0) > 0 && curDay >= (saveData.wireColeBagDay ?? 0) + 7) {
       updateSave({ storyQuestStep: 'WIRE_BEACH_MEET' });
@@ -21641,6 +21641,20 @@ export default function App() {
               updateSave(updates);
             }
           }}
+          onDebitBankForHome={(amountNaira, label, credBonus = 0) => {
+            if (bankBalanceNaira < amountNaira) return false;
+            const nextBank = bankBalanceNaira - amountNaira;
+            const nextCred = (saveData.streetCred || 0) + credBonus;
+            updateSave({ bankBalanceNaira: nextBank, streetCred: nextCred });
+            setGameState((prev) => ({ ...prev, bankBalanceNaira: nextBank, streetCred: nextCred }));
+            appendFinanceLog({
+              title: label,
+              amount: amountNaira,
+              kind: 'DEBIT',
+              category: 'SHOP',
+            });
+            return true;
+          }}
           onUpdateWalletAndCred={(walletDelta, credDelta = 0, staminaSet) => {
             const currentWallet = saveData.walletNaira;
             const currentCred = saveData.streetCred;
@@ -24511,7 +24525,21 @@ export default function App() {
                 updateSave(updates);
               }
             }}
-            onUpdateWalletAndCred={(walletDelta, credDelta = 0, staminaSet) => {
+            onDebitBankForHome={(amountNaira, label, credBonus = 0) => {
+            if (bankBalanceNaira < amountNaira) return false;
+            const nextBank = bankBalanceNaira - amountNaira;
+            const nextCred = (saveData.streetCred || 0) + credBonus;
+            updateSave({ bankBalanceNaira: nextBank, streetCred: nextCred });
+            setGameState((prev) => ({ ...prev, bankBalanceNaira: nextBank, streetCred: nextCred }));
+            appendFinanceLog({
+              title: label,
+              amount: amountNaira,
+              kind: 'DEBIT',
+              category: 'SHOP',
+            });
+            return true;
+          }}
+          onUpdateWalletAndCred={(walletDelta, credDelta = 0, staminaSet) => {
               const currentWallet = saveData.walletNaira;
               const currentCred = saveData.streetCred;
               const nextWallet = Math.max(0, currentWallet + walletDelta);
