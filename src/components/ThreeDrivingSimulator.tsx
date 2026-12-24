@@ -1259,6 +1259,7 @@ export const ThreeDrivingSimulator: React.FC<ThreeDrivingSimulatorProps> = ({
   const [webglInitError, setWebglInitError] = useState<string | null>(null);
   const [engineRetryNonce, setEngineRetryNonce] = useState<number>(0);
   const [isEngineReady, setIsEngineReady] = useState<boolean>(false);
+  const [engineLoadSlow, setEngineLoadSlow] = useState<boolean>(false);
   const [showDevDiagnostics, setShowDevDiagnostics] = useState<boolean>(() => {
     try {
       return typeof window !== 'undefined' && window.localStorage.getItem('lagos_dev_diagnostics') === '1';
@@ -3701,15 +3702,41 @@ export const ThreeDrivingSimulator: React.FC<ThreeDrivingSimulatorProps> = ({
     let watchdogTimeoutId: number | null = null;
     let contextLostTimerId: number | null = null;
     let engine: ThreeDrivingEngine | null = null;
+    let readyRafId: number | null = null;
+    let readyFallbackTimerId: number | null = null;
+    let slowNoticeTimerId: number | null = null;
+    let readyCommitted = false;
     let layoutWaitFrames = 0;
 
     setIsEngineReady(false);
+    setEngineLoadSlow(false);
 
     const clearWatchdog = () => {
       if (watchdogTimeoutId !== null) {
         window.clearTimeout(watchdogTimeoutId);
         watchdogTimeoutId = null;
       }
+      if (slowNoticeTimerId !== null) {
+        window.clearTimeout(slowNoticeTimerId);
+        slowNoticeTimerId = null;
+      }
+    };
+
+    const markEngineReady = () => {
+      if (cancelled || readyCommitted) return;
+      readyCommitted = true;
+      if (readyRafId !== null) {
+        window.cancelAnimationFrame(readyRafId);
+        readyRafId = null;
+      }
+      if (readyFallbackTimerId !== null) {
+        window.clearTimeout(readyFallbackTimerId);
+        readyFallbackTimerId = null;
+      }
+      clearWatchdog();
+      setEngineLoadSlow(false);
+      setWebglInitError(null);
+      setIsEngineReady(true);
     };
 
     const initEngine = () => {
@@ -3915,13 +3942,10 @@ export const ThreeDrivingSimulator: React.FC<ThreeDrivingSimulatorProps> = ({
           initialPrices[st.id] = st.fuelPricePerLiter || BASE_FUEL_PRICE_PER_LITER;
         });
         engine.updateFuelStationPrices(initialPrices);
-        clearWatchdog();
         setWebglInitError(null);
-        window.requestAnimationFrame(() => {
-          if (!cancelled) {
-            setIsEngineReady(true);
-          }
-        });
+        // Fire on next rAF AND via setTimeout fallback so throttled/iframe rAF never traps the user on the load screen.
+        readyRafId = window.requestAnimationFrame(markEngineReady);
+        readyFallbackTimerId = window.setTimeout(markEngineReady, 60);
       } catch (err) {
         clearWatchdog();
         console.error('Failed to initialize 3D engine:', err);
@@ -3935,34 +3959,41 @@ export const ThreeDrivingSimulator: React.FC<ThreeDrivingSimulatorProps> = ({
       }
     };
 
+    slowNoticeTimerId = window.setTimeout(() => {
+      slowNoticeTimerId = null;
+      if (!cancelled && !readyCommitted) {
+        setEngineLoadSlow(true);
+      }
+    }, 5000);
+
     watchdogTimeoutId = window.setTimeout(() => {
       watchdogTimeoutId = null;
-      if (!cancelled && !engineRef.current) {
-        setWebglInitError('3D road engine took too long to start on this device. Tap Retry below without losing your trip.');
+      if (!cancelled && !readyCommitted) {
+        if (engineRef.current) {
+          markEngineReady();
+        } else {
+          setWebglInitError('3D road engine took too long to start on this device. Tap Retry below without losing your trip.');
+        }
       }
-    }, 12000);
+    }, 15000);
 
-    // Fallback in case nested requestAnimationFrame is throttled during transition
+    // Fallback in case requestAnimationFrame is throttled during transition
     fallbackStartId = window.setTimeout(() => {
       fallbackStartId = null;
       if (!cancelled && !initStarted) {
         initEngine();
       }
-    }, 360);
+    }, 180);
 
-    // Allow unmounting 3D scenes (PlayerHome2D / StoryScene3DCanvas) to release WebGL GPU memory
-    // and let the loading state paint before synchronous Three.js world construction runs.
+    // Let the loading state paint one frame before synchronous Three.js world construction runs.
     rafWaitId = window.requestAnimationFrame(() => {
       if (cancelled) return;
-      rafWaitId2 = window.requestAnimationFrame(() => {
-        if (cancelled) return;
-        startupTimeoutId = window.setTimeout(() => {
-          startupTimeoutId = null;
-          if (!initStarted) {
-            initEngine();
-          }
-        }, 120);
-      });
+      startupTimeoutId = window.setTimeout(() => {
+        startupTimeoutId = null;
+        if (!initStarted) {
+          initEngine();
+        }
+      }, 30);
     });
 
     return () => {
@@ -3973,6 +4004,12 @@ export const ThreeDrivingSimulator: React.FC<ThreeDrivingSimulatorProps> = ({
       }
       if (rafWaitId2 !== null) {
         window.cancelAnimationFrame(rafWaitId2);
+      }
+      if (readyRafId !== null) {
+        window.cancelAnimationFrame(readyRafId);
+      }
+      if (readyFallbackTimerId !== null) {
+        window.clearTimeout(readyFallbackTimerId);
       }
       if (startupTimeoutId !== null) {
         window.clearTimeout(startupTimeoutId);
@@ -11679,6 +11716,30 @@ export const ThreeDrivingSimulator: React.FC<ThreeDrivingSimulatorProps> = ({
           <p className="text-xs text-stone-400 max-w-xs">
             Loading vehicles, bustops, and Lagos expressway traffic.
           </p>
+          {engineLoadSlow && (
+            <div className="pt-2 flex flex-col sm:flex-row gap-2">
+              <button
+                type="button"
+                onClick={() => {
+                  setEngineLoadSlow(false);
+                  setWebglInitError(null);
+                  setEngineRetryNonce((n) => n + 1);
+                }}
+                className="px-4 py-2 rounded-xl bg-amber-400 hover:bg-amber-300 text-stone-950 font-['Bungee'] text-xs cursor-pointer"
+              >
+                RETRY 3D ENGINE
+              </button>
+              {onGoHome && (
+                <button
+                  type="button"
+                  onClick={() => onGoHome(getShiftSummary())}
+                  className="px-4 py-2 rounded-xl bg-stone-800 hover:bg-stone-700 text-stone-200 font-bold text-xs cursor-pointer border border-stone-700"
+                >
+                  RETURN TO ROOM
+                </button>
+              )}
+            </div>
+          )}
         </div>
       )}
 

@@ -516,17 +516,69 @@ import {
 type MainMenuSection = 'SINGLE_PLAYER' | 'MULTIPLAYER' | 'SETTINGS';
 type SinglePlayerSubView = 'SHIFT_DISPATCH' | 'MISSIONS' | 'GARAGE';
 
-const DarkChunkFallback: React.FC<{ label?: string }> = ({ label = 'Loading Lagos Express...' }) => (
-  <div
-    style={{ backgroundColor: '#09090b', color: '#f5f5f4' }}
-    className="fixed inset-0 z-[120] bg-stone-950 text-stone-100 flex flex-col items-center justify-center p-6 select-none"
-  >
-    <div className="w-12 h-12 rounded-2xl bg-amber-400 text-stone-950 flex items-center justify-center font-black font-['Bungee'] text-lg animate-pulse shadow-lg shadow-amber-400/20">
-      LE
+const DarkChunkFallback: React.FC<{ label?: string; onBack?: () => void; backLabel?: string }> = ({
+  label = 'Loading Lagos Express...',
+  onBack,
+  backLabel = 'Return to Room',
+}) => {
+  const [showRecovery, setShowRecovery] = useState(false);
+
+  useEffect(() => {
+    const timer = window.setTimeout(() => {
+      setShowRecovery(true);
+    }, 9000);
+    return () => window.clearTimeout(timer);
+  }, []);
+
+  const handleReload = () => {
+    try {
+      sessionStorage.removeItem('lagos_chunk_reload_once');
+    } catch {}
+    const hardReload = (window as unknown as { lagosHardResetAndReload?: () => void }).lagosHardResetAndReload;
+    if (typeof hardReload === 'function') {
+      hardReload();
+    } else {
+      window.location.reload();
+    }
+  };
+
+  return (
+    <div
+      style={{ backgroundColor: '#09090b', color: '#f5f5f4' }}
+      className="fixed inset-0 z-[120] bg-stone-950 text-stone-100 flex flex-col items-center justify-center p-6 text-center select-none"
+    >
+      <div className="w-12 h-12 rounded-2xl bg-amber-400 text-stone-950 flex items-center justify-center font-black font-['Bungee'] text-lg animate-pulse shadow-lg shadow-amber-400/20">
+        LE
+      </div>
+      <p className="mt-3 text-xs font-mono font-bold tracking-widest uppercase text-amber-400">{label}</p>
+      {showRecovery && (
+        <div className="mt-4 flex flex-col items-center gap-2 max-w-xs">
+          <p className="text-[11px] text-stone-400">
+            Taking longer than usual to load the 3D road engine.
+          </p>
+          <div className="flex flex-wrap items-center justify-center gap-2">
+            <button
+              type="button"
+              onClick={handleReload}
+              className="px-4 py-2 rounded-xl bg-amber-400 hover:bg-amber-300 text-stone-950 font-['Bungee'] text-[11px] cursor-pointer"
+            >
+              Reload App
+            </button>
+            {onBack && (
+              <button
+                type="button"
+                onClick={onBack}
+                className="px-4 py-2 rounded-xl bg-stone-800 hover:bg-stone-700 text-stone-200 font-bold text-xs cursor-pointer border border-stone-700"
+              >
+                {backLabel}
+              </button>
+            )}
+          </div>
+        </div>
+      )}
     </div>
-    <p className="mt-3 text-xs font-mono font-bold tracking-widest uppercase text-amber-400">{label}</p>
-  </div>
-);
+  );
+};
 
 function computeOverdueRentInterest(params: {
   rentDue: number;
@@ -2446,7 +2498,12 @@ export default function App() {
   useEffect(() => {
     if (isHome2DOpen) {
       import('./components/ThreeDrivingSimulator').catch(() => {});
+      return;
     }
+    const prefetchTimer = window.setTimeout(() => {
+      import('./components/ThreeDrivingSimulator').catch(() => {});
+    }, 1800);
+    return () => window.clearTimeout(prefetchTimer);
   }, [isHome2DOpen]);
 
   const handleAdvanceWorldTime = useCallback(
@@ -23864,7 +23921,18 @@ export default function App() {
             }}
             fullScreen
           >
-          <Suspense fallback={<DarkChunkFallback label="Starting Lagos 3D Engine..." />}>
+          <Suspense
+            fallback={
+              <DarkChunkFallback
+                label="Starting Lagos 3D Engine..."
+                onBack={() => {
+                  soundEngine.stopEngine();
+                  setGameState((prev) => ({ ...prev, screen: 'MENU' }));
+                  setIsHome2DOpen(true);
+                }}
+              />
+            }
+          >
             <ThreeDrivingSimulator
             gameState={gameState}
             setGameState={setGameState}

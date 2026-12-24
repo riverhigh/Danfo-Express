@@ -1,6 +1,7 @@
 import http from 'http';
 import fs from 'fs';
 import path from 'path';
+import zlib from 'zlib';
 import express from 'express';
 import { Server as SocketIOServer, Socket } from 'socket.io';
 import type {
@@ -2025,6 +2026,84 @@ async function startServer() {
             return originalEnd('Asset not found');
           }
           return originalEnd(chunk, ...rest);
+        }) as any;
+      }
+      // For large /src/ TS/TSX modules (e.g., ThreeDrivingEngine.ts & ThreeDrivingSimulator.tsx),
+      // strip giant inline base64 source maps (up to 4MB each!) and gzip-compress when accepted
+      // so the preview proxy never stalls on "Starting Lagos 3D Engine...".
+      const isLargeSrcModule =
+        req.method === 'GET' &&
+        (req.path.startsWith('/src/') || req.path.startsWith('/node_modules/.vite/deps/')) &&
+        /\.(?:js|mjs|ts|tsx|jsx)$/i.test(req.path);
+      if (isLargeSrcModule) {
+        const setHeaderOrig = res.setHeader.bind(res);
+        const removeHeaderOrig = res.removeHeader.bind(res);
+        const writeOrig = res.write.bind(res);
+        const endOrig = res.end.bind(res);
+        const chunks: Buffer[] = [];
+        let bypassed = false;
+
+        res.write = ((chunk: any, encoding?: any, cb?: any) => {
+          if (bypassed || res.headersSent) {
+            return writeOrig(chunk, encoding, cb);
+          }
+          if (chunk != null) {
+            chunks.push(Buffer.isBuffer(chunk) ? chunk : Buffer.from(chunk, typeof encoding === 'string' ? (encoding as BufferEncoding) : 'utf8'));
+          }
+          if (typeof encoding === 'function') encoding();
+          else if (typeof cb === 'function') cb();
+          return true;
+        }) as any;
+
+        res.end = ((chunk?: any, encoding?: any, cb?: any) => {
+          if (bypassed || res.headersSent) {
+            return endOrig(chunk, encoding, cb);
+          }
+          if (chunk != null && typeof chunk !== 'function') {
+            chunks.push(Buffer.isBuffer(chunk) ? chunk : Buffer.from(chunk, typeof encoding === 'string' ? (encoding as BufferEncoding) : 'utf8'));
+          }
+          const ct = String(res.getHeader('content-type') || '').toLowerCase();
+          const alreadyEncoded = Boolean(res.getHeader('content-encoding'));
+          if (res.statusCode === 204 || res.statusCode === 304 || res.statusCode >= 400 || alreadyEncoded || !ct.includes('javascript')) {
+            bypassed = true;
+            const raw = Buffer.concat(chunks);
+            if (raw.length > 0) setHeaderOrig('Content-Length', raw.length);
+            return endOrig(raw.length > 0 ? raw : undefined, typeof encoding === 'function' ? encoding : cb);
+          }
+
+          let raw = Buffer.concat(chunks);
+          // Strip inline base64 source map comment on large modules (> 200KB) to cut transfer size ~68%
+          if (raw.length > 200 * 1024) {
+            const marker = Buffer.from('//# sourceMappingURL=data:');
+            const idx = raw.lastIndexOf(marker);
+            if (idx > 0) {
+              raw = raw.subarray(0, idx);
+            }
+          }
+
+          const acceptEncoding = String(req.headers['accept-encoding'] || '').toLowerCase();
+          if (acceptEncoding.includes('gzip') && raw.length > 16 * 1024) {
+            zlib.gzip(raw, { level: 1 }, (err, gz) => {
+              bypassed = true;
+              if (err || !gz) {
+                removeHeaderOrig('Content-Length');
+                setHeaderOrig('Content-Length', raw.length);
+                endOrig(raw, typeof encoding === 'function' ? encoding : cb);
+                return;
+              }
+              removeHeaderOrig('ETag');
+              setHeaderOrig('Content-Encoding', 'gzip');
+              setHeaderOrig('Vary', 'Accept-Encoding');
+              setHeaderOrig('Content-Length', gz.length);
+              endOrig(gz, typeof encoding === 'function' ? encoding : cb);
+            });
+            return res;
+          }
+
+          bypassed = true;
+          removeHeaderOrig('ETag');
+          setHeaderOrig('Content-Length', raw.length);
+          return endOrig(raw, typeof encoding === 'function' ? encoding : cb);
         }) as any;
       }
       vite.middlewares(req, res, next);
