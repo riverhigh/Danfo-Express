@@ -76,6 +76,7 @@ import {
   getEyeFitnessGymById,
   GRAPHICS_QUALITY_PRESETS,
   getHomeParkingSlotIds,
+  FORBEES_CONVOY_SPECS,
 } from '../config';
 import { getStoredGraphicsQuality } from '../graphicsSettings';
 import { NAMED_MAP_NPCS, NamedMapNpc } from '../npcData';
@@ -1443,6 +1444,22 @@ export class ThreeDrivingEngine {
     cameraMode: 'WINDOW' | 'AERIAL';
   } | null = null;
   private completedTrainArrival: BlueLineStation | null = null;
+  // 🚘 Forbees Nigeria VIP Convoy (1 luxury car + 3-8 security pickups)
+  private vipConvoyGroup: THREE.Group | null = null;
+  private vipConvoyState: {
+    specIndex: number;
+    z: number;
+    x: number;
+    dir: 1 | -1;
+    speed: number;
+    lastSpottedAtMs: number;
+    strobePhase: number;
+    strobeMeshes: THREE.Mesh[];
+  } | null = null;
+  private onSpotVipConvoyCallback: ((celebName: string, pickupCount: number, celebId: string) => void) | null = null;
+  public setSpotVipConvoyCallback(cb: ((celebName: string, pickupCount: number, celebId: string) => void) | null) {
+    this.onSpotVipConvoyCallback = cb;
+  }
   // 🛺🚐 AI Keke & AI Bus (Danfo/BRT) Passenger Ride System (Max 30s real-time ride to any bus stop)
   private playerAiTransitMesh: THREE.Group | null = null;
   private aiTransitRideState: {
@@ -2070,6 +2087,7 @@ export class ThreeDrivingEngine {
     // 9. Traffic, Hazards & Fearful Sidewalk Pedestrians
     this.setupTrafficAndHazards();
     this.setupAmbientPedestrians();
+    this.setupVipConvoy(Math.floor(Math.random() * FORBEES_CONVOY_SPECS.length));
 
     // 10. Particle Exhaust System & Hood Damage Smoke Pool
     const { points, posArray } = this.createExhaustSystem();
@@ -4804,7 +4822,7 @@ export class ThreeDrivingEngine {
       const dirSign = toSt.z >= fromSt.z ? 1 : -1;
       const trackOffset = dirSign > 0 ? -2.65 : 2.65;
       this.playerBlueTrainMesh.visible = true;
-      this.playerBlueTrainMesh.position.set(getBlueTrainTrackX(fromSt.z) + trackOffset, 17.85, fromSt.z);
+      this.playerBlueTrainMesh.position.set(getBlueTrainTrackX(fromSt.z) + trackOffset, 29.85, fromSt.z);
     }
     return true;
   }
@@ -12091,7 +12109,7 @@ export class ThreeDrivingEngine {
    */
   private buildBlueLineTrainBridgeSystem() {
     const railGroup = new THREE.Group();
-    const deckY = 17.5;
+    const deckY = 29.5;
 
     const viaductDeckMat = new THREE.MeshStandardMaterial({ color: 0x64748b, roughness: 0.85, metalness: 0.12 });
     const blueFasciaMat = new THREE.MeshStandardMaterial({ color: 0x0284c7, roughness: 0.35, metalness: 0.45 });
@@ -12118,7 +12136,7 @@ export class ThreeDrivingEngine {
     const deckSpanGeo = new THREE.BoxGeometry(10.8, 1.35, stepZ + 1.2);
     const fasciaGeo = new THREE.BoxGeometry(0.32, 0.95, stepZ + 1.2);
     const railGeo = new THREE.BoxGeometry(0.14, 0.22, stepZ + 1.2);
-    const pierColGeo = new THREE.CylinderGeometry(1.1, 1.45, 24.5, 10);
+    const pierColGeo = new THREE.CylinderGeometry(1.1, 1.45, 36.5, 10);
     const pierCapGeo = new THREE.BoxGeometry(10.4, 1.15, 2.2);
     const sleeperGeo = new THREE.BoxGeometry(8.8, 0.18, 0.46);
     const gantryPostGeo = new THREE.BoxGeometry(0.24, 5.2, 0.24);
@@ -12257,14 +12275,14 @@ export class ThreeDrivingEngine {
       const px = getBlueTrainTrackX(pz);
       const yaw = Math.atan2(getBlueTrainTrackX(pz + 3) - getBlueTrainTrackX(pz - 3), 6);
       if (isPierBlocked(px, pz)) {
-        dummy.position.set(px, 4.75, pz);
+        dummy.position.set(px, 10.75, pz);
         dummy.rotation.set(0, yaw, 0);
         dummy.scale.set(0, 0, 0);
         dummy.updateMatrix();
         pierInst.setMatrixAt(p, dummy.matrix);
         capInst.setMatrixAt(p, dummy.matrix);
       } else {
-        dummy.position.set(px, 4.75, pz);
+        dummy.position.set(px, 10.75, pz);
         dummy.rotation.set(0, yaw, 0);
         dummy.scale.set(1, 1, 1);
         dummy.updateMatrix();
@@ -12409,7 +12427,7 @@ export class ThreeDrivingEngine {
     ambientConfigs.forEach((cfg) => {
       const tMesh = this.createLagosBlueTrainMesh();
       const lat = cfg.dir > 0 ? -2.65 : 2.65;
-      tMesh.position.set(getBlueTrainTrackX(cfg.z) + lat, 17.85, cfg.z);
+      tMesh.position.set(getBlueTrainTrackX(cfg.z) + lat, 29.85, cfg.z);
       if (cfg.dir < 0) tMesh.rotation.y = Math.PI;
       railGroup.add(tMesh);
       this.blueLineAmbientTrains.push({ group: tMesh, z: cfg.z, speed: cfg.speed, dir: cfg.dir });
@@ -29854,6 +29872,129 @@ export class ThreeDrivingEngine {
    * Spawns lively sidewalk pedestrians along Lagos corridors with hip/shoulder pivot joints
    * so arms and legs swing naturally without crossing like an X.
    */
+  private setupVipConvoy(specIndex: number) {
+    if (this.vipConvoyGroup) {
+      this.scene.remove(this.vipConvoyGroup);
+      this.vipConvoyGroup = null;
+    }
+    const safeIdx = ((specIndex % FORBEES_CONVOY_SPECS.length) + FORBEES_CONVOY_SPECS.length) % FORBEES_CONVOY_SPECS.length;
+    const spec = FORBEES_CONVOY_SPECS[safeIdx];
+    const convoy = new THREE.Group();
+    const strobeMeshes: THREE.Mesh[] = [];
+
+    // 1 Expensive VIP Luxury Car in center
+    const vipCar = this.createProceduralLuxuryCar(spec.luxuryCarColor);
+    vipCar.position.set(0, 0, 0);
+    convoy.add(vipCar);
+
+    // 3-8 Armed Security Pickup Trucks (half lead, half tail)
+    const bodyMat = new THREE.MeshStandardMaterial({ color: 0x090d16, roughness: 0.35, metalness: 0.65 });
+    const glassMat = new THREE.MeshStandardMaterial({ color: 0x020617, roughness: 0.12, metalness: 0.85 });
+    const wheelMat = new THREE.MeshStandardMaterial({ color: 0x18181b, roughness: 0.85 });
+    const redStrobeMat = new THREE.MeshBasicMaterial({ color: 0xef4444 });
+    const blueStrobeMat = new THREE.MeshBasicMaterial({ color: 0x3b82f6 });
+    const bedGeo = new THREE.BoxGeometry(2.05, 0.72, 4.9);
+    const cabGeo = new THREE.BoxGeometry(1.94, 0.72, 2.1);
+    const wheelGeo = new THREE.CylinderGeometry(0.42, 0.42, 0.28, 10);
+    const strobeGeo = new THREE.BoxGeometry(0.55, 0.14, 0.22);
+
+    const buildSecurityPickup = () => {
+      const pGroup = new THREE.Group();
+      const chassis = new THREE.Mesh(bedGeo, bodyMat);
+      chassis.position.set(0, 0.74, 0);
+      const cab = new THREE.Mesh(cabGeo, glassMat);
+      cab.position.set(0, 1.38, 0.45);
+      pGroup.add(chassis, cab);
+      [
+        [-0.95, 0.42, 1.5],
+        [0.95, 0.42, 1.5],
+        [-0.95, 0.42, -1.5],
+        [0.95, 0.42, -1.5],
+      ].forEach(([wx, wy, wz]) => {
+        const w = new THREE.Mesh(wheelGeo, wheelMat);
+        w.rotation.z = Math.PI / 2;
+        w.position.set(wx, wy, wz);
+        pGroup.add(w);
+      });
+      const rLight = new THREE.Mesh(strobeGeo, redStrobeMat);
+      rLight.position.set(-0.34, 1.81, 0.45);
+      const bLight = new THREE.Mesh(strobeGeo, blueStrobeMat);
+      bLight.position.set(0.34, 1.81, 0.45);
+      pGroup.add(rLight, bLight);
+      strobeMeshes.push(rLight, bLight);
+      return pGroup;
+    };
+
+    const totalPickups = Math.max(3, Math.min(8, spec.securityPickupCount));
+    const leadCount = Math.ceil(totalPickups / 2);
+    const tailCount = totalPickups - leadCount;
+    for (let i = 1; i <= leadCount; i++) {
+      const p = buildSecurityPickup();
+      p.position.set(0, 0, i * 9.5);
+      convoy.add(p);
+    }
+    for (let i = 1; i <= tailCount; i++) {
+      const p = buildSecurityPickup();
+      p.position.set(0, 0, -i * 9.5);
+      convoy.add(p);
+    }
+
+    const startOnIsland = safeIdx % 2 === 1;
+    const laneX = startOnIsland ? 96.5 : 8.0;
+    const startZ = startOnIsland ? 6200 : 320;
+    convoy.position.set(laneX, 0, startZ);
+    convoy.visible = false;
+    this.scene.add(convoy);
+    this.vipConvoyGroup = convoy;
+    this.vipConvoyState = {
+      specIndex: safeIdx,
+      z: startZ,
+      x: laneX,
+      dir: 1,
+      speed: 22,
+      lastSpottedAtMs: 0,
+      strobePhase: 0,
+      strobeMeshes,
+    };
+  }
+
+  private updateVipConvoy(dt: number, streamX: number, streamZ: number) {
+    const st = this.vipConvoyState;
+    const grp = this.vipConvoyGroup;
+    if (!st || !grp) return;
+
+    st.z += st.dir * st.speed * dt;
+    const onIsland = st.x > 50;
+    const minZ = onIsland ? 5900 : 120;
+    const maxZ = onIsland ? 9000 : 1900;
+    if (st.z > maxZ || st.z < minZ) {
+      this.setupVipConvoy((st.specIndex + 1) % FORBEES_CONVOY_SPECS.length);
+      return;
+    }
+
+    const dist = Math.hypot(st.x - streamX, st.z - streamZ);
+    const visible = dist <= 220;
+    grp.visible = visible;
+    if (!visible) return;
+
+    grp.position.set(st.x, 0, st.z);
+    grp.rotation.set(0, st.dir > 0 ? 0 : Math.PI, 0);
+
+    st.strobePhase += dt * 12;
+    const flash = Math.sin(st.strobePhase) > 0;
+    for (let i = 0; i < st.strobeMeshes.length; i++) {
+      st.strobeMeshes[i].visible = (i % 2 === 0) ? flash : !flash;
+    }
+
+    if (dist <= 48 && Date.now() - st.lastSpottedAtMs > 60000) {
+      st.lastSpottedAtMs = Date.now();
+      const spec = FORBEES_CONVOY_SPECS[st.specIndex];
+      if (spec) {
+        this.onSpotVipConvoyCallback?.(spec.name, spec.securityPickupCount, spec.celebId);
+      }
+    }
+  }
+
   private setupAmbientPedestrians() {
     this.ambientPedestrians = [];
     const shirtPalette = [0xef4444, 0x3b82f6, 0x22c55e, 0xfacc15, 0xa855f7, 0xf97316, 0x06b6d4, 0xf43f5e];
@@ -31184,7 +31325,7 @@ export class ThreeDrivingEngine {
 
       if (this.playerBlueTrainMesh) {
         this.playerBlueTrainMesh.visible = true;
-        this.playerBlueTrainMesh.position.set(trainX, 17.85, trainZ);
+        this.playerBlueTrainMesh.position.set(trainX, 29.85, trainZ);
         this.playerBlueTrainMesh.rotation.set(0, trainYaw, 0);
       }
 
@@ -33597,9 +33738,10 @@ export class ThreeDrivingEngine {
       const tx = getBlueTrainTrackX(tr.z) + lat;
       const aheadX = getBlueTrainTrackX(tr.z + tr.dir * 8) + lat;
       const yaw = Math.atan2(aheadX - tx, tr.dir * 8);
-      tr.group.position.set(tx, 17.85, tr.z);
+      tr.group.position.set(tx, 29.85, tr.z);
       tr.group.rotation.set(0, yaw, 0);
     }
+    this.updateVipConvoy(dt, streamX, streamZ);
 
     const outboundLanes = ThreeDrivingEngine.TRAFFIC_OUTBOUND_LANES;
     const oncomingLanes = ThreeDrivingEngine.TRAFFIC_ONCOMING_LANES;

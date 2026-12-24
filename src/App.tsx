@@ -264,6 +264,7 @@ import {
   APARTMENTS_2004_UNITS,
   getParkingSlotsForHouse,
   MUILOX_CLUB_LOCATION,
+  POLITICAL_OFFICES,
 } from './game/config';
 import { soundEngine } from './audio/soundEngine';
 import { howlerAudio } from './audio/howlerAudio';
@@ -1960,13 +1961,15 @@ export default function App() {
       setGameState((prev) => {
         let nextNeeds = { ...prev.needs, ...updates };
         if (nextNeeds.hunger <= 0 || nextNeeds.energy <= 0) {
-          const hospBill = Math.min(15000, prev.walletNaira + (prev.bankBalanceNaira ?? 0));
+          const hospBill = Math.min(35000, prev.walletNaira + (prev.bankBalanceNaira ?? 0));
           const nextW = prev.walletNaira >= hospBill ? prev.walletNaira - hospBill : 0;
           const nextB = prev.walletNaira >= hospBill ? (prev.bankBalanceNaira ?? 0) : Math.max(0, (prev.bankBalanceNaira ?? 0) - (hospBill - prev.walletNaira));
-          nextNeeds = { ...nextNeeds, hunger: Math.max(45, nextNeeds.hunger), energy: Math.max(45, nextNeeds.energy) };
-          updateSave({ needs: nextNeeds, walletNaira: nextW, bankBalanceNaira: nextB });
-          addFeedMessage(`🏥 EMERGENCY COLLAPSE! Exhausted / starving — rushed to Lagos General Hospital (-₦${hospBill.toLocaleString()}).`);
-          return { ...prev, needs: nextNeeds, walletNaira: nextW, bankBalanceNaira: nextB };
+          nextNeeds = { ...nextNeeds, hunger: Math.max(35, nextNeeds.hunger), energy: Math.max(35, nextNeeds.energy) };
+          const nextCredCollapse = Math.max(0, (prev.streetCred ?? 0) - 8);
+          updateSave({ needs: nextNeeds, walletNaira: nextW, bankBalanceNaira: nextB, streetCred: nextCredCollapse });
+          addFeedMessage(`🏥 EMERGENCY COLLAPSE! Exhausted / starving — rushed to Lagos General Hospital (-₦${hospBill.toLocaleString()} · -8 Cred).`);
+          return { ...prev, needs: nextNeeds, walletNaira: nextW, bankBalanceNaira: nextB, streetCred: nextCredCollapse };
+          // collapsed to hospital
         }
         updateSave({ needs: nextNeeds });
         return { ...prev, needs: nextNeeds };
@@ -7156,7 +7159,7 @@ export default function App() {
           encounteredNpcIds: nextEncountered,
           npcRapport: { ...prevRapport, [npcId]: nextRapportVal },
           ...(isActiveIntro ? { streetCred: nextCred } : {}),
-          ...(isBangote ? { ikoyiUnlocked: true, hasMetBangote: true } : {}),
+          ...(isBangote ? { ikoyiUnlocked: true, hasMetBangote: true, influenceUnlocked: true, streetHeat: 0, influence: Math.max(saveData.influence ?? 0, 25) } : {}),
         });
         if (isActiveIntro) {
           setGameState((prev) => ({
@@ -7173,7 +7176,7 @@ export default function App() {
       if (needsBangoteUnlock) {
         soundEngine.playUpgradeChime();
         addFeedMessage(
-          '🏰 IKOYI ESTATE UNLOCKED: Alhaji Bangote cleared you for Bourdillon Gated Close, Ikoyi!'
+          '🏰 NAME CLEARED & INFLUENCE UNLOCKED: Alhaji Balinko Bangote cleared your name (0 Street Heat), opened Ikoyi Bourdillon, and unlocked Politics & Influence (+25)!'
         );
         useDanfoStore.getState().pushTundaPost(
           {
@@ -20099,6 +20102,7 @@ export default function App() {
         walletNaira: nextWallet,
         streetCred: nextCred,
         streetHeat: nextHeat,
+        ...(saveData.influenceUnlocked || saveData.hasMetBangote ? { influence: (saveData.influence ?? 0) + Math.max(3, Math.round(table.streetCredGain / 2)) } : {}),
         needs: nextNeeds,
         financeLogs: nextLogs,
       });
@@ -20132,6 +20136,136 @@ export default function App() {
       addFeedMessage(`🥂 ${npc.name} (Club Muilox): ${npc.greeting}`);
     },
     [saveData.needs, updateSave, addFeedMessage]
+  );
+
+  const handleMeetMuiloxForbeesCeleb = useCallback(
+    (celebName: string, celebTitle: string) => {
+      const unlocked = Boolean(saveData.influenceUnlocked || saveData.hasMetBangote);
+      const nextCred = (saveData.streetCred || 0) + 5;
+      const nextKarma = Math.min(100, (saveData.karmaScore ?? 10) + 2);
+      const nextInfluence = unlocked ? (saveData.influence ?? 0) + 8 : (saveData.influence ?? 0);
+      const curNeeds = gameStateRef.current.needs || saveData.needs;
+      const nextNeeds = {
+        ...curNeeds,
+        fun: Math.min(100, curNeeds.fun + 10),
+        social: Math.min(100, curNeeds.social + 15),
+      };
+      updateSave({
+        streetCred: nextCred,
+        karmaScore: nextKarma,
+        influence: nextInfluence,
+        needs: nextNeeds,
+      });
+      setGameState((prev) => ({ ...prev, streetCred: nextCred, needs: nextNeeds }));
+      soundEngine.playUpgradeChime();
+      addFeedMessage(
+        unlocked
+          ? `🥂 FORBEES VIP NETWORKING: Chatted with ${celebName} (${celebTitle}) at Club Muilox! +8 Influence, +5 Cred, +2 Karma.`
+          : `🥂 FORBEES VIP ENCOUNTER: Met ${celebName} (${celebTitle}) at Club Muilox! +5 Cred, +2 Karma. (Meet Balinko Bangote to unlock Influence!)`
+      );
+    },
+    [saveData.influenceUnlocked, saveData.hasMetBangote, saveData.streetCred, saveData.karmaScore, saveData.influence, saveData.needs, updateSave, addFeedMessage]
+  );
+
+  const handlePoliticalRally = useCallback((): { ok: boolean; msg: string } => {
+    const unlocked = Boolean(saveData.influenceUnlocked || saveData.hasMetBangote);
+    if (!unlocked) {
+      return { ok: false, msg: 'Influence is locked! Meet Alhaji Balinko Bangote at Bangote Refinery first to clear your name.' };
+    }
+    const curDay = saveData.dayNumber || gameState.dayNumber || 1;
+    if ((saveData.lastPoliticalCampaignDay ?? 0) >= curDay) {
+      return { ok: false, msg: 'You already hosted a townhall rally today. Come back tomorrow!' };
+    }
+    const cost = 250_000;
+    if (bankBalanceNaira < cost && walletNaira < cost) {
+      return { ok: false, msg: 'Need ₦250,000 in Bank or Cash to host a Lagos townhall rally.' };
+    }
+    const nextBank = bankBalanceNaira >= cost ? bankBalanceNaira - cost : bankBalanceNaira;
+    const nextWallet = bankBalanceNaira >= cost ? walletNaira : walletNaira - cost;
+    const bonusMult = saveData.politicalOffice && saveData.politicalOffice !== 'NONE' ? 1.15 : 1.0;
+    const infGain = Math.round(12 * bonusMult);
+    const nextInf = (saveData.influence ?? 0) + infGain;
+    const nextCred = (saveData.streetCred || 0) + 5;
+    updateSave({
+      bankBalanceNaira: nextBank,
+      walletNaira: nextWallet,
+      influence: nextInf,
+      streetCred: nextCred,
+      lastPoliticalCampaignDay: curDay,
+    });
+    setWalletNaira(nextWallet);
+    setGameState((prev) => ({ ...prev, bankBalanceNaira: nextBank, walletNaira: nextWallet, streetCred: nextCred }));
+    soundEngine.playCoin();
+    addFeedMessage(`📢 LAGOS TOWNHALL RALLY: Built +${infGain} Influence (Total: ${nextInf}) & +5 Cred!`);
+    return { ok: true, msg: `📢 Rally success! +${infGain} Influence (now ${nextInf}) & +5 Cred.` };
+  }, [saveData.influenceUnlocked, saveData.hasMetBangote, saveData.dayNumber, gameState.dayNumber, saveData.lastPoliticalCampaignDay, saveData.politicalOffice, saveData.influence, saveData.streetCred, bankBalanceNaira, walletNaira, updateSave, addFeedMessage]);
+
+  const handleRunForPoliticalOffice = useCallback(
+    (officeId: Exclude<NonNullable<SaveData['politicalOffice']>, 'NONE'>): { ok: boolean; won: boolean; winChance: number; msg: string } => {
+      const unlocked = Boolean(saveData.influenceUnlocked || saveData.hasMetBangote);
+      if (!unlocked) {
+        return { ok: false, won: false, winChance: 0, msg: 'Locked until Balinko Bangote clears your name!' };
+      }
+      const spec = POLITICAL_OFFICES.find((o) => o.id === officeId);
+      if (!spec) return { ok: false, won: false, winChance: 0, msg: 'Unknown office.' };
+      const curInf = saveData.influence ?? 0;
+      const curKarma = saveData.karmaScore ?? 10;
+      const curCred = saveData.streetCred ?? 0;
+      if (curInf < spec.minInfluence) {
+        return { ok: false, won: false, winChance: 0, msg: `Need ${spec.minInfluence} Influence (you have ${curInf}).` };
+      }
+      if (curKarma < spec.minKarma) {
+        return { ok: false, won: false, winChance: 0, msg: `Need ${spec.minKarma}+ Karma (you have ${curKarma}). Donate to Charity or pray at CMS Cathedral.` };
+      }
+      if (curCred < spec.minCred) {
+        return { ok: false, won: false, winChance: 0, msg: `Need ${spec.minCred} Street Cred (you have ${curCred}).` };
+      }
+      if (bankBalanceNaira < spec.campaignCostNaira) {
+        return { ok: false, won: false, winChance: 0, msg: `Need ₦${spec.campaignCostNaira.toLocaleString()} in Bank for campaign.` };
+      }
+      const winChance = Math.min(
+        96,
+        Math.max(18, Math.round(35 + (curInf - spec.minInfluence) * 0.28 + Math.max(0, curKarma) * 0.25 + Math.min(20, curCred * 0.05)))
+      );
+      const won = Math.random() * 100 < winChance;
+      const nextBank = bankBalanceNaira - spec.campaignCostNaira;
+      if (won) {
+        const nextInf = curInf + 25;
+        const nextKarma = Math.min(100, curKarma + 10);
+        const nextCred = curCred + 20;
+        updateSave({
+          bankBalanceNaira: nextBank,
+          politicalOffice: spec.id,
+          influence: nextInf,
+          karmaScore: nextKarma,
+          streetCred: nextCred,
+        });
+        setGameState((prev) => ({ ...prev, bankBalanceNaira: nextBank, streetCred: nextCred }));
+        soundEngine.playUpgradeChime();
+        addFeedMessage(`🏛️ ELECTION VICTORY (${winChance}% odds): Elected ${spec.title}! +25 Influence, +10 Karma, +20 Cred.`);
+        useDanfoStore.getState().pushTundaPost(
+          {
+            eventKey: `politics-win-${spec.id}`,
+            category: 'PLAYER SPOTLIGHT',
+            statusBadge: 'BREAKING • LIVE',
+            location: 'Lagos / Abuja INEC',
+            title: `${saveData.playerName || 'Lagos Boss'} wins election as ${spec.title}!`,
+            content: `Backed by strong grassroots Influence (${nextInf}), voters delivered a decisive victory (${winChance}% projected odds).`,
+            comments: [{ user: '@lagos_politics', text: 'From Danfo steering to State power! 🏛️🔥' }],
+            baseLikes: 9850,
+          },
+          20000
+        );
+        return { ok: true, won: true, winChance, msg: `🏛️ ELECTED ${spec.title} (${winChance}% chance)!` };
+      } else {
+        const nextInf = curInf + 6;
+        updateSave({ bankBalanceNaira: nextBank, influence: nextInf });
+        setGameState((prev) => ({ ...prev, bankBalanceNaira: nextBank }));
+        addFeedMessage(`🗳️ ELECTION LOSS (${winChance}% odds): Lost bid for ${spec.title}, but gained +6 Influence from the campaign.`);
+        return { ok: true, won: false, winChance, msg: `Lost (${winChance}% chance). Build more Influence (+6 gained) and run again!` };
+      }
+    },
+    [saveData.influenceUnlocked, saveData.hasMetBangote, saveData.influence, saveData.karmaScore, saveData.streetCred, saveData.playerName, bankBalanceNaira, updateSave, addFeedMessage]
   );
 
   const handleNdleaOutcome = useCallback(
@@ -21747,6 +21881,11 @@ export default function App() {
               }}
               karmaScore={saveData.karmaScore ?? 10}
               lastCharityDonateDay={saveData.lastCharityDonateDay ?? 0}
+              influence={saveData.influence ?? 0}
+              influenceUnlocked={Boolean(saveData.influenceUnlocked || saveData.hasMetBangote)}
+              politicalOffice={saveData.politicalOffice || 'NONE'}
+              onRunForPoliticalOffice={handleRunForPoliticalOffice}
+              onPoliticalRally={handlePoliticalRally}
               onDonateToOrphanage={(amountNaira: number, karmaGain: number, orgName: string) => {
                 const curDay = saveData.dayNumber || gameState.dayNumber || 1;
                 const curMonth = Math.floor((Math.max(1, curDay) - 1) / 30);
@@ -21762,6 +21901,7 @@ export default function App() {
                 updateSave({
                   bankBalanceNaira: nextBank,
                   karmaScore: nextKarma,
+                ...(saveData.influenceUnlocked || saveData.hasMetBangote ? { influence: (saveData.influence ?? 0) + Math.max(2, Math.round(karmaGain / 2)) } : {}),
                   lastCharityDonateDay: curDay,
                 });
                 setGameState((prev) => ({ ...prev, bankBalanceNaira: nextBank }));
@@ -24095,6 +24235,19 @@ export default function App() {
             onCompleteOshodiCourier={handleCompleteOshodiCourier}
             onOrderMuiloxVipTable={handleOrderMuiloxVipTable}
             onTalkMuiloxNpc={handleTalkMuiloxNpc}
+            onMeetMuiloxForbeesCeleb={handleMeetMuiloxForbeesCeleb}
+            onSpotVipConvoy={(celebName, pickupCount, celebId) => {
+              const unlocked = Boolean(saveData.influenceUnlocked || saveData.hasMetBangote);
+              const nextCred = (saveData.streetCred || 0) + 3;
+              const nextInf = unlocked ? (saveData.influence ?? 0) + 4 : (saveData.influence ?? 0);
+              updateSave({ streetCred: nextCred, influence: nextInf });
+              setGameState((prev) => ({ ...prev, streetCred: nextCred }));
+              addFeedMessage(
+                unlocked
+                  ? `🚘 VIP CONVOY SPOTTED: ${celebName} cruising with ${pickupCount} security pickups! (+4 Influence · +3 Cred)`
+                  : `🚘 VIP CONVOY SPOTTED: ${celebName} cruising with ${pickupCount} security pickups! (+3 Cred)`
+              );
+            }}
             onWorkSideStreetCorner={handleWorkSideStreetCorner}
             onWorldDayRolloverTick={handleWorldDayRolloverTick}
             ramazonShipments={saveData.ramazonShipments || []}
@@ -24728,6 +24881,7 @@ export default function App() {
               updateSave({
                 bankBalanceNaira: nextBank,
                 karmaScore: nextKarma,
+                ...(saveData.influenceUnlocked || saveData.hasMetBangote ? { influence: (saveData.influence ?? 0) + Math.max(2, Math.round(karmaGain / 2)) } : {}),
                 lastCharityDonateDay: curDay,
               });
               setGameState((prev) => ({ ...prev, bankBalanceNaira: nextBank }));
@@ -25255,6 +25409,7 @@ export default function App() {
                 updateSave({
                   bankBalanceNaira: nextBank,
                   karmaScore: nextKarma,
+                ...(saveData.influenceUnlocked || saveData.hasMetBangote ? { influence: (saveData.influence ?? 0) + Math.max(2, Math.round(karmaGain / 2)) } : {}),
                   lastCharityDonateDay: curDay,
                 });
                 setGameState((prev) => ({ ...prev, bankBalanceNaira: nextBank }));

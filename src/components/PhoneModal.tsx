@@ -103,6 +103,8 @@ import {
   PLAYER_HOUSE_LOCATIONS,
   getParkingSlotsForHouse,
   POWER_BANK_PRICE,
+  POLITICAL_OFFICES,
+  PoliticalOfficeId,
   RIKANO_HOME_250_TANK_OPTIONS,
   getHomeGeneratorPrice,
   getGeneratorServiceCost,
@@ -246,6 +248,7 @@ import {
   Laptop,
   Tablet,
   UserCheck,
+  Landmark,
 } from 'lucide-react';
 import {
   DownloadableAppId,
@@ -338,6 +341,11 @@ interface PhoneModalProps {
   onBuyPortableSolarGear?: (kind: 'PANEL' | 'GEN') => { ok: boolean; msg: string };
   onRechargePortableSolarGenAtHome?: () => { ok: boolean; msg: string };
   onOpenHouseStaff?: () => void;
+  influence?: number;
+  influenceUnlocked?: boolean;
+  politicalOffice?: PoliticalOfficeId;
+  onRunForPoliticalOffice?: (officeId: Exclude<PoliticalOfficeId, 'NONE'>) => { ok: boolean; won: boolean; winChance: number; msg: string };
+  onPoliticalRally?: () => { ok: boolean; msg: string };
   hiredOutBus?: HiredBusContract | null;
   hiredVehicles?: HiredBusContract[];
   readMessageIds?: string[];
@@ -765,6 +773,7 @@ export type PhoneApp =
   | 'PIKPOK'
   | 'EVENTS'
   | 'CHARITY'
+  | 'POLITICS'
   | 'SPONSORED_BIZ';
 
 type HomeAppId =
@@ -805,7 +814,8 @@ type HomeAppId =
   | 'DARKWEB'
   | 'PIKPOK'
   | 'EVENTS'
-  | 'CHARITY';
+  | 'CHARITY'
+  | 'POLITICS';
 
 const PHONE_APP_ORDER_STORAGE_KEY = 'lagos_phone_app_order_v3';
 const HOME_APPS_PER_PAGE = 8;
@@ -848,6 +858,7 @@ const DEFAULT_HOME_APP_ORDER: HomeAppId[] = [
   'PIKPOK',
   'EVENTS',
   'CHARITY',
+  'POLITICS',
 ];
 
 function loadSavedHomeAppOrder(): HomeAppId[] {
@@ -939,6 +950,11 @@ export const PhoneModal: React.FC<PhoneModalProps> = ({
   onBuyPortableSolarGear,
   onRechargePortableSolarGenAtHome,
   onOpenHouseStaff,
+  influence = 0,
+  influenceUnlocked = false,
+  politicalOffice = 'NONE',
+  onRunForPoliticalOffice,
+  onPoliticalRally,
   hiredOutBus = null,
   hiredVehicles = [],
   readMessageIds = [],
@@ -1525,6 +1541,7 @@ export const PhoneModal: React.FC<PhoneModalProps> = ({
   const [bankTab, setBankTab] = useState<'OVERVIEW' | 'TRANSFER'>('OVERVIEW');
   const [eventsPartyActive, setEventsPartyActive] = useState<boolean>(false);
   const [charityFeedback, setCharityFeedback] = useState<string>('');
+  const [politicsFeedback, setPoliticsFeedback] = useState<string>('');
   const [eventsFeedback, setEventsFeedback] = useState<string>('');
   const [transferRecipient, setTransferRecipient] = useState<string>('Landlord (Chief Adeyemi)');
   const [transferAmount, setTransferAmount] = useState<number>(2000);
@@ -2262,10 +2279,15 @@ export const PhoneModal: React.FC<PhoneModalProps> = ({
                     setEventsFeedback('');
                     setActiveApp('EVENTS');
                     break;
-                  case 'CHARITY':
+                case 'CHARITY':
                     soundEngine.playCoin();
                     setCharityFeedback('');
                     setActiveApp('CHARITY');
+                    break;
+                  case 'POLITICS':
+                    soundEngine.playCoin();
+                    setPoliticsFeedback('');
+                    setActiveApp('POLITICS');
                     break;
                   case 'CONTACTS':
                     soundEngine.playCoin();
@@ -2552,6 +2574,15 @@ export const PhoneModal: React.FC<PhoneModalProps> = ({
                   iconNode = (
                     <div className="w-14 h-14 rounded-2xl bg-gradient-to-br from-fuchsia-500 to-rose-600 flex items-center justify-center shadow-md shadow-rose-200">
                       <Sparkles className="w-7 h-7 text-white" />
+                    </div>
+                  );
+                  break;
+                case 'POLITICS':
+                  label = 'Politics';
+                  labelClass = 'text-indigo-800 font-semibold';
+                  iconNode = (
+                    <div className="w-14 h-14 rounded-2xl bg-gradient-to-br from-indigo-600 to-emerald-600 flex items-center justify-center shadow-md shadow-indigo-200">
+                      <Landmark className="w-7 h-7 text-white" />
                     </div>
                   );
                   break;
@@ -5487,6 +5518,109 @@ export const PhoneModal: React.FC<PhoneModalProps> = ({
           {/* ======================================================== */}
           {/* APP: CHARITY (MONTHLY DONATIONS ₦100,000 – ₦10,000,000)  */}
           {/* ======================================================== */}
+          {/* ======================================================== */}
+          {/* APP: POLITICS & INFLUENCE (UNLOCKS VIA BALINKO BANGOTE)  */}
+          {/* ======================================================== */}
+          {activeApp === 'POLITICS' && (
+            <div className="flex-1 bg-slate-50 text-slate-900 flex flex-col overflow-hidden">
+              <div className="h-12 bg-white border-b border-slate-200 px-3.5 flex items-center gap-2.5 shrink-0">
+                <button
+                  onClick={() => setActiveApp('HOME')}
+                  className="w-8 h-8 rounded-xl bg-slate-100 hover:bg-slate-200 flex items-center justify-center text-slate-700 cursor-pointer"
+                >
+                  <ArrowLeft className="w-4 h-4" />
+                </button>
+                <div>
+                  <h2 className="font-bold text-sm text-indigo-700">Lagos Politics &amp; Influence</h2>
+                  <span className="text-[10px] text-slate-500">
+                    {influenceUnlocked ? `Influence: ${influence} · Office: ${politicalOffice.replace(/_/g, ' ')}` : 'Locked · Meet Balinko Bangote first'}
+                  </span>
+                </div>
+              </div>
+
+              <div className="flex-1 p-3.5 overflow-y-auto space-y-2.5">
+                {!influenceUnlocked ? (
+                  <div className="p-3.5 rounded-2xl bg-amber-50 border border-amber-300 text-amber-950 text-xs space-y-1.5">
+                    <div className="font-black">🔒 Name Not Yet Cleared</div>
+                    <p className="text-[11px] leading-relaxed">
+                      Visit <strong>Alhaji Balinko Bangote</strong> at Bangote Refinery Gatehouse to clear your street record. Once cleared, your <strong>Influence</strong> system unlocks and you can run for political office!
+                    </p>
+                  </div>
+                ) : (
+                  <>
+                    <div className="p-3 rounded-2xl bg-gradient-to-br from-indigo-600 to-slate-900 text-white text-xs space-y-1 shadow-xs">
+                      <div className="flex items-center justify-between">
+                        <span className="font-bold">Political Influence: {influence}</span>
+                        <span className="px-2 py-0.5 rounded-full bg-white/15 text-[10px] font-bold">
+                          Karma {karmaScore >= 0 ? `+${karmaScore}` : karmaScore} · Cred {gameState.streetCred || 0}
+                        </span>
+                      </div>
+                      <div className="text-[10px] text-indigo-100">
+                        Higher Influence increases your election win odds! Build Influence via Townhall Rallies, Charity, Club Muilox Forbees VIPs, and VIP Convoys.
+                      </div>
+                    </div>
+
+                    <button
+                      type="button"
+                      onClick={() => {
+                        if (!onPoliticalRally) return;
+                        const res = onPoliticalRally();
+                        setPoliticsFeedback(res.msg);
+                      }}
+                      className="w-full py-2 rounded-xl bg-indigo-600 hover:bg-indigo-700 text-white font-bold text-xs cursor-pointer"
+                    >
+                      📢 Host Townhall Rally (₦250,000 · +12 Influence)
+                    </button>
+
+                    {POLITICAL_OFFICES.map((office) => {
+                      const isCurrent = politicalOffice === office.id;
+                      const winChance = Math.min(
+                        96,
+                        Math.max(18, Math.round(35 + (influence - office.minInfluence) * 0.28 + Math.max(0, karmaScore) * 0.25 + Math.min(20, (gameState.streetCred || 0) * 0.05)))
+                      );
+                      const meetsReqs =
+                        influence >= office.minInfluence &&
+                        karmaScore >= office.minKarma &&
+                        (gameState.streetCred || 0) >= office.minCred &&
+                        (gameState.bankBalanceNaira || 0) >= office.campaignCostNaira;
+                      return (
+                        <div key={office.id} className="p-3 bg-white border border-slate-200 rounded-2xl space-y-1.5 shadow-xs">
+                          <div className="flex items-center justify-between gap-2">
+                            <div className="font-bold text-xs text-slate-900">
+                              {office.badge} {office.title}
+                            </div>
+                            <span className="text-[10px] font-black text-indigo-600 tabular-nums">
+                              {isCurrent ? 'ELECTED' : `${winChance}% Win Odds`}
+                            </span>
+                          </div>
+                          <div className="text-[10px] text-slate-500">
+                            Req: {office.minInfluence} Inf · {office.minKarma}+ Karma · {office.minCred} Cred · ₦{office.campaignCostNaira.toLocaleString()}
+                          </div>
+                          <div className="text-[10px] text-emerald-700 font-semibold">{office.perkSummary}</div>
+                          <button
+                            type="button"
+                            disabled={isCurrent || !meetsReqs || !onRunForPoliticalOffice}
+                            onClick={() => {
+                              if (!onRunForPoliticalOffice) return;
+                              const res = onRunForPoliticalOffice(office.id);
+                              setPoliticsFeedback(res.msg);
+                            }}
+                            className="w-full py-1.5 rounded-xl bg-emerald-600 hover:bg-emerald-700 disabled:bg-slate-200 disabled:text-slate-400 text-white font-bold text-[11px] cursor-pointer"
+                          >
+                            {isCurrent ? '✅ Currently Serving' : `Run for ${office.title}`}
+                          </button>
+                        </div>
+                      );
+                    })}
+                  </>
+                )}
+                {politicsFeedback && (
+                  <div className="text-xs font-bold text-center text-indigo-700 pt-1">{politicsFeedback}</div>
+                )}
+              </div>
+            </div>
+          )}
+
           {activeApp === 'CHARITY' && (() => {
             const curDay = gameState.dayNumber || 1;
             const currentMonth = Math.floor((Math.max(1, curDay) - 1) / 30);

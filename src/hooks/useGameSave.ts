@@ -109,6 +109,10 @@ export interface SaveData {
   totalShiftsCompleted: number;
   dayNumber: number;
   karmaScore?: number;
+  influence?: number;
+  influenceUnlocked?: boolean;
+  politicalOffice?: 'NONE' | 'COUNCILLOR' | 'HOUSE_OF_REPS' | 'SENATOR' | 'GOVERNOR' | 'PRESIDENT';
+  lastPoliticalCampaignDay?: number;
   lastChurchPrayDay?: number;
   lastCharityDonateDay?: number;
   ownedMjiDroneId?: string | null;
@@ -535,6 +539,10 @@ export const DEFAULT_SAVE: SaveData = {
   totalShiftsCompleted: 0,
   dayNumber: 1,
   karmaScore: 10,
+  influence: 0,
+  influenceUnlocked: false,
+  politicalOffice: 'NONE',
+  lastPoliticalCampaignDay: 0,
   lastChurchPrayDay: 0,
   lastCharityDonateDay: 0,
   ownedMjiDroneId: null,
@@ -962,6 +970,23 @@ function normalizeSave(raw: any): SaveData {
       typeof parsed.karmaScore === 'number' && Number.isFinite(parsed.karmaScore)
         ? Math.max(-100, Math.min(100, Math.round(parsed.karmaScore)))
         : 10,
+    influence:
+      typeof parsed.influence === 'number' && Number.isFinite(parsed.influence)
+        ? Math.max(0, Math.min(10000, Math.round(parsed.influence)))
+        : 0,
+    influenceUnlocked: Boolean(parsed.influenceUnlocked || parsed.hasMetBangote),
+    politicalOffice:
+      parsed.politicalOffice === 'COUNCILLOR' ||
+      parsed.politicalOffice === 'HOUSE_OF_REPS' ||
+      parsed.politicalOffice === 'SENATOR' ||
+      parsed.politicalOffice === 'GOVERNOR' ||
+      parsed.politicalOffice === 'PRESIDENT'
+        ? parsed.politicalOffice
+        : 'NONE',
+    lastPoliticalCampaignDay:
+      typeof parsed.lastPoliticalCampaignDay === 'number' && Number.isFinite(parsed.lastPoliticalCampaignDay)
+        ? Math.max(0, Math.round(parsed.lastPoliticalCampaignDay))
+        : 0,
     lastChurchPrayDay:
       typeof parsed.lastChurchPrayDay === 'number' && Number.isFinite(parsed.lastChurchPrayDay)
         ? Math.max(0, Math.round(parsed.lastChurchPrayDay))

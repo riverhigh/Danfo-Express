@@ -2897,6 +2897,113 @@ export const NAIJA_RICH_LIST_BILLIONAIRES: NaijaRichListEntryConfig[] = [
   },
 ];
 
+export type PoliticalOfficeId = 'NONE' | 'COUNCILLOR' | 'HOUSE_OF_REPS' | 'SENATOR' | 'GOVERNOR' | 'PRESIDENT';
+
+export interface PoliticalOfficeSpec {
+  id: Exclude<PoliticalOfficeId, 'NONE'>;
+  title: string;
+  badge: string;
+  minInfluence: number;
+  minKarma: number;
+  minCred: number;
+  campaignCostNaira: number;
+  monthlySalaryNaira: number;
+  perkSummary: string;
+}
+
+export const POLITICAL_OFFICES: PoliticalOfficeSpec[] = [
+  {
+    id: 'COUNCILLOR',
+    title: 'Lagos Ward Councillor',
+    badge: '🏛️',
+    minInfluence: 35,
+    minKarma: 5,
+    minCred: 30,
+    campaignCostNaira: 1_500_000,
+    monthlySalaryNaira: 850_000,
+    perkSummary: 'Local council immunity & +15% Influence gain',
+  },
+  {
+    id: 'HOUSE_OF_REPS',
+    title: 'House of Representatives',
+    badge: '📜',
+    minInfluence: 120,
+    minKarma: 15,
+    minCred: 70,
+    campaignCostNaira: 8_000_000,
+    monthlySalaryNaira: 3_200_000,
+    perkSummary: 'Federal plate clearance & reduced traffic/checkpoint fines',
+  },
+  {
+    id: 'SENATOR',
+    title: 'Lagos Central Senator',
+    badge: '⚖️',
+    minInfluence: 280,
+    minKarma: 25,
+    minCred: 120,
+    campaignCostNaira: 25_000_000,
+    monthlySalaryNaira: 7_500_000,
+    perkSummary: 'Senate VIP motorcade privilege & +₦7.5M/mo allowance',
+  },
+  {
+    id: 'GOVERNOR',
+    title: 'Executive Governor of Lagos',
+    badge: '🦅',
+    minInfluence: 550,
+    minKarma: 40,
+    minCred: 200,
+    campaignCostNaira: 90_000_000,
+    monthlySalaryNaira: 18_000_000,
+    perkSummary: 'State House authority, LASTWA immunity & ₦18M/mo',
+  },
+  {
+    id: 'PRESIDENT',
+    title: 'President of the Federal Republic',
+    badge: '👑',
+    minInfluence: 900,
+    minKarma: 55,
+    minCred: 320,
+    campaignCostNaira: 250_000_000,
+    monthlySalaryNaira: 45_000_000,
+    perkSummary: 'Aso Rock supreme immunity & Forbees top-tier prestige',
+  },
+];
+
+export interface ForbeesConvoySpec {
+  celebId: string;
+  name: string;
+  title: string;
+  avatar: string;
+  luxuryCarName: string;
+  luxuryCarColor: number;
+  securityPickupCount: number;
+}
+
+export const FORBEES_CONVOY_SPECS: ForbeesConvoySpec[] = NAIJA_RICH_LIST_BILLIONAIRES.map((entry) => {
+  const securityPickupCount = Math.max(3, Math.min(8, 9 - entry.rank));
+  const luxuryColors = [0x0f172a, 0x1e293b, 0x312e81, 0x7f1d1d, 0x064e3b, 0x78350f, 0x1d4ed8, 0x3f3f46];
+  const luxuryCars = [
+    'Maybach S680 Guard',
+    'Rolls-Royce Phantom VIII',
+    'Bentley Mulsanne VIP',
+    'Mercedes G63 Armored',
+    'Range Rover Autobiography SV',
+    'Rolls-Royce Cullinan',
+    'Mercedes-Maybach GLS 600',
+    'Lexus LX 600 VIP',
+  ];
+  const idx = Math.max(0, entry.rank - 1);
+  return {
+    celebId: entry.id,
+    name: entry.name,
+    title: entry.title,
+    avatar: entry.avatar,
+    luxuryCarName: luxuryCars[idx % luxuryCars.length],
+    luxuryCarColor: luxuryColors[idx % luxuryColors.length],
+    securityPickupCount,
+  };
+});
+
 export const DESTINATIONS: LagosDestination[] = [
   'Capitol Road Agege',
   'Pen Cinema Agege',

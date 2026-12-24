@@ -1,5 +1,8 @@
-import React, { useState } from 'react';
+import React, { useState, useMemo } from 'react';
+import { NAIJA_RICH_LIST_BILLIONAIRES } from '../game/config';
+
 import { X, Sparkles, Music, Beer, Utensils, Bath, Users, ShieldCheck, Flame, Download, CheckCircle2, Laptop, Wine, MessageCircle } from 'lucide-react';
+
 import {
   CrimePathChoice,
   CryptoPaymentSource,
@@ -10,6 +13,7 @@ import {
   SupplierErrandState,
   WireIntroStatus,
 } from '../types/game';
+
 import {
   HACKED_RIG_DAILY_LIMIT,
   HACKED_RIG_MONTHLY_LIMIT,
@@ -161,6 +165,7 @@ interface LoungeModalProps {
   muilox10kInviteUnlocked?: boolean;
   onOrderMuiloxVipTable?: (table: MuiloxVipTableSpec) => boolean;
   onTalkMuiloxNpc?: (npc: MuiloxLoungeNpc) => void;
+  onMeetMuiloxForbeesCeleb?: (celebName: string, celebTitle: string) => void;
   streetHeat?: number;
   onClearHeatAtLounge?: () => { ok: boolean; msg: string };
 }
@@ -204,6 +209,7 @@ export const LoungeModal: React.FC<LoungeModalProps> = ({
   muilox10kInviteUnlocked = false,
   onOrderMuiloxVipTable,
   onTalkMuiloxNpc,
+  onMeetMuiloxForbeesCeleb,
   streetHeat = 0,
   onClearHeatAtLounge,
 }) => {
@@ -736,6 +742,49 @@ export const LoungeModal: React.FC<LoungeModalProps> = ({
                   </div>
                 </div>
               </div>
+
+                <div className="pt-2 border-t border-stone-800/80 space-y-1.5">
+                  <div className="text-[10px] font-mono font-bold text-amber-300 uppercase">
+                    👑 Forbees Nigeria VIPs Spotted Tonight
+                  </div>
+                  <div className="grid grid-cols-1 gap-1.5">
+                    {(() => {
+                      const seed = (needs?.fun ?? 50) + (isOpen ? 7 : 0);
+                      const pool = NAIJA_RICH_LIST_BILLIONAIRES;
+                      const first = pool[Math.abs(Math.floor(seed)) % pool.length];
+                      const second = pool[(Math.abs(Math.floor(seed)) + 3) % pool.length];
+                      return [first, second].map((celeb) => (
+                        <div
+                          key={celeb.id}
+                          className="px-2.5 py-2 rounded-xl bg-amber-950/35 border border-amber-500/40 flex items-center justify-between gap-2"
+                        >
+                          <div className="flex items-center gap-2 min-w-0">
+                            <span className="text-xl shrink-0">{celeb.avatar}</span>
+                            <div className="min-w-0">
+                              <div className="text-xs font-bold text-amber-200 truncate">
+                                #{celeb.rank} {celeb.name}
+                              </div>
+                              <div className="text-[10px] text-amber-300/80 truncate">
+                                {celeb.title} · {celeb.sector}
+                              </div>
+                            </div>
+                          </div>
+                          <button
+                            type="button"
+                            onClick={() => {
+                              onMeetMuiloxForbeesCeleb?.(celeb.name, celeb.title);
+                              setMuiloxSocialFeed(`${celeb.avatar} ${celeb.name}: "Good seeing you in Muilox VIP. Keep building your Lagos empire!"`);
+                            }}
+                            className="px-2.5 py-1.5 rounded-lg bg-amber-500/25 hover:bg-amber-500/40 border border-amber-400/60 text-amber-200 text-[10px] font-black flex items-center gap-1 shrink-0 cursor-pointer"
+                          >
+                            <Sparkles className="w-3 h-3" />
+                            <span>Network</span>
+                          </button>
+                        </div>
+                      ));
+                    })()}
+                  </div>
+                </div>
 
               {/* Bartender Rico Optional Street Contraband Branch */}
               <div className="p-3.5 rounded-2xl bg-gradient-to-br from-fuchsia-950/75 via-stone-950 to-stone-950 border-2 border-fuchsia-400/55 space-y-2.5">

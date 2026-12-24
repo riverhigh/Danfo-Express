@@ -595,6 +595,8 @@ interface ThreeDrivingSimulatorProps {
   onCompleteOshodiCourier?: () => void;
   onOrderMuiloxVipTable?: (table: MuiloxVipTableSpec) => boolean;
   onTalkMuiloxNpc?: (npc: MuiloxLoungeNpc) => void;
+  onMeetMuiloxForbeesCeleb?: (celebName: string, celebTitle: string) => void;
+  onSpotVipConvoy?: (celebName: string, pickupCount: number, celebId: string) => void;
   onOpenChurch?: () => void;
   ownedPoloHorseIds?: string[];
   bronzeCrossEquipped?: boolean;
@@ -1060,6 +1062,8 @@ export const ThreeDrivingSimulator: React.FC<ThreeDrivingSimulatorProps> = ({
   onCompleteOshodiCourier,
   onOrderMuiloxVipTable,
   onTalkMuiloxNpc,
+  onMeetMuiloxForbeesCeleb,
+  onSpotVipConvoy,
   onWorkSideStreetCorner,
   pourJerrycanSignal = null,
   civilRegistry,
@@ -2026,6 +2030,8 @@ export const ThreeDrivingSimulator: React.FC<ThreeDrivingSimulatorProps> = ({
   const landmarkBannerTimerRef = useRef<number | null>(null);
   const discoveredLandmarksSetRef = useRef<Set<string>>(new Set(discoveredLandmarks));
   const onDiscoverLandmarkRef = useRef(onDiscoverLandmark);
+  const onSpotVipConvoyRef = useRef(onSpotVipConvoy);
+  onSpotVipConvoyRef.current = onSpotVipConvoy;
   useEffect(() => {
     discoveredLandmarks.forEach((id) => discoveredLandmarksSetRef.current.add(id));
   }, [discoveredLandmarks]);
@@ -3753,6 +3759,10 @@ export const ThreeDrivingSimulator: React.FC<ThreeDrivingSimulatorProps> = ({
           return;
         }
         engineRef.current = engine;
+        engine.setSpotVipConvoyCallback((celebName, pickupCount, celebId) => {
+          triggerCashToast(0, `🚘 VIP CONVOY: ${celebName} (${pickupCount} Security)!`);
+          onSpotVipConvoyRef.current?.(celebName, pickupCount, celebId);
+        });
         engine.setContextStatusCallback((lost) => {
           if (cancelled) return;
           if (lost) {
@@ -7463,10 +7473,10 @@ export const ThreeDrivingSimulator: React.FC<ThreeDrivingSimulatorProps> = ({
         : sim.distanceTraveled >= 7600 ? 120
         : 100;
       const isSickSlowCap = Boolean((currentGameState as any).sickness || (currentGameState as any).isSick || (currentGameState.needs?.energy ?? 100) < 30);
-      const busTopSpeed = (lowEnergyRestricted || isSickSlowCap)
-        ? Math.min(30, curEnergyLvl <= 5 ? 15 : 30)
+      const busTopSpeed = (lowEnergyRestricted || isSickSlowCap || curEnergyLvl < 25) ? Math.min(25, curEnergyLvl <= 8 ? 12 : 25)
+        // stricter exhaustion cap applied above
         : Math.max(70, currentGameState.bus.maxSpeed || 85) * fatigueMult * (Date.now() < drunkUntilRef.current ? 1.4 : 1.0);
-      const busBaseAccel = Math.max(8, (currentGameState.bus.acceleration || 18) * (lowEnergyRestricted ? 0.45 : 1.45));
+      const busBaseAccel = Math.max(8, (currentGameState.bus.acceleration || 18) * ((lowEnergyRestricted || curEnergyLvl < 25) ? 0.38 : 1.45));
       const rawMaxForwardSpeed = inOshodiMarket ? Math.min(26, busTopSpeed) : (busTopSpeed + boostAddSpeed);
       const effectiveMaxForwardSpeed = speedLimiterRef.current
         ? Math.min(rawMaxForwardSpeed, curRoadSpeedLimit)
@@ -11758,7 +11768,7 @@ export const ThreeDrivingSimulator: React.FC<ThreeDrivingSimulatorProps> = ({
             showTopHUD ? 'opacity-100 translate-y-0' : 'opacity-0 -translate-y-6'
           }`}
         >
-          <div className="max-w-[520px] mx-auto w-full flex flex-col gap-1">
+          <div className="max-w-[520px] md:max-w-[960px] mx-auto w-full flex flex-col gap-1">
             {/* 1. Clean Translucent Floating Top Pills (No heavy dark bar, no duplicate Phone) */}
             <div className="pointer-events-auto h-8 px-0.5 flex items-center justify-between gap-1 overflow-hidden">
               <div className="flex items-center gap-1 min-w-0 flex-1 overflow-hidden">
@@ -12842,7 +12852,7 @@ export const ThreeDrivingSimulator: React.FC<ThreeDrivingSimulatorProps> = ({
       {/* ═══════ CONTEXTUAL ALERTS & ACTION PROMPTS (CLEAR OF RIGHT RAIL & TOP-LEFT STACK) ═══════ */}
       {!hideDrivingHud && (
         <div
-          className="absolute left-2.5 sm:left-1/2 sm:-translate-x-1/2 z-50 pointer-events-none flex flex-col items-start sm:items-center gap-1 w-[min(210px,calc(100vw-118px))] sm:w-[235px]"
+          className="absolute left-2.5 sm:left-1/2 sm:-translate-x-1/2 md:left-3 md:translate-x-0 z-50 pointer-events-none flex flex-col items-start sm:items-center md:items-start gap-1 w-[min(210px,calc(100vw-118px))] sm:w-[235px] md:w-[255px]"
           style={{
             top:
               showTopHUD && !isDashHidden
@@ -14238,7 +14248,7 @@ export const ThreeDrivingSimulator: React.FC<ThreeDrivingSimulatorProps> = ({
         walkInteractTarget?.type !== 'AI_TRANSIT' && (
           <div
             className={`fixed left-1/2 -translate-x-1/2 z-50 pointer-events-auto animate-in fade-in zoom-in-95 duration-150 ${
-              walkInteractTarget ? 'bottom-[154px]' : 'bottom-[112px]'
+              walkInteractTarget ? 'bottom-[154px] md:bottom-[58px]' : 'bottom-[112px] md:bottom-5'
             }`}
           >
             <button
@@ -14297,7 +14307,7 @@ export const ThreeDrivingSimulator: React.FC<ThreeDrivingSimulatorProps> = ({
 
       {/* 💬 COMPACT ON-FOOT SERVICE INTERACTION PROMPT */}
       {!hideDrivingHud && !isBoutiqueOpen && !activeEyeGym && !trainRideHud && !aiTransitRideHud && isSteppedDown && walkInteractTarget && (
-        <div className="absolute bottom-[112px] left-1/2 -translate-x-1/2 z-50 pointer-events-auto animate-in fade-in zoom-in-95 duration-150 flex flex-col items-center gap-1.5 max-w-[92vw]">
+        <div className="absolute bottom-[112px] md:bottom-5 left-1/2 -translate-x-1/2 z-50 pointer-events-auto animate-in fade-in zoom-in-95 duration-150 flex flex-col items-center gap-1.5 max-w-[92vw]">
           {walkInteractTarget.type === 'BOUTIQUE' && (
             <button
               onClick={() => {
@@ -17319,6 +17329,7 @@ export const ThreeDrivingSimulator: React.FC<ThreeDrivingSimulatorProps> = ({
           muilox10kInviteUnlocked={muilox10kInviteUnlocked}
           onOrderMuiloxVipTable={onOrderMuiloxVipTable}
           onTalkMuiloxNpc={onTalkMuiloxNpc}
+          onMeetMuiloxForbeesCeleb={onMeetMuiloxForbeesCeleb}
           streetHeat={streetHeat}
           onClearHeatAtLounge={onClearHeatAtLounge}
         />
