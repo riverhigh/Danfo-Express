@@ -22473,10 +22473,10 @@ export default function App() {
             donKulioBottleOwned={Boolean(saveData.donKulioBottleOwned)}
             onSellDonKulioBottle={() => {
               if (!saveData.donKulioBottleOwned) return;
-              const nextW = walletNaira + 500_000;
+              const nextW = walletNaira + 600_000;
               updateSave({ donKulioBottleOwned: false, walletNaira: nextW });
               setGameState((prev) => ({ ...prev, walletNaira: nextW }));
-              addFeedMessage('🍾 Sold Don Kulio Gold Bottle for +₦500,000!');
+              addFeedMessage('🍾 Sold Don Kulio Gold Bottle at Club Muilox for +₦600,000!');
             }}
             onEquipAndLaunchDrone={(droneName) => {
               updateSave({ ownedMjiDroneId: droneName });
@@ -24195,28 +24195,30 @@ export default function App() {
                 return { ok: true, msg: '👍 Told Rasaki you will meet him later at Island Park whenever you are ready.' };
               }
               if (actionId === 'WIRE_BAG_KEEP') {
-                const nextW = walletNaira + 100_000;
+                const nextUsd = (saveData.usdBalance ?? 0) + 1000;
                 const nextCred = Math.max(-100, streetCred - 100);
-                updateSave({ walletNaira: nextW, streetCred: nextCred, storyQuestStep: 'FATHER_JOSH' });
-                setGameState((prev) => ({ ...prev, walletNaira: nextW, streetCred: nextCred }));
-                return { ok: true, msg: '💵 Kept $200 bag (+₦100,000, -100 Street Cred)! Next: Father Josh needs a lift at CMS Cathedral.' };
+                updateSave({ usdBalance: nextUsd, streetCred: nextCred, storyQuestStep: 'FATHER_JOSH' });
+                setGameState((prev) => ({ ...prev, usdBalance: nextUsd, streetCred: nextCred }));
+                return { ok: true, msg: '💵 Kept $1,000 from the leather bag (-100 Street Cred)! Exchange it (~₦900k depending on live FX rate) at a Bureau De Change in Ikeja, Alaba, or Apapa.' };
               }
               if (actionId === 'WIRE_BAG_RETURN') {
                 const nextKarma = Math.min(100, (saveData.karmaScore ?? 10) + 40);
                 updateSave({ karmaScore: nextKarma, wireColeBagDay: curDay, storyQuestStep: 'WIRE_BEACH_WAIT' });
-                return { ok: true, msg: '🤝 Returned $200 bag (+40 Karma)! Wire Cole exchanged contacts — wait 7 days for his Oniru Beach call.' };
+                return { ok: true, msg: '🤝 Returned the $1,000 bag (+40 Karma)! He introduced himself as Wire Cole — wait 7 days for his Oniru Beach call.' };
               }
               if (actionId === 'WIRE_TAKE_BOTTLE') {
                 updateSave({ donKulioBottleOwned: true, storyQuestStep: 'FATHER_JOSH' });
-                return { ok: true, msg: '🍾 Took Don Kulio Gold Bottle (sell in Bag for ₦500k)! Wire Cole parted ways. Drive to CMS Cathedral for Father Josh!' };
+                return { ok: true, msg: '🍾 Took Don Kulio Gold Bottle (sell ONLY at Club Muilox for ₦600,000)! Wire Cole parted ways. Drive to CMS Cathedral for Father Josh!' };
               }
               if (actionId === 'WIRE_LEARN_MONEY') {
-                if (walletNaira + bankBalanceNaira < 90_000) return { ok: false, msg: 'Need ₦90,000 for Wire Cole starter PC!' };
+                const hasDesk = (saveData.ownedFurniture || []).includes('desk_chair_set');
+                if (!hasDesk) return { ok: false, msg: '🪑 Buy a Study Desk & Office Chair Set for your home first before Wire Cole gives you the hacked PC!' };
+                if (walletNaira + bankBalanceNaira < 90_000) return { ok: false, msg: 'Need ₦90,000 for Wire Cole’s discounted hacked PC (paid in BTC).' };
                 const nextB = bankBalanceNaira >= 90_000 ? bankBalanceNaira - 90_000 : bankBalanceNaira;
                 const nextW = bankBalanceNaira >= 90_000 ? walletNaira : Math.max(0, walletNaira - 90_000);
-                updateSave({ bankBalanceNaira: nextB, walletNaira: nextW, laptopOwned: true, storyQuestStep: 'MUILOX_BARTENDER', wireColeExchangeRate: 500 });
+                updateSave({ bankBalanceNaira: nextB, walletNaira: nextW, laptopOwned: true, storyQuestStep: 'MUILOX_BARTENDER', wireColeExchangeRate: 900 });
                 setGameState((prev) => ({ ...prev, bankBalanceNaira: nextB, walletNaira: nextW }));
-                return { ok: true, msg: '💻 Bought Starter PC (₦90k)! Wire Cole takes $500 of first $1k. Drive to Club Muilox next!' };
+                return { ok: true, msg: '💻 Bought Wire Cole’s discounted Hacked PC (₦90k in BTC)! You owe him $500 on your first cash-out — he is your BTC→Naira vendor. Ramazon stays hidden until $15,000 BTC!' };
               }
               if (actionId === 'BARTENDER_TAKE_HIT') {
                 updateSave({ bartenderCanaGramsRemaining: 100, bartenderCanaDebtNaira: 1_500_000, bartenderBatch: 100, storyQuestStep: 'DONE' });
@@ -25472,10 +25474,10 @@ export default function App() {
             donKulioBottleOwned={Boolean(saveData.donKulioBottleOwned)}
             onSellDonKulioBottle={() => {
               if (!saveData.donKulioBottleOwned) return;
-              const nextW = walletNaira + 500_000;
+              const nextW = walletNaira + 600_000;
               updateSave({ donKulioBottleOwned: false, walletNaira: nextW });
               setGameState((prev) => ({ ...prev, walletNaira: nextW }));
-              addFeedMessage('🍾 Sold Don Kulio Gold Bottle for +₦500,000!');
+              addFeedMessage('🍾 Sold Don Kulio Gold Bottle at Club Muilox for +₦600,000!');
             }}
             onEquipAndLaunchDrone={(droneName) => {
               updateSave({ ownedMjiDroneId: droneName });

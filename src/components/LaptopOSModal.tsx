@@ -607,14 +607,14 @@ export const LaptopOSModal: React.FC<LaptopOSModalProps> = ({
       iconBgClass: 'bg-purple-500/15 border-purple-400/35 text-purple-300',
       icon: <Bitcoin className="w-4 h-4 sm:w-5 sm:h-5" />,
     },
-    {
-      id: 'RAMAZON',
+    ...(wireColeTotalUsdTraded >= 15000 ? [{
+      id: 'RAMAZON' as DesktopAppId,
       label: 'Ramazon',
       windowTitle: 'Ramazon BTC Logistics',
       accentClass: 'text-cyan-300',
       iconBgClass: 'bg-cyan-400/15 border-cyan-400/35 text-cyan-300',
       icon: <ShoppingBag className="w-4 h-4 sm:w-5 sm:h-5" />,
-    },
+    }] : []),
     {
       id: 'COVER',
       label: 'Shield',

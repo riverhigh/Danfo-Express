@@ -5290,6 +5290,11 @@ export const ThreeDrivingSimulator: React.FC<ThreeDrivingSimulatorProps> = ({
   const handleRejectPassengerOffer = useCallback(() => {
     const offer = pendingPassengerOfferRef.current;
     if (!offer) return;
+    if (offer.id.startsWith('wire-cole-pax-') || offer.passengerName === 'Mr. Cole') {
+      triggerCashToast(0, '💼 Story passenger required — you must board Mr. Cole!');
+      addFeedMessage('💼 STORY REQUIREMENT: You must pick up Mr. Cole (Leather Bag) to continue the story!');
+      return;
+    }
     pendingPassengerOfferRef.current = null;
     setPendingPassengerOffer(null);
 
@@ -12913,19 +12918,21 @@ export const ThreeDrivingSimulator: React.FC<ThreeDrivingSimulatorProps> = ({
                 </div>
               </div>
               <div className="flex items-center gap-1.5">
-                <button
-                  type="button"
-                  onClick={handleRejectPassengerOffer}
-                  className="px-2.5 py-1 rounded-lg bg-stone-800 hover:bg-stone-700 border border-stone-600 text-stone-200 text-[10px] font-bold active:scale-95 transition cursor-pointer"
-                >
-                  Reject
-                </button>
+                {!pendingPassengerOffer.id.startsWith('wire-cole-pax-') && (
+                  <button
+                    type="button"
+                    onClick={handleRejectPassengerOffer}
+                    className="px-2.5 py-1 rounded-lg bg-stone-800 hover:bg-stone-700 border border-stone-600 text-stone-200 text-[10px] font-bold active:scale-95 transition cursor-pointer"
+                  >
+                    Reject
+                  </button>
+                )}
                 <button
                   type="button"
                   onClick={handleAcceptPassengerOffer}
                   className="flex-1 py-1 rounded-lg bg-emerald-400 hover:bg-emerald-300 text-stone-950 text-[10.5px] font-black active:scale-95 transition cursor-pointer"
                 >
-                  Accept (+₦{pendingPassengerOffer.fareToCharge.toLocaleString()})
+                  {pendingPassengerOffer.id.startsWith('wire-cole-pax-') ? 'Board Mr. Cole (Required)' : `Accept (+₦${pendingPassengerOffer.fareToCharge.toLocaleString()})`}
                 </button>
               </div>
             </div>

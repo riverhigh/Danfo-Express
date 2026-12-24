@@ -722,7 +722,7 @@ export function checkNdleaCorridorZone(
 export const BTC_USD_REFERENCE_PRICE = 95_000;
 export const WIRE_COLE_MIN_CASHOUT_USD = 500;
 export const WIRE_COLE_FEE_RATE = 0.10;
-export const WIRE_COLE_MILESTONE_USD = 10_000;
+export const WIRE_COLE_MILESTONE_USD = 15_000;
 export const OSHODI_COURIER_COOLDOWN_DAYS = 30;
 export const OSHODI_COURIER_PAYOUT_MIN_NGN = 300_000;
 export const OSHODI_COURIER_PAYOUT_MAX_NGN = 1_200_000;

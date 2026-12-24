@@ -712,14 +712,14 @@ export const InventoryModal: React.FC<InventoryModalProps> = ({
                 <div className="p-3 rounded-2xl bg-yellow-950/40 border border-yellow-400/50 flex items-center justify-between gap-2">
                   <div>
                     <div className="text-xs font-black text-yellow-300">🍾 Don Kulio Gold Bottle</div>
-                    <div className="text-[10px] text-yellow-100/80">Gift from Wire Cole at Oniru Beach · Resale value ₦500,000.</div>
+                    <div className="text-[10px] text-yellow-100/80">Gift from Wire Cole at Oniru Beach · Sell ONLY at Club Muilox for ₦600,000.</div>
                   </div>
                   <button
                     type="button"
                     onClick={() => onSellDonKulioBottle?.()}
                     className="px-2.5 py-1.5 rounded-xl bg-yellow-400 text-stone-950 text-[10px] font-black shrink-0 cursor-pointer"
                   >
-                    Sell ₦500k
+                    Sell ₦600k (Muilox)
                   </button>
                 </div>
               )}
