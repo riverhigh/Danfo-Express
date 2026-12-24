@@ -30016,7 +30016,7 @@ export class ThreeDrivingEngine {
     }
 
     // Physical collision against every vehicle in the VIP convoy (prevent phasing through)
-    if (this.busRoot && !this.isSteppedDownMode) {
+    if (this.busRoot && this.busRoot.visible && this.driverCharacterGroup && !this.driverCharacterGroup.visible) {
       const specNow = FORBEES_CONVOY_SPECS[st.specIndex];
       const totalPickupsNow = specNow ? Math.max(3, Math.min(8, specNow.securityPickupCount)) : 4;
       const leadNow = Math.ceil(totalPickupsNow / 2);
