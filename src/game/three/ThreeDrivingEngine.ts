@@ -1718,6 +1718,10 @@ export class ThreeDrivingEngine {
     (this as any)._currentBusId = this.currentBusId;
     this.container = container;
     this.graphicsQuality = initialGraphicsQuality || getStoredGraphicsQuality();
+    if (this.isAndroid) {
+      // Auto-enable lightweight caps on mobile upfront so iOS/Android never spike VRAM before context loss
+      this.isLiteMode = true;
+    }
     const qCfgInit =
       GRAPHICS_QUALITY_PRESETS[this.graphicsQuality] || GRAPHICS_QUALITY_PRESETS.MEDIUM_30FPS;
     this.rearMirrorQualityDisabled =
@@ -1735,8 +1739,8 @@ export class ThreeDrivingEngine {
       70,
       width / height,
       0.45,
-      this.graphicsQuality === 'LOW_24FPS'
-        ? Math.max(95, qCfgInit.drawDistanceMeters * 1.35)
+      this.isLiteMode || this.graphicsQuality === 'LOW_24FPS'
+        ? Math.min(115, Math.max(95, qCfgInit.drawDistanceMeters * 1.25))
         : Math.max(240, qCfgInit.drawDistanceMeters * 1.45)
     );
     this.camera.layers.disable(1); // Layer 1 is exclusively for Mini-Map satellite markers
@@ -2050,8 +2054,8 @@ export class ThreeDrivingEngine {
     this.roadManager = new RoadManager(
       this.scene,
       this.isAndroid || this.isSoftwareGl,
-      this.isAndroid ? Math.min(qCfgInit.drawDistanceMeters, 115) : qCfgInit.drawDistanceMeters,
-      this.graphicsQuality === 'LOW_24FPS'
+      this.isLiteMode ? Math.min(qCfgInit.drawDistanceMeters, 95) : this.isAndroid ? Math.min(qCfgInit.drawDistanceMeters, 115) : qCfgInit.drawDistanceMeters,
+      this.isLiteMode || this.graphicsQuality === 'LOW_24FPS'
     );
     this.setupGasStations();
     this.setupMechanicCompounds();
@@ -21273,8 +21277,8 @@ export class ThreeDrivingEngine {
     badgeText: string
   ): { canvas: HTMLCanvasElement; ctx: CanvasRenderingContext2D; tex: THREE.CanvasTexture } {
     const isBridgeWater = badgeText === '3RD MAINLAND WATERWAY LED';
-    const w = this.isAndroid || this.isSoftwareGl ? (isBridgeWater ? 320 : 256) : isBridgeWater ? 512 : 384;
-    const h = this.isAndroid || this.isSoftwareGl ? 180 : isBridgeWater ? 280 : 268;
+    const w = this.isAndroid || this.isSoftwareGl ? (isBridgeWater ? 224 : 192) : isBridgeWater ? 512 : 384;
+    const h = this.isAndroid || this.isSoftwareGl ? (isBridgeWater ? 126 : 112) : isBridgeWater ? 280 : 268;
     const canvas = document.createElement('canvas');
     canvas.width = w;
     canvas.height = h;
@@ -29875,6 +29879,24 @@ export class ThreeDrivingEngine {
   private setupVipConvoy(specIndex: number) {
     if (this.vipConvoyGroup) {
       this.scene.remove(this.vipConvoyGroup);
+      const seenGeo = new Set<THREE.BufferGeometry>();
+      const seenMat = new Set<THREE.Material>();
+      this.vipConvoyGroup.traverse((child: any) => {
+        if (child.geometry && !seenGeo.has(child.geometry)) {
+          seenGeo.add(child.geometry);
+          try { child.geometry.dispose(); } catch {}
+        }
+        if (child.material) {
+          const mats = Array.isArray(child.material) ? child.material : [child.material];
+          for (let i = 0; i < mats.length; i++) {
+            const m = mats[i];
+            if (m && !seenMat.has(m)) {
+              seenMat.add(m);
+              try { m.dispose(); } catch {}
+            }
+          }
+        }
+      });
       this.vipConvoyGroup = null;
     }
     const safeIdx = ((specIndex % FORBEES_CONVOY_SPECS.length) + FORBEES_CONVOY_SPECS.length) % FORBEES_CONVOY_SPECS.length;
