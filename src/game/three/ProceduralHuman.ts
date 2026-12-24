@@ -401,7 +401,7 @@ export function buildStylizedHuman(opts: StylizedHumanOptions = {}): THREE.Group
   // Distinct PBR skin & textured fabric materials (matte skin vs woven cotton vs satin/embroidered drapes)
   const topHex = toHexString(topCol);
   const accentHex = toHexString(accentCol);
-  const skinMat = getMat(skinCol, 0.8, 0.01);
+  const skinMat = getMat(skinCol, 0.68, 0.03);
   const fabricStyle: 'cotton' | 'satin' | 'robe' = isRobe
     ? isWoman
       ? 'satin'
@@ -436,7 +436,7 @@ export function buildStylizedHuman(opts: StylizedHumanOptions = {}): THREE.Group
   const eyeMat = getMat(0x0b0b0f, 0.16, 0.08);
   const scleraMat = getMat(0xf4f5f7, 0.32, 0.0);
   const browMat = getMat(0x16110e, 0.78, 0.01);
-  const lipMat = getMat(isWoman ? 0x6b2f2d : 0x3b1f18, isWoman ? 0.46 : 0.68, 0.02);
+  const lipMat = getMat(isWoman ? 0x7c2d2e : 0x3b1f18, isWoman ? 0.34 : 0.62, 0.03);
   const goldMat = getMat(0xf5c542, 0.26, 0.82);
   const shadesMat = getMat(0x07080c, 0.12, 0.72);
   const beadMat = getMat(0xd97706, 0.28, 0.55);
@@ -447,10 +447,10 @@ export function buildStylizedHuman(opts: StylizedHumanOptions = {}): THREE.Group
   const neckY = seated ? 0.99 : isWoman ? 1.375 : 1.42;
   const headY = seated ? 1.135 : isWoman ? 1.52 : 1.575;
   const shoulderY = seated ? 0.922 : isWoman ? 1.308 : 1.352;
-  const shoulderX = isWoman ? 0.15 : 0.186;
-  const legSpreadX = isWoman ? 0.072 : 0.092;
-  const chestFrontZ = isWoman ? 0.106 : 0.118;
-  const waistRadiusX = isWoman ? 0.114 : 0.142;
+  const shoulderX = isWoman ? 0.148 : 0.194;
+  const legSpreadX = isWoman ? 0.08 : 0.092;
+  const chestFrontZ = isWoman ? 0.122 : 0.122;
+  const waistRadiusX = isWoman ? 0.092 : 0.132;
 
   // 1. SCULPTED GENDER-DISTINCT TORSO & PELVIS
   const torsoGroup = new THREE.Group();
@@ -464,13 +464,13 @@ export function buildStylizedHuman(opts: StylizedHumanOptions = {}): THREE.Group
         return makeLatheProfile(
           [
             [0.01, -0.25],
-            [isRobe ? 0.178 : 0.132, -0.25],
-            [isRobe ? 0.158 : 0.126, -0.18],
-            [0.108, -0.07],
-            [0.116, 0.02],
-            [0.134, 0.105],
-            [0.138, 0.17],
-            [0.126, 0.22],
+            [isRobe ? 0.192 : 0.164, -0.25],
+            [isRobe ? 0.168 : 0.142, -0.18],
+            [0.086, -0.07],
+            [0.098, 0.02],
+            [0.14, 0.105],
+            [0.144, 0.17],
+            [0.124, 0.22],
             [0.068, 0.245],
             [0.046, 0.25],
           ],
@@ -486,10 +486,10 @@ export function buildStylizedHuman(opts: StylizedHumanOptions = {}): THREE.Group
           [0.01, -0.25],
           [isRobe ? 0.185 : 0.142, -0.25],
           [isRobe ? 0.172 : 0.14, -0.16],
-          [0.136, -0.06],
-          [0.148, 0.04],
-          [0.168, 0.14],
-          [0.172, 0.205],
+          [0.128, -0.06],
+          [0.15, 0.04],
+          [0.176, 0.14],
+          [0.18, 0.205],
           [0.146, 0.245],
           [0.072, 0.258],
           [0.052, 0.262],
@@ -516,18 +516,29 @@ export function buildStylizedHuman(opts: StylizedHumanOptions = {}): THREE.Group
   yoke.position.set(0, 0.195, 0);
   torsoGroup.add(yoke);
 
-  // Integrated natural bust contour for female preset (subtle, smooth blend)
+  // Sculpted fuller bust contour for female preset (paired lobes blended into chest)
   if (isWoman && !isRobe) {
-    const bustMesh = new THREE.Mesh(
-      cachedGeo(`sculpt_bust_${limbSeg}`, () => {
-        const g = new THREE.SphereGeometry(0.088, limbSeg, 10);
-        g.scale(1.18, 0.68, 0.58);
-        return g;
-      }),
-      topMat
-    );
-    bustMesh.position.set(0, 0.095, 0.054);
-    torsoGroup.add(bustMesh);
+    const bustLobeGeo = cachedGeo(`sculpt_bust_lobe_${limbSeg}`, () => {
+      const g = new THREE.SphereGeometry(0.08, limbSeg, 10);
+      g.scale(0.98, 0.88, 1.1);
+      return g;
+    });
+    const bustL = new THREE.Mesh(bustLobeGeo, topMat);
+    bustL.position.set(-0.056, 0.088, 0.072);
+    const bustR = new THREE.Mesh(bustLobeGeo, topMat);
+    bustR.position.set(0.056, 0.088, 0.072);
+    torsoGroup.add(bustL, bustR);
+  } else if (isWoman && isRobe) {
+    const bustRobeGeo = cachedGeo(`sculpt_bust_robe_${limbSeg}`, () => {
+      const g = new THREE.SphereGeometry(0.074, limbSeg, 10);
+      g.scale(0.96, 0.85, 0.98);
+      return g;
+    });
+    const bustL = new THREE.Mesh(bustRobeGeo, topMat);
+    bustL.position.set(-0.054, 0.09, 0.064);
+    const bustR = new THREE.Mesh(bustRobeGeo, topMat);
+    bustR.position.set(0.054, 0.09, 0.064);
+    torsoGroup.add(bustL, bustR);
   }
 
   // Sculpted Pelvis / Hip Curve / Robe Lower Hem
@@ -538,10 +549,10 @@ export function buildStylizedHuman(opts: StylizedHumanOptions = {}): THREE.Group
         return makeLatheProfile(
           [
             [0.01, isRobe ? -0.42 : -0.34],
-            [isRobe ? 0.225 : 0.134, isRobe ? -0.42 : -0.34],
-            [isRobe ? 0.205 : 0.15, -0.25],
-            [0.146, -0.18],
-            [0.114, -0.14],
+            [isRobe ? 0.244 : 0.158, isRobe ? -0.42 : -0.34],
+            [isRobe ? 0.224 : 0.188, -0.25],
+            [0.17, -0.18],
+            [0.094, -0.14],
           ],
           seg,
           1.08,
@@ -567,17 +578,31 @@ export function buildStylizedHuman(opts: StylizedHumanOptions = {}): THREE.Group
   );
   torsoGroup.add(pelvisMesh);
 
-  // Subtle curved back-hip / glute silhouette for realistic side profile
-  const seatCurve = new THREE.Mesh(
-    cachedGeo(`sculpt_seat_${limbSeg}_${isWoman ? 'f' : 'm'}`, () => {
-      const g = new THREE.SphereGeometry(isWoman ? 0.1 : 0.088, limbSeg, 8);
-      g.scale(isWoman ? 1.32 : 1.24, 0.78, 0.62);
+  // Sculpted back-hip / glute silhouette (paired fuller curves for women, athletic taper for men)
+  if (isWoman) {
+    const gluteGeo = cachedGeo(`sculpt_glute_f_${limbSeg}`, () => {
+      const g = new THREE.SphereGeometry(0.1, limbSeg, 10);
+      g.scale(0.96, 0.94, 1.0);
       return g;
-    }),
-    isBlazer || isRobe ? topMat : pantsMat
-  );
-  seatCurve.position.set(0, -0.245, isWoman ? -0.048 : -0.036);
-  torsoGroup.add(seatCurve);
+    });
+    const gluteMat = isBlazer || isRobe ? topMat : pantsMat;
+    const gluteL = new THREE.Mesh(gluteGeo, gluteMat);
+    gluteL.position.set(-0.064, -0.244, -0.072);
+    const gluteR = new THREE.Mesh(gluteGeo, gluteMat);
+    gluteR.position.set(0.064, -0.244, -0.072);
+    torsoGroup.add(gluteL, gluteR);
+  } else {
+    const seatCurve = new THREE.Mesh(
+      cachedGeo(`sculpt_seat_${limbSeg}_m`, () => {
+        const g = new THREE.SphereGeometry(0.088, limbSeg, 8);
+        g.scale(1.24, 0.78, 0.62);
+        return g;
+      }),
+      isBlazer || isRobe ? topMat : pantsMat
+    );
+    seatCurve.position.set(0, -0.245, -0.036);
+    torsoGroup.add(seatCurve);
+  }
 
   // Clothing Details conformed tightly to each body type's front surface
   if (isBlazer) {
@@ -655,7 +680,7 @@ export function buildStylizedHuman(opts: StylizedHumanOptions = {}): THREE.Group
       // Decorative waist obi/sash accent
       const waistSash = new THREE.Mesh(
         cachedGeo('female_gown_sash', () => {
-          const g = new THREE.CylinderGeometry(0.122, 0.132, 0.055, seg);
+          const g = new THREE.CylinderGeometry(0.098, 0.114, 0.055, seg);
           g.scale(1.08, 1, 0.76);
           return g;
         }),
@@ -722,7 +747,7 @@ export function buildStylizedHuman(opts: StylizedHumanOptions = {}): THREE.Group
 
     const trimBand = new THREE.Mesh(
       cachedGeo(`female_blouse_hem_${seg}`, () => {
-        const g = new THREE.CylinderGeometry(0.118, 0.132, 0.042, seg);
+        const g = new THREE.CylinderGeometry(0.096, 0.116, 0.042, seg);
         g.scale(1.06, 1, 0.74);
         return g;
       }),
