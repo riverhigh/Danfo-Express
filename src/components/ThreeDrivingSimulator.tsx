@@ -5242,6 +5242,12 @@ export const ThreeDrivingSimulator: React.FC<ThreeDrivingSimulatorProps> = ({
     };
 
     const nextPax = [...curPax, newlyBoarded];
+    if (newlyBoarded.id.startsWith('wire-cole-pax-') || newlyBoarded.name === 'Mr. Cole') {
+      wireColeRideStageRef.current = 'ONBOARD';
+      onSetWireColeRideStageRef.current?.('ONBOARD');
+      triggerCashToast(0, '💼 Mr. Cole boarded! Drop him off to continue.');
+      addFeedMessage(`🧳 Mr. Cole (Leather Bag) is onboard heading to ${offer.destinationStopName}! Drop him off to trigger the mission.`);
+    }
     curGs.bus = { ...curGs.bus, passengers: nextPax };
     curGs.junctions = curGs.junctions.map((j) => {
       if (j.uid !== offer.stopUid) return j;
@@ -9679,9 +9685,9 @@ export const ThreeDrivingSimulator: React.FC<ThreeDrivingSimulatorProps> = ({
                     chosenArch = 'CORPORATE';
                     archLabel = '💼 Sharp VIP (Leather Bag)';
                     randomName = 'Mr. Cole';
-                    wireColeRideStageRef.current = 'ONBOARD';
-                    onSetWireColeRideStageRef.current?.('ONBOARD');
-                    feedMsgs.push(`🧳 Mr. Cole boarded your ride heading to ${targetStop.name}! Drop him off to continue.`);
+                    // Transition to ONBOARD only when accepted in handleAcceptPassengerOffer
+                    // Set via handleAcceptPassengerOffer after boarding
+                    feedMsgs.push(`🧳 Mr. Cole (Leather Bag) wants a ride to ${targetStop.name}! Accept & drop him off.`);
                   }
                   const offer = {
                     id: `${isWireColeBoarding ? 'wire-cole-pax-' : isReturnTripPax ? 'p-ret-' : 'p-'}${Date.now()}-${Math.random().toString(36).slice(2, 6)}`,
@@ -12311,7 +12317,7 @@ export const ThreeDrivingSimulator: React.FC<ThreeDrivingSimulatorProps> = ({
                               {storyQuestStep === 'GRIND_200K'
                                 ? `Save ₦${bankBal.toLocaleString()} / ₦200k`
                                 : storyQuestStep === 'GRIND_300K'
-                                ? `Save ₦${bankBal.toLocaleString()} / ₦300k`
+                                ? wireColeRideStage === 'ONBOARD' ? '🧳 Drop off Mr. Cole (Leather Bag)' : wireColeRideStage === 'WAITING_PICKUP' ? '💼 Pick up Mr. Cole at ANY bus stop!' : `Save ₦${bankBal.toLocaleString()} / ₦300k`
                                 : `${meta.title}${distToTarget !== null ? ` · ${distToTarget}m` : ''}`}
                             </span>
                             {storyQuestStep === 'SIM_UMBRELLA' && atPosStand && (

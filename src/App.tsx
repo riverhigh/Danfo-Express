@@ -5908,7 +5908,9 @@ export default function App() {
       addFeedMessage('🚐 BUS ACQUIRED! Physically drive your bus to Island Motor Park (Lekki Phase 1) to meet the Chairman (₦15,000/wk) & meet Rasaki!');
     } else if (bankBalanceNaira >= 300_000 && (saveData.wireColeBagDay ?? 0) === 0 && step !== 'WIRE_BEACH_WAIT' && step !== 'WIRE_BEACH_MEET' && step !== 'WIRE_COLE_INTRO' && step !== 'DONE' && (!saveData.wireColeRideStage || saveData.wireColeRideStage === 'NONE')) {
       updateSave({ storyQuestStep: 'GRIND_300K', wireColeRideStage: 'WAITING_PICKUP' });
-      addFeedMessage('💼 ₦300k HIT! Pick up commuters at any bus stop — a sharp passenger with a leather bag is waiting!');
+      addFeedMessage('💼 ₦300k HIT! Pick up commuters at any bus stop — a sharp passenger with a leather bag (Mr. Cole) is waiting!');
+    } else if (step === 'GRIND_300K' && bankBalanceNaira >= 300_000 && (saveData.wireColeBagDay ?? 0) === 0 && saveData.wireColeRideStage === 'ONBOARD' && !(gameState.bus?.passengers || []).some((p) => p.id.startsWith('wire-cole-pax-') || p.name === 'Mr. Cole')) {
+      updateSave({ wireColeRideStage: 'WAITING_PICKUP' });
     } else if (step === 'WIRE_BEACH_WAIT' && (saveData.wireColeBagDay ?? 0) > 0 && curDay >= (saveData.wireColeBagDay ?? 0) + 7) {
       updateSave({ storyQuestStep: 'WIRE_BEACH_MEET' });
       addFeedMessage('🏖️ WIRE COLE CALL: Pull up to Oniru Beach — Don Kulio bottle OR learn real money!');
@@ -5931,7 +5933,7 @@ export default function App() {
       updateSave({ legit1mCelebrated: true });
       addFeedMessage('🎉 CHINEDU DM: My guy!! You hit ₦1,000,000 clean! Respect from day one — sky is the limit!');
     }
-  }, [saveData.storyQuestStep, saveData.danfoDealAccepted, saveData.ownedVehicles, saveData.wireColeBagDay, saveData.dayNumber, saveData.legit1mCelebrated, saveData.efccTraceMeter, saveData.mainlandPassengersUnlocked, saveData.mainlandParkTicketExpiryDay, saveData.tutorialDriveCompleted, gameState.tutorialSafehouse?.active, bankBalanceNaira, updateSave, addFeedMessage]);
+  }, [saveData.storyQuestStep, saveData.danfoDealAccepted, saveData.ownedVehicles, saveData.wireColeBagDay, saveData.wireColeRideStage, saveData.dayNumber, saveData.legit1mCelebrated, saveData.efccTraceMeter, saveData.mainlandPassengersUnlocked, saveData.mainlandParkTicketExpiryDay, saveData.tutorialDriveCompleted, gameState.tutorialSafehouse?.active, gameState.bus?.passengers, bankBalanceNaira, updateSave, addFeedMessage]);
 
   const prevStoryQuestStepRef = useRef<string | undefined>(saveData.storyQuestStep);
   useEffect(() => {
