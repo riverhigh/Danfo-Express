@@ -24,7 +24,11 @@ import {
   MAX_HOME_STORAGE_BOXES,
   RAMAZON_STORAGE_PREFIX,
   StorageLocationTarget,
-  VEHICLE_STORAGE_MAX_ITEMS,
+  getVehicleHiddenStorageCapacity,
+  getVehicleHiddenStorageUsed,
+  getVehicleNormalStorageUsed,
+  getVehicleStorageCapacity,
+  VEHICLE_HIDDEN_STORAGE_PRICE_NAIRA,
 } from '../game/storageSystem';
 import { getFoodFreshnessInfo } from '../game/cookingData';
 import { soundEngine } from '../audio/soundEngine';
@@ -214,6 +218,10 @@ export const InventoryModal: React.FC<InventoryModalProps> = ({
   const drugCountInBag = Object.values(drugInventory).reduce((s, v) => s + Math.max(0, v || 0), 0);
   const contrabandInBagCount = (kushGrams > 0 ? 1 : 0) + drugCountInBag;
   const secretPocketCount = contrabandInBagCount + vehUsed;
+  const vehNormalCap = getVehicleStorageCapacity(gameState.bus.id);
+  const vehHiddenCap = getVehicleHiddenStorageCapacity(gameState.bus.id);
+  const vehNormalUsed = getVehicleNormalStorageUsed(gameState.bus.id, vehicleStorageItems);
+  const vehHiddenUsed = getVehicleHiddenStorageUsed(gameState.bus.id, vehicleHiddenStorage);
 
   const hasPhoneFault = Boolean(
     phoneIssues.battery ||
@@ -745,14 +753,14 @@ export const InventoryModal: React.FC<InventoryModalProps> = ({
               <div className="flex items-center justify-between text-emerald-300 font-bold mb-1">
                 <span>🕶️ VEH</span>
                 <span className="tabular-nums">
-                  {hasVehicleHiddenStorage ? `${vehUsed}/${VEHICLE_STORAGE_MAX_ITEMS}` : 'Locked'}
+                  {`${vehNormalUsed}/${vehNormalCap}`}
                 </span>
               </div>
               <div className="h-1.5 rounded-full bg-white/10 overflow-hidden">
                 <div
                   className="h-full bg-emerald-400"
                   style={{
-                    width: `${hasVehicleHiddenStorage ? Math.min(100, (vehUsed / VEHICLE_STORAGE_MAX_ITEMS) * 100) : 0}%`,
+                    width: `${Math.min(100, (vehNormalUsed / Math.max(1, vehNormalCap)) * 100)}%`,
                   }}
                 />
               </div>
@@ -1275,22 +1283,22 @@ export const InventoryModal: React.FC<InventoryModalProps> = ({
                     ) : (
                       <Lock className="w-4 h-4 shrink-0" />
                     )}
-                    <span className="truncate">{gameState.bus.name.toUpperCase()} · HIDDEN COMPARTMENT</span>
+                    <span className="truncate">{gameState.bus.name.toUpperCase()} · TRUNK ({vehNormalUsed}/{vehNormalCap}) & HIDDEN</span>
                   </span>
                   <span className="text-[10px] font-mono text-slate-300 tabular-nums shrink-0">
-                    {hasVehicleHiddenStorage ? `${vehUsed} / ${VEHICLE_STORAGE_MAX_ITEMS}` : 'NOT INSTALLED'}
+                    {hasVehicleHiddenStorage ? `${vehHiddenUsed} / ${vehHiddenCap} HIDDEN` : `HIDDEN: OPTIONAL (${vehHiddenCap} SLOTS)`}
                   </span>
                 </div>
 
                 {!hasVehicleHiddenStorage ? (
                   <div className="text-[11px] text-slate-400">
-                    Install Hidden Storage (₦35,000 · max {VEHICLE_STORAGE_MAX_ITEMS} items) at any{' '}
+                    Install optional Hidden Storage (₦{VEHICLE_HIDDEN_STORAGE_PRICE_NAIRA.toLocaleString()} · {vehHiddenCap} hidden slots strictly for contraband) at any{' '}
                     <strong className="text-amber-300">Mechanic Workshop</strong> or{' '}
                     <strong className="text-amber-300">Alaba Custom Shop</strong> to carry extra gear or conceal contraband.
                   </div>
                 ) : vehList.length === 0 ? (
                   <div className="text-[11px] text-slate-400">
-                    Vehicle compartment empty ({vehUsed}/{VEHICLE_STORAGE_MAX_ITEMS}). Use{' '}
+                    Vehicle storage empty (Trunk {vehNormalUsed}/{vehNormalCap} · Hidden {vehHiddenUsed}/{vehHiddenCap}). Use{' '}
                     <strong className="text-emerald-300">→ Veh</strong> in Main or Utility pockets to move items here.
                   </div>
                 ) : (

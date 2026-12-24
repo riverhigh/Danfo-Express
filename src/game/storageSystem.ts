@@ -209,30 +209,50 @@ export function getVehicleStorageList(
   return out;
 }
 
+export function getVehicleNormalStorageUsed(
+  busId: string,
+  vehicleStorageItems: Record<string, StoredItemRecord[]> = {}
+): number {
+  return (vehicleStorageItems?.[busId] || []).reduce(
+    (s, item) => s + Math.max(0, Math.round(item?.quantity || 0)),
+    0
+  );
+}
+
+export function getVehicleHiddenStorageUsed(
+  busId: string,
+  vehicleHiddenStorage: Record<string, Partial<Record<DrugItemId, number>>> = {}
+): number {
+  const drugs = vehicleHiddenStorage?.[busId] || {};
+  return Object.values(drugs).reduce<number>(
+    (s, n) => s + Math.max(0, Math.round(Number(n) || 0)),
+    0
+  );
+}
+
+export function getVehicleHiddenStorageFree(
+  busId: string,
+  vehicleHiddenStorage: Record<string, Partial<Record<DrugItemId, number>>> = {}
+): number {
+  const cap = getVehicleHiddenStorageCapacity(busId);
+  return Math.max(0, cap - getVehicleHiddenStorageUsed(busId, vehicleHiddenStorage));
+}
+
 export function getVehicleStorageUsed(
   busId: string,
   vehicleHiddenStorage: Record<string, Partial<Record<DrugItemId, number>>> = {},
   vehicleStorageItems: Record<string, StoredItemRecord[]> = {}
 ): number {
-  const drugs = vehicleHiddenStorage?.[busId] || {};
-  const drugCount = Object.values(drugs).reduce<number>(
-    (s, n) => s + Math.max(0, Math.round(Number(n) || 0)),
-    0
-  );
-  const generalCount = (vehicleStorageItems?.[busId] || []).reduce(
-    (s, item) => s + Math.max(0, Math.round(item?.quantity || 0)),
-    0
-  );
-  return drugCount + generalCount;
+  return getVehicleHiddenStorageUsed(busId, vehicleHiddenStorage) + getVehicleNormalStorageUsed(busId, vehicleStorageItems);
 }
 
 export function getVehicleStorageFree(
   busId: string,
-  vehicleHiddenStorage: Record<string, Partial<Record<DrugItemId, number>>> = {},
+  _vehicleHiddenStorage: Record<string, Partial<Record<DrugItemId, number>>> = {},
   vehicleStorageItems: Record<string, StoredItemRecord[]> = {}
 ): number {
   const cap = getVehicleStorageCapacity(busId);
-  return Math.max(0, cap - getVehicleStorageUsed(busId, vehicleHiddenStorage, vehicleStorageItems));
+  return Math.max(0, cap - getVehicleNormalStorageUsed(busId, vehicleStorageItems));
 }
 
 export function getBoxUsedItems(box: HomeStorageBox): number {
@@ -382,13 +402,21 @@ export function executeStorageTransfer(
     }
   } else if (to.kind === 'VEHICLE') {
     const isDrugTransfer = itemId === KUSH_STORAGE_ITEM_ID || itemId.startsWith(DRUG_STORAGE_PREFIX);
-    if (isDrugTransfer && !state.installedHiddenStorageVehicles?.[to.busId]) {
-      return fail('Hidden compartment is strictly for drugs and is not installed on this vehicle! Visit a Mechanic first.');
-    }
-    destFree = getVehicleStorageFree(to.busId, state.vehicleHiddenStorage, state.vehicleStorageItems);
-    if (destFree <= 0) {
-      const vCap = getVehicleStorageCapacity(to.busId);
-      return fail(`Vehicle storage is full (${vCap}/${vCap} items)!`);
+    if (isDrugTransfer) {
+      if (!state.installedHiddenStorageVehicles?.[to.busId]) {
+        return fail('Hidden compartment is strictly for drugs and is not installed on this vehicle! Visit a Mechanic or Alaba Custom Shop first.');
+      }
+      destFree = getVehicleHiddenStorageFree(to.busId, state.vehicleHiddenStorage);
+      if (destFree <= 0) {
+        const hCap = getVehicleHiddenStorageCapacity(to.busId);
+        return fail(`Hidden compartment is full (${hCap}/${hCap} items)!`);
+      }
+    } else {
+      destFree = getVehicleStorageFree(to.busId, state.vehicleHiddenStorage, state.vehicleStorageItems);
+      if (destFree <= 0) {
+        const vCap = getVehicleStorageCapacity(to.busId);
+        return fail(`Vehicle storage is full (${vCap}/${vCap} items)!`);
+      }
     }
   } else if (to.kind === 'HOME_BOX') {
     const targetBox = state.homeStorageBoxes.find((b) => b.id === to.boxId);
