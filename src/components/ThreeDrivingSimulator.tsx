@@ -1269,7 +1269,10 @@ export const ThreeDrivingSimulator: React.FC<ThreeDrivingSimulatorProps> = ({
   const [devDiagSnapshot, setDevDiagSnapshot] = useState<EngineDiagnosticsSnapshot | null>(null);
   const [liteMode, setLiteMode] = useState<boolean>(() => {
     try {
-      return typeof window !== 'undefined' && window.localStorage.getItem('lagos_lite_mode_v1') === '1';
+      const stored = typeof window !== 'undefined' ? window.localStorage.getItem('lagos_lite_mode_v2') : null;
+      if (stored === '1') return true;
+      if (stored === '0') return false;
+      return typeof navigator !== 'undefined' && (/Android|iPhone|iPad|iPod|Mobile/i.test(navigator.userAgent) || (/Macintosh/i.test(navigator.userAgent) && navigator.maxTouchPoints > 1));
     } catch {
       return false;
     }
@@ -1281,7 +1284,7 @@ export const ThreeDrivingSimulator: React.FC<ThreeDrivingSimulatorProps> = ({
   useEffect(() => {
     liteModeRef.current = liteMode;
     try {
-      window.localStorage.setItem('lagos_lite_mode_v1', liteMode ? '1' : '0');
+      window.localStorage.setItem('lagos_lite_mode_v2', liteMode ? '1' : '0');
     } catch {}
     engineRef.current?.setLiteMode(liteMode);
   }, [liteMode]);
