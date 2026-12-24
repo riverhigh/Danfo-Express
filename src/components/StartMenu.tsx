@@ -323,12 +323,15 @@ export const StartMenu: React.FC<StartMenuProps> = ({
         {/* Stylized Arcade Game Title (10 taps opens Developer/Admin Mode) */}
         <div
           onClick={() => {
-            if (!onOpenDeveloperMode) return;
             const next = logoTapCount + 1;
             if (next >= 10) {
               setLogoTapCount(0);
               soundEngine.playUpgradeChime();
-              onOpenDeveloperMode();
+              if (onOpenDeveloperMode) {
+                onOpenDeveloperMode();
+              } else {
+                setShowBillboardAdmin(true);
+              }
             } else {
               setLogoTapCount(next);
             }
@@ -342,7 +345,7 @@ export const StartMenu: React.FC<StartMenuProps> = ({
                 '0 5px 0 #1c1917, 0 9px 18px rgba(0, 0, 0, 0.75), -2px -2px 0 #1c1917, 2px -2px 0 #1c1917, -2px 2px 0 #1c1917, 2px 2px 0 #1c1917',
             }}
           >
-            LAGOS EXPRESS
+            LAG XPRESS
           </h1>
           <p className="mt-2.5 text-xs sm:text-sm font-mono font-bold tracking-widest text-teal-100/80 uppercase">
             Lagos Street Driving &amp; Survival
@@ -515,7 +518,7 @@ export const StartMenu: React.FC<StartMenuProps> = ({
               <div className="h-px bg-stone-800 w-3/4 mx-auto" />
 
               <div className="space-y-1.5 text-xs sm:text-sm text-stone-300">
-                <p className="font-bold text-amber-300">Lagos Express</p>
+                <p className="font-bold text-amber-300">Lag Xpress</p>
                 <p className="text-stone-400">
                   Lagos 3D Commercial Driving, Conductor Management &amp; Street Survival Simulator
                 </p>
@@ -719,24 +722,7 @@ export const StartMenu: React.FC<StartMenuProps> = ({
                 </button>
               </div>
 
-              {/* Admin Billboard & Toll Gate Ads */}
-              <div className="flex items-center justify-between gap-3 pt-3 border-t border-stone-800">
-                <div>
-                  <div className="text-sm font-bold text-white">Admin · Toll Gate &amp; Billboard Ads</div>
-                  <div className="text-xs text-stone-400">Set custom ad images for Lekki Toll Gate Pillar</div>
-                </div>
-                <button
-                  type="button"
-                  onClick={() => {
-                    setShowSettingsModal(false);
-                    setShowBillboardAdmin(true);
-                  }}
-                  className="min-h-[42px] px-4 rounded-xl bg-fuchsia-500/20 hover:bg-fuchsia-500/30 border border-fuchsia-400/50 text-fuchsia-200 font-mono text-xs font-bold flex items-center gap-1.5 cursor-pointer shrink-0 whitespace-nowrap"
-                >
-                  <Megaphone className="w-3.5 h-3.5" />
-                  <span>Admin Ads</span>
-                </button>
-              </div>
+              {/* Admin Ads hidden from Settings; use 10 taps on logo */}
             </div>
 
             <button

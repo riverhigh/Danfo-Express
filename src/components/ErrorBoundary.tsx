@@ -82,7 +82,7 @@ export class ErrorBoundary extends React.Component<ErrorBoundaryProps, ErrorBoun
           <div className="max-w-md w-full rounded-2xl border-2 border-amber-500/70 bg-stone-900 p-5 shadow-2xl space-y-3 text-center">
             <div className="text-3xl">🚧</div>
             <h2 className="text-lg font-black text-amber-400">
-              {this.props.title || this.props.fallbackTitle || 'Lagos Express hit a pothole'}
+              {this.props.title || this.props.fallbackTitle || 'Lag Xpress hit a pothole'}
             </h2>
             <p className="text-xs text-stone-300 leading-relaxed">
               {this.state.error?.message || 'An unexpected UI error occurred inside this venue.'}

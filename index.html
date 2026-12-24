@@ -3,11 +3,11 @@
   <head>
     <meta charset="UTF-8" />
     <meta name="viewport" content="width=device-width, initial-scale=1.0, maximum-scale=1.0, user-scalable=no, viewport-fit=cover" />
-    <title>Lagos Express</title>
+    <title>Lag Xpress</title>
     <link rel="icon" type="image/svg+xml" href="/favicon.svg">
     <link rel="apple-touch-icon" href="/icon-192.jpg">
     <meta name="description" content="Crazy Taxi meets Overcooked on the hyper-chaotic streets of Lagos. High-octane arcade driving, conductor management, and Lagos street survival." />
-    <meta property="og:title" content="Lagos Express" />
+    <meta property="og:title" content="Lag Xpress" />
     <meta property="og:description" content="Crazy Taxi meets Overcooked on the hyper-chaotic streets of Lagos. High-octane arcade driving, conductor management, and Lagos street survival." />
     <meta property="og:type" content="website" />
     <meta name="twitter:card" content="summary_large_image" />
@@ -87,7 +87,7 @@
             var safeMsg = String(msg || 'Initialization error').replace(/[<>&]/g, function(ch) {
               return ch === '<' ? '&lt;' : ch === '>' ? '&gt;' : '&amp;';
             });
-            root.innerHTML = '<div style="min-height:100vh;display:flex;flex-direction:column;align-items:center;justify-content:center;padding:24px;background:#0c0a09;color:#f5f5f4;font-family:sans-serif;text-align:center"><h2 style="color:#facc15;margin-bottom:8px">Lagos Express failed to start</h2><p style="color:#a8a29e;font-size:14px;max-width:420px;margin-bottom:16px">' + safeMsg + '</p><button onclick="lagosHardResetAndReload()" style="padding:10px 18px;border:none;border-radius:10px;background:#facc15;color:#0c0a09;font-weight:700;cursor:pointer">Reload App</button></div>';
+            root.innerHTML = '<div style="min-height:100vh;display:flex;flex-direction:column;align-items:center;justify-content:center;padding:24px;background:#0c0a09;color:#f5f5f4;font-family:sans-serif;text-align:center"><h2 style="color:#facc15;margin-bottom:8px">Lag Xpress failed to start</h2><p style="color:#a8a29e;font-size:14px;max-width:420px;margin-bottom:16px">' + safeMsg + '</p><button onclick="lagosHardResetAndReload()" style="padding:10px 18px;border:none;border-radius:10px;background:#facc15;color:#0c0a09;font-weight:700;cursor:pointer">Reload App</button></div>';
           }
         } catch (err) {}
       }
@@ -140,7 +140,7 @@
     <div id="root">
       <div id="lagos-boot-splash" style="position:fixed;inset:0;display:flex;flex-direction:column;align-items:center;justify-content:center;background:radial-gradient(circle at center,#18181b 0%,#09090b 75%);color:#f5f5f4;font-family:system-ui,-apple-system,sans-serif;z-index:9999;">
         <div style="width:58px;height:58px;border-radius:16px;background:linear-gradient(135deg,#facc15,#f97316);display:flex;align-items:center;justify-content:center;font-weight:900;font-size:24px;color:#09090b;box-shadow:0 12px 35px rgba(250,204,21,0.28);animation:lagosBootPulse 1.4s ease-in-out infinite;">LE</div>
-        <div style="margin-top:16px;font-size:20px;font-weight:900;letter-spacing:0.14em;color:#facc15;">LAGOS EXPRESS</div>
+        <div style="margin-top:16px;font-size:20px;font-weight:900;letter-spacing:0.14em;color:#facc15;">LAG XPRESS</div>
         <div style="margin-top:6px;font-size:11px;font-weight:700;letter-spacing:0.2em;color:#a1a1aa;text-transform:uppercase;">Starting Corridor Engine...</div>
       </div>
     </div>
