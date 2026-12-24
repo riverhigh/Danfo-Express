@@ -5903,13 +5903,34 @@ export default function App() {
     const hasBusVehicle =
       Boolean(saveData.danfoDealAccepted) ||
       (saveData.ownedVehicles || []).some((v) => v !== 'KEKE_NAPEP');
+    const postWireBagSteps = new Set([
+      'WIRE_BAG_EVENT',
+      'WIRE_BEACH_WAIT',
+      'WIRE_BEACH_MEET',
+      'WIRE_COLE_INTRO',
+      'MUILOX_BARTENDER',
+      'FATHER_JOSH',
+      'DONE',
+    ]);
     if (step === 'GRIND_200K' && hasBusVehicle) {
       updateSave({ storyQuestStep: 'ISLAND_PARK' });
       addFeedMessage('🚐 BUS ACQUIRED! Physically drive your bus to Island Motor Park (Lekki Phase 1) to meet the Chairman (₦15,000/wk) & meet Rasaki!');
-    } else if (bankBalanceNaira >= 300_000 && (saveData.wireColeBagDay ?? 0) === 0 && step !== 'WIRE_BEACH_WAIT' && step !== 'WIRE_BEACH_MEET' && step !== 'WIRE_COLE_INTRO' && step !== 'DONE' && (!saveData.wireColeRideStage || saveData.wireColeRideStage === 'NONE')) {
+    } else if (
+      bankBalanceNaira >= 300_000 &&
+      (saveData.wireColeBagDay ?? 0) === 0 &&
+      !postWireBagSteps.has(step) &&
+      (!saveData.wireColeRideStage || saveData.wireColeRideStage === 'NONE')
+    ) {
       updateSave({ storyQuestStep: 'GRIND_300K', wireColeRideStage: 'WAITING_PICKUP' });
       addFeedMessage('💼 ₦300k HIT! Pick up commuters at any bus stop — a sharp passenger with a leather bag (Mr. Cole) is waiting!');
-    } else if (step === 'GRIND_300K' && bankBalanceNaira >= 300_000 && (saveData.wireColeBagDay ?? 0) === 0 && saveData.wireColeRideStage === 'ONBOARD' && !(gameState.bus?.passengers || []).some((p) => p.id.startsWith('wire-cole-pax-') || p.name === 'Mr. Cole')) {
+    } else if (
+      step === 'GRIND_300K' &&
+      bankBalanceNaira >= 300_000 &&
+      (saveData.wireColeBagDay ?? 0) === 0 &&
+      !postWireBagSteps.has(step) &&
+      saveData.wireColeRideStage === 'ONBOARD' &&
+      !(gameState.bus?.passengers || []).some((p) => p.id.startsWith('wire-cole-pax-') || p.name === 'Mr. Cole')
+    ) {
       updateSave({ wireColeRideStage: 'WAITING_PICKUP' });
     } else if (step === 'WIRE_BEACH_WAIT' && (saveData.wireColeBagDay ?? 0) > 0 && curDay >= (saveData.wireColeBagDay ?? 0) + 7) {
       updateSave({ storyQuestStep: 'WIRE_BEACH_MEET' });
@@ -24047,8 +24068,9 @@ export default function App() {
             wireColeRideStage={saveData.wireColeRideStage || 'NONE'}
             onSetWireColeRideStage={(stage) => updateSave({ wireColeRideStage: stage })}
             onTriggerWireBagEvent={() => {
+              if (saveData.storyQuestStep === 'WIRE_BAG_EVENT' || (saveData.wireColeBagDay ?? 0) > 0) return;
               updateSave({ storyQuestStep: 'WIRE_BAG_EVENT', wireColeRideStage: 'NONE' });
-              addFeedMessage('💼 FORGOT BAG: Mr. Cole just dropped off and left his bag ($200 inside) on your bus!');
+              addFeedMessage('💼 FORGOT BAG: The passenger just dropped off and left a leather bag ($1,000 inside) on your bus! Choose to return it or keep it.');
             }}
             onAdvanceStoryQuest={(actionId, payload) => {
               const curDay = saveData.dayNumber || gameState.dayNumber || 1;

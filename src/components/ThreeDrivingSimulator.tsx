@@ -8959,6 +8959,7 @@ export const ThreeDrivingSimulator: React.FC<ThreeDrivingSimulatorProps> = ({
           const droppedIds = new Set(matchedDrops.map((m) => m.p.id));
           const droppedWireCole = matchedDrops.some((m) => m.p.id.startsWith('wire-cole-pax-') || m.p.name === 'Mr. Cole');
           if (droppedWireCole && wireColeRideStageRef.current === 'ONBOARD') {
+            wireColeRideStageRef.current = 'NONE';
             onTriggerWireBagEventRef.current?.();
           }
           matchedDrops.forEach((m) => alightedProcessedIdsRef.current.add(m.p.id));
@@ -9687,12 +9688,28 @@ export const ThreeDrivingSimulator: React.FC<ThreeDrivingSimulatorProps> = ({
                   const isReturnTripPax = targetStop.distanceMarkerMeters < activeJ.distanceMarkerMeters;
                   const isWireColeBoarding = wireColeRideStageRef.current === 'WAITING_PICKUP';
                   if (isWireColeBoarding) {
+                    const sortedAhead = [...downstreamStops].sort(
+                      (a, b) =>
+                        Math.abs(a.distanceMarkerMeters - activeJ.distanceMarkerMeters) -
+                        Math.abs(b.distanceMarkerMeters - activeJ.distanceMarkerMeters)
+                    );
+                    const fallbackSorted = [...allStops]
+                      .filter((s) => s.uid !== activeJ.uid)
+                      .sort(
+                        (a, b) =>
+                          Math.abs(a.distanceMarkerMeters - activeJ.distanceMarkerMeters) -
+                          Math.abs(b.distanceMarkerMeters - activeJ.distanceMarkerMeters)
+                      );
+                    const sixStopCandidates = sortedAhead.length >= 6 ? sortedAhead : fallbackSorted;
+                    if (sixStopCandidates.length > 0) {
+                      targetStop = sixStopCandidates[Math.min(5, sixStopCandidates.length - 1)];
+                    }
                     chosenArch = 'CORPORATE';
                     archLabel = '💼 Sharp VIP (Leather Bag)';
                     randomName = 'Mr. Cole';
                     // Transition to ONBOARD only when accepted in handleAcceptPassengerOffer
                     // Set via handleAcceptPassengerOffer after boarding
-                    feedMsgs.push(`🧳 Mr. Cole (Leather Bag) wants a ride to ${targetStop.name}! Accept & drop him off.`);
+                    feedMsgs.push(`🧳 Mr. Cole (Leather Bag) wants a ride 6 stops away to ${targetStop.name}! Accept & drop him off.`);
                   }
                   const offer = {
                     id: `${isWireColeBoarding ? 'wire-cole-pax-' : isReturnTripPax ? 'p-ret-' : 'p-'}${Date.now()}-${Math.random().toString(36).slice(2, 6)}`,

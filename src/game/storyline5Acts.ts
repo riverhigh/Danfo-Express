@@ -253,8 +253,8 @@ export const STORY_QUEST_META: Record<StoryQuestStepId, StoryQuestMeta> = {
   WIRE_BAG_EVENT: {
     step: 'WIRE_BAG_EVENT',
     stageLabel: 'ACT 3 · STREET CHOICE',
-    title: '💼 Forgotten Bag ($200 Inside)',
-    instruction: 'A passenger left a bag with $200 on your bus! Choose whether to return it or keep it.',
+    title: '💼 Forgotten Bag ($1,000 Inside)',
+    instruction: 'A passenger left a leather bag with $1,000 on your bus! Choose whether to return it or keep it.',
     isPreSafehouse: false,
     target: null,
   },
